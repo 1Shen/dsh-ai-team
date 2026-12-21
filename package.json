@@ -1,0 +1,53 @@
+{
+  "name": "@local/dsh-ai-team",
+  "version": "0.25.1",
+  "private": true,
+  "type": "module",
+  "description": "AI们支持私聊和群聊。DeepSeek 走 DSH 原生会话，Gemini 走 Antigravity CLI（agy），ChatGPT 走 Codex CLI（codex）。",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "host.js",
+    "codex-panel-host.js",
+    "diag-store.js",
+    "group-*.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "assets/*.png",
+    "README.md",
+    "LICENSE",
+    "bridge/*.mjs",
+    "bridge/relay.py",
+    "THIRD-PARTY-NOTICES.md",
+    "skills/ai-team/SKILL.md",
+    "AGENTS.md",
+    "scripts/check.mjs"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-api-session-controller"
+      ]
+    }
+  }
+}

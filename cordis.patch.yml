@@ -1,0 +1,6 @@
+- insert:
+    - id: agy-panel
+      name: '@local/dsh-ai-team'
+      config:
+        bridgeDir: ''
+        relayPath: ''
