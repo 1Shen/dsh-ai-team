@@ -6842,13 +6842,41 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       return h('div', { className: 'ec-toolgroup' }, nodes)
     }
 
+    function useGroupSyncBubble(t, parsedSync, rawUserText) {
+      const syncOpenPair = useState(false)
+      const syncOpen = syncOpenPair[0]
+      const setSyncOpen = syncOpenPair[1]
+      let syncLabel = ''
+      if (parsedSync) {
+        if (parsedSync.kind === 'synthesis') {
+          syncLabel = parsedSync.deltaCount > 0 ? t('groupSyncFoldSynth', { n: parsedSync.deltaCount }) : t('groupSyncFoldSynthPlain')
+        } else if (parsedSync.hasConfig && parsedSync.deltaCount > 0) {
+          syncLabel = t('groupSyncFoldBoth', { n: parsedSync.deltaCount })
+        } else if (parsedSync.hasConfig) {
+          syncLabel = t('groupSyncFoldConfig')
+        } else if (parsedSync.deltaCount > 0) {
+          syncLabel = t('groupSyncFoldDelta', { n: parsedSync.deltaCount })
+        } else {
+          syncLabel = t('groupSyncFoldPlain')
+        }
+      }
+      if (!parsedSync) return rawUserText
+      return [
+        h('div', { key: 'sync-fold', className: 'ec-sync-fold' },
+          h('button', {
+            type: 'button', className: 'ec-sync-fold-btn', 'aria-expanded': syncOpen ? 'true' : 'false',
+            onClick: function () { setSyncOpen(!syncOpen) },
+          }, syncLabel + ' ' + (syncOpen ? '▾' : '▸')),
+          syncOpen ? h('pre', { key: 'sync-body', className: 'ec-sync-fold-body' }, parsedSync.header) : null),
+        parsedSync.body ? h('div', { key: 'sync-text', className: 'ec-sync-body' }, parsedSync.body) : null,
+      ]
+    }
+
     function GeminiTurnBlock(props) {
       const t = props.t
       const turn = props.turn || {}
       const now = props.now
-      const syncOpenPair = useState(false)
-      const syncOpen = syncOpenPair[0]
-      const setSyncOpen = syncOpenPair[1]
+
       const rawUserText = String(turn.user_text || '')
       const parsedSync = parseGroupSyncPrompt(rawUserText)
       const retryUserText = parsedSync && parsedSync.body ? parsedSync.body : rawUserText
@@ -6918,35 +6946,12 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
             onClick: function () { props.onHandoffToDeepSeek(finalText) },
           }, t('handoffToDeepSeek'))))
       }
-      let syncLabel = ''
-      if (parsedSync) {
-        if (parsedSync.kind === 'synthesis') {
-          syncLabel = parsedSync.deltaCount > 0 ? t('groupSyncFoldSynth', { n: parsedSync.deltaCount }) : t('groupSyncFoldSynthPlain')
-        } else if (parsedSync.hasConfig && parsedSync.deltaCount > 0) {
-          syncLabel = t('groupSyncFoldBoth', { n: parsedSync.deltaCount })
-        } else if (parsedSync.hasConfig) {
-          syncLabel = t('groupSyncFoldConfig')
-        } else if (parsedSync.deltaCount > 0) {
-          syncLabel = t('groupSyncFoldDelta', { n: parsedSync.deltaCount })
-        } else {
-          syncLabel = t('groupSyncFoldPlain')
-        }
-      }
+      const userBubble = useGroupSyncBubble(t, parsedSync, rawUserText)
       return h(React.Fragment, null,
         h('div', { key: 'user', className: 'ec-user-row' },
           h('div', { className: 'ec-user-bubble' },
             turn.source === 'command' ? h('span', { className: 'ec-source-tag' }, t('sourceCommand')) : null,
-            parsedSync
-              ? [
-                  h('div', { key: 'sync-fold', className: 'ec-sync-fold' },
-                    h('button', {
-                      type: 'button', className: 'ec-sync-fold-btn', 'aria-expanded': syncOpen ? 'true' : 'false',
-                      onClick: function () { setSyncOpen(!syncOpen) },
-                    }, syncLabel + ' ' + (syncOpen ? '▾' : '▸')),
-                    syncOpen ? h('pre', { key: 'sync-body', className: 'ec-sync-fold-body' }, parsedSync.header) : null),
-                  parsedSync.body ? h('div', { key: 'sync-text', className: 'ec-sync-body' }, parsedSync.body) : null,
-                ]
-              : rawUserText)),
+            userBubble)),
         h('div', { key: 'assistant', className: 'ec-assistant' },
           h('div', { className: 'ec-assistant-av' }, h(Avatar, { kind: 'gemini', size: 28, alt: 'Gemini' })),
           h('div', { className: 'ec-assistant-body' }, body)))
@@ -9038,7 +9043,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const failed = status === 'failed'
       const cancelled = status === 'cancelled'
       const userText = String(turn.user_text === null || turn.user_text === undefined ? '' : turn.user_text)
-      const sync = turn.source === 'group' && parseGroupSyncPrompt(userText)
+      const sync = parseGroupSyncPrompt(userText)
       const replyText = String(turn.reply_text === null || turn.reply_text === undefined ? '' : turn.reply_text)
       const body = []
       if (replyText) body.push(h('div', { key: 'text', className: 'ec-reply-text' }, replyText))
@@ -9056,7 +9061,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const stamp = turn.finished_at || turn.created_at
       if (stamp) { const clock = fmtClock(stamp); if (clock) foot.push(clock) }
       let durSec = null
-      if (Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) durSec = turn.duration_seconds
+      if ((!running || !asDate(turn.created_at)) && Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) durSec = turn.duration_seconds
       else {
         const a = asDate(turn.created_at)
         const b = turn.finished_at ? asDate(turn.finished_at) : (running ? new Date(typeof props.now === 'number' ? props.now : Date.now()) : null)
@@ -9071,10 +9076,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       if (foot.length) body.push(h('div', { key: 'foot', className: 'ec-foot' }, foot.join(' · ')))
       return h(React.Fragment, null,
         h('div', { key: 'user', className: 'ec-user-row' },
-          h('div', { className: 'ec-user-bubble' }, sync ? [
-            h('details', { key: 'sync' }, h('summary', null, t('groupSyncFoldConfig')), h('pre', { className: 'ec-sync-fold-body' }, sync.header)),
-            h('div', { key: 'body' }, sync.body),
-          ] : userText)),
+          h('div', { className: 'ec-user-bubble' }, useGroupSyncBubble(t, sync, userText))),
         h('div', { key: 'assistant', className: 'ec-assistant ec-codex-assistant', 'data-turn-status': status || undefined },
           h('div', { className: 'ec-assistant-av' }, h(Avatar, { kind: 'codex', size: 28, alt: 'ChatGPT' })),
           h('div', { className: 'ec-assistant-body ec-codex-turn-body' }, body)))
@@ -14007,7 +14009,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const newingHere = !!selectedId && newingFor === selectedId
       const draft = selectedId ? (draftsRef.current.get(selectedId) || '') : ''
       const noticeText = handoffNotice && handoffNotice.text ? handoffNotice.text : ''
-      const now = useNow(!groupMode && (!!activeTurn || runningHere || awaitingHere))
+
       // --- v22 ChatGPT derived values ---
       const codexRunningHere = !!(codexSnap.data && (codexSnap.data.running === true
         || (Array.isArray(codexSnap.data.turns) && codexSnap.data.turns.some(isRunningTurn))))
@@ -14016,6 +14018,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const codexResettingHere = !!selectedId && codexResettingFor === selectedId
       const codexDraft = selectedId ? (codexDraftsRef.current.get(selectedId) || '') : ''
       const codexAwaitingHere = !!(codexAwaiting && codexAwaiting.sessionId === selectedId)
+      const now = useNow(!groupMode && (!!activeTurn || runningHere || awaitingHere || codexRunningHere || codexAwaitingHere))
       const codexComposerErr = codexComposerError && codexComposerError.sessionId === selectedId ? codexComposerError.text : ''
       const codexActionErr = codexActionError && codexActionError.sessionId === selectedId ? codexActionError.text : ''
       // --- v2.1 出差 DS derived values ---

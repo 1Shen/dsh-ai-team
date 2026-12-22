@@ -5714,6 +5714,16 @@ const v20SyncHost = mountManual(T.GeminiTurnBlock, {
 })
 v20SyncHost.flush()
 let v20SyncText = treeText(v20SyncHost.output)
+const liveStart = Date.now()
+const liveProps = { t, turn: { status: 'running', user_text: v20TplA, source: 'group', created_at: new Date(liveStart).toISOString(), duration_seconds: 0 }, now: liveStart + 3000 }
+const liveHost = mountManual(T.CodexTurnBlock, liveProps)
+liveHost.flush()
+const liveToggle = findOne(liveHost.output, el => el.props?.className === 'ec-sync-fold-btn')
+check2('Codex uses Gemini sync label and live time', !!liveToggle && textOf(liveToggle).includes('来自群聊 · 含设定与 1 条同步') && treeText(liveHost.output).includes('3s'))
+liveToggle.props.onClick()
+liveHost.update({ ...liveProps, now: liveStart + 5000 })
+liveHost.flush()
+check2('Codex time advances without closing sync', treeText(liveHost.output).includes('5s') && treeText(liveHost.output).includes('[群聊设定'))
 let v20SyncBtn = findOne(v20SyncHost.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-sync-fold-btn') !== -1 })
 check2('v20 Phase 1b GeminiTurnBlock folds Template A header by default and shows clean user body',
   !!v20SyncBtn && v20SyncBtn.props['aria-expanded'] === 'false' && textOf(v20SyncBtn).indexOf('来自群聊 · 含设定与 1 条同步') >= 0
