@@ -135,7 +135,7 @@ test('on-demand synthesis uses the group executor (Gemini); missing executor ada
   assert.ok(synthCall)
   assert.ok(synthCall.prompt.startsWith('[群聊整合]'))
   assert.equal(synthCall.callerKey, 'hub-manual-gem')
-  assert.equal(synthCall.effort, 'high')
+  assert.equal(synthCall.effort, 'medium')
   const msgs = store.getGroupDetail(g.id).messages.filter(m => m.roleName === 'Gemini·整合')
   assert.equal(msgs.length, 1)
   assert.equal(msgs[0].memberId, 'gemini')

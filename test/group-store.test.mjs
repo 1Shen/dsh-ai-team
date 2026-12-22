@@ -626,6 +626,8 @@ test('autoEffort: new group true, partial update keeps all other fields, invalid
   const idxPath = path.join(dir, 'groups-index.json')
   const idx = JSON.parse(fs.readFileSync(idxPath, 'utf8'))
   const target = idx.groups.find(x => x.id === g.id)
+  delete target.effortMode
+  delete target.effortLocks
   delete target.autoEffort
   const oldTone = target.toneMode
   const oldMembers = JSON.parse(JSON.stringify(target.members))
@@ -692,4 +694,26 @@ test('slim v3 defaults: new rooms synthesis OFF; old rooms migrate synthesis OFF
   const reset = store3.updateGroup(g.id, { resetDefaults: true })
   assert.equal(reset.synthesis, false)
   assert.equal(store3.listGroupSummaries().find(x => x.id === g.id).clarifyBeforeStart, undefined)
+})
+
+test('effort modes migrate both ways and provider locks persist only within one room', async t => {
+  const dir = makeTempDir()
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const store = createGroupStore(dir)
+  const { id } = store.createGroup({ name: '甲', hubSessionId: 'hub-a', cwd: dir })
+  const other = store.createGroup({ name: '乙', hubSessionId: 'hub-b', cwd: dir })
+  assert.equal(store.updateGroup(id, { effortMode: 'per-turn' }).autoEffort, true)
+  assert.equal(store.updateGroup(id, { autoEffort: true }).effortMode, 'per-turn')
+  assert.equal(store.updateGroup(id, { autoEffort: false }).effortMode, 'off')
+  assert.equal(store.updateGroup(id, { autoEffort: true }).effortMode, 'sticky')
+  assert.throws(() => store.updateGroup(id, { effortMode: 'unknown' }), { status: 400 })
+  const lock = { level: 'medium', source: 'manual', updatedAt: 1, upgrades: 0 }
+  assert.throws(() => store.setMemberEffortLock(id, 'deepseek', lock), { status: 400 })
+  store.setMemberEffortLock(id, 'gemini', lock)
+  await store.flushAll()
+  const again = createGroupStore(dir)
+  assert.deepEqual(again.getGroupMeta(id).effortLocks, { gemini: lock })
+  assert.deepEqual(again.getGroupMeta(other.id).effortLocks, {})
+  assert.deepEqual(again.clearEffortLocks(id).effortLocks, {})
+  await again.flushAll()
 })

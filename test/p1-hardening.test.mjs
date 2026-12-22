@@ -136,6 +136,8 @@ test('P1-12: multi local DeepSeek members sharing one hubSessionId run sequentia
     { id: 'ds1', provider: 'deepseek', displayName: 'DS1', roleName: '主架构', defaultChannel: 'local', enabled: true },
     { id: 'ds2', provider: 'deepseek', displayName: 'DS2', roleName: '评审', defaultChannel: 'local', enabled: true },
   ]
+  // These synthetic members exist only in getGroupMeta, outside persisted room membership.
+  store.updateGroup(g.id, { effortMode: 'per-turn' })
   const origGetMeta = store.getGroupMeta.bind(store)
   store.getGroupMeta = (id) => {
     const meta = origGetMeta(id)
@@ -179,6 +181,8 @@ test('P1-13: two Gemini members needing handoff stay waiting_handoff until both 
     { id: 'g1', provider: 'gemini', displayName: 'Gemini-1', roleName: '方案', defaultChannel: 'agy', enabled: true },
     { id: 'g2', provider: 'gemini', displayName: 'Gemini-2', roleName: '复核', defaultChannel: 'agy', enabled: true },
   ]
+  // These synthetic members exist only in getGroupMeta, outside persisted room membership.
+  store.updateGroup(g.id, { effortMode: 'per-turn' })
   const origGetMeta = store.getGroupMeta.bind(store)
   store.getGroupMeta = (id) => {
     const meta = origGetMeta(id)

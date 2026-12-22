@@ -12,7 +12,7 @@ import {
   SYNTHESIS_EFFORT,
   AUTO_EFFORT_DENYLIST,
   classifyEffort,
-  buildEffortPlan,
+  buildEffortPlan, resolveStickyMemberEffort,
   stripQuotedLiterals,
 } from '../group-effort.js'
 import { applySessionEffort, createDeepSeekAdapter, createGeminiAdapter } from '../group-adapters.js'
@@ -100,7 +100,8 @@ test('classifyEffort: synthesisExpected is high, calling 2+ members alone is NOT
 
   // autoEffort=true, normal.
   const pn = buildEffortPlan({ autoEffort: true, taskText: '只回复「档位 low 测试 OK」，不要调用工具', called: ['deepseek'], synthesisExpected: false })
-  assert.deepEqual(pn, { autoEffort: true, level: 'low', reasons: [], deepseek: 'low', gemini: 'medium', codex: 'low', synthesis: 'high', intranet: 'uncontrolled' })
+  assert.deepEqual(Object.keys(pn.byMember), ['deepseek'])
+  assert.deepEqual(pn, { effortMode: 'sticky', byMember: pn.byMember, autoEffort: true, level: 'low', reasons: [], deepseek: 'low', gemini: 'medium', codex: 'low', synthesis: 'high', intranet: 'uncontrolled' })
   // autoEffort=true, complex via keywords (single member).
   const pc = buildEffortPlan({ autoEffort: true, taskText: '请分析并详细设计一个多步迁移方案：先给 3 条要点，不要调用工具、不改文件', called: ['deepseek'], synthesisExpected: false })
   assert.equal(pc.autoEffort, true)
@@ -433,4 +434,23 @@ test('Gemini adapter: effort medium/high maps to --model gemini-4-neon-medium/hi
   // Always passes caller/source args as before.
   ;({ res, args } = await runOne({ effort: 'medium' }))
   assert.deepEqual(args.slice(1, 8), ['-', '--caller-session', 'ec-group-g-1', '--source', 'employee-center', '--model', 'gemini-4-neon-medium'])
+})
+
+test('sticky defaults per provider, never downgrades, synthesis preserves normal and intranet never locks', () => {
+  for (const provider of ['codex', 'deepseek', 'gemini']) {
+    const initial = buildEffortPlan({ called: [provider] }).byMember[provider]
+    assert.equal(initial.effort, provider === 'gemini' ? 'medium' : 'low')
+    assert.equal(initial.changed, false)
+    const upgrade = { provider, existingLock: initial.lock, level: 'high' }
+    assert.deepEqual(resolveStickyMemberEffort({ ...upgrade, synthesis: true }).lock, initial.lock)
+    const high = resolveStickyMemberEffort(upgrade)
+    assert.equal(high.changed, true)
+    assert.equal(high.lock.upgrades, 1)
+    assert.deepEqual(resolveStickyMemberEffort({ provider, existingLock: high.lock, level: 'low' }).lock, high.lock)
+    const manual = resolveStickyMemberEffort({ provider, level: 'high', manualLock: initial.effort })
+    assert.deepEqual(resolveStickyMemberEffort({ ...upgrade, existingLock: manual.lock }).lock, manual.lock)
+  }
+  const remote = buildEffortPlan({ called: ['deepseek'], channels: { deepseek: 'intranet' } }).byMember.deepseek
+  assert.equal(remote.effort, 'uncontrolled')
+  assert.equal(remote.lock, null)
 })

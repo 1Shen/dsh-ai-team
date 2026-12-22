@@ -819,7 +819,8 @@ test('autoEffort plan & application: normal→DeepSeek low/Gemini medium; comple
   const normalText = '只回复「档位 low 测试 OK」，不要调用工具'
   let r = await runner.enqueueMessage({ groupId: g.id, text: normalText, override: { members: ['deepseek'] } })
   assert.deepEqual(r.run.called, ['deepseek'])
-  assert.deepEqual(r.run.effortPlan, {
+  assert.deepEqual(Object.keys(r.run.effortPlan.byMember), ['deepseek'])
+  assert.deepEqual(r.run.effortPlan, { effortMode: 'sticky', byMember: r.run.effortPlan.byMember,
     autoEffort: true, level: 'low', reasons: [],
     deepseek: 'low', gemini: 'medium', codex: 'low', synthesis: 'high', intranet: 'uncontrolled',
   })
@@ -861,7 +862,7 @@ test('autoEffort plan & application: normal→DeepSeek low/Gemini medium; comple
   assert.equal(stored.members[0].effortModel, 'gemini-4-neon-medium')
 
   // 4) Two members, auto synthesis OFF (default): NOT treated as complex;
-  //    DeepSeek stays low, Gemini medium, and no synthesis call runs.
+  //    DeepSeek retains high, Gemini medium, and no synthesis call runs.
   dsCalls.length = 0
   gemCalls.length = 0
   r = await runner.enqueueMessage({ groupId: g.id, text: '请设计一个页面并写出实现代码', override: { members: ['deepseek', 'gemini'] } })
@@ -871,7 +872,8 @@ test('autoEffort plan & application: normal→DeepSeek low/Gemini medium; comple
   await runner.waitIdle()
   const dsMemberCall = dsCalls.find(x => !x.requestId.endsWith(':synthesis'))
   const dsSynthCall = dsCalls.find(x => x.requestId.endsWith(':synthesis'))
-  assert.equal(dsMemberCall.effort, 'low')
+  assert.equal(dsMemberCall.effort, 'high')
+  assert.equal(r.run.effortPlan.byMember.deepseek.sticky, true)
   assert.equal(dsSynthCall, undefined, 'no synthesis call when synthesis is OFF')
   assert.equal(gemCalls[gemCalls.length - 1].effort, 'medium')
   stored = store.getRun(g.id, r.run.id)
@@ -1190,12 +1192,12 @@ test('slim default flow: synthesis OFF keeps local finalAnswerText + auto memory
   assert.ok(stored.memoryId, 'auto task memory saved from local joined fallback without an extra model call')
   assert.ok(store.listMemories(g.id).some(m => m.id === stored.memoryId && m.auto === true))
 
-  // On-demand synthesis: exactly one extra DeepSeek call + one message, high effort when autoEffort on.
+  // On-demand synthesis: exactly one extra DeepSeek call + one message, reuse the DeepSeek lock.
   const res = await runner.synthesizeRun({ groupId: g.id, runId: run.id })
   assert.equal(res.deduplicated, false)
   assert.equal(dsCalls.length, 2)
   assert.ok(dsCalls[1].requestId.endsWith(':synthesis:manual'), 'manual synthesis requestId carries the reserved ec-grp: group prefix')
-  assert.equal(dsCalls[1].effort, 'high')
+  assert.equal(dsCalls[1].effort, 'low')
   stored = store.getRun(g.id, run.id)
   assert.equal(stored.synthesis.status, 'done')
   assert.equal(stored.synthesis.text, '按需整合结论：两位成员的回答已合并。')
@@ -1288,4 +1290,34 @@ test('manual synthesis holds the per-group lock, rejects concurrent synthesis, c
   assert.equal(retried.run.synthesis.status, 'done')
   assert.equal(retried.run.synthesis.text, '重试后的整合结果。')
   assert.equal(runner.activeGroupCount(), 0)
+})
+
+test('sticky member effort survives normal handoff, manual low wins over high, per-turn bypasses locks', async t => {
+  const dir = makeTempDir()
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const store = createGroupStore(dir)
+  const g = store.createGroup({ name: '锁定', hubSessionId: 'effort-hub', cwd: dir })
+  const seen = []
+  const runner = createGroupRunner({ store, autoSeed: false, adapters: {
+    deepseek: { isAvailable: () => true, async callLocal({ effort }) { seen.push(effort); return { text: 'ok' } } },
+  } })
+  t.after(() => runner.stop())
+  async function send(effort, manualLock) {
+    const { run } = await runner.enqueueMessage({ groupId: g.id, text: '短消息', manualLock, override: { members: ['deepseek'], effort } })
+    await runner.waitIdle()
+    return store.getRun(g.id, run.id).members[0]
+  }
+  assert.equal((await send('normal')).effortChanged, false)
+  assert.equal((await send('high')).effortChanged, true)
+  assert.equal((await send('normal')).effortSticky, true)
+  assert.equal(store.getGroupMeta(g.id).effortLocks.deepseek.upgrades, 1)
+  await send('high', { deepseek: 'low' })
+  assert.equal((await send('high')).effortSticky, true)
+  store.updateGroup(g.id, { effortMode: 'per-turn' })
+  await send('high')
+  await send('normal')
+  store.updateGroup(g.id, { effortMode: 'off' })
+  await send('high')
+  assert.deepEqual(seen, ['low', 'high', 'high', 'low', 'low', 'high', 'low', null])
+  assert.equal(store.getGroupMeta(g.id).effortLocks.deepseek.source, 'manual')
 })

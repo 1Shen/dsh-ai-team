@@ -116,13 +116,42 @@ export function classifyEffort(taskText, { called = [], synthesisExpected = fals
   }
 }
 
-/**
- * Build the per-run effort plan snapshot.
- * @param {{autoEffort?: boolean, taskText?: string, called?: string[]|number, synthesisExpected?: boolean, explicitEffort?: 'normal'|'high'|string|null}} [options]
- * @returns {{autoEffort:boolean, level:'low'|'high', reasons:string[], deepseek:'low'|'high'|null, gemini:'medium'|'high'|null, codex:'low'|'high'|null, synthesis:'high'|null, intranet:'uncontrolled'}}
- */
-export function buildEffortPlan({ autoEffort = true, taskText = '', called = [], synthesisExpected = false, explicitEffort = null } = {}) {
-  const enabled = autoEffort !== false
+export const EFFORT_MODES = Object.freeze(['sticky', 'per-turn', 'off'])
+export const DEFAULT_EFFORT_MODE = 'sticky'
+
+export function normalizeEffortMode(mode, autoEffort) {
+  return EFFORT_MODES.includes(mode) ? mode : autoEffort === false ? 'off' : DEFAULT_EFFORT_MODE
+}
+
+export function providerEffortForLevel(provider, level) {
+  if (!['deepseek', 'gemini', 'codex'].includes(provider)) return null
+  return level === 'high' ? 'high' : provider === 'gemini' ? 'medium' : 'low'
+}
+
+export function validEffortLock(provider, lock) {
+  return !!lock && ['manual', 'auto'].includes(lock.source) && !!lock.level &&
+    providerEffortForLevel(provider, lock.level) === lock.level &&
+    Number.isFinite(lock.updatedAt) && [0, 1].includes(lock.upgrades)
+}
+
+export function resolveStickyMemberEffort({ provider, level, existingLock, manualLock, synthesis = false, now = Date.now() }) {
+  const old = validEffortLock(provider, existingLock) ? existingLock : null
+  const effort = manualLock ?? providerEffortForLevel(provider, level)
+  if (!effort || effort !== providerEffortForLevel(provider, effort)) {
+    throw Object.assign(new Error('成员档位不合法。'), { status: 400, code: 'INVALID_EFFORT_LOCK' })
+  }
+  if (!manualLock && old && (synthesis || old.source === 'manual' || old.level === 'high' || effort !== 'high' || old.upgrades)) {
+    return { effort: old.level, lock: old, changed: false, sticky: true, reason: '沿用会话锁定档位（保缓存）' }
+  }
+  const changed = !!old && old.level !== effort
+  const lock = { level: effort, source: manualLock ? 'manual' : 'auto', updatedAt: now, upgrades: !manualLock && changed ? 1 : 0 }
+  return { effort, lock, changed, sticky: false, reason: manualLock ? '手动锁定' : changed ? '会话升档' : '首次定档' }
+}
+
+export function buildEffortPlan({ autoEffort = true, effortMode, memberLocks = {}, members = [], channels = {},
+  manualLock, taskText = '', called = [], synthesisExpected = false, explicitEffort = null } = {}) {
+  effortMode = normalizeEffortMode(effortMode, autoEffort)
+  const enabled = effortMode !== 'off'
   const explicit = enabled ? normalizeEffortChoice(explicitEffort) : null
   let level
   let reasons
@@ -135,7 +164,18 @@ export function buildEffortPlan({ autoEffort = true, taskText = '', called = [],
     level = classified.level
     reasons = classified.reasons
   }
+  const byMember = {}
+  for (const id of Array.isArray(called) ? called : []) {
+    const provider = members.find(m => m.id === id)?.provider || id
+    const remote = channels[id] === 'intranet'
+    const effort = remote ? 'uncontrolled' : enabled ? providerEffortForLevel(provider, level) : null
+    byMember[id] = effortMode === 'sticky' && effort && !remote
+      ? resolveStickyMemberEffort({ provider, level, existingLock: memberLocks[id],
+        manualLock: typeof manualLock === 'string' ? manualLock : manualLock?.[id] })
+      : { effort, lock: null, changed: false, sticky: false, reason: remote ? '出差通道' : effortMode }
+  }
   return {
+    effortMode, byMember,
     autoEffort: enabled,
     level,
     reasons,

@@ -89,12 +89,14 @@ test('v21 effort: explicit override/handoff locks level; report/design reference
 
   // buildEffortPlan explicitEffort locks the level even for an otherwise normal task.
   const ph = buildEffortPlan({ autoEffort: true, taskText: '随便聊聊', called: ['deepseek'], explicitEffort: ' HIGH ' })
-  assert.deepEqual(ph, {
+  assert.deepEqual(Object.keys(ph.byMember), ['deepseek'])
+  assert.deepEqual(ph, { effortMode: 'sticky', byMember: ph.byMember,
     autoEffort: true, level: 'high', reasons: ['交接/显式指定高档位'],
     deepseek: 'high', gemini: 'high', codex: 'high', synthesis: 'high', intranet: 'uncontrolled',
   })
   const pn = buildEffortPlan({ autoEffort: true, taskText: '请做详细设计并迁移多文件架构', called: ['deepseek', 'gemini'], synthesisExpected: true, explicitEffort: 'Normal' })
-  assert.deepEqual(pn, {
+  assert.deepEqual(Object.keys(pn.byMember), ['deepseek', 'gemini'])
+  assert.deepEqual(pn, { effortMode: 'sticky', byMember: pn.byMember,
     autoEffort: true, level: 'low', reasons: ['交接/显式指定常规档位'],
     deepseek: 'low', gemini: 'medium', codex: 'low', synthesis: 'high', intranet: 'uncontrolled',
   })
@@ -181,7 +183,8 @@ test('v21 effort: runner enqueue apply override.effort (high/normal/invalid), au
   assert.equal(rNormal.effortPlan.level, 'low')
   assert.deepEqual(rNormal.effortPlan.reasons, ['交接/显式指定常规档位'])
   await runner.waitIdle()
-  assert.equal(dsCalls[dsCalls.length - 1].effort, 'low')
+  assert.equal(dsCalls[dsCalls.length - 1].effort, 'high')
+  assert.equal(rNormal.effortPlan.byMember.deepseek.sticky, true)
   assert.equal(gemCalls[gemCalls.length - 1].effort, 'medium')
 
   // Invalid override effort -> 400 INVALID_OVERRIDE.

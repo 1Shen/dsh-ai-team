@@ -632,7 +632,8 @@ test('group routes G4.2: autoEffort partial update/validation/reset/snapshot; ru
   const sendRes = await groupResource(makeReq('POST', '/agy-panel/api/group/send', { headers: postHeaders, body: { group_id: gid, text: '只回复「档位 low 测试 OK」，不要调用工具', override: { members: ['deepseek'] } } }))
   assert.equal(sendRes.status, 200)
   const sent = await sendRes.json()
-  assert.deepEqual(sent.run.effortPlan, {
+  assert.deepEqual(Object.keys(sent.run.effortPlan.byMember), ['deepseek'])
+  assert.deepEqual(sent.run.effortPlan, { effortMode: 'sticky', byMember: sent.run.effortPlan.byMember,
     autoEffort: true, level: 'low', reasons: [],
     deepseek: 'low', gemini: 'medium', codex: 'low', synthesis: 'high', intranet: 'uncontrolled',
   })
@@ -642,6 +643,19 @@ test('group routes G4.2: autoEffort partial update/validation/reset/snapshot; ru
   assert.ok(storedRun, 'sent run visible in snapshot')
   assert.deepEqual(storedRun.effortPlan, sent.run.effortPlan)
   assert.equal(storedRun.members[0].effort, 'low')
+  assert.equal(snap.group.effortMode, 'sticky')
+  assert.equal(snap.group.effortLocks.deepseek.source, 'auto')
+  const lock = (memberId, level) => groupResource(makeReq('POST', '/agy-panel/api/group/effort-lock', {
+    headers: postHeaders, body: { groupId: gid, memberId, level },
+  }))
+  assert.equal((await lock('gemini', 'low')).status, 400)
+  assert.equal((await lock('deepseek', 'max')).status, 400)
+  assert.equal((await lock('gemini', 'medium')).status, 200)
+  assert.equal((await snapshot(gid)).group.effortLocks.gemini.source, 'manual')
+  assert.equal((await lock('gemini', null)).status, 200)
+  assert.deepEqual(Object.keys((await snapshot(gid)).group.effortLocks), ['deepseek'])
+  assert.equal((await lock('*', null)).status, 200)
+  assert.deepEqual((await snapshot(gid)).group.effortLocks, {})
   assert.equal(storedRun.members[0].effortApplied, true)
   const snapRaw = JSON.stringify(snap)
   assert.equal(snapRaw.includes('xhigh'), false)

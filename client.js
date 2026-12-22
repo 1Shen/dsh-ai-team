@@ -573,6 +573,14 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupRelayFailed: '自动交接失败，请手动确认',
       groupDistAutoMemory: '自动沉淀任务记忆',
       groupDistAutoEffort: '自动档位',
+      groupEffortSticky: '会话锁定（推荐·保缓存）',
+      groupEffortPerTurn: '逐轮自动',
+      groupEffortDisabled: '关闭（沿用默认）',
+      groupEffortReused: '沿用锁定·保缓存',
+      groupEffortAuto: '自动',
+      groupEffortManual: '手动',
+      groupEffortClear: '解除全部锁定',
+      groupEffortInstant: '成员档位（立即生效）',
       groupDistAutoEffortHint: '{normal} · {complex}，不自动开 max/xhigh',
       groupDistApproval: '默认内网审批',
       groupDistApprovalLocal: '本机确认（local）',
@@ -1426,6 +1434,14 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupRelayFailed: 'Auto handoff failed. Confirm manually.',
       groupDistAutoMemory: 'Auto task memory',
       groupDistAutoEffort: 'Auto effort',
+      groupEffortSticky: 'Session lock (recommended)',
+      groupEffortPerTurn: 'Per turn',
+      groupEffortDisabled: 'Off (defaults)',
+      groupEffortReused: 'Reusing locked effort',
+      groupEffortAuto: 'Auto',
+      groupEffortManual: 'Manual',
+      groupEffortClear: 'Unlock all',
+      groupEffortInstant: 'Member effort (applies immediately)',
       groupDistAutoEffortHint: '{normal} · {complex}. Never auto-enables max/xhigh.',
       groupDistApproval: 'Default intranet approval',
       groupDistApprovalLocal: 'Local approval (local)',
@@ -2653,6 +2669,9 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 /* ==== v4 G4.2 automatic effort policy ==== */
 .ec-group-effort-preview{display:flex;align-items:center;gap:5px;flex-wrap:wrap;width:100%;max-width:min(calc(100% - 16px),912px);margin:1px auto 0;min-width:0;box-sizing:border-box}
 .ec-group-effort-preview-label{font-size:11.5px;line-height:1.45;font-weight:600;color:var(--dsw-alias-label-primary);white-space:nowrap}
+.ec-effort-locks{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px}
+.ec-effort-locks label{display:inline-flex;gap:5px;align-items:center}
+.ec-effort-locks select{max-width:100%;color:inherit;background:var(--dsw-specific-input-major);border-radius:6px;padding:3px}
 .ec-group-effort-tag{font-variant-numeric:tabular-nums;letter-spacing:.1px;font-weight:600}
 .ec-group-effort-summary{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
 .ec-group-effort-reasons{width:100%;min-width:0;font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
@@ -4490,7 +4509,11 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         else if (!autoEffort) effort = ''
           else if (provider === 'gemini') effort = gemini || ''
           else effort = deepseek || ''
-        return { id: id, provider: provider, channel: channel, effort: effort, displayName: meta && meta.displayName ? meta.displayName : id }
+        const lock = (!g.effortMode || g.effortMode === 'sticky') && g.effortLocks?.[id]
+        const sticky = !!(lock && autoEffort && channel !== 'intranet' &&
+          (lock.source === 'manual' || lock.level === 'high' || effort !== 'high'))
+        if (sticky) effort = lock.level
+        return { id: id, provider: provider, channel: channel, sticky: sticky, effort: effort, displayName: meta && meta.displayName ? meta.displayName : id }
       })
       return {
         autoEffort: autoEffort, level: level, reasons: reasons, reasonDetails: reasonDetails,
@@ -4509,7 +4532,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       if (channel === 'intranet' || (member && member.effort === 'uncontrolled')) return 'uncontrolled'
       if (plan.autoEffort === false) return 'inherit'
       const provider = meta && meta.provider ? meta.provider : ((member && (member.memberId === 'gemini' || member.id === 'gemini')) ? 'gemini' : 'deepseek')
-      const explicit = member && typeof member.effort === 'string' ? member.effort : ''
+      const explicit = member && typeof member.effort === 'string' ? member.effort : plan.byMember?.[member?.memberId]?.effort || ''
       if (provider === 'codex' || member?.memberId === 'codex') return explicit || plan.codex || ''
           if (provider === 'gemini') return explicit === 'high' ? 'high' : (explicit === 'medium' ? 'medium' : (plan.gemini === 'high' ? 'high' : 'medium'))
       return explicit === 'high' ? 'high' : (explicit === 'low' ? 'low' : (plan.deepseek === 'high' ? 'high' : 'low'))
@@ -4518,6 +4541,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       function groupEffortSynthesisValue(synth, plan) {
         if (!plan) return ''
         if (plan.autoEffort === false) return 'inherit'
+        if (synth?.effort) return synth.effort
         return 'high'
       }
 
@@ -4540,7 +4564,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       return list.filter(function (m) { return m && m.enabled !== false }).map(function (m) {
         const provider = m.provider || m.memberId || m.id
         const name = m.displayName || labels[provider] || provider
-        const effort = m.channel === 'intranet' ? t('groupEffortIntranetDefault') : (plan[provider] || m.effort)
+        const effort = m.channel === 'intranet' ? t('groupEffortIntranetDefault') : (plan.byMember?.[m.memberId || m.id]?.effort || plan[provider] || m.effort)
         return effort ? name + ' ' + effort : ''
       }).filter(Boolean).join(' / ')
     }
@@ -10430,7 +10454,8 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         h('span', { className: 'ec-group-member-run-name' }, meta.displayName || memberId),
         meta.roleName ? h('span', { className: 'ec-group-role' }, meta.roleName) : null,
         channelLabel ? h('span', { className: 'ec-group-tag' + (channel === 'intranet' ? ' ec-group-tag--intranet' : '') }, channelLabel) : null,
-        effortBadge ? h('span', { className: 'ec-group-tag ec-group-effort-tag' }, effortBadge) : null,
+        effortBadge ? h('span', { className: 'ec-group-tag ec-group-effort-tag' }, effortBadge,
+          member.effortSticky ? ' · ' + t('groupEffortReused') : '') : null,
         h(GroupRunPill, { t: t, status: status })))
       if (effortWarned) kids.push(h('div', { key: 'effort-warning', className: 'ec-note ec-group-effort-warning', role: 'status', title: effortWarnTitle || undefined }, t('groupEffortWarningShort')))
       if (status === 'queued') {
@@ -11383,6 +11408,8 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         h('div', { className: 'ec-group-preview' },
           h('span', { className: 'ec-group-preview-label' }, t('groupPreviewLabel')),
           chips.length ? chips : null,
+          effortPreview.members.filter(m => m.sticky).map(m => h('span', { key: 'lock-' + m.id, className: 'ec-group-tag' },
+            m.displayName + ' · ' + m.effort + ' · ' + t('groupEffortReused'))),
           addButtons,
         manual ? h('span', { className: 'ec-group-manual-tag' }, t('groupManualSpecified')) : null,
         h('button', { type: 'button', className: 'ec-link ec-group-restore-auto', disabled: !manual, onClick: restoreAuto }, t('groupRestoreAuto'))),
@@ -11483,6 +11510,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         autoMemory: g.autoMemory !== false,
         autoHandoff: g.autoHandoff === true,
         autoHandoffMaxHops: g.autoHandoffMaxHops || 5,
+    effortMode: g.effortMode || (g.autoEffort === false ? 'off' : 'sticky'),
     autoEffort: g.autoEffort !== false,
         peakCodingRouting: g.peakCodingRouting !== false,
         geminiAppFallback: g.geminiAppFallback !== false,
@@ -11593,6 +11621,13 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           return Object.assign({}, prev, { members: members })
         })
       }
+      const changeLock = function (memberId, level) {
+        if (busy) return
+        setBusy(true); setError(''); setNotice('')
+        Promise.resolve().then(() => props.onSave({ group_id: group.id, memberId, level }))
+          .catch(err => setError(remoteErrorText(t, err, 'groupDistSaveFailed')))
+          .finally(() => setBusy(false))
+      }
       const validateAndBuild = function (overrideForm) {
         const src = overrideForm || form
         const timeoutUnlimited = src.memberTimeoutUnlimited === true
@@ -11624,7 +11659,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           group_id: group.id, autoCall: !!src.autoCall, synthesis: !!src.synthesis, synthesisExecutor: src.synthesisExecutor || 'gemini', autoMemory: !!src.autoMemory,
           approval: src.approval === 'intranet' ? 'intranet' : 'local', memberTimeoutSec: timeoutUnlimited ? null : Math.round(timeout),
           intranetKeywords: intranetKeywords, members: members,
-          autoEffort: src.autoEffort === true,
+          effortMode: src.effortMode, autoEffort: src.autoEffort === true,
           peakCodingRouting: src.peakCodingRouting !== false,
           geminiAppFallback: src.geminiAppFallback === true,
           autoHandoff: src.autoHandoff === true,
@@ -11651,7 +11686,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         Promise.resolve().then(function () { return props.onSave({ group_id: group.id, resetDefaults: true }) }).then(function (updated) {
           setBusy(false)
           setForm(groupDistributionForm(updated && Array.isArray(updated.members) ? updated : Object.assign({}, group, {
-            autoCall: true, synthesis: false, synthesisExecutor: 'gemini', autoHandoff: false, autoHandoffMaxHops: 5, autoMemory: true, geminiAppFallback: true, voiceCleanup: true, autoEffort: true, approval: 'local', memberTimeoutSec: null, memberTimeoutUnlimited: true, peakCodingRouting: true,
+            effortMode: 'sticky', autoCall: true, synthesis: false, synthesisExecutor: 'gemini', autoHandoff: false, autoHandoffMaxHops: 5, autoMemory: true, geminiAppFallback: true, voiceCleanup: true, autoEffort: true, approval: 'local', memberTimeoutSec: null, memberTimeoutUnlimited: true, peakCodingRouting: true,
             intranetKeywords: GROUP_DEFAULT_INTRANET_KEYWORDS.slice(),
           })))
           setNotice(t('groupDistResetDone'))
@@ -11814,7 +11849,25 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
                 h('select', { className: 'ec-group-select', 'data-handoff-limit': '1', value: form.autoHandoffMaxHops, disabled: busy, onChange: function (e) { patchForm({ autoHandoffMaxHops: Number(e.target.value) }) } },
                   [2, 3, 5].map(function (n) { return h('option', { value: n, key: n }, String(n)) }))) : null,
               h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: form.autoMemory, disabled: busy, onChange: function (e) { patchForm({ autoMemory: !!(e && e.target && e.target.checked) }) } }), h('span', null, t('groupDistAutoMemory'))),
-              h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: form.autoEffort, disabled: busy, onChange: function (e) { patchForm({ autoEffort: !!(e && e.target && e.target.checked) }) } }), h('span', null, t('groupDistAutoEffort'))),
+              h('label', { className: 'ec-effort-locks' }, t('groupDistAutoEffort'),
+                h('select', { value: form.effortMode, disabled: busy, onChange: function (e) {
+                  patchForm({ effortMode: e.target.value, autoEffort: e.target.value !== 'off' })
+                } }, h('option', { value: 'sticky' }, t('groupEffortSticky')),
+                h('option', { value: 'per-turn' }, t('groupEffortPerTurn')),
+                h('option', { value: 'off' }, t('groupEffortDisabled')))),
+              form.effortMode === 'sticky' ? h('div', { className: 'ec-effort-locks' },
+                t('groupEffortInstant'),
+                (group.members || []).filter(m => ['deepseek', 'gemini', 'codex'].includes(m.provider)).map(function (m) {
+                  const lock = group.effortLocks?.[m.id]
+                  const normal = m.provider === 'gemini' ? 'medium' : 'low'
+                  return h('label', { key: m.id }, m.displayName || m.id,
+                    h('select', { disabled: busy, value: lock ? lock.source + ':' + lock.level : '',
+                      onChange: e => changeLock(m.id, e.target.value.split(':')[1] || null) },
+                    h('option', { value: '' }, t('groupEffortAuto')),
+                    lock?.source === 'auto' ? h('option', { value: 'auto:' + lock.level, disabled: true }, t('groupEffortAuto') + ' · ' + lock.level) : null,
+                    [normal, 'high'].map(level => h('option', { key: level, value: 'manual:' + level }, t('groupEffortManual') + ' · ' + level))))
+                }),
+                h('button', { type: 'button', className: 'ec-link', disabled: busy, onClick: () => changeLock('*', null) }, t('groupEffortClear'))) : null,
               h('div', { className: 'ec-note' }, t('groupDistAutoEffortHint', {
                 normal: groupEffortPlanText(t, { deepseek: 'low', gemini: 'medium', codex: 'low' }, form.members),
                 complex: groupEffortPlanText(t, { level: 'high', deepseek: 'high', gemini: 'high', codex: 'high' }, form.members),
@@ -14825,7 +14878,8 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       }
       const updateGroupSettings = function (patch) {
         const payload = Object.assign({ group_id: selectedGroupId, anchor_session_id: selectedId || (groupSelectedGroup && groupSelectedGroup.anchorSessionId) || '', title: sessionTitle || (groupSelectedGroup && groupSelectedGroup.name) || '' }, patch || {})
-        return postJsonRemote(GROUP_UPDATE_URL, payload).then(function (json) {
+        const url = patch?.memberId ? '/agy-panel/api/group/effort-lock' : GROUP_UPDATE_URL
+        return postJsonRemote(url, payload).then(function (json) {
           reloadGroups()
           reloadRooms()
           return json && json.group ? json.group : json

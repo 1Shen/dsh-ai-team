@@ -21,7 +21,7 @@ import {
   DEFAULT_INTRANET_KEYWORDS,
 } from './group-store.js'
 import { resolveToneMode, resolvePersonaCard } from './group-personas.js'
-import { buildEffortPlan, normalizeEffortChoice } from './group-effort.js'
+import { resolveStickyMemberEffort, buildEffortPlan, normalizeEffortChoice } from './group-effort.js'
 import { isGeminiQuotaExhausted, isGeminiQuotaError, quotaSummaryForHandoff } from './group-gemini-quota.js'
 import { cleanVoiceText } from './group-text-clean.js'
 import { CONTEXT_LIMITS } from './group-context.js'
@@ -491,7 +491,7 @@ function buildSlimMemberPrompt({ group, member, includeConfig = false, memoryLin
   const role = normInline(member && member.roleName) || '协作助手'
   const duty = normInline(member && member.prompt)
   const tone = normInline(toneBrief)
-  const configLine = `[群聊设定 · ${normInline(group && group.name)}] 分工：${role}${duty ? `（${duty}）` : ''}；语气：${tone}。规则：只答自己职责，不替他人发言，不泄密；长交付落盘 docs/reports/；需交接时末尾附单行 GROUP_HANDOFF。交接对象可为房间内任意启用成员（DeepSeek / Gemini / ChatGPT(codex)，三方可任意互交）。格式示例：<!-- GROUP_HANDOFF {"to":"<memberId>","task":"<一句话交接任务>","report":"<可选工作区报告路径>","effort":"high"} -->（report 与 effort 可省略，effort 仅限 normal/high；不需要交接时不要输出该标记）。仅当确实需要对方接手下一步时才输出 GROUP_HANDOFF，任务已闭环或需等待用户拍板时严禁输出。`
+  const configLine = `[群聊设定 · ${normInline(group && group.name)}] 分工：${role}${duty ? `（${duty}）` : ''}；语气：${tone}。规则：只答自己职责，不替他人发言，不泄密；长交付落盘 docs/reports/；需交接时末尾附单行 GROUP_HANDOFF。交接对象可为房间内任意启用成员（DeepSeek / Gemini / ChatGPT(codex)，三方可任意互交）。格式示例：<!-- GROUP_HANDOFF {"to":"<memberId>","task":"<一句话交接任务>","report":"<可选工作区报告路径>","effort":"high"} -->（report 与 effort 可省略，effort 仅限 normal/high；不需要交接时不要输出该标记）。会话锁定时系统会保留目标成员档位以保护缓存，自动档只升不降。仅当确实需要对方接手下一步时才输出 GROUP_HANDOFF，任务已闭环或需等待用户拍板时严禁输出。`
   let cfg = includeConfig ? configLine : ''
   let mem = includeConfig ? String(memoryLines || '') : ''
   let delta = String(deltaLines || '')
@@ -1680,7 +1680,8 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
         // get the snapshot's DeepSeek low/high or Gemini medium/high value.
         let memberEffort = null
         if (channel !== 'intranet' && autoEffortOn) {
-          if (memberMeta.provider === 'deepseek') memberEffort = plan.deepseek || null
+          if (plan.byMember?.[memberMeta.id]) memberEffort = plan.byMember[memberMeta.id].effort
+          else if (memberMeta.provider === 'deepseek') memberEffort = plan.deepseek || null
           else if (memberMeta.provider === 'gemini') memberEffort = plan.gemini || null
           else if (memberMeta.provider === 'codex') memberEffort = plan.codex || null
         }
@@ -1779,6 +1780,15 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
    * `allowSkipSynthesis` rule (user explicitly skipped Gemini) and storing
    * `finalAnswerText` on the run.
    */
+  function synthesisEffort(groupId, executor, policy) {
+    if (!policy?.autoEffort) return null
+    if (policy.effortMode !== 'sticky' || !executor.member) return 'high'
+    const existingLock = store.getGroupMeta(groupId)?.effortLocks?.[executor.memberId]
+    const decision = resolveStickyMemberEffort({ provider: executor.provider, existingLock, level: 'high', synthesis: true })
+    if (!decision.sticky) store.setMemberEffortLock(groupId, executor.memberId, decision.lock)
+    return decision.effort
+  }
+
   async function finishRun({ group, groupId, runId, run, controller, ctxRun, taskText, toneGroup, memSel, profileText, autoEffortOn, plan, calledMembers, results, timeoutMs, allowSkipSynthesis = false, personaSnapshot = null }) {
     const isRunCancelled = () => controller.signal.aborted || stopped || store.getRun(groupId, runId)?.status === 'cancelled'
     if (isRunCancelled()) return { finalStatus: 'cancelled', finalAnswerText: '' }
@@ -1811,9 +1821,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
 
     if (shouldSynthesize) {
       const synthStartedAt = now()
-      // Synthesis is always high when autoEffort is on (and null when off),
-      // independent of the task level/keywords.
-      const synthEffort = autoEffortOn ? (plan.synthesis || null) : null
+      const synthEffort = synthesisEffort(groupId, executor, plan)
       store.updateRun(groupId, runId, (r) => {
         r.synthesis = { status: 'running', startedAt: synthStartedAt, effort: synthEffort, effortRequested: synthEffort, effortApplied: null, ...synthMeta }
         return r
@@ -2149,7 +2157,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     }
   }
 
-  async function enqueueMessageSerialized({ groupId, text, handoffJob: job, originEpoch, requestId = null, override = null, quotedMessageIds = [], useRawText = false }) {
+  async function enqueueMessageSerialized({ groupId, manualLock, text, handoffJob: job, originEpoch, requestId = null, override = null, quotedMessageIds = [], useRawText = false }) {
     const group = store.getGroupMeta(groupId)
     if (!group) throw Object.assign(new Error('找不到该群聊。'), { status: 404, code: 'GROUP_NOT_FOUND' })
     if (typeof text !== 'string' || !text.trim()) {
@@ -2197,18 +2205,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       throw Object.assign(new Error(msg), { status: 400, code: route.error })
     }
 
-    // G4.2 effort plan snapshot: computed once at enqueue time from the
-    // augmented task (clarification answers/assumptions included) and the
-    // routed members; executeRun never re-reads group.autoEffort.
-    const explicitEffort = override && isPlainObject(override) ? normalizeEffortChoice(override.effort) : null
-    const effortPlan = buildEffortPlan({
-      autoEffort: group.autoEffort !== false,
-      taskText: text,
-      called: route.called,
-      synthesisExpected: group.synthesis === true && route.called.length >= 2,
-      explicitEffort,
-    })
-
     // v20: every room runs on its single anchor session S. Native rooms already
     // have one; a legacy room lazily mints its visible anchor here BEFORE the
     // user message is appended (failure leaves no orphan room message).
@@ -2222,6 +2218,25 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     }
 
     if (job) handoffs.validate(job, route)
+    const current = store.getGroupMeta(groupId)
+    if (!current || route.called.some(id => !current.members.some(m => m.id === id))) {
+      throw Object.assign(new Error('房间成员已变更，请刷新后重试。'), { status: 409, code: 'MEMBERS_CHANGED' })
+    }
+    // G4.2 effort plan snapshot: computed once at enqueue time from the
+    // augmented task (clarification answers/assumptions included) and the
+    // routed members; executeRun never re-reads group.autoEffort.
+    const explicitEffort = override && isPlainObject(override) ? normalizeEffortChoice(override.effort) : null
+    const effortPlan = buildEffortPlan({
+      autoEffort: current.autoEffort !== false,
+      effortMode: current.effortMode, memberLocks: current.effortLocks,
+      members: current.members, channels: route.channels,
+      manualLock: job ? undefined : manualLock ?? override?.manualLock,
+      taskText: text,
+      called: route.called,
+      synthesisExpected: current.synthesis === true && route.called.length >= 2,
+      explicitEffort,
+    })
+
     const nowTs = now()
     const runId = makeId('r')
     const inputMsg = store.appendMessage(groupId, {
@@ -2273,6 +2288,8 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       injectedMemoryIds: [],
       members: route.called.map(memberId => ({
         memberId,
+        effortSticky: effortPlan.byMember[memberId].sticky,
+        effortChanged: effortPlan.byMember[memberId].changed,
         channel: route.channels[memberId] || 'local',
         status: 'queued',
         attempts: 0,
@@ -2280,6 +2297,9 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       synthesis: { status: 'none' },
     }
     store.addRun(groupId, run, cleanReqId)
+    for (const [id, decision] of Object.entries(effortPlan.byMember)) {
+      if (decision.lock && !decision.sticky) store.setMemberEffortLock(groupId, id, decision.lock)
+    }
     if (job) handoffs.settle(job, { state: 'dispatched', childRunId: runId, auto: job.auto })
 
     const q = store.getGroupQueueState(groupId)
@@ -2873,7 +2893,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       // 2) call agy with the SAME stored prompt + the member's planned effort.
       const plan = run.effortPlan && typeof run.effortPlan === 'object' ? run.effortPlan : null
       const autoEffortOn = !!(plan && plan.autoEffort === true)
-      const retryEffort = autoEffortOn ? (plan.gemini || null) : null
+      const retryEffort = autoEffortOn ? (plan.byMember?.[memberMeta.id]?.effort ?? plan.gemini ?? null) : null
       const timeoutMs = resolveMemberTimeoutMs(group)
       let res
       try {
@@ -3106,7 +3126,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       group = store.getGroupMeta(gid) || group
       run = store.getRun(gid, rid) || run
     }
-    const effort = group.autoEffort !== false ? 'high' : null
+    const effort = synthesisEffort(gid, executor, group)
     const startedAt = now()
     const synthMeta = {
       executor: executor.provider,

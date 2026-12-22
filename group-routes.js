@@ -24,6 +24,7 @@ export const GROUP_WRITE_PATHS = [
   ROUTE_PREFIX + '/api/group/assignment/generate',
   ROUTE_PREFIX + '/api/group/create',
   ROUTE_PREFIX + '/api/group/update',
+  ROUTE_PREFIX + '/api/group/effort-lock',
   ROUTE_PREFIX + '/api/group/send',
   ROUTE_PREFIX + '/api/group/handoff/trigger',
   ROUTE_PREFIX + '/api/group/handoff/cancel-auto',
@@ -134,7 +135,7 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
       autoHandoff: false, autoHandoffMaxHops: 5, autoHandoffEpoch: 0,
       peakCodingRouting: true,
       toneMode: 'work',
-      autoEffort: true,
+      autoEffort: true, effortMode: 'sticky', effortLocks: {},
       geminiAppFallback: true,
       voiceCleanup: true,
       memberTimeoutSec: null,
@@ -588,6 +589,20 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
         }, 200)
       }
 
+      if (sub === '/api/group/effort-lock') {
+        const { groupId = body.group_id, memberId, level } = body
+        if (typeof groupId !== 'string' || !groupId || typeof memberId !== 'string' ||
+            (memberId === '*' ? level != null : level !== null && typeof level !== 'string')) {
+          return fail(400, 'INVALID_EFFORT_LOCK', '成员或档位无效。')
+        }
+        await ensureRoomForRequest(groupId, body.anchor_session_id || '', body.title)
+        const group = memberId === '*' ? store.clearEffortLocks(groupId)
+          : store.setMemberEffortLock(groupId, memberId, level === null ? null
+            : { level, source: 'manual', updatedAt: Date.now(), upgrades: 0 })
+        await store.flushAll()
+        return jsonResponse({ ok: true, group }, 200)
+      }
+
       if (sub === '/api/group/update') {
         const groupId = typeof body.group_id === 'string' ? body.group_id.trim() : ''
         if (!groupId) return fail(400, 'INVALID_GROUP', '群标识不合法。')
@@ -601,7 +616,7 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
           autoHandoff: body.autoHandoff,
           autoHandoffMaxHops: body.autoHandoffMaxHops,
           toneMode: body.toneMode,
-          autoEffort: body.autoEffort,
+          autoEffort: body.autoEffort, effortMode: body.effortMode,
           geminiAppFallback: body.geminiAppFallback,
           voiceCleanup: body.voiceCleanup,
           approval: body.approval,
@@ -633,7 +648,7 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
           groupId,
           text: body.text,
           requestId: body.request_id,
-          override: body.override,
+          override: body.override, manualLock: body.manualLock,
           quotedMessageIds: body.quotedMessageIds,
           useRawText: body.useRawText,
         })

@@ -1,3 +1,4 @@
+import { EFFORT_MODES, normalizeEffortMode, validEffortLock } from './group-effort.js'
 // v3 Group Chat + Shared Memory + Auto-Call persistence and pure domain helpers.
 // Pure ESM, zero third-party deps. Stores data in:
 //   - groups-index.json (group metadata only, no messages/runs)
@@ -1717,9 +1718,22 @@ export function createGroupStore(baseDir, options = {}) {
       g.toneMode = DEFAULT_TONE_MODE
       changed = true
     }
-    if (typeof g.autoEffort !== 'boolean') {
-      g.autoEffort = DEFAULT_AUTO_EFFORT
+    const mode = normalizeEffortMode(g.effortMode, g.autoEffort)
+    if (g.effortMode !== mode || g.autoEffort !== (mode !== 'off')) {
+      g.effortMode = mode
+      g.autoEffort = mode !== 'off'
       changed = true
+    }
+    if (!isPlainObject(g.effortLocks)) {
+      g.effortLocks = {}
+      changed = true
+    }
+    for (const id of Object.keys(g.effortLocks)) {
+      const member = Array.isArray(g.members) && g.members.find(m => m?.id === id)
+      if (!member || !validEffortLock(member.provider, g.effortLocks[id])) {
+        delete g.effortLocks[id]
+        changed = true
+      }
     }
     // v21: missing memberTimeoutSec takes the new unlimited default; an
     // explicit stored finite/integer or null value is preserved as-is.
@@ -1837,6 +1851,7 @@ export function createGroupStore(baseDir, options = {}) {
       updatedAt: g.updatedAt,
       clarifySessionId: typeof g.clarifySessionId === 'string' && g.clarifySessionId ? g.clarifySessionId : null,
       toneMode: g.toneMode === 'casual' ? 'casual' : DEFAULT_TONE_MODE,
+      effortMode: g.effortMode, effortLocks: deepClone(g.effortLocks),
       autoEffort: g.autoEffort !== false,
       geminiAppFallback: g.geminiAppFallback !== false,
       peakCodingRouting: g.peakCodingRouting !== false,
@@ -1959,6 +1974,7 @@ export function createGroupStore(baseDir, options = {}) {
       autoHandoff: false, autoHandoffMaxHops: 5, autoHandoffEpoch: 0,
       clarifySessionId: null,
       toneMode: DEFAULT_TONE_MODE,
+      effortMode: 'sticky', effortLocks: {},
       autoEffort: DEFAULT_AUTO_EFFORT,
       geminiAppFallback: DEFAULT_GEMINI_APP_FALLBACK,
       peakCodingRouting: DEFAULT_PEAK_CODING_ROUTING,
@@ -2074,6 +2090,7 @@ export function createGroupStore(baseDir, options = {}) {
       autoHandoff: false, autoHandoffMaxHops: 5, autoHandoffEpoch: 0,
       clarifySessionId: null,
       toneMode: DEFAULT_TONE_MODE,
+      effortMode: 'sticky', effortLocks: {},
       autoEffort: DEFAULT_AUTO_EFFORT,
       geminiAppFallback: DEFAULT_GEMINI_APP_FALLBACK,
       peakCodingRouting: DEFAULT_PEAK_CODING_ROUTING,
@@ -2104,7 +2121,24 @@ export function createGroupStore(baseDir, options = {}) {
     return g.autoHandoffEpoch
   }
 
+  function setMemberEffortLock(groupId, memberId, lock) {
+    const g = indexFile.get().groups[findGroupIndex(groupId)]
+    if (!g) throw Object.assign(new Error('找不到该群聊。'), { status: 404, code: 'GROUP_NOT_FOUND' })
+    const member = g.members.find(m => m.id === memberId)
+    if (memberId === '*' && lock === null) g.effortLocks = {}
+    else if (!member || (lock !== null && !validEffortLock(member.provider, lock))) {
+      throw Object.assign(new Error('成员或档位无效。'), { status: 400, code: 'INVALID_EFFORT_LOCK' })
+    } else if (lock === null) delete g.effortLocks[memberId]
+    else g.effortLocks[memberId] = deepClone(lock)
+    g.updatedAt = nowFn()
+    indexFile.touch()
+    return deepClone(g)
+  }
+
   function updateGroup(groupId, patch = {}) {
+    if (patch.effortMode !== undefined && !EFFORT_MODES.includes(patch.effortMode)) {
+      throw Object.assign(new Error('档位模式无效。'), { status: 400, code: 'INVALID_EFFORT_MODE' })
+    }
     if ((patch.autoHandoff !== undefined && typeof patch.autoHandoff !== 'boolean') ||
         (patch.autoHandoffMaxHops !== undefined && !Number.isInteger(patch.autoHandoffMaxHops))) {
       throw Object.assign(new Error('自动交接设置无效。'), { status: 400, code: 'INVALID_AUTO_HANDOFF' })
@@ -2118,6 +2152,8 @@ export function createGroupStore(baseDir, options = {}) {
       g.synthesisExecutor = DEFAULT_SYNTHESIS_EXECUTOR
       g.autoMemory = true
       g.toneMode = DEFAULT_TONE_MODE
+      g.effortMode = 'sticky'
+      g.effortLocks = {}
       g.autoEffort = DEFAULT_AUTO_EFFORT
       g.geminiAppFallback = DEFAULT_GEMINI_APP_FALLBACK
       g.peakCodingRouting = DEFAULT_PEAK_CODING_ROUTING
@@ -2147,7 +2183,12 @@ export function createGroupStore(baseDir, options = {}) {
       if (typeof patch.autoEffort !== 'boolean') {
         throw Object.assign(new Error('自动档位只能是布尔值。'), { status: 400, code: 'INVALID_AUTO_EFFORT' })
       }
+      g.effortMode = !patch.autoEffort ? 'off' : g.effortMode === 'per-turn' ? 'per-turn' : 'sticky'
       g.autoEffort = patch.autoEffort
+    }
+    if (patch.effortMode !== undefined) {
+      g.effortMode = patch.effortMode
+      g.autoEffort = g.effortMode !== 'off'
     }
     if (patch.geminiAppFallback !== undefined) {
       if (typeof patch.geminiAppFallback !== 'boolean') {
@@ -2195,7 +2236,7 @@ export function createGroupStore(baseDir, options = {}) {
       const check = validateAndNormalizeMembers(patch.members)
       if (!check.ok) throw Object.assign(new Error(check.message), { status: 400, code: check.code })
       g.members = check.members
-      normalizeMemberAssignmentFlags(g)
+      normalizeGroupMetaInPlace(g)
       reconcileAssignmentFlags(g)
     }
     if (patch.synthesisExecutor !== undefined) {
@@ -3169,6 +3210,8 @@ export function createGroupStore(baseDir, options = {}) {
     getMessagesPage,
     createGroup,
     updateGroup,
+    setMemberEffortLock,
+    clearEffortLocks: groupId => setMemberEffortLock(groupId, '*', null),
     peekActivity(id, anchor) {
       const data = groupDataFiles.get(id)?.get()
       const meta = indexFile.get().groups.find(g => g.id === id)

@@ -2818,6 +2818,7 @@ function gPageMock(opts) {
     send: vmJsonResponse(200, { ok: true, group_id: 'g-abc123', run: { id: 'r-new', status: 'queued' } }),
     preflight: vmJsonResponse(200, { ok: true, needsClarification: false, questions: [], assumptions: [], profileHints: [], savedProfileHintIds: [] }),
     cancel: vmJsonResponse(200, { ok: true, run: { id: 'r-claim', status: 'cancelled' } }),
+    effortLock: vmJsonResponse(200, { ok: true, group: JSON.parse(JSON.stringify(gGroup)) }),
     update: vmJsonResponse(200, { ok: true, group: JSON.parse(JSON.stringify(gGroup)) }),
     memorySave: vmJsonResponse(200, { ok: true, memory: { id: 'mem-new', title: '测试' } }),
     memoryDelete: vmJsonResponse(200, { ok: true, deleted: true }),
@@ -2895,6 +2896,7 @@ function gPageMock(opts) {
     if (u.indexOf('/agy-panel/api/group/send') === 0) return reply(state.send, rec.body)
     if (u.indexOf('/agy-panel/api/group/preflight') === 0) return reply(state.preflight, rec.body)
     if (u.indexOf('/agy-panel/api/group/cancel') === 0) return reply(state.cancel, rec.body)
+    if (u.indexOf('/agy-panel/api/group/effort-lock') === 0) return reply(state.effortLock, rec.body)
     if (u.indexOf('/agy-panel/api/group/update') === 0) return reply(state.update, rec.body)
     if (u.indexOf('/agy-panel/api/group/memory/save') === 0) return reply(state.memorySave, rec.body)
     if (u.indexOf('/agy-panel/api/group/memory/delete') === 0) return reply(state.memoryDelete, rec.body)
@@ -3727,6 +3729,11 @@ await (async function () {
   const updCall = pm.calls.filter(function (c) { return c.url.indexOf('/group/update') !== -1 })[0]
   const wsAfter = gPws(ph)
   check2('v8 page tone update: POST anchored tone update with JSON+DSH headers; snapshot reloaded; selected room toneMode updated', !!roomId && updCall && gIsPost(updCall) && Object.keys(updCall.body).sort().join(',') === 'anchor_session_id,group_id,title,toneMode' && !!updCall.body.anchor_session_id && updCall.body.group_id === roomId && updCall.body.toneMode === 'casual' && pm.calls.filter(function (c) { return c.url.indexOf('/group/snapshot') !== -1 }).length > snapBefore && !!wsAfter && wsAfter.props.group && wsAfter.props.group.toneMode === 'casual')
+  if (wsAfter) await wsAfter.props.onUpdateGroup({ group_id: roomId, memberId: 'deepseek', level: 'high' })
+  await vmDrain(ph.host, 5)
+  const lockPost = pm.calls.find(c => c.url.endsWith('/group/effort-lock'))
+  check2('manual lock uses anchored, authenticated POST for this room and member', !!lockPost && gIsPost(lockPost) &&
+    lockPost.body.group_id === roomId && !!lockPost.body.anchor_session_id && lockPost.body.memberId === 'deepseek' && lockPost.body.level === 'high')
   ph.unmount()
 })()
 
@@ -4048,25 +4055,38 @@ const g42DistHost = mountManual(T.GroupDistributionDrawerInner, { t: t, open: tr
 g42DistHost.flush()
 const g42DistByText = function (txt) { return findEls(g42DistHost.output, function (el) { return el.type === 'button' && textOf(el) === txt })[0] }
 const g42AutoLabel = function () { return findEls(g42DistHost.output, function (el) { return el.type === 'label' && textOf(el).indexOf('自动档位') >= 0 })[0] }
-const g42AutoCheckbox = function () { const l = g42AutoLabel(); return l ? findOne(l, function (el) { return el.type === 'input' && el.props.type === 'checkbox' }) : null }
-check2('task15 Distribution drawer renders 自动档位 checkbox checked by default + exact policy hint', !!g42AutoCheckbox() && g42AutoCheckbox().props.checked === true && treeText(g42DistHost.output).indexOf('档位：普通（DeepSeek low / Gemini medium） · 档位：复杂（DeepSeek high / Gemini high），不自动开 max/xhigh') >= 0)
+const g42Mode = function () { const l = g42AutoLabel(); return l ? findOne(l, function (el) { return el.type === 'select' }) : null }
+check2('task15 Distribution drawer renders 自动档位 sticky by default + exact policy hint', !!g42Mode() && g42Mode().props.value === 'sticky' && treeText(g42DistHost.output).indexOf('档位：普通（DeepSeek low / Gemini medium） · 档位：复杂（DeepSeek high / Gemini high），不自动开 max/xhigh') >= 0)
 g42DistByText('保存分工').props.onClick(); await g4After(g42DistHost, 2)
 const g42DistP1 = g42DistCalls[g42DistCalls.length - 1] || {}
 check2('task15 Distribution save payload includes autoEffort:true (bool) with authorized fields only; no toneMode/hub/cwd/name', g42DistP1.autoEffort === true && g42DistP1.group_id === g42DistGroup.id && !Object.prototype.hasOwnProperty.call(g42DistP1, "clarifyBeforeStart") && g42DistP1.autoCall === true && g42DistP1.approval === 'local' && g42DistP1.memberTimeoutSec === 600 && Array.isArray(g42DistP1.intranetKeywords) && Array.isArray(g42DistP1.members) && g42DistP1.members.length === 2 && !Object.prototype.hasOwnProperty.call(g42DistP1, 'toneMode') && !Object.prototype.hasOwnProperty.call(g42DistP1, 'hubSessionId') && !Object.prototype.hasOwnProperty.call(g42DistP1, 'cwd') && !Object.prototype.hasOwnProperty.call(g42DistP1, 'name') && JSON.stringify(g42DistP1).indexOf('casual') === -1)
-g42AutoCheckbox().props.onChange({ target: { checked: false } }); g42DistHost.flush()
+g42Mode().props.onChange({ target: { value: 'off' } }); g42DistHost.flush()
 g42DistByText('保存分工').props.onClick(); await g4After(g42DistHost, 2)
 const g42DistP2 = g42DistCalls[g42DistCalls.length - 1] || {}
-check2('task15 Distribution unchecking autoEffort saves autoEffort:false, preserves clarifyBeforeStart/other fields, still no toneMode', g42DistP2.autoEffort === false && !Object.prototype.hasOwnProperty.call(g42DistP2, "clarifyBeforeStart") && g42DistP2.group_id === g42DistGroup.id && !Object.prototype.hasOwnProperty.call(g42DistP2, 'toneMode') && Array.isArray(g42DistP2.members) && g42DistP2.members.length === 2)
+check2('task15 Distribution unchecking autoEffort saves autoEffort:false, preserves clarifyBeforeStart/other fields, still no toneMode', g42DistP2.effortMode === 'off' && g42DistP2.autoEffort === false && !Object.prototype.hasOwnProperty.call(g42DistP2, "clarifyBeforeStart") && g42DistP2.group_id === g42DistGroup.id && !Object.prototype.hasOwnProperty.call(g42DistP2, 'toneMode') && Array.isArray(g42DistP2.members) && g42DistP2.members.length === 2)
 g42DistBehavior = function () { const e = new Error('fail'); e.serverMessage = '自动档位保存受控失败'; return Promise.reject(e) }
 g42DistByText('保存分工').props.onClick(); await g4After(g42DistHost, 2)
-check2('task15 Distribution autoEffort save failure keeps form/checkbox false and controlled error', treeText(g42DistHost.output).indexOf('自动档位保存受控失败') >= 0 && g42AutoCheckbox() && g42AutoCheckbox().props.checked === false)
+check2('task15 Distribution autoEffort save failure keeps off mode and controlled error', treeText(g42DistHost.output).indexOf('自动档位保存受控失败') >= 0 && g42Mode() && g42Mode().props.value === 'off')
 g42DistBehavior = function (payload) {
   if (payload && payload.resetDefaults) return Promise.resolve(Object.assign({}, g42DistGroup, { autoEffort: true, toneMode: 'work', members: g42DistGroup.members }))
   return Promise.resolve(Object.assign({}, g42DistGroup, payload, { members: payload.members || g42DistGroup.members }))
 }
 g42DistByText('恢复默认').props.onClick(); await g4After(g42DistHost, 2)
 const g42DistP3 = g42DistCalls[g42DistCalls.length - 1] || {}
-check2('task15 Distribution resetDefaults still only {group_id,resetDefaults:true}; autoEffort checkbox returns true', Object.keys(g42DistP3).sort().join(',') === 'group_id,resetDefaults' && g42DistP3.resetDefaults === true && g42AutoCheckbox() && g42AutoCheckbox().props.checked === true)
+check2('task15 Distribution resetDefaults still only {group_id,resetDefaults:true}; autoEffort mode returns sticky', Object.keys(g42DistP3).sort().join(',') === 'group_id,resetDefaults' && g42DistP3.resetDefaults === true && g42Mode() && g42Mode().props.value === 'sticky')
+const g42MemberSelect = findEls(g42DistHost.output, el => el.type === 'select' && textOf(el).includes('手动 · low'))[0]
+g42MemberSelect.props.onChange({ target: { value: 'manual:low' } })
+await g4After(g42DistHost, 2)
+check2('sticky drawer sends a manual member lock independent of form edits', g42DistCalls.at(-1).memberId === 'deepseek' && g42DistCalls.at(-1).level === 'low')
+g42DistByText('解除全部锁定').props.onClick()
+await g4After(g42DistHost, 2)
+check2('sticky drawer clears room locks', g42DistCalls.at(-1).memberId === '*' && g42DistCalls.at(-1).level === null)
+const lockedGroup = { ...g42GroupOn, effortMode: 'sticky', effortLocks: { deepseek: { source: 'manual', level: 'low' } } }
+const lockedPreview = T.groupEffortPreview(lockedGroup, '详细设计迁移', { called: ['deepseek'] })
+check2('manual low preview survives high classification', lockedPreview.members[0].sticky && lockedPreview.members[0].effort === 'low')
+check2('sticky badge on reused member card', g42HistCapture && capture(h(T.GroupRunCard, {
+  t, group: lockedGroup, run: { ...g42RunLow, members: [{ ...g42RunLow.members[0], effortSticky: true }] }
+})).text.includes('沿用锁定·保缓存'))
 g42DistHost.unmount()
 
 // --- Tone topbar switch never sends/changes autoEffort ----------------------
