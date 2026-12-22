@@ -524,6 +524,20 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupCreateError: '新建群聊出错了：{msg}',
       groupLoading: '正在加载群聊…',
       groupIdle: '空闲',
+      webPair: '配对 Gemini Web',
+      webInstall: '在 chrome://extensions 开启开发者模式，加载 gemini-web-bridge，再到扩展中粘贴配对口令。端口',
+      webCopy: '复制配对口令',
+      webRotate: '轮换并复制口令',
+      webCopied: '已复制',
+      webResearch: '去 Gemini 调研',
+      webFill: '打开并填入，手动发送',
+      webClose: '关闭',
+      webReport: 'Gemini Web 外部报告',
+      webFailed: '桥接请求失败，请检查服务状态',
+      webRoomError: '房间或工作目录不可用，请重新选择会话',
+      webQueueFull: '待填提示词已满，请先在 Gemini 领取或等待五分钟',
+      webCopyError: '复制失败，请检查剪贴板权限',
+      webChrome: '无法启动 Chrome，请手动打开 Gemini 网页',
       groupMemberDisabled: '已停用',
       groupDeepSeekChannelHint: '本地 / 需内网时经出差 DS',
       groupQueueCount: '排队 {n}',
@@ -1363,6 +1377,20 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupCreateError: 'New group dialog failed: {msg}',
       groupLoading: 'Loading group…',
       groupIdle: 'Idle',
+      webPair: 'Pair Gemini Web',
+      webInstall: 'Enable developer mode in chrome://extensions, load gemini-web-bridge and paste the pairing code in the extension. Port',
+      webCopy: 'Copy pairing code',
+      webRotate: 'Rotate and copy code',
+      webCopied: 'Copied',
+      webResearch: 'Research in Gemini',
+      webFill: 'Open and fill for manual sending',
+      webClose: 'Close',
+      webReport: 'Gemini Web external report',
+      webFailed: 'Bridge request failed. Check the service.',
+      webRoomError: 'Room or workspace unavailable. Reselect the session.',
+      webQueueFull: 'Prompt queue full. Open Gemini or wait five minutes.',
+      webCopyError: 'Copy failed. Check clipboard permissions.',
+      webChrome: 'Could not start Chrome. Open Gemini manually.',
       groupMemberDisabled: 'disabled',
       groupDeepSeekChannelHint: 'local / intranet via On-site DS when needed',
       groupQueueCount: 'queued {n}',
@@ -2461,6 +2489,10 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-ws--group{min-width:0}
 .ec-ws--room{min-width:0}
 .ec-room-bar{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:38px;box-sizing:border-box;padding:6px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.ec-web-box{padding:14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base);white-space:pre-wrap;overflow-wrap:anywhere;display:grid;gap:9px;min-width:0}
+.ec-web-modal{position:fixed;inset:0;z-index:1000;background:var(--dsw-alias-bg-layer-2);display:grid;place-items:center}
+.ec-web-modal .ec-web-box{width:min(410px,85vw);max-height:80vh;overflow:auto}
+.ec-web-box textarea{resize:vertical;min-height:130px;font:inherit;color:inherit;background:transparent}
 .ec-room-modes{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
 .ec-room-mode{appearance:none;display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1.2;cursor:pointer;white-space:nowrap}
 .ec-room-mode:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}
@@ -10848,6 +10880,11 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const cleanupOpen = cleanupPair[0]
       const setCleanupOpen = cleanupPair[1]
       if (role === 'system') {
+        const report = msg.meta?.externalReport
+        if (report) return h('div', { className: 'ec-web-box' },
+          h('small', null, t('webReport')), h('strong', null, report.title),
+          h('span', null, text.split('\n').slice(1, -1).join('\n')),
+          h('button', { type: 'button', className: 'ec-link', onClick: () => copyText(report.relPath).catch(() => {}) }, report.relPath))
         const rec = msg.handoffRecord
         return h('div', { className: 'ec-group-sys' }, h('span', null, rec ? t(rec.auto ? 'groupRelayRecord' : 'groupRelayConfirm', rec) : text))
       }
@@ -12948,6 +12985,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           h('div', { className: 'ec-chat-idcol' },
             h('div', { className: 'ec-chat-line' },
               h('span', { className: 'ec-chat-name' }, group.name || t('groupUnnamed')),
+              h(WebBridge, { key: groupId, t, roomId: groupId, messages, anchor: group.anchorSessionId || props.anchorId, title: props.sessionTitle || group.name }),
               h('button', { type: 'button', className: 'ec-btn', 'aria-pressed': !!group.autoHandoff,
                 onClick: () => props.onUpdateGroup({ group_id: groupId, autoHandoff: !group.autoHandoff }).catch(() => props.onRetry?.()) },
                 t('groupRelayToggle') + (group.autoHandoff ? ' ✓' : ' ○')),
@@ -13247,6 +13285,61 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 
     // v8 fixed-height room mode strip: group (all employees) + each employee's
     // private thread inside the same room. Switching never changes the room row.
+    function WebBridge({ t, roomId, messages, anchor, title }) {
+      const [status, setStatus] = useState({})
+      const [panel, show] = useState('')
+      const [notice, notify] = useState('')
+      const [prompt, setPrompt] = useState('')
+      const [busy, setBusy] = useState(false)
+      const base = '/agy-panel/api/gemini-web/'
+      const refresh = () => getJsonSameOrigin(base + 'status').then(setStatus, () => setStatus({}))
+      useEffect(() => { if (!roomId) refresh() }, [])
+      const button = (label, onClick, title) => h('button', { type: 'button', className: 'ec-btn', disabled: busy, onClick, title }, label)
+      async function run(action, body = {}) {
+        setBusy(true)
+        notify('')
+        try {
+          const result = await postJson(base + action, body)
+          if (result.warning) {
+            setPrompt('')
+            notify(t('webChrome'))
+          } else if (action === 'token') {
+            try { await copyText(result.token) } catch { notify(t('webCopyError')); return }
+            notify(t('webCopied'))
+          } else show('')
+        } catch (err) {
+          show(roomId ? 'research' : 'pair')
+          const code = String(err.code || '')
+          notify(t(code.startsWith('CHROME_') ? 'webChrome'
+            : /^(INVALID_ROOM|ROOM_)/.test(code) ? 'webRoomError'
+            : code === 'QUEUE_FULL' ? 'webQueueFull' : 'webFailed'))
+        } finally { setBusy(false) }
+      }
+      return h('span', null,
+        roomId ? button(t('webResearch'), () => {
+          const last = messages.slice().reverse().find(m => m.role === 'user')
+          setPrompt(groupDrafts.get(roomId) || (last?.text || '').slice(0, 1200))
+          notify('')
+          show('research')
+        }) : [
+          button((status.running ? '● ' : '○ ') + 'Gemini Web', () => run('open')),
+          button('⚙', () => { refresh(); notify(''); show('pair') }, t('webPair')),
+        ],
+        panel ? h('div', { className: 'ec-web-modal' },
+          h('div', { className: 'ec-web-box', role: 'dialog', 'aria-modal': true },
+            h('strong', null, t(roomId ? 'webResearch' : 'webPair')),
+            roomId ? [
+              h('textarea', { value: prompt, onChange: e => setPrompt(e.target.value) }),
+              button(t('webFill'), () => { if (prompt.trim()) run('send-prompt', { roomId, anchor_session_id: anchor, title, prompt, openWindow: true }) }),
+            ] : [
+              h('span', null, t('webInstall') + ' ' + (status.port || '—')),
+              button(t('webCopy'), () => run('token')),
+              button(t('webRotate'), () => run('token', { rotate: true })),
+            ],
+            h('span', { role: 'status' }, notice),
+            button(t('webClose'), () => show('')))) : null)
+    }
+
     function RoomModeBar(props) {
       const t = props.t
       const mode = normalizeRoomMode(props.mode) || 'group'
@@ -13267,6 +13360,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       }
       return h('div', { className: 'ec-room-bar', role: 'group', 'aria-label': t('roomModeLabel'), 'data-room-id': props.roomId || undefined },
         h('div', { className: 'ec-room-modes' },
+          h(WebBridge, { t }),
           items.map(function (it) {
             const active = mode === it.key
             return h('button', {
@@ -14879,6 +14973,9 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const visibleEmployees = EMPLOYEES.filter(function (emp) { return emp.id !== 'intranet' || healthAvailable })
       const schemeClass = scheme === 'dark' ? ' ec-dark' : (scheme === 'light' ? ' ec-light' : '')
       const activeRoomId = currentRoomId()
+      useEffect(() => {
+        postJson('/agy-panel/api/gemini-web/active', { roomId: activeRoomId }).catch(() => {})
+      }, [activeRoomId])
       const activeRoomMeta = activeRoomId ? (roomMetaById.get(activeRoomId) || (selectedId ? roomMetaByAnchor.get(selectedId) : null) || null) : null
       const paneSelectedId = (!selectedId && activeRoomId && activeRoomMeta && activeRoomMeta.kind === 'legacy-group') ? ('room:' + activeRoomId) : selectedId
       const [archivingSessionId, setArchivingSessionId] = useState('')

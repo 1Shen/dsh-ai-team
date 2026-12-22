@@ -6,6 +6,10 @@ import { buildInboxItems } from './group-inbox.js'
 import { createDmProgressService } from './group-dm-progress.js'
 
 export const GROUP_WRITE_PATHS = [
+  ROUTE_PREFIX + '/api/gemini-web/active',
+  ROUTE_PREFIX + '/api/gemini-web/token',
+  ROUTE_PREFIX + '/api/gemini-web/open',
+  ROUTE_PREFIX + '/api/gemini-web/send-prompt',
   ROUTE_PREFIX + '/api/rooms/mode',
   ROUTE_PREFIX + '/api/rooms/anchor',
   ROUTE_PREFIX + '/api/rooms/new',
@@ -66,7 +70,7 @@ function errorToResponse(err, fallbackCode = 'INTERNAL_ERROR', fallbackMessage =
   return fail(500, fallbackCode, fallbackMessage)
 }
 
-export function createGroupResource({ store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex, geminiQuota = null, dmProgress = null }) {
+export function createGroupResource({ geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex, geminiQuota = null, dmProgress = null }) {
   // v20 Phase 2 read-only DM progress projection. The Host injects the real
   // multi-source service (DeepSeek / Gemini / intranet / ChatGPT); without it every source degrades to partial:true
   // (still HTTP 200, never a 500).
@@ -163,6 +167,7 @@ export function createGroupResource({ store, runner, server, now = Date.now, res
     const sub = url.pathname.startsWith(ROUTE_PREFIX) ? url.pathname.slice(ROUTE_PREFIX.length) : url.pathname
 
     if (method === 'GET' || method === 'HEAD') {
+      if (sub === '/api/gemini-web/status' && geminiWebBridge) return jsonResponse(geminiWebBridge.status())
       if (sub === '/api/rooms/status-summary') {
         const anchor = url.searchParams.get('anchor') || ''
         const group = store.peekActivity(url.searchParams.get('room_id'), anchor)
@@ -401,6 +406,12 @@ export function createGroupResource({ store, runner, server, now = Date.now, res
     if (!isPlainObject(body)) return fail(400, 'BAD_REQUEST', '请求格式不正确')
 
     try {
+      if (sub.startsWith('/api/gemini-web/') && geminiWebBridge) {
+        if (sub === '/api/gemini-web/send-prompt' && typeof body.prompt === 'string' && body.prompt.trim() && geminiWebBridge.status().running) {
+          await ensureRoomForRequest(body.roomId, body.anchor_session_id, body.title)
+        }
+        return jsonResponse(await geminiWebBridge.action(sub.slice('/api/gemini-web/'.length), body))
+      }
       if (sub === '/api/rooms/mode') {
         const roomId = typeof body.room_id === 'string' ? body.room_id.trim() : ''
         const anchor = typeof body.anchor_session_id === 'string' ? body.anchor_session_id.trim() : ''

@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "DSH · Gemini Web",
+  "version": "1.0.0",
+  "permissions": ["storage", "clipboardRead"],
+  "host_permissions": ["https://gemini.google.com/*", "http://127.0.0.1/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{
+    "matches": ["https://gemini.google.com/*"],
+    "js": ["content.js"],
+    "css": ["content.css"]
+  }],
+  "action": { "default_popup": "popup.html" }
+}

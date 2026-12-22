@@ -2343,6 +2343,11 @@ check2('task9 GroupWorkspace no-group controlled error + retry', gWsNoGroupErr.t
 // message item copy/remember + long fold handled by CollapsibleText
 navigatorStub.clipboard = { writeText: function () { return Promise.resolve() } }
 let t9Remembered = 0
+const reportCard = capture(h(T.GroupMessageItem, { t, msg: {
+  role: 'system', text: 'Research\nShort summary\ndocs/reports/sample.md',
+  meta: { externalReport: { title: 'Research', relPath: 'docs/reports/sample.md' } },
+} }))
+check2('Gemini Web card renders title, summary and report path', ['Gemini Web', 'Research', 'Short summary', 'docs/reports/sample.md'].every(value => reportCard.text.includes(value)))
 const gMsgCap = capture(h(T.GroupMessageItem, { t: t, msg: gMessages[0], group: gGroupWithMessages, onRemember: function () { t9Remembered++ } }))
 const gMsgHost = mountManual(T.GroupMessageActions, { t: t, text: gMessages[0].text, onRemember: function () { t9Remembered++ } })
 const gMsgCopyBtn = findOne(gMsgHost.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-msg-action') !== -1 })
@@ -2854,6 +2859,7 @@ function gPageMock(opts) {
     calls.push(rec)
     if (u.indexOf('/agy-panel/api/rooms/status-summary?') === 0) return Promise.resolve(vmJsonResponse(200, Object.assign({ok:true}, state.activity)))
     if (u.indexOf('/agy-panel/api/rooms/snapshot') === 0) return Promise.resolve(vmJsonResponse(200, { ok: true, rooms: state.rooms, hiddenSessionIds: state.hiddenSessionIds, capabilities: gCapabilities }))
+    if (u.startsWith('/agy-panel/api/gemini-web/')) return reply(vmJsonResponse(200, { ok: true, running: true, port: 47821 }))
     if (u.indexOf('/agy-panel/api/rooms/mode') === 0) {
       let rm = (state.rooms || []).find(function (x) { return x && x.id === rec.body.room_id })
       if (!rm && rec.body && rec.body.room_id && rec.body.anchor_session_id) {

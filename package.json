@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-ai-team",
-  "version": "0.25.1",
+  "version": "0.26.0",
   "private": true,
   "type": "module",
   "description": "AI们支持私聊和群聊。DeepSeek 走 DSH 原生会话，Gemini 走 Antigravity CLI（agy），ChatGPT 走 Codex CLI（codex）。",
@@ -13,6 +13,8 @@
   "files": [
     "index.js",
     "host.js",
+    "gemini-web-bridge.js",
+    "gemini-web-bridge/",
     "codex-panel-host.js",
     "diag-store.js",
     "group-*.js",

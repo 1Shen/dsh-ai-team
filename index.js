@@ -16,6 +16,7 @@ import {
 import { createGroupStore, resolveGroupDir } from './group-store.js'
 import { createCodexAdapter, createDeepSeekAdapter, createGeminiAdapter, createRelayAdapter } from './group-adapters.js'
 import { createGroupRunner } from './group-runner.js'
+import { createGeminiWebBridge } from './gemini-web-bridge.js'
 import { createGroupResource, GROUP_WRITE_PATHS } from './group-routes.js'
 import { createDmProgressService } from './group-dm-progress.js'
 import { createDiagResource, createDiagStore, DIAG_WRITE_PATH } from './diag-store.js'
@@ -300,7 +301,11 @@ export function apply(ctx, config = {}) {
     }
   } catch { /* optional bridge */ }
 
+  const geminiWebBridge = createGeminiWebBridge({
+    store: groupStore, dir: resolveGroupDir(config), pluginVersion: readPluginVersion(), port: config?.geminiWebBridgePort,
+  })
   const groupResource = createGroupResource({
+    geminiWebBridge,
     store: groupStore,
     runner: groupRunner,
     resolveCwdForSession: async (sessionId) => {
@@ -373,7 +378,7 @@ export function apply(ctx, config = {}) {
       const sub = u.pathname.startsWith(ROUTE_PREFIX) ? u.pathname.slice(ROUTE_PREFIX.length) : u.pathname
       if (sub === '/api/diag' || sub === '/api/diag/report') return await diagResource(request)
       if (sub.startsWith('/api/codex/')) return await codexResource(request)
-      if (sub.startsWith('/api/group/') || sub.startsWith('/api/rooms/') || sub.startsWith('/api/employees/') || sub === '/api/employees'
+      if (sub.startsWith('/api/gemini-web/') || sub.startsWith('/api/group/') || sub.startsWith('/api/rooms/') || sub.startsWith('/api/employees/') || sub === '/api/employees'
         || sub === '/api/personas' || sub.startsWith('/api/personas/') || sub === '/api/role-templates' || sub.startsWith('/api/role-templates/')
         || sub === '/api/inbox' || sub === '/api/gemini/quota') return await groupResource(request)
     } catch { /* let baseResource handle malformed URL */ }
@@ -412,7 +417,9 @@ export function apply(ctx, config = {}) {
         handler: nodeHandler,
       }))
     }
+    void geminiWebBridge.start()
     return () => {
+      geminiWebBridge.close()
       groupRunner.stop()
       try {
         const p = codexHost.dispose()

@@ -59,3 +59,7 @@ python -B test/test_relay_contract.py
 ```
 
 第三方代码来源见 [声明](THIRD-PARTY-NOTICES.md)。
+
+## Gemini Web（可选）
+
+在群聊中点「去 Gemini 调研」，检查提示词后打开 Chrome，使用当前浏览器登录态手动发送。按[扩展安装说明](gemini-web-bridge/README.md)加载并配对。桥接默认监听本机 127.0.0.1:47821。回传回答时请核对目标房间，剪贴板回传可预览和编辑。报告保存在该工作区的 docs/reports/。

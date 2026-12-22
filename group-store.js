@@ -2238,6 +2238,9 @@ export function createGroupStore(baseDir, options = {}) {
     const data = df.get()
     const clean = {
       id: msg.id || makeId('msg'),
+      ...(msg.role === 'system' && msg.meta?.externalReport ? {
+        authorName: 'Gemini Web', meta: { externalReport: deepClone(msg.meta.externalReport) },
+      } : {}),
       ...(msg.handoffRecord ? { handoffRecord: deepClone(msg.handoffRecord) } : {}),
       role: msg.role === 'user' || msg.role === 'system' ? msg.role : 'member',
       ...(msg.memberId ? { memberId: String(msg.memberId) } : {}),
@@ -3196,6 +3199,12 @@ export function createGroupStore(baseDir, options = {}) {
     setActiveRunStatus,
     refreshActiveRunStatus,
     appendMessage,
+    appendExternalReportMessage(id, report, summary) {
+      return appendMessage(id, {
+        role: 'system', displayName: 'Gemini Web', meta: { externalReport: report },
+        text: [report.title, summary, report.relPath].join('\n'),
+      })
+    },
     updateMessage,
     findRunByRequestId,
     addRun,
