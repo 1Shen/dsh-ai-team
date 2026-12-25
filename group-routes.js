@@ -125,7 +125,7 @@ export function createGroupResource({ memberCooldown = null, geminiWebBridge, st
       synthesis: false,
       synthesisExecutor: 'gemini',
       autoMemory: true,
-      autoHandoff: false, autoHandoffMaxHops: 5, autoHandoffEpoch: 0,
+      autoHandoff: false, autoHandoffMaxHops: 5,
       toneMode: 'work',
       memberTimeoutSec: null,
       messages: [],
@@ -167,7 +167,7 @@ export function createGroupResource({ memberCooldown = null, geminiWebBridge, st
         const merge = (id, cached = {}) => ({ ...cached, running: !!cached.running || group.activeMembers.includes(id) })
         return jsonResponse({ ok: true, group, cooldowns: memberCooldown?.getAllStates() || {}, gemini: merge('gemini', peekGemini?.(anchor)),
           codex: merge('codex', peekCodex?.(anchor)),
-          intranet: merge('ds_intranet', { running: group.activeMembers.includes('intranet'), available: !!bridge, pendingApproval: pending || group.pendingApproval }) }, 200)
+          ds_intranet: merge('ds_intranet', { lastError: !!group.intranetFailed, available: !!bridge, pendingApproval: pending || group.pendingApproval }) }, 200)
       }
       if (sub === '/api/employees') {
         try {

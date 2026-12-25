@@ -777,7 +777,7 @@ test('toneMode run snapshot: enqueue-time mode survives mid-queue group switches
   }
 })
 
-test('autoEffort=false, intranet uncontrolled, applied:false record never fakes success', async (t) => {
+test('static effort, intranet uncontrolled, applied:false record never fakes success', async (t) => {
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
@@ -844,14 +844,14 @@ test('autoEffort=false, intranet uncontrolled, applied:false record never fakes 
 
   // 2) Adapter applied:false → run still done, member effort null (not faked), requested kept, controlled warning stored.
   dsForceAppliedFalse = true
-  r = await runner.enqueueMessage({ groupId: g.id, text: '只回复「OK」', override: { members: ['deepseek'] } })
+  r = await runner.enqueueMessage({ groupId: g.id, text: '只回复「OK」', override: { members: ['deepseek'], effort: 'normal' } })
   await runner.waitIdle()
   stored = store.getRun(g.id, r.run.id)
   assert.equal(stored.status, 'done')
   const degraded = stored.members[0]
   assert.equal(degraded.status, 'done')
   assert.equal(degraded.effort, null, 'applied:false must not claim the planned effort as applied')
-  assert.equal(degraded.effortRequested, 'auto')
+  assert.equal(degraded.effortRequested, 'low')
   assert.equal(degraded.effortApplied, false)
   assert.equal(degraded.effortWarning, '档位未生效，已按当前档位继续。')
   dsForceAppliedFalse = false
@@ -912,7 +912,7 @@ test('slim default flow: synthesis OFF keeps local finalAnswerText + auto memory
   assert.equal(res.deduplicated, false)
   assert.equal(dsCalls.length, 2)
   assert.ok(dsCalls[1].requestId.endsWith(':synthesis:manual'), 'manual synthesis requestId carries the reserved ec-grp: group prefix')
-  assert.equal(dsCalls[1].effort, 'auto')
+  assert.equal(dsCalls[1].effort, null)
   stored = store.getRun(g.id, run.id)
   assert.equal(stored.synthesis.status, 'done')
   assert.equal(stored.synthesis.text, '按需整合结论：两位成员的回答已合并。')
@@ -1012,4 +1012,31 @@ test('DM channels are isolated from group messages', async t => {
   const { buildMemberDeltaSection } = await import('../group-runner.js')
   const messages = ['dm:gemini','dm:codex',undefined].map(channelId => ({channelId, role:'member', memberId:channelId || 'gemini', text:channelId || 'visible'}))
   assert.equal(await buildMemberDeltaSection({messages,memberId:'deepseek'}), '- gemini：visible')
+})
+
+test('adapter effort matrix and normal manual handoff to Codex', async t => {
+  const { resolveAdapterEffort } = await import('../group-runner.js')
+  for (const [raw,expected] of [[null,[null,null,null]],['',[null,null,null]],['auto',[null,null,null]],
+    ['normal',['low','medium','medium']],['low',['low','medium','low']],['medium',[null,'medium','medium']],['high',['high','high','high']]]) {
+    assert.deepEqual(['deepseek','gemini','codex'].map(p => resolveAdapterEffort(p,raw)), expected)
+  }
+  const dir = makeTempDir()
+  const store = createGroupStore(dir)
+  const {id} = store.createGroup({name:'effort',anchorSessionId:'adapter',cwd:dir})
+  const seen = []
+  const runner = createGroupRunner({store,autoSeed:false,adapters:{
+    deepseek:{isAvailable:()=>true,callLocal:async ({effort})=>{
+      seen.push(effort)
+      return {text:'完成\n<!-- GROUP_HANDOFF {"to":"codex","task":"复核","effort":"normal"} -->'}
+    }},
+    codex:{isAvailable:()=>true,call:async ({effort})=>{seen.push(effort);return {text:'已复核'}}},
+  }})
+  t.after(async()=>{runner.stop();await store.flushAll();fs.rmSync(dir,{recursive:true,force:true})})
+  await runner.enqueueMessage({groupId:id,text:'@DeepSeek 开始'})
+  await runner.waitIdle()
+  const card = store.getGroupDetail(id).messages.find(m=>m.handoff)
+  const child = await runner.triggerHandoff(id,card.id)
+  await runner.waitIdle()
+  assert.deepEqual(seen,[null,'medium'])
+  assert.equal(store.getRun(id,child.childRunId).status,'done')
 })

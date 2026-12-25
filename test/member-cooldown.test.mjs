@@ -69,3 +69,28 @@ test('real runner suppresses calls, renews once and recovers without polluting g
   assert.equal(store.getContextData(id).turns.length,0)
   assert.equal(calls,1)
 })
+
+test('single Gemini bucket can exhaust and recover independently', async () => {
+  for (const window of ['weekly','5h']) {
+    let now = start
+    const probeGeminiUsage = () => {
+      const data = usage(now > start ? 1 : 0,now > start ? 1 : 0)
+      const group = data.command.data.groups.find(g => g.name === 'Gemini Models')
+      group.buckets = group.buckets.filter(b => b.window === window)
+      return data
+    }
+    const c = createMemberCooldown({now:()=>now,probeGeminiUsage})
+    const state = await c.reportQuotaError({memberId:'gemini',provider:'gemini'})
+    assert.equal(state.resetAt,iso(window === 'weekly' ? 2000 : 1000))
+    now += 2000
+    assert.equal(await c.checkRecovery('gemini'),true)
+    c.dispose()
+  }
+})
+test('agy probe resolves binary per call and limits inherited environment', async () => {
+  const {agyProbeOptions} = await import('../member-cooldown.js')
+  const source = {DSH_AGY_BIN:'one',Path:'bin',AGY_HOME:'home',LC_ALL:'C',XDG_CONFIG_HOME:'cfg',OTHER:'omit',PATH_EXTRA:'omit'}
+  assert.equal(agyProbeOptions(source).bin,'one')
+  source.DSH_AGY_CLI = 'two'
+  assert.deepEqual(agyProbeOptions(source),{bin:'two',env:{Path:'bin',AGY_HOME:'home',LC_ALL:'C',XDG_CONFIG_HOME:'cfg'}})
+})

@@ -531,7 +531,6 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       webCopyError: '复制失败，请检查剪贴板权限',
       webChrome: '无法启动 Chrome，请手动打开 Gemini 网页',
       groupMemberDisabled: '已停用',
-      groupDeepSeekChannelHint: '本地 / 需内网时经出差 DS',
       groupQueueCount: '排队 {n}',
       groupDistributionBtn: '分工',
       groupDistributionTitle: '模型分工',
@@ -540,29 +539,8 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupDistAutoCall: '自动按能力呼叫',
       groupDistSynthesis: '多成员成功后自动整合',
       groupDistSynthesisExecutor: '整合执行者',
-      groupRelayAuto: '自动交接（5 秒后执行，切换房间仍继续）',
-      groupRelayHops: '最多自动交接次数',
-      groupRelayNow: '立即执行',
-      groupRelayChecking: '正在检查额度…',
-      groupRelayCountdown: '{n} 秒后自动交接 · 第 {hop}/{maxHops} 跳',
-      groupRelaySent: '已自动交接',
-      groupRelayManual: '已手动交接',
-      groupRelayCancelled: '已取消自动交接，可手动接手',
       groupRelayRecord: '由 {from} 自动交接给 {to}（第 {hop}/{maxHops} 跳）',
       groupRelayConfirm: '由 {from} 手动交接给 {to}',
-      groupRelayQueue: '已排队，等待执行',
-      groupRelayDisabled: '未开启自动交接',
-      groupRelayToggle: '自动交接',
-      groupRelayLimit: '已达 {maxHops} 跳上限，请手动确认',
-      groupRelayVisited: '目标已在本链发言，请手动确认',
-      groupRelayUnknown: '额度未知，请手动确认',
-      groupRelayExhausted: '额度已用完，已停止自动交接',
-      groupRelayRestart: '服务重启，请手动确认',
-      groupRelayObsolete: '任务已更新，请手动确认',
-      groupRelaySingle: '仅单人成功回复可自动交接',
-      groupRelayIntranet: '内网通道仅支持手动交接',
-      groupRelayTarget: '目标不可用',
-      groupRelayFailed: '自动交接失败，请手动确认',
       groupDistAutoMemory: '自动沉淀任务记忆',
       groupDistApproval: '默认内网审批',
       groupDistApprovalLocal: '本机确认（local）',
@@ -1702,7 +1680,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-group-tone .ec-spin{margin:0 2px}
 .ec-group-tone-composer{font-size:11px;line-height:1.45;color:var(--dsw-alias-label-tertiary);white-space:nowrap}
 @container ec (max-width: 599px){.ec-group .ec-chat-actions{flex:1 1 100%;justify-content:flex-start}}
-/* ==== v4 G4.2 automatic effort policy ==== */
 /* ==== v7 P0 unified inbox + memory exposure ==== */
 .ec-inbox-bar{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:none;min-height:30px;padding:2px 10px;box-sizing:border-box;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);min-width:0}
 .ec-inbox-bar-note{flex:1 1 auto;min-width:0;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -3372,10 +3349,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       return group && group.toneMode === 'casual' ? 'casual' : 'work'
     }
 
-    // ---- v4 G4.2 pure effort preview (mirrors the Host effort policy) ----
-    // Quoted literal-output segments are excluded from keyword scanning only;
-    // length still counts the original text (including quotes) with whitespace
-    // removed, matching what is actually sent.
     function groupMemoryExposureOf(memory) {
       return memory && memory.groupExposure === 'block' ? 'block' : 'allow'
     }
@@ -9190,8 +9163,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         setManualMembers([])
         setError('')
       }
-      // v17 Phase B: model seat options come from all enabled text-capable
-      // members (DeepSeek local/intranet, Gemini, OpenAI-compatible HTTP, ...).
       let groupSeatValue = 'auto'
       if (manual && validManualMembers.length === 1) {
         const only = validManualMembers[0]
@@ -10762,7 +10733,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
                   h(Avatar, { kind: groupMemberAvatarKind(m), size: 20, alt: m.displayName || m.id }),
                   h('span', { className: 'ec-group-head-member-name' }, m.displayName || m.id),
                   restingBadge(props.cooldowns?.[m.id]),
-                  m.provider === 'deepseek' ? h('span', { className: 'ec-group-head-channel' }, t('groupDeepSeekChannelHint')) : null)
+                  m.id === 'ds_intranet' ? h('span', { className: 'ec-group-head-channel' }, '内网') : null)
               }),
               h('span', { className: 'ec-group-queue' }, t('groupQueueCount', { n: Math.max(0, Number(group.pendingQueueCount) || 0) }))))),
         h('div', { className: 'ec-chat-actions' },
@@ -12653,8 +12624,9 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const activity = useRoomStatusSummary(currentRoomId(), selectedId,
         [groupNonce, roomsNonce, summaryNonce, sendingHere, remoteSendingHere, codexSendingHere, codexStoppingHere].join(':'))
       const statusFor = function (id) {
-        const state = activity?.[id]
+        const state = activity?.[id] || (id === 'ds_intranet' ? activity?.intranet : null)
         const dot = (level, key) => ({ level, key, label: t(key), spinning: level === 'busy' })
+        if (id === 'ds_intranet' && state?.pendingApproval) return dot('warn', 'remoteStatusPending')
         if (state?.running || activity?.group?.activeMembers?.includes(id) ||
             (id === 'codex' && codexSendingHere) || (id === 'gemini' && sendingHere) ||
             (id === 'ds_intranet' && remoteSendingHere)) return dot('busy', 'dsWorking')
@@ -12677,7 +12649,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         const pending = (remoteData?.pending || []).filter(row => row.caller_session_id === selectedId)
         const ra = aggregateRemote(remoteHealth, remoteData && { ...remoteData, active_count: 0, pending })
         if (localTasks.some(row => row.state !== 'pending' && REMOTE_ACTIVE_STATES.includes(row.state))) return dot('busy', 'remoteStatusActive')
-        return state?.pendingApproval ? dot('warn', 'remoteStatusPending') : dot(ra.level, ra.key)
+        return dot(ra.level, ra.key)
       }
       const visibleEmployees = EMPLOYEES.filter(function (emp) { return emp.id !== 'ds_intranet' || healthAvailable })
       const schemeClass = scheme === 'dark' ? ' ec-dark' : (scheme === 'light' ? ' ec-light' : '')

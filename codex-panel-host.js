@@ -355,7 +355,7 @@ function errorToResponse(err, fallbackCode = 'INTERNAL_ERROR', fallbackMessage =
  * @param {object} [options] All external dependencies are injectable for tests:
  *   bridgeDir, stateFile, startCodexJob, waitCodexJob, cancelCodexJob,
  *   listCodexModels, getCodexStatus, quotaProbe, resolveCwdForSession, now,
- *   pollSliceMs, timeoutMs, getDeepSeekPeakState.
+ *   pollSliceMs, timeoutMs.
  */
 export function createCodexPanelHost(options = {}) {
   const expanded = expandHome(options.bridgeDir)

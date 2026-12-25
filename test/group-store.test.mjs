@@ -633,3 +633,19 @@ test('DM channels are isolated from group messages', async t => {
   assert.deepEqual(store.getGroupDetail(id).messages.map(m=>m.text),['visible'])
   await store.flushAll()
 })
+
+test('seed migration fills missing effort without replacing configured defaults', async t => {
+  const dir = makeTempDir()
+  t.after(() => fs.rmSync(dir, { recursive:true,force:true }))
+  const store = createGroupStore(dir)
+  const data = { employees: store.listEmployees() }
+  await store.flushAll()
+  const file = path.join(dir,'employees.json')
+  data.employees.find(e => e.id === 'deepseek').defaultEffort = 'high'
+  delete data.employees.find(e => e.id === 'codex').defaultEffort
+  fs.writeFileSync(file, JSON.stringify(data))
+  const next = createGroupStore(dir)
+  assert.equal(next.getEmployee('deepseek').defaultEffort,'high')
+  assert.equal(next.getEmployee('codex').defaultEffort,'medium')
+  await next.flushAll()
+})

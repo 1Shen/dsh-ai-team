@@ -115,8 +115,24 @@ test('room status projects cached activity without invoking providers', async t 
     peekCodex:()=>({available:null,loggedIn:null,running:true})})
   const res = await api(new Request('http://127.0.0.1:18080/agy-panel/api/rooms/status-summary?anchor=test-anchor&room_id='+f.id,{headers:{host:'127.0.0.1:18080'}}))
   const data = await res.json()
-  assert.equal(data.group.pendingAutoHandoff,false)
+  assert.equal('pendingAutoHandoff' in data.group,false)
   assert.equal(data.codex.running,true)
   assert.equal(data.codex.available,null)
   assert.equal(f.calls.length,1)
+})
+
+test('intranet activity and approval use independent employee id', async t => {
+  const f = setup(t)
+  const api = createGroupResource({store:f.store,runner:f.runner,server:{getPort:()=>18080,getProtocol:()=>'http:'}})
+  for (const status of ['running','pending_approval','failed']) {
+    const run = {id:'r-internal',status:'running',members:[{memberId:'deepseek',channel:'intranet',status}]}
+    if (status === 'running') f.store.addRun(f.id,run)
+    else f.store.updateRun(f.id,run.id,run)
+    const res = await api(new Request('http://127.0.0.1:18080/agy-panel/api/rooms/status-summary?anchor=test-anchor&room_id='+f.id,{headers:{host:'127.0.0.1:18080'}}))
+    const data = await res.json()
+    assert.deepEqual(data.group.activeMembers,status === 'failed' ? [] : ['ds_intranet'])
+    assert.equal(data.ds_intranet.running,status !== 'failed')
+    assert.equal(data.ds_intranet.lastError,status === 'failed')
+    assert.equal(data.ds_intranet.pendingApproval,status === 'pending_approval')
+  }
 })

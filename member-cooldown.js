@@ -2,8 +2,13 @@ import { join } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
-const agyBin = process.env.DSH_AGY_CLI || process.env.DSH_AGY_BIN ||
-  (process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'agy','bin','agy.exe') : 'agy')
+export function agyProbeOptions(source = process.env) {
+  const bin = source.DSH_AGY_CLI || source.DSH_AGY_BIN ||
+    (source.LOCALAPPDATA ? join(source.LOCALAPPDATA, 'agy', 'bin', 'agy.exe') : 'agy')
+  const allowed = /^(?:(?:PATH|SYSTEMROOT|TEMP|TMP|LOCALAPPDATA|APPDATA|USERPROFILE|HTTP_PROXY|HTTPS_PROXY|NO_PROXY|ALL_PROXY|NODE_EXTRA_CA_CERTS)$|AGY_|XDG_|LC_)/i
+  const env = Object.fromEntries(Object.entries(source).filter(([key]) => allowed.test(key)))
+  return { bin, env }
+}
 export const DEFAULT_COOLDOWN_MS = 30 * 60 * 1000
 export const RESTING_LINES = Object.freeze({
   gemini: Object.freeze(['额度用完了，我先休息到{resetText}。','调研暂停，预计{resetText}回来。','我得歇一会儿，{resetText}再查额度。']),
@@ -32,7 +37,7 @@ export function parseAgyUsageReset(input, nowMs = Date.now()) {
   const week = get('weekly'), short = get('5h')
   const left = b => Number.isFinite(b?.remaining_fraction) ? b.remaining_fraction : null
   const empty = [week, short].filter(b => left(b) !== null && left(b) <= 0)
-  return { ok: left(week) !== null && left(short) !== null, exhausted: empty.length > 0,
+  return { ok: left(week) !== null || left(short) !== null, exhausted: empty.length > 0,
     resetAt: latest(empty.map(b => b.reset_time)), weeklyRemaining: left(week), fiveHourRemaining: left(short) }
 }
 
@@ -57,8 +62,9 @@ export function createMemberCooldown({ now = Date.now, clock = globalThis, rando
   async function probe(provider, err) {
     try {
       if (provider === 'gemini') {
+        const { bin, env } = agyProbeOptions()
         const raw = probeGeminiUsage ? await probeGeminiUsage() :
-          (await promisify(execFile)(agyBin, ['usage','--json'], { windowsHide:true, timeout:10000 })).stdout
+          (await promisify(execFile)(bin, ['usage','--json'], { env, windowsHide:true, timeout:10000 })).stdout
         return parseAgyUsageReset(raw, now())
       }
       if (provider === 'codex' && !probeCodexQuota) return { ok:true, ...parseCodexQuotaReset(null, err?.message, now()) }
@@ -74,7 +80,7 @@ export function createMemberCooldown({ now = Date.now, clock = globalThis, rando
     const { provider, groupId } = origins.get(id)
     const { resetAt, reason } = getState(id)
     const lines = (back ? BACK_LINES : RESTING_LINES)[provider] || (back ? BACK_LINES : RESTING_LINES).deepseek
-    const messageText = lines[Math.floor(random()*lines.length)].replace('{resetText}', new Date(resetAt).toLocaleString('zh-CN'))
+    const messageText = lines[Math.floor(random()*lines.length)].replace('{resetText}', resetAt ? new Date(resetAt).toLocaleString('zh-CN') : '稍后')
     try {
       Promise.resolve(onEmitNotice?.({ type:back ? 'member_back' : 'member_resting', memberId:id, resetAt, reason, messageText, groupId })).catch(() => {})
     } catch { /* notification failure must not stop recovery */ }

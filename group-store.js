@@ -1293,6 +1293,7 @@ export function createGroupStore(baseDir, options = {}) {
       const existing = data.employees.find(e => e && e.id === seed.id)
       if (existing) {
         for (const key of ['defaultChannel','supportedChannels','capabilities','allowPersonalMemory','allowHandoffAuto','defaultModel','defaultEffort']) {
+          if (key === 'defaultEffort' && existing.defaultEffort != null) continue
           if (JSON.stringify(existing[key]) !== JSON.stringify(seed[key])) { existing[key] = seed[key]; changed = true }
         }
       }
@@ -1897,7 +1898,6 @@ export function createGroupStore(baseDir, options = {}) {
 
   function setRoomLastMode(roomId, mode) {
     if (mode === 'dm:intranet') mode = 'dm:ds_intranet'
-    if (mode === 'dm:intranet') mode = 'dm:ds_intranet'
     if (!ROOM_MODE_RE.test(String(mode || ''))) throw Object.assign(new Error('房间模式不合法。'), { status: 400, code: 'INVALID_ROOM_MODE' })
     const idx = findGroupIndex(roomId)
     if (idx < 0) throw Object.assign(new Error('找不到该房间。'), { status: 404, code: 'GROUP_NOT_FOUND' })
@@ -2254,7 +2254,7 @@ export function createGroupStore(baseDir, options = {}) {
       }
       for (const item of [...data.messages, ...data.runs]) {
         const card = item.autoHandoff
-        if (card && (['countdown', 'checking_quota'].includes(card.state) || interrupted.has(card.childRunId))) {
+        if (card && interrupted.has(card.childRunId)) {
           item.autoHandoff = { state: 'fallback_manual', reason: 'restart' }
           changed = true
         }
@@ -3013,11 +3013,13 @@ export function createGroupStore(baseDir, options = {}) {
       const meta = indexFile.get().groups.find(g => g.id === id)
       const runs = data && (!meta?.anchorSessionId || meta.anchorSessionId === anchor) ? data.runs : []
       const active = runs.filter(r => ['running','waiting_handoff'].includes(r.status))
+      const internal = m => m.channel === 'intranet' || m.memberId === 'ds_intranet'
+      const latest = runs.findLast(r => r.members?.some(internal))?.members.find(internal)
       const members = active.flatMap(r => r.members || []).filter(m => ['running','queued','pending_approval','needs_user','needs_handoff'].includes(m.status))
       return {
         running: active.length > 0, queued: runs.some(r => r.status === 'queued'),
-        pendingAutoHandoff: runs.some(r => ['countdown','checking_quota'].includes(r.autoHandoff?.state)),
-        activeMembers: [...new Set(members.map(m => m.channel === 'intranet' ? 'intranet' : m.memberId))],
+        activeMembers: [...new Set(members.map(m => internal(m) ? 'ds_intranet' : m.memberId))],
+        intranetFailed: latest?.status === 'failed' || latest?.status === 'timeout',
         pendingApproval: members.some(m => m.status === 'pending_approval'),
       }
     },

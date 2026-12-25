@@ -2293,7 +2293,10 @@ const gWorkspaceProps = function (over) {
 }
 const gWsCap = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: gGroupWithMessages })))
 const gWsText = gWsCap.text
-check2('task9 GroupWorkspace timeline: topbar group/model names/channels + user/member/synthesis/system messages', gWsText.indexOf('成员协作群') >= 0 && gWsText.indexOf('DeepSeek') >= 0 && gWsText.indexOf('Gemini') >= 0 && gWsText.indexOf('本地 / 需内网时经出差 DS') >= 0 && gWsText.indexOf('帮我设计并实现登录') >= 0 && gWsText.indexOf('Gemini 的设计方案') >= 0 && gWsText.indexOf('DeepSeek 的实现方案') >= 0 && gWsText.indexOf('整合后的最终方案') >= 0 && gWsText.indexOf('经出差 DS·内网') >= 0 && gWsText.indexOf('内网执行结果') >= 0 && gWsText.indexOf('已忽略未启用的成员：Gemini') >= 0 && gWsText.indexOf('DeepSeek·整合') >= 0)
+const internalHeader = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: fourGroup })))
+const channelTags = internalHeader.hosts.filter(el => el.props.className === 'ec-group-head-channel')
+check2('one internal channel badge for the split DS members', channelTags.length === 1 && textOf(channelTags[0]) === '内网')
+check2('task9 GroupWorkspace timeline: topbar group/model names/channels + user/member/synthesis/system messages', gWsText.indexOf('成员协作群') >= 0 && gWsText.indexOf('DeepSeek') >= 0 && gWsText.indexOf('Gemini') >= 0 && gWsText.indexOf('本地 / 需内网时经出差 DS') === -1 && gWsText.indexOf('帮我设计并实现登录') >= 0 && gWsText.indexOf('Gemini 的设计方案') >= 0 && gWsText.indexOf('DeepSeek 的实现方案') >= 0 && gWsText.indexOf('整合后的最终方案') >= 0 && gWsText.indexOf('经出差 DS·内网') >= 0 && gWsText.indexOf('内网执行结果') >= 0 && gWsText.indexOf('已忽略未启用的成员：Gemini') >= 0 && gWsText.indexOf('DeepSeek·整合') >= 0)
 check2('task9 GroupWorkspace header model member rows are only DeepSeek/Gemini (no 出差 DS member row)', (function () {
   const names = gWsCap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className === 'ec-group-head-member-name' }).map(function (el) { return textOf(el) })
   return names.length === 2 && names.join(',') === 'DeepSeek,Gemini'
@@ -5624,6 +5627,20 @@ await (async function () {
     return !!info && info.to === 'codex' && info.target.displayName === 'ChatGPT' && info.effort === 'high' && T.groupHandoffTarget(gGroup, { to: 'codex', task: 'x' }) === null
   })())
 })()
+
+for (const [activity,level] of [
+  [{ds_intranet:{running:true}},'busy'],
+  [{ds_intranet:{running:true,pendingApproval:true}},'warn'],
+  [{intranet:{pendingApproval:true}},'warn'],
+  [{ds_intranet:{lastError:true}},'error'],
+]) {
+  const pm = gPageMock({state:{activity}})
+  const page = await mountPageHarness({width:1200,employee:'deepseek',fetch:pm.fetch})
+  await vmDrain(page.host, 8)
+  const bar = findOne(page.host.output, el => el.type === T.RoomModeBar)
+  check2('intranet summary ' + level, bar?.props.intranetStatus.level === level)
+  page.host.unmount()
+}
 
 for (const [codex, level] of [[{running:true,lastError:true},'busy'],[{lastError:true},'error'],[{loggedIn:false},'warn']]) {
   const pm = gPageMock({state:{activity:{codex}}})

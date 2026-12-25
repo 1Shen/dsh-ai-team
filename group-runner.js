@@ -21,6 +21,13 @@ import {
   DEFAULT_INTRANET_KEYWORDS,
 } from './group-store.js'
 import { resolveToneMode, resolvePersonaCard } from './group-personas.js'
+export function resolveAdapterEffort(provider, raw) {
+  if (raw === 'normal') return provider === 'deepseek' ? 'low' : 'medium'
+  if (raw === 'low') return provider === 'gemini' ? 'medium' : 'low'
+  if (raw === 'medium') return provider === 'deepseek' ? null : 'medium'
+  return raw === 'high' ? 'high' : null
+}
+
 function normalizeEffortOverride(v) {
   return ['normal','low','medium','high'].includes(v) ? v : null
 }
@@ -291,12 +298,6 @@ export function memberSlotsOfRun(run) {
   return slots
 }
 
-// Local display-name fallback for the codex DM-progress source. group-dm-progress
-// owns DM_DEFAULT_DISPLAY_NAMES; this keeps codex injection working even if
-// that table lags behind.
-const DM_DISPLAY_NAME_FALLBACK = Object.freeze({ codex: 'ChatGPT' })
-
-/** Which DM-progress employee a group member message belongs to (channel-aware for intranet). */
 function groupEmployeeOfMemberMessage(m) {
   if (!m || m.role !== 'member') return ''
   const channel = typeof m.channel === 'string' ? m.channel : ''
@@ -629,13 +630,6 @@ export function createGroupRunner({
   geminiBusyRetryMs = DEFAULT_GEMINI_BUSY_RETRY_MS,
   memberTimeoutMsOverride = null,
   autoSeed = true,
-  // v5 read-only Antigravity quota probe ({ getQuota }). Optional: when absent
-  // (old setups / unit tests) the pre-check is simply "unknown" and skipped.
-  // v20 Phase 2: read-only DM progress projector (same service as the
-  // GET /api/group/dm-progress route). Optional: when absent the [群聊同步]
-  // delta is built from group messages only (pre-Phase-2 behavior).
-  // v22: ChatGPT (Codex) realtime quota probe ({ getQuota }). Optional: when
-  // absent/erroring the quota is "unknown" and peak routing falls back to DeepSeek.
   cooldown = null,
 }) {
   const currentAdapters = {
@@ -1406,8 +1400,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       // live group setting), so switching toneMode only affects later runs.
       const runToneMode = normalizeToneMode(run.toneMode)
       const toneGroup = { ...group, toneMode: runToneMode }
-      // G4.2: effort comes from the enqueue-time snapshot only. A missing plan
-      // (old queued run) means no automatic effort is applied.
       const allMemories = store.allMemoriesRaw()
       const memSel = selectMemories(allMemories, groupId, taskText)
       // P0 intranet exposure: the 出差 DS channel only gets this group's own
@@ -1484,7 +1476,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
         })
         // Intranet (出差 DS) effort is uncontrolled remotely; other members
         // get the snapshot's DeepSeek low/high or Gemini medium/high value.
-        const memberEffort = channel === 'intranet' ? null : (run.explicitEffortOverride || memberMeta.defaultEffort || null)
+        const memberEffort = channel === 'intranet' ? null : resolveAdapterEffort(memberMeta.provider, run.explicitEffortOverride || memberMeta.defaultEffort)
         if (controller.signal.aborted || stopped) {
           controller.abort()
           if (run.origin === 'auto-handoff') markQueuedRunCancelled(groupId, runId)
@@ -1558,7 +1550,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
    * `finalAnswerText` on the run.
    */
   function synthesisEffort(groupId, executor, policy) {
-    return executor.member?.defaultEffort || null
+    return resolveAdapterEffort(executor.provider, executor.member?.defaultEffort)
   }
 
   async function finishRun({ group, groupId, runId, run, controller, ctxRun, taskText, toneGroup, memSel, profileText, calledMembers, results, timeoutMs, allowSkipSynthesis = false, personaSnapshot = null }) {
@@ -1789,13 +1781,8 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       }
     }
 
-    // v17 Phase A: derive cleaned model-facing text; user original `text` is
-    // kept verbatim for the chat record and display. `useRawText` flips only
-    // this message; the room setting is group.voiceCleanup (default ON).
     const cleanQuotedIds = sanitizeQuotedMessageIds(quotedMessageIds)
 
-    // Route with the cleaned model text; an explicit manual override still
-    // wins inside resolveRoute.
     const route = resolveRoute(group, text, override)
     if (route.error) {
       const msg = route.error === 'INVALID_OVERRIDE'
@@ -2338,7 +2325,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
           signal: controller.signal,
           timeoutMs,
           requestId: makeId('assign'),
-          effort: employee.defaultEffort || null,
+          effort: resolveAdapterEffort(provider, employee.defaultEffort),
         })
       } else if (provider === 'gemini') {
         const gem = currentAdapters.gemini
@@ -2350,7 +2337,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
           cwd: group.cwd,
           prompt: promptText,
           model: employee.modelId || defaultMember.modelId || undefined,
-          effort: employee.defaultEffort || null,
+          effort: resolveAdapterEffort(provider, employee.defaultEffort),
           signal: controller.signal,
           timeoutMs,
           groupId,
@@ -2365,7 +2352,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
           group,
           prompt: promptText,
           model: employee.modelId || defaultMember.modelId || null,
-          effort: employee.defaultEffort || null,
+          effort: resolveAdapterEffort(provider, employee.defaultEffort),
           signal: controller.signal,
           timeoutMs,
           callerKey: `group:${groupId}:codex:assignment`,
