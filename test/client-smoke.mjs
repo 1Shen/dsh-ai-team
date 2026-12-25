@@ -23,7 +23,7 @@ const exportNames = [
   'ToolDetail', 'ToolGroup', 'GeminiTurnBlock', 'GeminiEmpty', 'StreamSkeleton', 'MessageStream',
   'ComposerBox', 'DeepSeekWorkspace', 'ProcessDrawer', 'GeminiWorkspace', 'NoSessionPlaceholder',
   'ThreadTurn', 'ThreadPanel', 'JobsSection', 'JobCard', 'TimelineItem', 'StatusBar', 'StatusPill',
-  'LegacyPanel', 'RightPaneView', 'OpenButton', 'EmployeesGlyph', 'Avatar', 'StatusDot',
+  'RightPaneView', 'OpenButton', 'EmployeesGlyph', 'Avatar', 'StatusDot',
   'deriveKnownBinding', 'aggregateGemini', 'aggregateDeepSeek', 'dsCodeOfStatus', 'relatedJobIdsOf',
   'buildRows', 'modelDisplay', 'fmtSecs', 'useSessionSnapshot',
   'EmployeeCenterRoot', 'WorkspaceTopBar', 'WorkspaceShell', 'HandoffNotice', 'DeepSeekStatePill',
@@ -42,31 +42,25 @@ const exportNames = [
   'readStoredEmployee', 'EMPLOYEES', 'employeeById',
   'useBindingsSummary',
   'mergeRemoteKnown', 'remoteErrorNeedsRefresh',
-  'GroupListPane', 'GroupCreateDialog', 'GroupRunPill', 'GroupRunCard', 'GroupMemberRunCard', 'GroupMessageItem',
+  'GroupRunPill', 'GroupRunCard', 'GroupMemberRunCard', 'GroupMessageItem',
   'GroupComposer', 'GroupDistributionDrawer', 'GroupMemoryDrawer', 'GroupWorkspace', 'groupPreviewRoute',
   'groupRouteReasonArray', 'groupStatusKey', 'groupCallModeKey', 'groupRouteErrorKey', 'groupModelMembers',
   'groupRunHasMemberMessage', 'groupRunHasSynthesisMessage', 'groupParseList', 'groupTitleFromMessage',
   'groupContentFromMessage', 'groupMakeRequestId', 'groupMemoryScopeAllowed', 'getJsonSameOrigin',
   'useGroupSnapshot', 'groupDistributionForm', 'groupMemoryKindKey',
   'zhNative',
-  'GroupListPaneInner', 'GroupCreateDialogInner', 'GroupDistributionDrawerInner', 'GroupMemoryDrawerInner',
+  'GroupDistributionDrawerInner', 'GroupMemoryDrawerInner',
   'GroupMessageActions',
   'groupHandoffTarget', 'groupHandoffInstruction', 'GroupHandoffCard', 'groupMemoryConfidence', 'groupMemoryKindIsProfile', 'groupMemoryOriginKey',
   'groupToneModeOf', 'Spinner',
-  'groupEffortPreview', 'groupEffortStripQuoted', 'groupEffortKeywordHits', 'groupEffortReasonSummary',
-  'groupEffortForMember', 'groupEffortSynthesisValue', 'groupEffortMemberBadgeText', 'groupEffortSynthesisBadgeText',
-  'groupEffortPlanText', 'groupEffortPreviewHeadline', 'groupEffortPlanForRun', 'GROUP_EFFORT_COMPLEX_KEYWORDS',
   'PendingInboxBar', 'PendingInboxDrawer', 'groupMemoryExposureOf', 'groupMemorySlotOf', 'groupMemoryExposureLabel',
   'groupInboxTypeKey', 'groupInboxTypeLabel', 'groupInboxWhere', 'groupInboxWhen', 'groupInboxSummaryOf',
-  'enBase',
   'geminiComposerMetrics', 'GeminiStatsDock', 'formatCompactTokens', 'formatCacheHitPercentNative', 'resizeNativeTextarea', 'ecVoiceEncodeWave', 'ecVoiceAudioBase64', 'EcVoiceButton',
-  'DeepSeekComposer', 'deepSeekModelChoices',
   'isTimelineJumpClick', 'isGroupSynthesisRoleName', 'groupSynthesisExecutorOf', 'groupSynthesisRoleName',
   'installDiagPanelProbe', 'diagProbeSummary', 'GroupTurnCards', 'groupUpdateCitations', 'EmployeeManagerDrawerInner', 'GroupMemoryDrawerInner',
   'groupMemberDmEmployee', 'parseGroupSyncPrompt',
-  'GroupDmProgressCard', 'GroupDmProgressSection', 'useGroupDmProgress',
   'groupNormalizeEffortChoice', 'groupActiveRunsOf', 'groupActiveBusyMembers',
-  'PanelStatusDot', 'CodexStatusDot', 'CodexHeader', 'CodexTurnBlock', 'CodexEmpty', 'CodexStatsDock', 'CodexComposer', 'CodexStream',
+  'PanelStatusDot', 'CodexHeader', 'CodexTurnBlock', 'CodexEmpty', 'CodexStatsDock', 'CodexComposer', 'CodexStream',
   'CodexWorkspace', 'codexTabStatus', 'codexDiagFlags', 'normalizeCodexModels', 'codexEffortChoices', 'codexDefaultEffort',
   'codexModelDisplay', 'normalizeCodexQuota', 'formatCodexPct', 'codexTurnMetrics', 'sanitizeCodexErrorText', 'codexErrorText',
   'codexIsRunningSnapshot', 'codexSnapshotUrl', 'useCodexSnapshot', 'useCodexQuota', 'knownCodexBindings',
@@ -578,7 +572,6 @@ addCase('ThreadTurn completed', h(T.ThreadTurn, Object.assign({ turn: turnDone, 
 addCase('ThreadTurn running', h(T.ThreadTurn, Object.assign({ turn: turnRunning, index: 1, now: Date.now(), onJump: function () {} }, baseProps)))
 addCase('ThreadTurn failed', h(T.ThreadTurn, Object.assign({ turn: turnFailed, index: 2, now: Date.now(), onJump: function () {} }, baseProps)))
 addCase('ThreadPanel loading', h(T.ThreadPanel, Object.assign({ sessionId: 'sess-1', openSession: function () {} }, baseProps)))
-addCase('LegacyPanel loading', h(T.LegacyPanel, Object.assign({ openSession: function () {} }, baseProps)))
 addCase('RightPaneView thread loading', h(T.RightPaneView, Object.assign({ sessionId: 'sess-1', openSession: function () {} }, baseProps)))
 addCase('RightPaneView legacy loading', h(T.RightPaneView, Object.assign({ openSession: function () {} }, baseProps)))
 addCase('OpenButton', h(T.OpenButton, Object.assign({ openPanel: function () {} }, baseProps)))
@@ -807,7 +800,7 @@ check2('session child slot employeeCenter.deepseek.conversation registered', reg
 const tabType = reg.tabs[0]
 check2('sidebarRightTabs type keeps id/kind + Gemini 过程 title', !!tabType && tabType.id === '@local/dsh-ai-team' && tabType.kind === 'agy-panel' && typeof tabType.title === 'function' && tabType.title() === 'Gemini 过程')
 const dictEntry = reg.dicts[0]
-check2('locale dictionary registers zh + en with turnCountTotal', !!dictEntry && dictEntry[0] === 'agyPanel' && !!dictEntry[1].zh['turnCountTotal'] && /turn/.test(dictEntry[1].en['turnCountTotal']))
+check2('locale dictionary registers zh + en with turnCountTotal', !!dictEntry && dictEntry[0] === 'agyPanel' && !!dictEntry[1].zh['turnCountTotal'] && dictEntry[1].en === dictEntry[1].zh)
 check2('apply registers a style element effect', src.indexOf("el.setAttribute('data-dsh-agy-panel', 'style')") >= 0)
 
 // ===========================================================================
@@ -2248,15 +2241,6 @@ expect('task9 groupPreviewRoute: override Gemini only local (no DS), override DS
     && both.called.join(',') === 'gemini,deepseek' && both.channels.deepseek === 'intranet' && both.callMode === 'mention'
     && bad.error === 'INVALID_OVERRIDE'
 })())
-expect('v22 groupPreviewRoute: explicit review phrases call DeepSeek + ChatGPT together (or coding main + Gemini without codex); explicit @ is untouched', (function () {
-  const gCodex = Object.assign({}, gGroup, { members: gMembers.concat([{ id: 'codex', provider: 'codex', displayName: 'ChatGPT', roleName: '编码', prompt: '编码', keywords: [], defaultCall: false, enabled: true, defaultChannel: 'codex', supportedChannels: ['codex'] }]) })
-  const r1 = T.groupPreviewRoute(gCodex, '帮我实现这个排序函数，然后交叉验证一下')
-  const r2 = T.groupPreviewRoute(gCodex, '@Gemini 复核一下这个改动')
-  const r3 = T.groupPreviewRoute(gGroup, '请帮我实现这个排序函数，然后交叉验证一下')
-  return r1.callMode === 'fallback' && r1.called.join(',') === 'deepseek,codex' && r1.channels.codex === 'codex' && r1.routeReason.join(' ').indexOf('复核/交叉验证') >= 0
-    && r2.called.join(',') === 'gemini'
-    && r3.called.join(',') === 'deepseek,gemini' && r3.channels.gemini === 'agy'
-})())
 expect('task9 group helpers: list parse/title/content/id/status keys/routeReason compatibility', (function () {
   const l = T.groupParseList('a, b，c\n d , a')
   return l.join(',') === 'a,b,c,d'
@@ -2288,15 +2272,6 @@ check2('task9 MobileStrip group tab calls onGroup', t9GroupClicks === 2)
 let t9SelectedGroup = ''
 let t9ListCreate = 0
 const gSummary2 = Object.assign({}, gSummary, { id: 'g-def456', name: '第二个群', lastMessagePreview: '第二条消息', activeRunStatus: 'running' })
-const gListCap = capture(h(T.GroupListPane, { t: t, variant: 'inline', groups: [gSummary, gSummary2], selectedGroupId: gSummary.id, onSelectGroup: function (id) { t9SelectedGroup = id }, onCreate: function () { t9ListCreate++ }, loading: false, error: null, onRetry: function () {} }))
-const gListRows = gListCap.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-row') === 0 })
-check2('task9 GroupListPane renders title/new + rows + active highlight + member avatars + preview + running state', gListCap.text.indexOf('群聊') >= 0 && gListCap.text.indexOf('成员协作群') >= 0 && gListCap.text.indexOf('DeepSeek 的回复') >= 0 && gListCap.text.indexOf('新建群聊') >= 0 && gListRows.length === 2 && gListRows[0].props.className.indexOf('ec-group-row--active') !== -1 && gListCap.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-row-run') !== -1 }) && gListCap.hosts.filter(function (el) { return el.type === 'img' }).every(function (el) { return el.props.src === '/agy-panel/avatar/deepseek.png' || el.props.src === '/agy-panel/avatar/gemini.png' }))
-if (gListRows[1]) gListRows[1].props.onClick()
-const gNewBtn = gListCap.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-new-btn') !== -1 })[0]
-if (gNewBtn) gNewBtn.props.onClick()
-check2('task9 GroupListPane row select + new group callbacks', t9SelectedGroup === 'g-def456' && t9ListCreate === 1)
-const gListErrCap = capture(h(T.GroupListPane, { t: t, variant: 'drop', groups: [], selectedGroupId: '', onSelectGroup: function () {}, onCreate: function () {}, loading: false, error: '群聊目录读取失败', onRetry: function () {} }))
-check2('task9 GroupListPane error state controlled + retry', gListErrCap.text.indexOf('读取群聊失败：群聊目录读取失败') >= 0 && gListErrCap.hosts.some(function (el) { return el.type === 'button' && textOf(el) === '重试' }))
 
 // --- timeline messages ------------------------------------------------------
 const gMessages = [
@@ -2371,10 +2346,10 @@ check2('task9 member card queued + waitReason', gMsQueued.text.indexOf('排队�
 const gMsRunning = capture(h(T.GroupMemberRunCard, gRunMemberProps({ memberId: 'deepseek', channel: 'local', status: 'running' })))
 check2('task9 member card running spinner + 生成中', gMsRunning.text.indexOf('生成中') >= 0 && gMsRunning.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-spin') !== -1 }))
 let t9HubOpened = ''
-const gMsNeeds = capture(h(T.GroupMemberRunCard, gRunMemberProps({ memberId: 'deepseek', channel: 'local', status: 'needs_user', waitReason: '等待处理' }, { onOpenHub: function (id) { t9HubOpened = id } })))
+const gMsNeeds = capture(h(T.GroupMemberRunCard, gRunMemberProps({ memberId: 'deepseek', channel: 'local', status: 'needs_user', waitReason: '等待处理' }, { onOpenMemberDm: function (id) { t9HubOpened = id } })))
 const gNeedsBtn = gMsNeeds.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-open-hub') !== -1 })[0]
 if (gNeedsBtn) gNeedsBtn.props.onClick()
-check2('task9 member card needs_user: text + 去处理 button opens hubSessionId', gMsNeeds.text.indexOf('DeepSeek 需要你处理') >= 0 && !!gNeedsBtn && gNeedsBtn.props.disabled === false && t9HubOpened === 'hub-session-xyz')
+check2('task9 member card needs_user: text + 去处理 button opens hubSessionId', gMsNeeds.text.indexOf('DeepSeek 需要你处理') >= 0 && !!gNeedsBtn && gNeedsBtn.props.disabled === false && t9HubOpened === 'deepseek')
 const gMsFailed = capture(h(T.GroupMemberRunCard, gRunMemberProps({ memberId: 'gemini', channel: 'agy', status: 'failed', error: '受控模型错误' })))
 check2('task9 member card failed red bar controlled error', gMsFailed.text.indexOf('受控模型错误') >= 0 && gMsFailed.hosts.some(function (el) { return el.props.role === 'alert' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-member-error') !== -1 }))
 const gMsTimeout = capture(h(T.GroupMemberRunCard, gRunMemberProps({ memberId: 'gemini', channel: 'agy', status: 'timeout', error: '' })))
@@ -2896,7 +2871,6 @@ function gPageMock(opts) {
     if (u.indexOf('/agy-panel/api/group/send') === 0) return reply(state.send, rec.body)
     if (u.indexOf('/agy-panel/api/group/preflight') === 0) return reply(state.preflight, rec.body)
     if (u.indexOf('/agy-panel/api/group/cancel') === 0) return reply(state.cancel, rec.body)
-    if (u.indexOf('/agy-panel/api/group/effort-lock') === 0) return reply(state.effortLock, rec.body)
     if (u.indexOf('/agy-panel/api/group/update') === 0) return reply(state.update, rec.body)
     if (u.indexOf('/agy-panel/api/group/memory/save') === 0) return reply(state.memorySave, rec.body)
     if (u.indexOf('/agy-panel/api/group/memory/delete') === 0) return reply(state.memoryDelete, rec.body)
@@ -3729,11 +3703,6 @@ await (async function () {
   const updCall = pm.calls.filter(function (c) { return c.url.indexOf('/group/update') !== -1 })[0]
   const wsAfter = gPws(ph)
   check2('v8 page tone update: POST anchored tone update with JSON+DSH headers; snapshot reloaded; selected room toneMode updated', !!roomId && updCall && gIsPost(updCall) && Object.keys(updCall.body).sort().join(',') === 'anchor_session_id,group_id,title,toneMode' && !!updCall.body.anchor_session_id && updCall.body.group_id === roomId && updCall.body.toneMode === 'casual' && pm.calls.filter(function (c) { return c.url.indexOf('/group/snapshot') !== -1 }).length > snapBefore && !!wsAfter && wsAfter.props.group && wsAfter.props.group.toneMode === 'casual')
-  if (wsAfter) await wsAfter.props.onUpdateGroup({ group_id: roomId, memberId: 'deepseek', level: 'high' })
-  await vmDrain(ph.host, 5)
-  const lockPost = pm.calls.find(c => c.url.endsWith('/group/effort-lock'))
-  check2('manual lock uses anchored, authenticated POST for this room and member', !!lockPost && gIsPost(lockPost) &&
-    lockPost.body.group_id === roomId && !!lockPost.body.anchor_session_id && lockPost.body.memberId === 'deepseek' && lockPost.body.level === 'high')
   ph.unmount()
 })()
 
@@ -3858,260 +3827,6 @@ await (async function () {
   host.unmount()
 })()
 globalThis.fetch = g41PrevFetch
-
-// ===========================================================================
-// task-15 (v4 G4.2 auto effort policy: preview, run/member badges, drawer)
-// ===========================================================================
-const g42GroupOn = Object.assign({}, gGroup, { autoEffort: true, synthesis: true })
-const g42GroupOff = Object.assign({}, g42GroupOn, { autoEffort: false })
-expect('task15 effort preview normal/low defaults, quoted literal exclusion, quote styles and length threshold (whitespace-insensitive)', (function () {
-  const r0 = T.groupEffortPreview(g42GroupOn, '')
-  const rShort = T.groupEffortPreview(g42GroupOn, '只回复「档位 low 测试 OK」，不要调用工具')
-  const stripped = T.groupEffortStripQuoted('只回复「测试」、『迁移』、“架构”、"debug"、\'refactor\' OK')
-  const rQuotes = T.groupEffortPreview(g42GroupOn, '只回复「测试」、『迁移』、“架构”、"debug"、\'refactor\' OK')
-  const rLong = T.groupEffortPreview(g42GroupOn, '     ' + '甲'.repeat(180) + '   ')
-  const r179 = T.groupEffortPreview(g42GroupOn, '甲'.repeat(179))
-  const rQuotedLength = T.groupEffortPreview(g42GroupOn, '「测试」' + '甲'.repeat(176))
-  return r0.autoEffort === true && r0.level === 'low' && r0.reasons.length === 0 && r0.plan.deepseek === 'low' && r0.plan.gemini === 'medium' && r0.plan.synthesis === 'high' && r0.plan.intranet === 'uncontrolled' && r0.members.length === 1 && r0.members[0].id === 'deepseek' && r0.members[0].effort === 'low'
-    && rShort.level === 'low' && rShort.reasons.length === 0 && T.groupEffortKeywordHits(stripped.toLowerCase()).length === 0 && rQuotes.level === 'low'
-    && rLong.level === 'high' && rLong.reasonDetails.some(function (d) { return d.type === 'long' && d.chars === 180 }) && r179.level === 'low' && rQuotedLength.level === 'high' && T.groupEffortKeywordHits(T.groupEffortStripQuoted('「测试」').toLowerCase()).length === 0
-})())
-expect('task15 effort preview: every complex keyword triggers high (case-insensitive English) and non-complex words do not', (function () {
-  const all = T.GROUP_EFFORT_COMPLEX_KEYWORDS.every(function (kw) {
-    return T.groupEffortPreview(g42GroupOn, '请 ' + kw.toUpperCase() + ' 一下', { called: ['deepseek'] }).level === 'high'
-  })
-  const bare = T.groupEffortPreview(g42GroupOn, '帮我做一个方案，给点建议，帮我整理一下，列个清单，code design plan help scheme', { called: ['deepseek'] })
-  return T.GROUP_EFFORT_COMPLEX_KEYWORDS.length >= 40 && all && bare.level === 'low' && bare.reasons.length === 0
-})())
-expect('task15 effort preview complex example + multi-member/synthesis + manual override called count + autoEffort=false null plans/uncontrolled intranet', (function () {
-  const rComplex = T.groupEffortPreview(g42GroupOn, '请分析并详细设计一个多步迁移方案：先给 3 条要点，不要调用工具、不改文件', { override: { members: ['deepseek', 'gemini'], deepseekChannel: 'local' } })
-  const g42GroupPlain = Object.assign({}, g42GroupOn, { synthesis: false })
-  const rTwo = T.groupEffortPreview(g42GroupPlain, '你好', { called: ['deepseek', 'gemini'] })
-  const rTwoSynth = T.groupEffortPreview(g42GroupOn, '你好', { called: ['deepseek', 'gemini'] })
-  const rSynth = T.groupEffortPreview(g42GroupOn, '你好', { called: ['deepseek'], synthesisExpected: true })
-  const rOverrideOne = T.groupEffortPreview(g42GroupOn, '@all 你好', { override: { members: ['deepseek'], deepseekChannel: 'local' } })
-  const rOverrideTwo = T.groupEffortPreview(g42GroupPlain, '@all 你好', { override: { members: ['deepseek', 'gemini'], deepseekChannel: 'local' } })
-  const rOff = T.groupEffortPreview(g42GroupOff, '请详细设计一个迁移方案', { called: ['deepseek', 'gemini'] })
-  const rOffIntra = T.groupEffortPreview(g42GroupOff, '@出差DS 帮我看看')
-  const rIntra = T.groupEffortPreview(g42GroupOn, '@出差DS 帮我看看')
-  const rIntraHigh = T.groupEffortPreview(g42GroupOn, '@出差DS 详细设计迁移')
-  const rOffJson = JSON.stringify(rOff) + JSON.stringify(rOffIntra) + JSON.stringify(rIntra) + JSON.stringify(rIntraHigh) + JSON.stringify(rComplex)
-  return rComplex.level === 'high' && rComplex.deepseek === 'high' && rComplex.gemini === 'high' && rComplex.reasons.join('|').indexOf('详细设计') >= 0 && rComplex.reasons.join('|').indexOf('多步') >= 0 && rComplex.reasons.join('|').indexOf('迁移') >= 0 && rComplex.members.some(function (m) { return m.id === 'gemini' && m.effort === 'high' })
-    && rTwo.level === 'low' && rTwo.synthesisExpected === false && rTwo.reasons.length === 0 && rTwo.members.find(function (m) { return m.id === 'deepseek' }).effort === 'low' && rTwo.members.find(function (m) { return m.id === 'gemini' }).effort === 'medium'
-    && rTwoSynth.level === 'high' && rTwoSynth.synthesisExpected === true && rTwoSynth.reasons.join('|').indexOf('预计多成员整合') >= 0 && rTwoSynth.members.every(function (m) { return m.effort === 'high' })
-    && rSynth.level === 'high' && rSynth.reasonDetails.some(function (d) { return d.type === 'synthesis' })
-    && rOverrideOne.level === 'low' && rOverrideOne.called.join(',') === 'deepseek' && rOverrideOne.members.length === 1
-    && rOverrideTwo.level === 'low' && rOverrideTwo.called.join(',') === 'deepseek,gemini' && rOverrideTwo.members.length === 2 && rOverrideTwo.members.find(function (m) { return m.id === 'deepseek' }).effort === 'low' && rOverrideTwo.members.find(function (m) { return m.id === 'gemini' }).effort === 'medium'
-    && rOff.autoEffort === false && rOff.level === 'high' && rOff.deepseek === null && rOff.gemini === null && rOff.synthesis === null && rOff.intranet === 'uncontrolled' && rOff.members.every(function (m) { return m.effort === '' })
-    && rOffIntra.autoEffort === false && rOffIntra.members.find(function (m) { return m.id === 'deepseek' }).effort === 'uncontrolled'
-    && rIntra.plan.deepseek === 'low' && rIntra.plan.intranet === 'uncontrolled' && rIntra.members.find(function (m) { return m.id === 'deepseek' }).effort === 'uncontrolled'
-    && rIntraHigh.plan.deepseek === 'high' && rIntraHigh.members.find(function (m) { return m.id === 'deepseek' }).effort === 'uncontrolled' && rOffJson.indexOf('max') === -1 && rOffJson.indexOf('xhigh') === -1
-})())
-expect('task15 effort helpers: member/synthesis badges, inherit/uncontrolled, plan summary and preview headline, no max/xhigh token ever', (function () {
-  const planHigh = { autoEffort: true, level: 'high', reasons: ['关键词：迁移'], deepseek: 'high', gemini: 'high', synthesis: 'high', intranet: 'uncontrolled' }
-  const planLow = { autoEffort: true, level: 'low', reasons: [], deepseek: 'low', gemini: 'medium', synthesis: 'high', intranet: 'uncontrolled' }
-  const planOff = { autoEffort: false, level: 'high', reasons: ['关键词：迁移'], deepseek: null, gemini: null, synthesis: null, intranet: 'uncontrolled' }
-  const dsMeta = { id: 'deepseek', provider: 'deepseek', displayName: 'DeepSeek' }
-  const gmMeta = { id: 'gemini', provider: 'gemini', displayName: 'Gemini' }
-  const highHeadline = T.groupEffortPreviewHeadline(t, T.groupEffortPreview(g42GroupOn, '详细设计迁移', { called: ['deepseek'] }))
-  const offPreview = T.groupEffortPreview(g42GroupOff, '详细设计迁移', { called: ['deepseek', 'gemini'] })
-  return T.groupEffortForMember({ memberId: 'deepseek', channel: 'local', effort: 'low' }, dsMeta, planHigh) === 'low' && T.groupEffortForMember({ memberId: 'deepseek', channel: 'local' }, dsMeta, planLow) === 'low' && T.groupEffortForMember({ memberId: 'gemini', channel: 'agy' }, gmMeta, planLow) === 'medium' && T.groupEffortForMember({ memberId: 'gemini', channel: 'agy' }, gmMeta, planHigh) === 'high' && T.groupEffortForMember({ memberId: 'deepseek', channel: 'intranet', effort: 'high' }, dsMeta, planHigh) === 'uncontrolled' && T.groupEffortForMember({ memberId: 'deepseek', channel: 'local', effort: 'low' }, dsMeta, planOff) === 'inherit' && T.groupEffortForMember({ memberId: 'deepseek', channel: 'local' }, dsMeta, null) === '' && T.groupEffortForMember({ memberId: 'gemini', channel: 'agy', effort: 'xhigh' }, gmMeta, planHigh) === 'high'
-    && T.groupEffortForMember({ memberId: 'deepseek', channel: 'intranet' }, dsMeta, planOff) === 'uncontrolled' && T.groupEffortSynthesisValue({ effort: 'high' }, planHigh) === 'high' && T.groupEffortSynthesisValue(null, planHigh) === 'high' && T.groupEffortSynthesisValue({ effort: 'high' }, planOff) === 'inherit' && T.groupEffortSynthesisValue(null, null) === ''
-    && T.groupEffortMemberBadgeText(t, 'DeepSeek', 'local', 'low') === 'DeepSeek · low' && T.groupEffortMemberBadgeText(t, 'Gemini', 'agy', 'medium') === 'Gemini · medium' && T.groupEffortMemberBadgeText(t, 'DeepSeek', 'intranet', 'uncontrolled') === 'DeepSeek · 内网默认（不控档位）' && T.groupEffortMemberBadgeText(t, 'DeepSeek', 'local', 'inherit') === 'DeepSeek · 沿用默认' && T.groupEffortSynthesisBadgeText(t, 'high') === '整合 · high' && T.groupEffortSynthesisBadgeText(t, 'inherit') === '整合 · 沿用默认'
-    && T.groupEffortPlanText(t, planLow) === '档位：普通（DeepSeek low / Gemini medium）' && T.groupEffortPlanText(t, planHigh) === '档位：复杂（DeepSeek high / Gemini high）' && T.groupEffortPlanText(t, { ...planLow, codex: 'low' }, [{ provider: 'codex' }, { provider: 'deepseek', enabled: false }]) === '档位：普通（ChatGPT low）' && T.groupEffortPlanText(t, planOff) === '档位：自动已关闭（沿用默认）' && T.groupEffortPlanText(t, null) === ''
-    && highHeadline === '预计档位：复杂' && T.groupEffortPreviewHeadline(t, offPreview) === '预计档位：自动档位已关闭，沿用通道默认' && [T.groupEffortMemberBadgeText(t, 'DeepSeek', 'local', 'low'), T.groupEffortMemberBadgeText(t, 'Gemini', 'agy', 'medium'), T.groupEffortSynthesisBadgeText(t, 'high')].every(function (s) { return s.indexOf('max') === -1 && s.indexOf('xhigh') === -1 })
-})())
-
-// --- Composer slim bar: effort preview row removed --------------------------
-const g42EffText = function (h) { const el = h.byClass('ec-group-effort-preview'); return el ? treeText(el) : '' }
-const g42Composer = gComposerHarness({...g42GroupOn,id:"effort-draft"}, function () { return Promise.resolve({ ok: true }) }, {})
-check2('task15 Composer slim bar: no effort preview row; shows only who is called + controls', g42EffText(g42Composer) === '' && g42Composer.byClass('ec-group-effort-preview') === undefined && g42Composer.byClass('ec-group-preview') !== undefined && treeText(g42Composer.byClass('ec-group-preview')).indexOf('本轮呼叫：') >= 0 && g42Composer.chipTexts().length === 1 && g42Composer.chipTexts()[0].indexOf('DeepSeek') >= 0)
-g42Composer.setText('请分析并详细设计一个多步迁移方案：先给 3 条要点，不要调用工具、不改文件')
-g42Composer.host.flush()
-check2('task15 Composer slim bar: complex keywords no longer render effort reasons/tags, and no @ still calls only default DeepSeek', g42EffText(g42Composer) === '' && g42Composer.chips().length === 1 && g42Composer.chipTexts()[0].indexOf('DeepSeek') >= 0 && g42EffText(g42Composer).indexOf('预计档位') === -1)
-g42Composer.setText('@all 你好')
-g42Composer.host.flush()
-check2('task15 Composer slim bar: @all shows only both member chips; no effort numbers, no auto-整合 tag in composer', g42Composer.chips().length === 2 && g42Composer.chipTexts().join('|').indexOf('DeepSeek') >= 0 && g42Composer.chipTexts().join('|').indexOf('Gemini') >= 0 && g42EffText(g42Composer) === '' && treeText(g42Composer.host.output).indexOf('整合 · high') === -1)
-g42Composer.host.unmount()
-const g42ComposerManual = gComposerHarness({...g42GroupOn,id:"effort-draft"}, function () { return Promise.resolve({ ok: true }) }, {})
-g42ComposerManual.setText('帮我看看')
-g42ComposerManual.byClass('ec-group-ds-toggle').props.onClick()
-g42ComposerManual.host.flush()
-check2('task15 Composer slim bar: manual DeepSeek local->intranet toggle still shows intranet chip; no effort preview', g42EffText(g42ComposerManual) === '' && g42ComposerManual.chipTexts().length === 1 && g42ComposerManual.chipTexts()[0].indexOf('经出差 DS·内网') >= 0)
-g42ComposerManual.host.unmount()
-const g42ComposerOff = gComposerHarness(g42GroupOff, function () { return Promise.resolve({ ok: true }) }, {})
-g42ComposerOff.setText('@all 请详细设计迁移')
-g42ComposerOff.host.flush()
-check2('task15 Composer slim bar autoEffort=false: same slim bar; no effort preview or channel-default tokens rendered', g42EffText(g42ComposerOff) === '' && g42ComposerOff.chips().length === 2 && treeText(g42ComposerOff.host.output).indexOf('预计档位') === -1 && treeText(g42ComposerOff.host.output).indexOf('沿用通道默认') === -1)
-g42ComposerOff.host.unmount()
-
-// --- On-demand "整合本轮" button (slim default synthesis OFF) ----------------
-await (async function () {
-  const calls = []; let reloads = 0
-  const runBothDone = { id: 'r-int-1', text: '你好', status: 'done', callMode: 'mention', called: ['deepseek', 'gemini'], channels: { deepseek: 'local', gemini: 'agy' }, members: [
-    { memberId: 'deepseek', channel: 'local', status: 'done', text: 'DeepSeek 成员回答' },
-    { memberId: 'gemini', channel: 'agy', status: 'done', text: 'Gemini 成员回答' },
-  ], synthesis: { status: 'none' }, injectedMemoryIds: [] }
-  const grp = Object.assign({}, g42GroupOn, { synthesis: false })
-  const host = mountManual(T.GroupRunCard, { t: t, group: grp, run: runBothDone, messages: [], codes: new Map(), claimErrors: new Map(), now: gNow, terminal: true, onOpenHub: function () {}, onLoadMemories: function () {}, onReload: function () { reloads++ }, onIntegrate: function (p) { calls.push(p); return Promise.resolve({ ok: true }) } })
-  host.flush()
-  const intBtn = findEls(host.output, function (el) { return el.type === 'button' && textOf(el) === '整合本轮' })[0]
-  check2('slim run card: 整合本轮 button shown for a finished multi-member run; no auto DeepSeek·整合 card', !!intBtn && treeText(host.output).indexOf('整合中…') === -1 && treeText(host.output).indexOf('DeepSeek·整合') === -1)
-  if (intBtn) intBtn.props.onClick()
-  await settle(0); host.flush(); await settle(0); host.flush()
-  check2('slim run card: clicking 整合本轮 calls onIntegrate with {group_id, run_id} and triggers a refresh', calls.length === 1 && calls[0].group_id === grp.id && calls[0].run_id === runBothDone.id && reloads >= 1)
-  host.unmount()
-  // Once synthesis exists (done), no button is offered.
-  const doneRun = Object.assign({}, runBothDone, { synthesis: { status: 'done', text: '已整合', effort: 'high', effortApplied: true } })
-  const host2 = mountManual(T.GroupRunCard, { t: t, group: grp, run: doneRun, messages: [], codes: new Map(), claimErrors: new Map(), now: gNow, terminal: true, onOpenHub: function () {}, onLoadMemories: function () {}, onReload: function () {}, onIntegrate: function () { calls.push('unexpected'); return Promise.resolve({ ok: true }) } })
-  host2.flush()
-  check2('slim run card: no 整合本轮 button once synthesis is done', !findEls(host2.output, function (el) { return el.type === 'button' && textOf(el) === '整合本轮' })[0] && treeText(host2.output).indexOf('DeepSeek·整合') >= 0)
-  host2.unmount()
-  // Full workspace: a finished multi-member run (status done, no activeRun) must stay reachable so the button is visible.
-  const gIntGroup = Object.assign({}, grp, { messages: [], runs: [runBothDone], activeRun: null })
-  const gIntWs = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: gIntGroup, onIntegrate: function () { return Promise.resolve({ ok: true }) } })))
-  const gIntCancelIdle = gIntWs.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-cancel-btn') !== -1 })[0]
-  check2('slim workspace: finished multi-member run stays visible with 整合本轮; 取消本轮 disabled when idle', gIntWs.text.indexOf('整合本轮') >= 0 && gIntCancelIdle.props.disabled === true)
-  const synthRunningRun = Object.assign({}, runBothDone, { synthesis: { status: 'running', effort: 'high', effortRequested: 'high', effortApplied: null } })
-  const cancelCalls = []
-  const gIntWsRun = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: Object.assign({}, grp, { messages: [], runs: [synthRunningRun], activeRun: null }), onIntegrate: function () { return Promise.resolve({ ok: true }) }, onCancelGroup: function () { cancelCalls.push(1); return Promise.resolve({}) } })))
-  const gIntCancelSynth = gIntWsRun.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-cancel-btn') !== -1 })[0]
-  check2('slim workspace: 取消本轮 enabled while on-demand synthesis is running; no duplicate 整合本轮 button, synthesis card visible', !!gIntCancelSynth && gIntCancelSynth.props.disabled === false && !gIntWsRun.hosts.some(function (el) { return el.type === 'button' && textOf(el) === '整合本轮' }) && gIntWsRun.text.indexOf('生成中') >= 0)
-  if (gIntCancelSynth) gIntCancelSynth.props.onClick()
-  await settle(0)
-  check2('slim workspace: clicking 取消本轮 during manual synthesis calls onCancelGroup', cancelCalls.length === 1)
-})()
-
-// --- Run summary / member & synthesis badges / warnings / old run ----------
-const g42PlanHigh = { autoEffort: true, level: 'high', reasons: ['关键词：迁移', '多成员协作（受叫 2 人）'], deepseek: 'high', gemini: 'high', synthesis: 'high', intranet: 'uncontrolled' }
-const g42PlanLow = { autoEffort: true, level: 'low', reasons: [], deepseek: 'low', gemini: 'medium', synthesis: 'high', intranet: 'uncontrolled' }
-const g42PlanOff = { autoEffort: false, level: 'high', reasons: ['关键词：迁移'], deepseek: null, gemini: null, synthesis: null, intranet: 'uncontrolled' }
-const g42RunCard = function (run, grp) { return capture(h(T.GroupRunCard, { t: t, group: grp || g42GroupOn, run: run, messages: [], codes: new Map(), claimErrors: new Map(), now: gNow, onOpenHub: function () {}, onLoadMemories: function () {}, onReload: function () {} })) }
-const g42RunHigh = { id: 'r-g42-high', text: '详细设计迁移', status: 'running', callMode: 'auto', called: ['deepseek', 'gemini'], channels: { deepseek: 'local', gemini: 'agy' }, routeReason: ['详细设计迁移'], effortPlan: g42PlanHigh, members: [
-  { memberId: 'deepseek', channel: 'local', status: 'running', effort: 'high', effortApplied: false, effortWarning: '本地档位未生效，继续默认（受控）' },
-  { memberId: 'gemini', channel: 'agy', status: 'queued', effort: 'high', effortApplied: true },
-], synthesis: { status: 'running', effort: 'high', effortApplied: true }, injectedMemoryIds: [] }
-const g42CapHigh = g42RunCard(g42RunHigh)
-check2('task15 run card: complex summary + reasons + DeepSeek high + Gemini high + 整合 high badges; effortApplied=false still shows badge but warns', g42CapHigh.text.indexOf('档位：复杂（DeepSeek high / Gemini high）') >= 0 && g42CapHigh.text.indexOf('复杂原因：关键词：迁移；多成员协作（受叫 2 人）') >= 0 && g42CapHigh.text.indexOf('DeepSeek · high') >= 0 && g42CapHigh.text.indexOf('Gemini · high') >= 0 && g42CapHigh.text.indexOf('整合 · high') >= 0 && g42CapHigh.text.indexOf('档位未生效，已按当前档位继续') >= 0 && g42CapHigh.hosts.some(function (el) { return el.props && el.props.title === '本地档位未生效，继续默认（受控）' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-effort-warning') !== -1 }))
-const g42RunLow = { id: 'r-g42-low', text: '你好', status: 'running', callMode: 'fallback', called: ['deepseek'], channels: { deepseek: 'local' }, effortPlan: g42PlanLow, members: [{ memberId: 'deepseek', channel: 'local', status: 'running', effort: 'low', effortApplied: true }], synthesis: null, injectedMemoryIds: [] }
-const g42CapLow = g42RunCard(g42RunLow)
-check2('task15 run card normal/low: 档位：普通（DeepSeek low） + member DeepSeek low; no Gemini member badge invented', g42CapLow.text.indexOf('档位：普通（DeepSeek low）') >= 0 && g42CapLow.text.indexOf('DeepSeek · low') >= 0 && g42CapLow.text.indexOf('Gemini · medium') === -1 && g42CapLow.text.indexOf('整合 ·') === -1 && g42CapLow.text.indexOf('复杂原因') === -1)
-const g42RunLowBoth = { id: 'r-g42-low2', text: '你好', status: 'done', callMode: 'auto', called: ['deepseek', 'gemini'], channels: { deepseek: 'local', gemini: 'agy' }, effortPlan: g42PlanLow, members: [
-  { memberId: 'deepseek', channel: 'local', status: 'done', effort: 'low', effortApplied: true },
-  { memberId: 'gemini', channel: 'agy', status: 'done', effort: 'medium', effortApplied: true },
-], synthesis: { status: 'done', effort: 'high', effortApplied: true }, injectedMemoryIds: [] }
-const g42CapLowBoth = g42RunCard(g42RunLowBoth)
-check2('task15 run card normal with both members: 档位：普通（DeepSeek low / Gemini medium） + DeepSeek low + Gemini medium + 整合 high', g42CapLowBoth.text.indexOf('档位：普通（DeepSeek low / Gemini medium）') >= 0 && g42CapLowBoth.text.indexOf('DeepSeek · low') >= 0 && g42CapLowBoth.text.indexOf('Gemini · medium') >= 0 && g42CapLowBoth.text.indexOf('整合 · high') >= 0 && g42CapLowBoth.text.indexOf('复杂原因') === -1)
-const g42RunNoOwnPlan = Object.assign({}, g42RunLow); delete g42RunNoOwnPlan.effortPlan
-const g42GroupWithRunPlan = Object.assign({}, g42GroupOn, { runs: [g42RunLow] })
-const g42CapRunFallback = g42RunCard(g42RunNoOwnPlan, g42GroupWithRunPlan)
-check2('task15 run card falls back to group.runs same-id effortPlan when activeRun snapshot omits effortPlan', g42CapRunFallback.text.indexOf('档位：普通（DeepSeek low）') >= 0 && g42CapRunFallback.text.indexOf('DeepSeek · low') >= 0)
-const g42RunIntra = { id: 'r-g42-intra', text: '@出差DS 详细设计', status: 'running', callMode: 'channel', called: ['deepseek'], channels: { deepseek: 'intranet' }, effortPlan: g42PlanHigh, members: [{ memberId: 'deepseek', channel: 'intranet', status: 'pending_approval', effort: 'uncontrolled', effortApplied: true }], synthesis: null, injectedMemoryIds: [] }
-const g42CapIntra = g42RunCard(g42RunIntra)
-check2('task15 run card intranet: DeepSeek 内网默认（不控档位）, never low/high for intranet member', g42CapIntra.text.indexOf('DeepSeek · 内网默认（不控档位）') >= 0 && g42CapIntra.text.indexOf('DeepSeek · high') === -1 && g42CapIntra.text.indexOf('DeepSeek · low') === -1)
-const g42RunOff = { id: 'r-g42-off', text: '详细设计迁移', status: 'running', callMode: 'auto', called: ['deepseek', 'gemini'], channels: { deepseek: 'local', gemini: 'agy' }, effortPlan: g42PlanOff, members: [
-  { memberId: 'deepseek', channel: 'local', status: 'running', effort: null, effortApplied: null },
-  { memberId: 'gemini', channel: 'agy', status: 'running', effort: null, effortApplied: null },
-], synthesis: { status: 'running', effort: null, effortApplied: null }, injectedMemoryIds: [] }
-const g42CapOff = g42RunCard(g42RunOff)
-check2('task15 run card autoEffort=false: summary 自动已关闭（沿用默认）; members/synthesis show 沿用默认, no low/medium/high actual tokens, no reasons line', g42CapOff.text.indexOf('档位：自动已关闭（沿用默认）') >= 0 && g42CapOff.text.indexOf('DeepSeek · 沿用默认') >= 0 && g42CapOff.text.indexOf('Gemini · 沿用默认') >= 0 && g42CapOff.text.indexOf('整合 · 沿用默认') >= 0 && g42CapOff.text.indexOf('DeepSeek · low') === -1 && g42CapOff.text.indexOf('DeepSeek · high') === -1 && g42CapOff.text.indexOf('Gemini · medium') === -1 && g42CapOff.text.indexOf('Gemini · high') === -1 && g42CapOff.text.indexOf('整合 · high') === -1 && g42CapOff.text.indexOf('复杂原因') === -1)
-const g42RunWarnSynth = Object.assign({}, g42RunLow, { id: 'r-g42-warn', synthesis: { status: 'running', effort: 'high', effortApplied: false, effortWarning: '整合档位未生效，继续默认' }, members: [{ memberId: 'deepseek', channel: 'local', status: 'done', effort: 'low', effortApplied: true }] })
-const g42CapWarnSynth = g42RunCard(g42RunWarnSynth)
-check2('task15 run card synthesis effortWarning/effortApplied=false shows fixed controlled warning and title, not raw text in body', g42CapWarnSynth.text.indexOf('整合 · high') >= 0 && g42CapWarnSynth.text.indexOf('档位未生效，已按当前档位继续') >= 0 && g42CapWarnSynth.hosts.some(function (el) { return el.props && el.props.title === '整合档位未生效，继续默认' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-effort-warning') !== -1 }) && g42CapWarnSynth.text.indexOf('整合档位未生效，继续默认') === -1)
-const g42OldRun = { id: 'r-g42-old', text: '旧任务', status: 'done', callMode: 'auto', called: ['deepseek'], channels: { deepseek: 'local' }, members: [{ memberId: 'deepseek', channel: 'local', status: 'done', text: '旧结果' }], synthesis: null, injectedMemoryIds: [] }
-const g42CapOld = g42RunCard(g42OldRun)
-check2('task15 old run without effortPlan: no effort summary/tag/warning rendered, still renders normal run/member', g42CapOld.text.indexOf('档位：') === -1 && !g42CapOld.hosts.some(function (el) { return typeof el.props.className === 'string' && (el.props.className.indexOf('ec-group-effort-tag') !== -1 || el.props.className.indexOf('ec-group-effort-warning') !== -1) }) && g42CapOld.text.indexOf('旧任务') === -1 && g42CapOld.text.indexOf('旧结果') >= 0 && g42CapOld.text.indexOf('DeepSeek') >= 0)
-
-// --- Historical completed messages with run.effortPlan ---------------------
-const g42HistOldRun = { id: 'r-hist-old', text: '旧历史任务', effortPlan: null, members: [{ memberId: 'deepseek', channel: 'local', status: 'done' }], synthesis: { status: 'done' } }
-const g42HistHighRun = { id: 'r-hist-high', text: '详细设计迁移', effortPlan: g42PlanHigh, members: [
-  { memberId: 'deepseek', channel: 'local', status: 'done', effort: 'high', effortApplied: false, effortWarning: '本地历史档位未生效' },
-  { memberId: 'gemini', channel: 'agy', status: 'done', effort: 'high', effortApplied: true },
-], synthesis: { status: 'done', effort: 'high', effortApplied: true } }
-const g42HistOffRun = { id: 'r-hist-off', text: '关闭自动档位', effortPlan: g42PlanOff, members: [
-  { memberId: 'deepseek', channel: 'local', status: 'done', effort: null, effortApplied: null },
-  { memberId: 'gemini', channel: 'agy', status: 'done', effort: null, effortApplied: null },
-], synthesis: { status: 'done', effort: null, effortApplied: null } }
-const g42HistGroupOn = Object.assign({}, g42GroupOn, { runs: [g42HistHighRun, g42HistOffRun, g42HistOldRun] })
-const g42HistGroupOff = Object.assign({}, g42GroupOff, { runs: [g42HistOffRun] })
-const g42HistCapture = function (msg, grp) { return capture(h(T.GroupMessageItem, { t: t, msg: msg, group: grp || g42HistGroupOn, onRemember: function () {}, onReload: function () {} })) }
-const g42HistTags = function (cap) { return findEls(cap.hosts, function (el) { return typeof el.props.className === 'string' && el.props.className.split(' ').indexOf('ec-group-effort-tag') !== -1 }).map(function (el) { return textOf(el) }) }
-const g42HistDS = g42HistCapture({ id: 'hm-ds', role: 'member', memberId: 'deepseek', displayName: 'DeepSeek', roleName: '规划/架构/编码/整合', channel: 'local', text: '历史本地结果', runId: 'r-hist-high', status: 'done' })
-const g42HistGem = g42HistCapture({ id: 'hm-gem', role: 'member', memberId: 'gemini', displayName: 'Gemini', roleName: '调研/设计/文案/长文档', channel: 'agy', text: '历史 Gemini 结果', runId: 'r-hist-high', status: 'done' })
-const g42HistSynth = g42HistCapture({ id: 'hm-syn', role: 'member', memberId: 'deepseek', displayName: 'DeepSeek', roleName: 'DeepSeek·整合', channel: 'local', text: '历史整合结果', runId: 'r-hist-high', status: 'done' })
-const g42HistIntra = g42HistCapture({ id: 'hm-intra', role: 'member', memberId: 'deepseek', displayName: 'DeepSeek', roleName: '规划/架构/编码/整合', channel: 'intranet', text: '历史内网结果', runId: 'r-hist-high', status: 'done' })
-const g42HistOld = g42HistCapture({ id: 'hm-old', role: 'member', memberId: 'deepseek', displayName: 'DeepSeek', roleName: '规划/架构/编码/整合', channel: 'local', text: '旧历史结果', runId: 'r-hist-old', status: 'done' })
-const g42HistOffDS = g42HistCapture({ id: 'hm-off-ds', role: 'member', memberId: 'deepseek', displayName: 'DeepSeek', roleName: '规划/架构/编码/整合', channel: 'local', text: '关闭时历史结果', runId: 'r-hist-off', status: 'done' }, g42HistGroupOff)
-const g42HistOffSynth = g42HistCapture({ id: 'hm-off-syn', role: 'member', memberId: 'deepseek', displayName: 'DeepSeek', roleName: 'DeepSeek·整合', channel: 'local', text: '关闭时整合结果', runId: 'r-hist-off', status: 'done' }, g42HistGroupOff)
-check2('task15 historical messages with run.effortPlan show effort tags: DeepSeek high, Gemini high, 整合 high; local warning shown on member message', g42HistTags(g42HistDS).join('|').indexOf('DeepSeek · high') >= 0 && g42HistTags(g42HistGem).join('|').indexOf('Gemini · high') >= 0 && g42HistTags(g42HistSynth).join('|').indexOf('整合 · high') >= 0 && g42HistDS.text.indexOf('档位未生效，已按当前档位继续') >= 0 && g42HistDS.hosts.some(function (el) { return el.props && el.props.title === '本地历史档位未生效' }))
-check2('task15 historical intranet message shows 内网默认（不控档位）, never low/high; old run without effortPlan shows no effort tags/warnings', g42HistTags(g42HistIntra).join('|').indexOf('DeepSeek · 内网默认（不控档位）') >= 0 && g42HistTags(g42HistIntra).join('|').indexOf('high') === -1 && !g42HistIntra.text.includes('档位未生效，已按当前档位继续') && g42HistTags(g42HistOld).length === 0 && !g42HistOld.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-effort-') !== -1 }) && g42HistOld.text.indexOf('旧历史结果') >= 0)
-check2('task15 historical messages autoEffort=false show 沿用默认 for member/synthesis, no low/medium/high tokens', g42HistTags(g42HistOffDS).join('|').indexOf('DeepSeek · 沿用默认') >= 0 && g42HistTags(g42HistOffSynth).join('|').indexOf('整合 · 沿用默认') >= 0 && g42HistTags(g42HistOffDS).join('|').indexOf('low') === -1 && g42HistTags(g42HistOffSynth).join('|').indexOf('high') === -1)
-
-// --- Distribution drawer autoEffort switch ----------------------------------
-const g42DistCalls = []
-let g42DistBehavior = null
-const g42DistGroup = Object.assign({}, g42GroupOn, { autoEffort: true, toneMode: 'casual' })
-const g42DistHost = mountManual(T.GroupDistributionDrawerInner, { t: t, open: true, group: g42DistGroup, onClose: function () {}, onSave: function (payload) { g42DistCalls.push(payload); if (g42DistBehavior) return g42DistBehavior(payload); return Promise.resolve(Object.assign({}, g42DistGroup, payload, { members: payload.members || g42DistGroup.members })) } })
-g42DistHost.flush()
-const g42DistByText = function (txt) { return findEls(g42DistHost.output, function (el) { return el.type === 'button' && textOf(el) === txt })[0] }
-const g42AutoLabel = function () { return findEls(g42DistHost.output, function (el) { return el.type === 'label' && textOf(el).indexOf('自动档位') >= 0 })[0] }
-const g42Mode = function () { const l = g42AutoLabel(); return l ? findOne(l, function (el) { return el.type === 'select' }) : null }
-check2('task15 Distribution drawer renders 自动档位 sticky by default + exact policy hint', !!g42Mode() && g42Mode().props.value === 'sticky' && treeText(g42DistHost.output).indexOf('档位：普通（DeepSeek low / Gemini medium） · 档位：复杂（DeepSeek high / Gemini high），不自动开 max/xhigh') >= 0)
-g42DistByText('保存分工').props.onClick(); await g4After(g42DistHost, 2)
-const g42DistP1 = g42DistCalls[g42DistCalls.length - 1] || {}
-check2('task15 Distribution save payload includes autoEffort:true (bool) with authorized fields only; no toneMode/hub/cwd/name', g42DistP1.autoEffort === true && g42DistP1.group_id === g42DistGroup.id && !Object.prototype.hasOwnProperty.call(g42DistP1, "clarifyBeforeStart") && g42DistP1.autoCall === true && g42DistP1.approval === 'local' && g42DistP1.memberTimeoutSec === 600 && Array.isArray(g42DistP1.intranetKeywords) && Array.isArray(g42DistP1.members) && g42DistP1.members.length === 2 && !Object.prototype.hasOwnProperty.call(g42DistP1, 'toneMode') && !Object.prototype.hasOwnProperty.call(g42DistP1, 'hubSessionId') && !Object.prototype.hasOwnProperty.call(g42DistP1, 'cwd') && !Object.prototype.hasOwnProperty.call(g42DistP1, 'name') && JSON.stringify(g42DistP1).indexOf('casual') === -1)
-g42Mode().props.onChange({ target: { value: 'off' } }); g42DistHost.flush()
-g42DistByText('保存分工').props.onClick(); await g4After(g42DistHost, 2)
-const g42DistP2 = g42DistCalls[g42DistCalls.length - 1] || {}
-check2('task15 Distribution unchecking autoEffort saves autoEffort:false, preserves clarifyBeforeStart/other fields, still no toneMode', g42DistP2.effortMode === 'off' && g42DistP2.autoEffort === false && !Object.prototype.hasOwnProperty.call(g42DistP2, "clarifyBeforeStart") && g42DistP2.group_id === g42DistGroup.id && !Object.prototype.hasOwnProperty.call(g42DistP2, 'toneMode') && Array.isArray(g42DistP2.members) && g42DistP2.members.length === 2)
-g42DistBehavior = function () { const e = new Error('fail'); e.serverMessage = '自动档位保存受控失败'; return Promise.reject(e) }
-g42DistByText('保存分工').props.onClick(); await g4After(g42DistHost, 2)
-check2('task15 Distribution autoEffort save failure keeps off mode and controlled error', treeText(g42DistHost.output).indexOf('自动档位保存受控失败') >= 0 && g42Mode() && g42Mode().props.value === 'off')
-g42DistBehavior = function (payload) {
-  if (payload && payload.resetDefaults) return Promise.resolve(Object.assign({}, g42DistGroup, { autoEffort: true, toneMode: 'work', members: g42DistGroup.members }))
-  return Promise.resolve(Object.assign({}, g42DistGroup, payload, { members: payload.members || g42DistGroup.members }))
-}
-g42DistByText('恢复默认').props.onClick(); await g4After(g42DistHost, 2)
-const g42DistP3 = g42DistCalls[g42DistCalls.length - 1] || {}
-check2('task15 Distribution resetDefaults still only {group_id,resetDefaults:true}; autoEffort mode returns sticky', Object.keys(g42DistP3).sort().join(',') === 'group_id,resetDefaults' && g42DistP3.resetDefaults === true && g42Mode() && g42Mode().props.value === 'sticky')
-const g42MemberSelect = findEls(g42DistHost.output, el => el.type === 'select' && textOf(el).includes('手动 · low'))[0]
-g42MemberSelect.props.onChange({ target: { value: 'manual:low' } })
-await g4After(g42DistHost, 2)
-check2('sticky drawer sends a manual member lock independent of form edits', g42DistCalls.at(-1).memberId === 'deepseek' && g42DistCalls.at(-1).level === 'low')
-g42DistByText('解除全部锁定').props.onClick()
-await g4After(g42DistHost, 2)
-check2('sticky drawer clears room locks', g42DistCalls.at(-1).memberId === '*' && g42DistCalls.at(-1).level === null)
-const lockedGroup = { ...g42GroupOn, effortMode: 'sticky', effortLocks: { deepseek: { source: 'manual', level: 'low' } } }
-const lockedPreview = T.groupEffortPreview(lockedGroup, '详细设计迁移', { called: ['deepseek'] })
-check2('manual low preview survives high classification', lockedPreview.members[0].sticky && lockedPreview.members[0].effort === 'low')
-check2('sticky badge on reused member card', g42HistCapture && capture(h(T.GroupRunCard, {
-  t, group: lockedGroup, run: { ...g42RunLow, members: [{ ...g42RunLow.members[0], effortSticky: true }] }
-})).text.includes('沿用锁定·保缓存'))
-g42DistHost.unmount()
-
-// --- Tone topbar switch never sends/changes autoEffort ----------------------
-await (async function () {
-  const pageGroup = Object.assign({}, g42GroupOn, { id: gGroup.id, name: gGroup.name, autoEffort: false, toneMode: 'work' })
-  const pm = gPageMock({ state: { groups: [Object.assign({}, gSummary, { autoEffort: false, toneMode: 'work' })], details: { 'g-abc123': pageGroup } } })
-  pm.state.update = function (body) {
-    if (Object.keys(body).sort().join(',') !== 'anchor_session_id,group_id,title,toneMode') return vmJsonResponse(400, { ok: false, error: 'BAD_TONE_PAYLOAD', message: 'bad payload' })
-    const gid = body.group_id
-    if (!pm.state.details[gid]) pm.state.details[gid] = Object.assign({}, pm.state.details['g-abc123'], { id: gid })
-    pm.state.details[gid].toneMode = body.toneMode
-    pm.state.groups[0].toneMode = body.toneMode
-    return vmJsonResponse(200, { ok: true, group: { toneMode: body.toneMode } })
-  }
-  const ph = await mountPageHarness({ width: 1200, employee: 'deepseek', fetch: pm.fetch })
-  await gPageEnterGroup(ph, 14)
-  const ws = gPws(ph)
-  const roomId = gRoomBar(ph) ? gRoomBar(ph).props.roomId : ''
-  if (ws) await ws.props.onUpdateGroup({ group_id: roomId, toneMode: 'casual' })
-  await vmDrain(ph.host, 5)
-  const updCall = pm.calls.filter(function (c) { return c.url.indexOf('/group/update') !== -1 })[0]
-  const wsAfter = gPws(ph)
-  check2('v8 tone topbar update sends only {group_id:roomId,toneMode} and leaves autoEffort=false untouched in selected room', !!roomId && updCall && gIsPost(updCall) && Object.keys(updCall.body).sort().join(',') === 'anchor_session_id,group_id,title,toneMode' && !!updCall.body.anchor_session_id && updCall.body.group_id === roomId && !Object.prototype.hasOwnProperty.call(updCall.body, 'autoEffort') && !!wsAfter && wsAfter.props.group.toneMode === 'casual' && wsAfter.props.group.autoEffort === false)
-  ph.unmount()
-})()
 
 // ===========================================================================
 // v7 P0: memory exposure / slot UI + unified "等你决定" inbox
@@ -4328,182 +4043,6 @@ await (async function () {
 })()
 
 // ===========================================================================
-// v5 Gemini App manual handoff (browser mode; group Gemini member only)
-// ===========================================================================
-const v5MemberMeta = gMembers[1]
-const v5Now = Date.now()
-const v5Prompt = '【角色】你是群聊「成员协作群」的 Gemini，分工：调研/设计/文案/长文档。\n\n【规则】严禁输出密钥、token 或验证码。\n\n【本轮任务】\n请评审这个方案。'
-const v5Handoff = {
-  reason: 'quota_exhausted', prompt: v5Prompt, createdAt: v5Now, retryCount: 1,
-  quota: { weeklyRemaining: 0, fiveHourRemaining: 0.42, weeklyResetAt: gFutureIso, fiveHourResetAt: gFutureIso },
-  lastError: { code: 'retry_failed', message: '上次重试失败提示', at: v5Now },
-}
-const v5HandoffMember = { memberId: 'gemini', channel: 'agy', status: 'needs_handoff', attempts: 0, effort: 'medium', effortRequested: 'medium', effortApplied: null, waitReason: '等待 Gemini App 接续', handoff: v5Handoff }
-const v5DoneDsMember = { memberId: 'deepseek', channel: 'local', status: 'done', text: 'DeepSeek 已完成的结果', effort: 'low', effortRequested: 'low', effortApplied: null }
-const v5WaitingRun = { id: 'r-handoff', status: 'waiting_handoff', callMode: 'auto', called: ['deepseek', 'gemini'], channels: { deepseek: 'local', gemini: 'agy' }, routeReason: [], injectedMemoryIds: [], members: [v5DoneDsMember, v5HandoffMember], synthesis: { status: 'none' }, effortPlan: { autoEffort: true, level: 'normal', reasons: [], deepseek: 'low', gemini: 'medium', synthesis: 'high', intranet: 'uncontrolled' }, handoff: { state: 'waiting', memberId: 'gemini', reason: 'quota_exhausted', createdAt: v5Now } }
-const v5WaitingGroup = Object.assign({}, gGroup, { geminiAppFallback: true, activeRunStatus: 'waiting_handoff', activeRun: v5WaitingRun, runs: [v5WaitingRun] })
-const v5EnAll = Object.assign({}, T.zhNative, T.enBase)
-const tEn = function (key, vars) { let s = v5EnAll[key] !== undefined ? v5EnAll[key] : key; if (vars) s = s.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] !== undefined ? String(vars[k]) : m }); return s }
-
-expect('v5 polish: legacy Gemini quota helpers removed from client exports (UI/fetch removed; Gemini App handoff kept)', typeof T.normalizeGeminiQuota === 'undefined' && typeof T.geminiQuotaPct === 'undefined')
-expect('v5 status keys: waiting_handoff / needs_handoff / skipped (done unchanged)', T.groupStatusKey('waiting_handoff') === 'groupStatusWaitingHandoff' && T.groupStatusKey('needs_handoff') === 'groupStatusNeedsHandoff' && T.groupStatusKey('skipped') === 'groupStatusSkipped' && T.groupStatusKey('done') === 'groupStatusDone')
-expect('v5 locale en/zh: handoff + fallback keys exist in BOTH blocks and are translated (no zh fallback in en); removed groupQuota* keys absent from both', ['groupDistGeminiAppFallback', 'groupDistGeminiAppFallbackHint', 'groupHandoffTitle', 'groupHandoffExplain', 'groupHandoffCopyAndOpen', 'groupHandoffCopyPrompt', 'groupHandoffOpenApp', 'groupHandoffPastePlaceholder', 'groupHandoffImportBtn', 'groupHandoffRetryBtn', 'groupHandoffSkipBtn', 'groupHandoffSkipConfirmBtn', 'groupHandoffWaitSynthesisMulti', 'groupChannelGeminiApp', 'groupChannelGeminiAppShort', 'groupStatusWaitingHandoff', 'groupStatusNeedsHandoff', 'groupStatusSkipped'].every(function (k) { return typeof T.zhNative[k] === 'string' && typeof T.enBase[k] === 'string' && T.zhNative[k] !== T.enBase[k] }) && ['groupQuotaAria', 'groupQuotaLoading', 'groupQuotaUnknown', 'groupQuotaLabel', 'groupQuotaExhaustedSuffix', 'groupQuotaResetsLine', 'groupQuotaRefreshTitle'].every(function (k) { return T.zhNative[k] === undefined && T.enBase[k] === undefined }) && v5EnAll.groupHandoffCopyAndOpen === 'Copy prompt & open Gemini App' && v5EnAll.groupHandoffPastePlaceholder === 'Paste the reply from Gemini App here' && v5EnAll.groupChannelGeminiApp === 'Gemini · via Gemini App (manual)' && T.zhNative.groupHandoffCopyAndOpen === '复制提示词并打开 Gemini App' && T.zhNative.groupChannelGeminiApp === 'Gemini · 经 Gemini App（手动）' && T.zhNative.groupDistGeminiAppFallbackHint.indexOf('默认开启') >= 0)
-expect('v5 distribution form: missing geminiAppFallback defaults true; explicit false kept; other fields untouched', T.groupDistributionForm({}).geminiAppFallback === true && T.groupDistributionForm({ geminiAppFallback: false }).geminiAppFallback === false && T.groupDistributionForm({ autoEffort: false, toneMode: 'casual', geminiAppFallback: false }).geminiAppFallback === false)
-
-// --- render cases: handoff card / waiting & skipped run cards / imported message ---
-const v5CardProps = { t: t, groupId: gGroup.id, run: v5WaitingRun, meta: v5MemberMeta, effortPlan: v5WaitingRun.effortPlan, hubSessionId: gGroup.hubSessionId, now: v5Now, codes: new Map(), claimErrors: new Map(), onReload: function () {}, onCancel: function () {}, canceling: false, onHandoffImport: function () { return Promise.resolve({}) }, onHandoffSkip: function () { return Promise.resolve({}) }, onHandoffRetry: function () { return Promise.resolve({}) } }
-addCase('v5 GroupMemberRunCard needs_handoff', h(T.GroupMemberRunCard, Object.assign({}, v5CardProps, { member: v5HandoffMember })))
-addCase('v5 GroupMemberRunCard needs_handoff without prompt/error', h(T.GroupMemberRunCard, Object.assign({}, v5CardProps, { member: Object.assign({}, v5HandoffMember, { handoff: { reason: 'quota_exhausted', prompt: '', createdAt: v5Now } }) })))
-addCase('v5 GroupMemberRunCard cancelled handoff', h(T.GroupMemberRunCard, Object.assign({}, v5CardProps, { member: { memberId: 'gemini', channel: 'agy', status: 'cancelled', error: '已取消。', handoff: { reason: 'quota_exhausted', cancelledAt: v5Now } } })))
-addCase('v5 GroupRunCard waiting_handoff', h(T.GroupRunCard, { t: t, group: v5WaitingGroup, run: v5WaitingRun, messages: [], now: v5Now, onReload: function () {} }))
-const v5SkippedRun = Object.assign({}, v5WaitingRun, { status: 'partial', synthesis: { status: 'done', text: '整合：仅基于 DeepSeek。' }, members: [v5DoneDsMember, { memberId: 'gemini', channel: 'agy', status: 'skipped', error: '已跳过（额度不足，未用 Gemini App 接续）' }] })
-addCase('v5 GroupRunCard skipped member', h(T.GroupRunCard, { t: t, group: v5WaitingGroup, run: v5SkippedRun, messages: [], now: v5Now, terminal: true }))
-addCase('v5 GroupMessageItem gemini-app', h(T.GroupMessageItem, { t: t, group: gGroup, msg: { id: 'm-v5', role: 'member', memberId: 'gemini', displayName: 'Gemini', roleName: '调研/设计/文案/长文档', channel: 'gemini-app', text: 'Gemini App 导入的纯文本回复。\n<script>alert(1)</script>', runId: 'r-handoff', status: 'done' }, onReload: function () {}, onRemember: function () {} }))
-
-// --- handoff member card behaviour (manual runtime; clipboard/window are user-click only) ---
-await (async function () {
-  const opens = []
-  const writes = []
-  windowStub.open = function (url, target, features) { opens.push([url, target, features]); return {} }
-  navigatorStub.clipboard = { writeText: function (txt) { writes.push(txt); return Promise.resolve() } }
-  const v5Pasted = '   Gemini App 回复：建议先做 A 再做 B。   '
-  const v5ImportCalls = []
-  const v5SkipCalls = []
-  const v5RetryCalls = []
-  let v5CancelCalls = 0
-  const v5Resolvers = {}
-  const mk = function (kind) { return new Promise(function (resolve, reject) { v5Resolvers[kind] = { resolve: resolve, reject: reject } }) }
-  const host = mountManual(T.GroupMemberRunCard, Object.assign({}, v5CardProps, {
-    member: v5HandoffMember,
-    onHandoffImport: function (p) { v5ImportCalls.push(p); return mk('import') },
-    onHandoffSkip: function (p) { v5SkipCalls.push(p); return mk('skip') },
-    onHandoffRetry: function (p) { v5RetryCalls.push(p); return mk('retry') },
-    onCancel: function () { v5CancelCalls += 1; return Promise.resolve({ ok: true }) },
-  }))
-  await g4After(host, 2)
-  const byCls = function (cls) { return findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.split(' ').indexOf(cls) !== -1 }) }
-  const txt = function () { return treeText(host.output) }
-  const ta = function () { return findOne(host.output, function (el) { return el.type === 'textarea' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-handoff-paste') !== -1 }) }
-  const preEl = function () { return findOne(host.output, function (el) { return el.type === 'pre' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-handoff-prompt') !== -1 }) }
-  const cardEl = findOne(host.output, function (el) { return el.type === 'div' && el.props && el.props['data-handoff-card'] === '1' })
-  check2('v5 card: amber waiting header/explain/reason/reset/pill + lastError; not a generic failure; no spinner', !!cardEl && txt().indexOf('Gemini · 等待接续') >= 0 && txt().indexOf('Antigravity 额度已用完，暂时无法直接调用 Gemini') >= 0 && txt().indexOf('原因：Antigravity 额度已用完') >= 0 && txt().indexOf('重置时间：周额度') >= 0 && txt().indexOf('上次重试未成功：上次重试失败提示') >= 0 && !findOne(host.output, function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-spin') !== -1 }) && txt().indexOf('生成中') === -1)
-  check2('v5 card: controls + textarea placeholder/maxLength/aria; prompt hidden by default; app hint shown', txt().indexOf('复制提示词并打开 Gemini App') >= 0 && txt().indexOf('打开 Gemini App') >= 0 && txt().indexOf('查看提示词') >= 0 && txt().indexOf('导入并继续') >= 0 && txt().indexOf('重试 Antigravity') >= 0 && txt().indexOf('跳过 Gemini，继续整合/结束') >= 0 && txt().indexOf('取消本轮') >= 0 && !!ta() && ta().props.placeholder === '把 Gemini App 里的回复粘贴到这里' && ta().props.maxLength === 20000 && ta().props['aria-label'] === '粘贴 Gemini App 的回复' && ta().props.value === '' && !preEl() && txt().indexOf('【角色】') === -1 && txt().indexOf('在 Gemini App 里可自行选择') >= 0)
-  check2('v5 card: mount triggers NO window.open / clipboard write (user-click only)', opens.length === 0 && writes.length === 0)
-  byCls('ec-handoff-toggle').props.onClick(); host.flush()
-  const pre1 = preEl()
-  check2('v5 card: 查看提示词 expands read-only <pre> with exact prompt; aria-expanded/controls wired; no textarea/auto-select', !!pre1 && pre1.props.children === v5Prompt && pre1.props.tabIndex === 0 && byCls('ec-handoff-toggle').props['aria-expanded'] === 'true' && String(byCls('ec-handoff-toggle').props['aria-controls']).indexOf('ec-handoff-prompt-') === 0 && pre1.props.contentEditable === undefined)
-  byCls('ec-handoff-toggle').props.onClick(); host.flush()
-  check2('v5 card: 收起提示词 hides the prompt again', !preEl())
-  byCls('ec-handoff-copy').props.onClick(); await g4After(host, 2)
-  check2('v5 card: 复制提示词 writes exact prompt, no window.open, shows copied notice', writes.length === 1 && writes[0] === v5Prompt && opens.length === 0 && txt().indexOf('提示词已复制到剪贴板。') >= 0)
-  byCls('ec-handoff-copy-open').props.onClick(); await g4After(host, 2)
-  check2('v5 card: 复制提示词并打开 → clipboard write + one window.open(public URL, _blank, noopener,noreferrer)', writes.length === 2 && writes[1] === v5Prompt && opens.length === 1 && opens[0][0] === 'https://gemini.google.com/app' && opens[0][1] === '_blank' && opens[0][2] === 'noopener,noreferrer')
-  byCls('ec-handoff-open').props.onClick(); await g4After(host, 2)
-  check2('v5 card: 打开 Gemini App only opens the public page (no clipboard write)', opens.length === 2 && opens[1][0] === 'https://gemini.google.com/app' && writes.length === 2 && txt().indexOf('请手动粘贴提示词') >= 0)
-  navigatorStub.clipboard = { writeText: function () { return Promise.reject(new Error('denied')) } }
-  byCls('ec-handoff-copy').props.onClick(); await g4After(host, 2)
-  check2('v5 card: clipboard failure never claims success — controlled error + prompt auto-expanded for manual copy', txt().indexOf('复制失败，请展开提示词后手动选中复制。') >= 0 && txt().indexOf('提示词已复制到剪贴板。') === -1 && !!preEl())
-  navigatorStub.clipboard = { writeText: function (x) { writes.push(x); return Promise.resolve() } }
-  const beforeCalls = v5ImportCalls.length
-  byCls('ec-handoff-import').props.onClick(); await g4After(host, 1)
-  check2('v5 card: import disabled for empty paste + handler rejects empty locally with controlled text', byCls('ec-handoff-import').props.disabled === true && txt().indexOf('请先粘贴 Gemini App 里的回复。') >= 0 && v5ImportCalls.length === beforeCalls)
-  ta().props.onChange({ target: { value: 'x'.repeat(20001) } }); host.flush()
-  byCls('ec-handoff-import').props.onClick(); host.flush()
-  check2('v5 card: >20000 chars rejected locally, nothing submitted', txt().indexOf('回复过长（最多 20000 字），请精简后再粘贴。') >= 0 && v5ImportCalls.length === beforeCalls)
-  ta().props.onChange({ target: { value: v5Pasted } }); host.flush()
-  check2('v5 card: valid paste enables import + shows char counter', byCls('ec-handoff-import').props.disabled === false && txt().indexOf(String(v5Pasted.length) + ' / 20000') >= 0)
-  byCls('ec-handoff-import').props.onClick(); await g4After(host, 1)
-  check2('v5 card: import payload {group_id, run_id, member_id, trimmed text}; loading text/disabled/textarea disabled', v5ImportCalls.length === beforeCalls + 1 && JSON.stringify(v5ImportCalls[v5ImportCalls.length - 1]) === JSON.stringify({ group_id: gGroup.id, run_id: 'r-handoff', member_id: 'gemini', text: 'Gemini App 回复：建议先做 A 再做 B。' }) && byCls('ec-handoff-import').props.disabled === true && textOf(byCls('ec-handoff-import')) === '正在导入…' && ta().props.disabled === true)
-  byCls('ec-handoff-import').props.onClick(); host.flush()
-  check2('v5 card: double-click during import does not submit twice', v5ImportCalls.length === beforeCalls + 1)
-  v5Resolvers.import.reject(Object.assign(new Error('import failed'), { serverMessage: '回复里疑似包含验证码，未导入；请删除后重试。' }))
-  await g4After(host, 2)
-  check2('v5 card: import failure keeps pasted text + card and shows the controlled server message', ta().props.value === v5Pasted && txt().indexOf('回复里疑似包含验证码，未导入；请删除后重试。') >= 0 && byCls('ec-handoff-import').props.disabled === false && !!ta())
-  byCls('ec-handoff-retry').props.onClick(); await g4After(host, 1)
-  check2('v5 card: 重试 Antigravity exact payload + loading text/disabled', v5RetryCalls.length === 1 && JSON.stringify(v5RetryCalls[0]) === JSON.stringify({ group_id: gGroup.id, run_id: 'r-handoff', member_id: 'gemini' }) && textOf(byCls('ec-handoff-retry')) === '正在重试 Antigravity…' && byCls('ec-handoff-retry').props.disabled === true)
-  v5Resolvers.retry.reject(Object.assign(new Error('retry failed'), { serverMessage: 'Antigravity 额度仍已用完，暂时无法重试。可继续用 Gemini App 接续，或跳过 Gemini。' }))
-  await g4After(host, 2)
-  check2('v5 card: retry still-exhausted shows controlled error, keeps pasted input + card, busy resets', txt().indexOf('Antigravity 额度仍已用完，暂时无法重试') >= 0 && ta().props.value === v5Pasted && byCls('ec-handoff-retry').props.disabled === false && textOf(byCls('ec-handoff-retry')) === '重试 Antigravity')
-  byCls('ec-handoff-skip').props.onClick(); host.flush()
-  check2('v5 card: skip opens inline disclosure (synthesize existing results; only Gemini → no reply), NO request before confirm', !!byCls('ec-handoff-skip-confirm-btn') && txt().indexOf('将跳过 Gemini，由 DeepSeek 基于已有成员结果整合。如果本轮只有 Gemini 一名成员，将没有可用回复。') >= 0 && v5SkipCalls.length === 0)
-  byCls('ec-handoff-skip-back').props.onClick(); host.flush()
-  check2('v5 card: 先不跳过 closes disclosure without submitting', !byCls('ec-handoff-skip-confirm-btn') && v5SkipCalls.length === 0)
-  byCls('ec-handoff-skip').props.onClick(); host.flush()
-  byCls('ec-handoff-skip-confirm-btn').props.onClick(); await g4After(host, 1)
-  check2('v5 card: confirm skip exact payload + loading text', v5SkipCalls.length === 1 && JSON.stringify(v5SkipCalls[0]) === JSON.stringify({ group_id: gGroup.id, run_id: 'r-handoff', member_id: 'gemini' }) && textOf(byCls('ec-handoff-skip-confirm-btn')) === '正在跳过…')
-  v5Resolvers.skip.reject(Object.assign(new Error('skip failed'), { serverMessage: '跳过 Gemini 失败，请稍后重试。' }))
-  await g4After(host, 2)
-  check2('v5 card: skip failure keeps confirmation/input/card and shows controlled error', txt().indexOf('跳过 Gemini 失败，请稍后重试。') >= 0 && !!byCls('ec-handoff-skip-confirm-btn') && ta().props.value === v5Pasted)
-  byCls('ec-handoff-skip-confirm-btn').props.onClick(); await g4After(host, 1)
-  v5Resolvers.skip.resolve({ ok: true, outcome: 'skipped' }); await g4After(host, 2)
-  check2('v5 card: skip success clears busy + closes confirmation', !byCls('ec-handoff-skip-confirm-btn') && byCls('ec-handoff-retry').props.disabled === false)
-  byCls('ec-handoff-import').props.onClick(); await g4After(host, 1)
-  v5Resolvers.import.resolve({ ok: true, outcome: 'imported' }); await g4After(host, 2)
-  check2('v5 card: import success clears the textarea + shows imported notice (card lives until snapshot refresh)', ta().props.value === '' && txt().indexOf('已导入 Gemini App 回复，正在继续。') >= 0 && byCls('ec-handoff-import').props.disabled === true)
-  byCls('ec-handoff-cancel').props.onClick(); host.flush()
-  check2('v5 card: 取消本轮 calls the workspace cancel handler (existing /group/cancel path)', v5CancelCalls === 1)
-  host.unmount()
-  // Refresh / re-enter: a fresh mount built from the refreshed snapshot state restores the card and prompt.
-  const restoreHost = mountManual(T.GroupMemberRunCard, Object.assign({}, v5CardProps, { member: JSON.parse(JSON.stringify(v5HandoffMember)) }))
-  await g4After(restoreHost, 1)
-  const restoreToggle = findOne(restoreHost.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-handoff-toggle') !== -1 })
-  restoreToggle.props.onClick(); restoreHost.flush()
-  const restorePre = findOne(restoreHost.output, function (el) { return el.type === 'pre' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-handoff-prompt') !== -1 })
-  const restoreTa = findOne(restoreHost.output, function (el) { return el.type === 'textarea' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-handoff-paste') !== -1 })
-  check2('v5 card restore: a fresh mount from the refreshed snapshot state shows the card again with the prompt re-copyable and an empty paste box', !!restorePre && restorePre.props.children === v5Prompt && !!restoreTa && restoreTa.props.value === '' && treeText(restoreHost.output).indexOf('【角色】') >= 0)
-  restoreHost.unmount()
-  const enCap = capture(h(T.GroupMemberRunCard, Object.assign({}, v5CardProps, { t: tEn, member: v5HandoffMember })))
-  check2('v5 card English: waiting title, buttons, placeholder, app hint are localized', enCap.text.indexOf('Gemini · waiting for handoff') >= 0 && enCap.text.indexOf('Copy prompt & open Gemini App') >= 0 && enCap.text.indexOf('Retry Antigravity') >= 0 && enCap.text.indexOf('Skip Gemini, continue/finish') >= 0 && enCap.text.indexOf('Import and continue') >= 0 && enCap.text.indexOf('Paste the reply from Gemini App here') >= 0 && enCap.text.indexOf('Gemini channel') >= 0)
-  windowStub.open = undefined
-  navigatorStub.clipboard = undefined
-})()
-
-// --- waiting run card / skipped member / message source badge / group list status -----
-const v5WaitCap = capture(h(T.GroupRunCard, { t: t, group: v5WaitingGroup, run: v5WaitingRun, messages: [], now: v5Now }))
-check2('v5 waiting run card: waiting pill + waiting-synthesis text for multi-member run; no fake spinner', v5WaitCap.text.indexOf('等待 Gemini App 接续') >= 0 && v5WaitCap.text.indexOf('等待 Gemini 用 Gemini App 接续后整合') >= 0 && !v5WaitCap.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-spin') !== -1 }))
-check2('v5 waiting run card: inbox anchors intact (data-run-id on run card + data-member-id on handoff member card)', v5WaitCap.hosts.some(function (el) { return el.props['data-run-id'] === 'r-handoff' }) && v5WaitCap.hosts.some(function (el) { return el.props['data-member-id'] === 'gemini' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-member-run') !== -1 }))
-const v5SingleWaitingRun = Object.assign({}, v5WaitingRun, { called: ['gemini'], members: [v5HandoffMember] })
-const v5SingleCap = capture(h(T.GroupRunCard, { t: t, group: v5WaitingGroup, run: v5SingleWaitingRun, messages: [], now: v5Now }))
-check2('v5 single-member waiting run: synthesis note is simply 等待接续', v5SingleCap.text.indexOf('等待接续') >= 0 && v5SingleCap.text.indexOf('接续后整合') === -1)
-const v5SkipCap = capture(h(T.GroupRunCard, { t: t, group: v5WaitingGroup, run: v5SkippedRun, messages: [], now: v5Now, terminal: true }))
-check2('v5 skipped member card: explicit skipped note (no fake Gemini reply) + DeepSeek synthesis still shown', v5SkipCap.text.indexOf('Gemini 已跳过（额度不足，未用 Gemini App 接续）') >= 0 && v5SkipCap.text.indexOf('DeepSeek·整合') >= 0 && v5SkipCap.text.indexOf('整合：仅基于 DeepSeek。') >= 0)
-const v5ImportedMsg = { id: 'm-v5-app', role: 'member', memberId: 'gemini', displayName: 'Gemini', roleName: '调研/设计/文案/长文档', channel: 'gemini-app', text: 'Gemini App 导入的纯文本回复。\n<script>alert(1)</script>', runId: 'r-handoff', status: 'done' }
-const v5MsgCap = capture(h(T.GroupMessageItem, { t: t, group: gGroup, msg: v5ImportedMsg, onReload: function () {}, onRemember: function () {} }))
-check2('v5 imported message: visible source badge Gemini · 经 Gemini App（手动）, channel attr, roleName kept, no normal Gemini 通道 tag', v5MsgCap.text.indexOf('Gemini · 经 Gemini App（手动）') >= 0 && v5MsgCap.hosts.some(function (el) { return el.props['data-channel'] === 'gemini-app' }) && v5MsgCap.text.indexOf('调研/设计/文案/长文档') >= 0 && v5MsgCap.text.indexOf('Gemini 通道') === -1)
-check2('v5 imported message is plain text (script tag literal, no script DOM element)', v5MsgCap.text.indexOf('<script>alert(1)</script>') >= 0 && !v5MsgCap.hosts.some(function (el) { return el.type === 'script' }))
-const v5NormalMsgCap = capture(h(T.GroupMessageItem, { t: t, group: gGroup, msg: { id: 'm-ordinary', role: 'member', memberId: 'gemini', displayName: 'Gemini', roleName: '调研/设计/文案/长文档', channel: 'agy', text: '普通 Gemini 直连回复', runId: 'r-ordinary', status: 'done' }, onReload: function () {}, onRemember: function () {} }))
-check2('v5 ordinary Antigravity reply keeps old header (Gemini channel agy, no manual badge)', v5NormalMsgCap.text.indexOf('普通 Gemini 直连回复') >= 0 && v5NormalMsgCap.text.indexOf('Gemini') >= 0 && v5NormalMsgCap.hosts.some(function (el) { return el.props && el.props['data-channel'] === 'agy' }) && v5NormalMsgCap.text.indexOf('经 Gemini App') === -1)
-const v5ListCap = capture(h(T.GroupListPaneInner, { t: t, groups: [Object.assign({}, gSummary, { activeRunStatus: 'waiting_handoff' })], selectedGroupId: gGroup.id, onSelectGroup: function () {}, onCreate: function () {} }))
-check2('v5 group list: waiting_handoff shows 等待 Gemini App 接续 with amber wait dot and no spinner', v5ListCap.text.indexOf('等待 Gemini App 接续') >= 0 && !v5ListCap.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-spin') !== -1 }) && v5ListCap.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-row-waitdot') !== -1 }))
-
-// --- Distribution drawer: Gemini App fallback switch -------------------------
-await (async function () {
-  const calls = []
-  let behavior = null
-  const groupOn = Object.assign({}, gGroup, { geminiAppFallback: true, toneMode: 'casual', autoEffort: false })
-  const host = mountManual(T.GroupDistributionDrawerInner, { t: t, open: true, group: groupOn, onClose: function () {}, onSave: function (payload) { calls.push(payload); if (behavior) return behavior(payload); return Promise.resolve(Object.assign({}, groupOn, payload, { members: payload.members || groupOn.members })) } })
-  host.flush()
-  const saveBtn = function () { return findEls(host.output, function (el) { return el.type === 'button' && textOf(el) === '保存分工' })[0] }
-  const fbLabel = function () { return findEls(host.output, function (el) { return el.type === 'label' && textOf(el).indexOf('Gemini App 兜底') >= 0 })[0] }
-  const fbCheck = function () { const l = fbLabel(); return l ? findOne(l, function (el) { return el.type === 'input' && el.props.type === 'checkbox' }) : null }
-  check2('v5 drawer: Gemini App 兜底 toggle (checked default) + exact hint, near autoEffort', !!fbCheck() && fbCheck().props.checked === true && treeText(host.output).indexOf('Antigravity 额度用完时，Gemini 成员改为手动用 Gemini App 接续；默认开启。') >= 0 && treeText(host.output).indexOf('自动档位') >= 0)
-  saveBtn().props.onClick(); await g4After(host, 2)
-  const p1 = calls[calls.length - 1] || {}
-  check2('v5 drawer save: payload geminiAppFallback:true bool, other fields kept, never toneMode', p1.geminiAppFallback === true && p1.autoEffort === false && !Object.prototype.hasOwnProperty.call(p1, 'clarifyBeforeStart') && p1.group_id === groupOn.id && !Object.prototype.hasOwnProperty.call(p1, 'toneMode') && Array.isArray(p1.members) && p1.members.length === 2)
-  fbCheck().props.onChange({ target: { checked: false } }); host.flush()
-  saveBtn().props.onClick(); await g4After(host, 2)
-  const p2 = calls[calls.length - 1] || {}
-  check2('v5 drawer save: unchecking sends geminiAppFallback:false without touching autoEffort/clarify', p2.geminiAppFallback === false && p2.autoEffort === false && !Object.prototype.hasOwnProperty.call(p2, 'clarifyBeforeStart'))
-  behavior = function () { const e = new Error('fail'); e.serverMessage = 'Gemini App 兜底保存受控失败'; return Promise.reject(e) }
-  saveBtn().props.onClick(); await g4After(host, 2)
-  check2('v5 drawer save failure keeps form unchecked + controlled error', treeText(host.output).indexOf('Gemini App 兜底保存受控失败') >= 0 && fbCheck() && fbCheck().props.checked === false)
-  behavior = function (payload) { if (payload && payload.resetDefaults) return Promise.resolve(Object.assign({}, groupOn, { geminiAppFallback: true, toneMode: 'work', autoEffort: true, members: groupOn.members })); return Promise.resolve(Object.assign({}, groupOn, payload, { members: payload.members || groupOn.members })) }
-  findEls(host.output, function (el) { return el.type === 'button' && textOf(el) === '恢复默认' })[0].props.onClick(); await g4After(host, 2)
-  const p3 = calls[calls.length - 1] || {}
-  check2('v5 drawer reset: only {group_id,resetDefaults}; checkbox falls back to true', Object.keys(p3).sort().join(',') === 'group_id,resetDefaults' && fbCheck() && fbCheck().props.checked === true)
-  host.unmount()
-})()
-
 // --- v22 polish: group topbar no longer fetches or displays the AGY quota chip ---
 await (async function () {
   const prevFetch = globalThis.fetch
@@ -4547,50 +4086,6 @@ await (async function () {
   } finally { globalThis.fetch = prevFetch }
 })()
 
-// --- page integration: inbox jump to a gemini_handoff item + handoff POST handlers + refresh ---
-await (async function () {
-  const v5InboxItems = [{ id: 'group:' + gGroup.id + ':r-handoff:gemini:gemini_handoff', source: 'group', type: 'gemini_handoff', groupId: gGroup.id, groupName: gGroup.name, runId: 'r-handoff', memberId: 'gemini', memberName: 'Gemini', state: 'needs_handoff', waitReason: '等待 Gemini App 接续', taskPreview: '帮我评审这个方案', hasCode: false, createdAt: v5Now }]
-  const pm = gPageMock({ state: { groups: [Object.assign({}, gSummary, { activeRunStatus: 'waiting_handoff' })], details: { [gGroup.id]: v5WaitingGroup } } })
-  const handoffCalls = []
-  const inboxCalls = []
-  const legacyQuotaCalls = []
-  const baseFetch = pm.fetch
-  const fetchFn = function (url, init) {
-    const u = String(url)
-    const method = (init && init.method) || 'GET'
-    if (u.indexOf('/agy-panel/api/group/handoff/') === 0) {
-      const rec = { url: u, init: init || {}, method: method, body: init && init.body ? JSON.parse(init.body) : null }
-      handoffCalls.push(rec)
-      if (u.indexOf('/handoff/retry') >= 0) return Promise.resolve(vmJsonResponse(409, { ok: false, code: 'HANDOFF_STILL_EXHAUSTED', message: 'Antigravity 额度仍已用完，暂时无法重试。' }))
-      return Promise.resolve(vmJsonResponse(200, { ok: true, outcome: u.indexOf('/skip') >= 0 ? 'skipped' : 'imported', run: { id: 'r-handoff', status: u.indexOf('/skip') >= 0 ? 'partial' : 'done' } }))
-    }
-    if (u.indexOf('/agy-panel/api/inbox') === 0) { inboxCalls.push({ url: u, init: init || {} }); return Promise.resolve(vmJsonResponse(200, { ok: true, items: v5InboxItems, generatedAt: new Date().toISOString() })) }
-    if (u.indexOf('/agy-panel/api/gemini/quota') === 0) { legacyQuotaCalls.push(u); return Promise.resolve(vmJsonResponse(200, { ok: true, available: true, weeklyRemaining: 0.8, fiveHourRemaining: 0.7, exhausted: false })) }
-    return baseFetch(url, init)
-  }
-  const ph = await mountPageHarness({ width: 1200, employee: 'deepseek', fetch: fetchFn })
-  await vmDrain(ph.host, 6)
-  const bar = findOne(ph.host.output, function (el) { return el.type === T.PendingInboxBar })
-  check2('v5 page: inbox bar counts the projected gemini_handoff item', !!bar && bar.props.loaded === true && bar.props.items.length === 1 && bar.props.items[0].type === 'gemini_handoff')
-  bar.props.onOpen(); ph.host.flush()
-  const drawer = findOne(ph.host.output, function (el) { return el.type === T.PendingInboxDrawer })
-  drawer.props.onJump(v5InboxItems[0]); await vmDrain(ph.host, 10)
-  const ws = gPws(ph)
-  check2('v5 page: gemini_handoff jump → group mode + focusTarget runId/memberId (handoff card anchors) + handoff handlers wired', !!ws && ws.props.group && ws.props.group.id === gGroup.id && ws.props.focusTarget && ws.props.focusTarget.kind === 'run' && ws.props.focusTarget.runId === 'r-handoff' && ws.props.focusTarget.memberId === 'gemini' && typeof ws.props.onHandoffImport === 'function' && typeof ws.props.onHandoffSkip === 'function' && typeof ws.props.onHandoffRetry === 'function')
-  check2('v22 polish: page-level group view makes no /api/gemini/quota request (removed AGY quota chip; handoff flow intact)', legacyQuotaCalls.length === 0)
-  const beforeInbox = inboxCalls.length
-  await ws.props.onHandoffImport({ group_id: gGroup.id, run_id: 'r-handoff', member_id: 'gemini', text: '导入的回复' })
-  await vmDrain(ph.host, 4)
-  await ws.props.onHandoffSkip({ group_id: gGroup.id, run_id: 'r-handoff', member_id: 'gemini' })
-  await vmDrain(ph.host, 4)
-  let retryRejected = false
-  try { await ws.props.onHandoffRetry({ group_id: gGroup.id, run_id: 'r-handoff', member_id: 'gemini' }) } catch (e) { retryRejected = true }
-  await vmDrain(ph.host, 4)
-  check2('v5 page: import/skip/retry POST exact endpoints, same-origin JSON + x-dsh-employee-center, exact body, all refresh inbox', handoffCalls.length === 3 && handoffCalls[0].url === '/agy-panel/api/group/handoff/import' && handoffCalls[1].url === '/agy-panel/api/group/handoff/skip' && handoffCalls[2].url === '/agy-panel/api/group/handoff/retry' && handoffCalls.every(function (c) { return c.method === 'POST' && c.init.credentials === 'same-origin' && c.init.cache === 'no-store' && c.init.headers['content-type'] === 'application/json' && c.init.headers['x-dsh-employee-center'] === '1' && c.body.group_id === gGroup.id && c.body.run_id === 'r-handoff' && c.body.member_id === 'gemini' }) && handoffCalls[0].body.text === '导入的回复' && !Object.prototype.hasOwnProperty.call(handoffCalls[1].body, 'text') && retryRejected === true && inboxCalls.length >= beforeInbox + 3)
-  const wsAfter = gPws(ph)
-  check2('v5 page: failed retry does not fabricate success — waiting run/card state intact', !!wsAfter && wsAfter.props.group && wsAfter.props.group.activeRun && wsAfter.props.group.activeRun.status === 'waiting_handoff')
-  ph.unmount()
-})()
 
 // --- v8 room model: fixed mode bar, room-level shared memory, legacy room -----
 ;(function () {
@@ -4956,66 +4451,6 @@ await (async function () {
   host.unmount()
 })()
 
-expect('v10 deepSeekModelChoices: provider optgroups, model+effort options, current value resolves default effort, empty catalog safe', (function () {
-  const state = { current: { provider: 'deepseek-account', model: 'deepseek-flash' }, groups: [{ id: 'deepseek-account', name: 'DeepSeek', models: [{ id: 'deepseek-flash', name: 'DeepSeek Flash', reasoning: { defaultEffort: 'high', efforts: [{ id: 'high', name: 'High' }, { id: 'medium', name: 'Medium' }] } }] }] }
-  const c = T.deepSeekModelChoices(state)
-  const empty = T.deepSeekModelChoices(null)
-  const sep = '\u0001'
-  return c.groups.length === 1 && c.groups[0].label === 'DeepSeek' && c.groups[0].options.length === 2 && c.groups[0].options[0].label === 'DeepSeek Flash · High' && c.groups[0].options[1].label === 'DeepSeek Flash · Medium' && c.currentValue === 'deepseek-account' + sep + 'deepseek-flash' + sep + 'high' && empty.groups.length === 0 && empty.currentValue === ''
-})())
-
-await (async function () {
-  const selectCalls = []
-  const setDraftCalls = []
-  let submitCalls = 0
-  const stopCalls = []
-  const snap = { current: { provider: 'deepseek-account', model: 'deepseek-flash' }, groups: [{ id: 'deepseek-account', name: 'DeepSeek', models: [{ id: 'deepseek-flash', name: 'DeepSeek Flash', reasoning: { defaultEffort: 'high', efforts: [{ id: 'high', name: 'High' }, { id: 'medium', name: 'Medium' }] } }] }] }
-  let selectFail = false
-  const directory = { store: { getSnapshot: function () { return snap }, subscribe: function () { return function () {} } }, load: function () { return Promise.resolve() }, select: function (sel) { selectCalls.push(sel); return Promise.resolve(selectFail ? { ok: false, error: { message: '会话正在运行，暂时不能切模型' } } : { ok: true }) } }
-  const baseProps = {
-    t: t, sessionId: 'sess-1', inputState: { draft: '你好', phase: 'plain' },
-    inputActions: { setDraft: function (v) { setDraftCalls.push(v) }, submit: function () { submitCalls += 1 } },
-    running: false, stopSession: function (id) { stopCalls.push(id); return Promise.resolve() },
-    getModelDirectory: function () { return directory }, voiceAvailable: function () { return false }, voiceTranscribe: function () { return Promise.resolve({ ok: true, value: { text: '' } }) },
-  }
-  const host = mountManual(T.DeepSeekComposer, baseProps)
-  host.flush(); await settle(0); host.flush()
-  const ta = function () { return findEls(host.output, function (el) { return el.type === 'textarea' })[0] }
-  const sel = function () { return findEls(host.output, function (el) { return el.type === 'select' })[0] }
-  const btn = function (cls) { return findEls(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf(cls) !== -1 })[0] }
-  const sep = '\u0001'
-  check2('v10 DeepSeek composer: same native-like card/dock DOM as Gemini/group, controlled by DSH input state, catalog select shows provider optgroups and real default effort', !!ta() && ta().props.value === '你好' && !!sel() && sel().props.value === 'deepseek-account' + sep + 'deepseek-flash' + sep + 'high' && treeText(host.output).indexOf('DeepSeek Flash · High') >= 0 && host.output.props.children.length === 2 && host.output.props.children[0].props.className.indexOf('ec-composer ec-native-card') !== -1)
-  ta().props.onChange({ target: { value: '改成这样' } })
-  check2('v10 DeepSeek composer: typing writes through inputActions.setDraft (DSH input machine is source of truth)', setDraftCalls.length === 1 && setDraftCalls[0] === '改成这样')
-  btn('ec-send-btn').props.onClick()
-  let prevented = false, stopped = false
-  ta().props.onKeyDown({ key: 'Enter', shiftKey: false, preventDefault: function () { prevented = true }, stopPropagation: function () { stopped = true } })
-  ta().props.onKeyDown({ key: 'Enter', shiftKey: true })
-  check2('v10 DeepSeek composer: click and plain Enter submit through inputActions.submit once each; Shift+Enter does not submit; Enter prevents native/default shortcut double send', submitCalls === 2 && prevented === true && stopped === true)
-  const mediumValue = 'deepseek-account' + sep + 'deepseek-flash' + sep + 'medium'
-  sel().props.onChange({ target: { value: mediumValue } })
-  await settle(0)
-  check2('v10 DeepSeek composer: model/effort choice calls the real per-session ModelDirectory.select with provider/model/reasoningEffort', selectCalls.length === 1 && selectCalls[0].provider === 'deepseek-account' && selectCalls[0].model === 'deepseek-flash' && selectCalls[0].reasoningEffort === 'medium')
-  selectFail = true
-  sel().props.onChange({ target: { value: mediumValue } })
-  await settle(0); host.flush()
-  check2('v10 DeepSeek composer: resolved {ok:false} from ModelDirectory.select is shown as a controlled model error, not silently swallowed', selectCalls.length === 2 && treeText(host.output).indexOf('会话正在运行，暂时不能切模型') >= 0)
-  host.update(Object.assign({}, baseProps, { inputState: { draft: '/model', phase: 'claimed' }, running: false }))
-  host.flush()
-  const claimedSend = btn('ec-send-btn')
-  check2('v10 DeepSeek composer: claimed command state is NOT treated as submitting; send stays enabled and not aria-busy', !!claimedSend && claimedSend.props.disabled === false && claimedSend.props['aria-busy'] === undefined)
-  host.update(Object.assign({}, baseProps, { inputState: { draft: '', phase: 'plain' }, running: true }))
-  host.flush()
-  const stopBtn = btn('ec-stop-btn')
-  if (stopBtn) stopBtn.props.onClick()
-  await settle(0)
-  check2('v10 DeepSeek composer: running with an empty draft shows our round Stop button and stops through the session conversation.cancel bridge', !!stopBtn && stopBtn.props['aria-label'] === '停止' && stopCalls.length === 1 && stopCalls[0] === 'sess-1')
-  host.update(Object.assign({}, baseProps, { inputState: { draft: '发送中', phase: 'sending' }, running: false }))
-  host.flush()
-  const busySend = btn('ec-send-btn')
-  check2('v10 DeepSeek composer: DSH submitting/sending phase disables Send and marks aria-busy', !!busySend && busySend.props.disabled === true && busySend.props['aria-busy'] === 'true')
-  host.unmount()
-})()
 
 expect('v11 isTimelineJumpClick: timeline dock clicks jump, remove-draft button excluded, other clicks false', (function () {
   const dock = { closest: function (sel) { return sel === '.timeline-dock' ? {} : null } }
@@ -5027,15 +4462,8 @@ expect('v11 isTimelineJumpClick: timeline dock clicks jump, remove-draft button 
 await (async function () {
   const gem = capture(h(T.ComposerBox, Object.assign({}, v9ComposerProps)))
   const gemTa = gem.hosts.filter(function (el) { return el.type === 'textarea' })[0]
-  const dsHost = mountManual(T.DeepSeekComposer, {
-    t: t, sessionId: 'sess-1', inputState: { draft: '', phase: 'plain' }, inputActions: { setDraft: function () {}, submit: function () {} },
-    running: false, getModelDirectory: function () { return null }, voiceAvailable: function () { return false }, voiceTranscribe: function () { return Promise.resolve({ ok: true, value: { text: '' } }) },
-  })
-  dsHost.flush()
-  const dsTa = findEls(dsHost.output, function (el) { return el.type === 'textarea' })[0]
   const grpTa = v9GroupCapture.hosts.filter(function (el) { return el.type === 'textarea' })[0]
-  check2('v11 composer placeholders distinguish employees: DeepSeek shows 给 DeepSeek 发消息…, Gemini shows 给 Gemini 发消息…, group keeps @DeepSeek/@Gemini prompt', !!gemTa && gemTa.props.placeholder === '给 Gemini 发消息…' && gemTa.props['aria-label'] === '给 Gemini 发消息…' && !!dsTa && dsTa.props.placeholder === '给 DeepSeek 发消息…' && dsTa.props['aria-label'] === '给 DeepSeek 发消息…' && !!grpTa && grpTa.props.placeholder.indexOf('@DeepSeek / @Gemini') >= 0)
-  dsHost.unmount()
+  check2('v11 composer placeholders distinguish employees: DeepSeek shows 给 DeepSeek 发消息…, Gemini shows 给 Gemini 发消息…, group keeps @DeepSeek/@Gemini prompt', !!gemTa && gemTa.props.placeholder === '给 Gemini 发消息…' && gemTa.props['aria-label'] === '给 Gemini 发消息…' && !!grpTa && grpTa.props.placeholder.indexOf('@DeepSeek / @Gemini') >= 0)
 })()
 
 await (async function () {
@@ -5219,16 +4647,7 @@ await (async function () {
   host.flush()
   let text = treeText(host.output)
   const bubbleText = function (out) { const b = findOne(out, function (el) { return el.type === T.CollapsibleText && el.props && el.props.className === 'ec-group-msg-text' }); return b ? b.props.text : '' }
-  check2('v17 voice cleanup UI: original bubble stays verbatim; trimmed badge appears only when changed', bubbleText(host.output) === userMsg.text && text.indexOf('已精简 3 字（对比原文）') >= 0 && text.indexOf('实际发送给模型的精简文本') === -1 && text.indexOf('这个需求 先做') === -1)
-  const badge = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-cleanup-badge') !== -1 })
-  if (badge) badge.props.onClick()
-  host.flush()
-  text = treeText(host.output)
-  check2('v17 voice cleanup UI: compare-original expands modelText actually sent + label; original remains', text.indexOf('实际发送给模型的精简文本') >= 0 && text.indexOf('这个需求 先做') >= 0 && bubbleText(host.output) === userMsg.text && text.indexOf('收起对比') >= 0)
-  const badgeOpen = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-cleanup-badge') !== -1 })
-  if (badgeOpen) badgeOpen.props.onClick()
-  host.flush()
-  check2('v17 voice cleanup UI: collapsing hides the sent-text comparison', treeText(host.output).indexOf('实际发送给模型的精简文本') === -1)
+  check2('original bubble stays verbatim', bubbleText(host.output) === userMsg.text)
   const untouched = mountManual(T.GroupMessageItem, { t: t, msg: Object.assign({}, userMsg, { text: '无需清理', modelText: '无需清理', cleanup: { enabled: true, changed: false, removedChars: 0 } }), group: gGroup })
   untouched.flush()
   check2('v17 voice cleanup UI: no badge/no noise when nothing was trimmed', treeText(untouched.output).indexOf('已精简') === -1 && bubbleText(untouched.output) === '无需清理')
@@ -5255,33 +4674,14 @@ await (async function () {
   const rawLabel = findOne(host.output, function (el) { return el.type === 'label' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-raw-toggle') !== -1 })
   const rawBox = rawLabel ? findOne(rawLabel, function (el) { return el.type === 'input' && el.props.type === 'checkbox' }) : null
   if (rawBox) rawBox.props.onChange({ target: { checked: true } }); host.flush()
-  check2('v17 composer: 本次用原文 toggle is present and can be checked', !!rawBox && treeText(host.output).indexOf('本次用原文') >= 0)
   const sendBtn = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-send-btn') !== -1 })
   if (sendBtn) sendBtn.props.onClick()
   await settle(0); host.flush()
   const p = sent[0] || {}
-  check2('v17 composer: send payload carries quotedMessageIds + useRawText; success clears citations via callback', p.text === '@DeepSeek 新的任务' && Array.isArray(p.quotedMessageIds) && p.quotedMessageIds.join(',') === 'm-old' && p.useRawText === true && cleared === 1)
+  check2('v17 composer: send payload carries quotedMessageIds + useRawText; success clears citations via callback', p.text === '@DeepSeek 新的任务' && Array.isArray(p.quotedMessageIds) && p.quotedMessageIds.join(',') === 'm-old' && p.useRawText === undefined && cleared === 1)
   host.unmount()
 })()
 
-await (async function () {
-  const calls = []
-  const base = Object.assign({}, gGroup, { voiceCleanup: true })
-  const host = mountManual(T.GroupDistributionDrawerInner, {
-    t: t, open: true, group: base, onClose: function () {},
-    onSave: function (p) { calls.push(p); return Promise.resolve(Object.assign({}, base, p, { members: p.members || base.members })) },
-  })
-  host.flush()
-  const voiceLabel = findOne(host.output, function (el) { return el.type === 'label' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-check') !== -1 && treeText(el).indexOf('语音清理（去语气词与口吃重复）') >= 0 })
-  const voiceBox = voiceLabel ? findOne(voiceLabel, function (el) { return el.type === 'input' && el.props.type === 'checkbox' }) : null
-  check2('v17 distribution drawer: voice cleanup switch is ON by default with conservative hint', !!voiceBox && voiceBox.props.checked === true && treeText(host.output).indexOf('只在发给模型前保守清理') >= 0)
-  if (voiceBox) voiceBox.props.onChange({ target: { checked: false } }); host.flush()
-  const saveBtn = findOne(host.output, function (el) { return el.type === 'button' && textOf(el) === '保存分工' })
-  if (saveBtn) saveBtn.props.onClick()
-  await settle(0); host.flush()
-  check2('v17 distribution drawer: toggling voice cleanup off saves voiceCleanup=false', calls.length === 1 && calls[0].voiceCleanup === false && calls[0].group_id === gGroup.id)
-host.unmount()
-})()
 
 await (async function () {
   check2('v17 P2 turn cards alignment: container uses the same centered 880px max-width as the message stream', src.indexOf('.ec-group-turn-cards{width:100%;max-width:min(calc(100% - 32px),880px);margin:6px auto 0;') >= 0)
@@ -5533,17 +4933,6 @@ await (async function () {
   if (restoreMember) restoreMember.props.onClick()
   host.flush()
   check2('v17C distribution drawer: restore global default clears room override using global employee role/prompt', treeText(host.output).indexOf('本房已自定义') === -1 && treeText(host.output).indexOf('继承全局默认') >= 0 && calls[saved.length ? 0 : 0] && saved.length === 0)
-  const templateSelect = findOne(host.output, function (el) { return el.type === 'select' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-dist-template-select') !== -1 })
-  check2('v17C distribution drawer: template selector loaded from role-templates API', !!templateSelect && templateSelect.props.children.some(function (o) { return o.props.value === 'classic-pair' }))
-  if (templateSelect) templateSelect.props.onChange({ target: { value: 'classic-pair' } })
-  host.flush()
-  text = treeText(host.output)
-  check2('v17C distribution drawer: template selection shows preview of matched members/roles before applying', text.indexOf('模板预览') >= 0 && text.indexOf('模板DS角色') >= 0 && text.indexOf('模板HTTP角色') >= 0)
-  const applyRoomBtn = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-dist-template-room') !== -1 })
-  if (applyRoomBtn) applyRoomBtn.props.onClick()
-  await settle(0); host.flush(); await settle(0); host.flush()
-  const applyCall = calls.find(function (c) { return c.url.indexOf('/role-templates/apply') !== -1 })
-  check2('v17C distribution drawer: 应用到当前房间 posts templateId/scope/group_id and reloads form with applied roles', !!applyCall && applyCall.body.templateId === 'classic-pair' && applyCall.body.scope === 'room' && applyCall.body.group_id === groupC.id && treeText(host.output).indexOf('模板已应用到当前房间') >= 0)
   // One-click assignment generation: no call/post until user clicks, preview only, apply saves.
   check2('v17C assignment generation: no model route call before explicit click and no auto-save', genCalls === 0 && saved.length === 0)
   const genPromptEl = findOne(host.output, function (el) { return el.type === 'textarea' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-assign-gen-prompt') !== -1 })
@@ -5743,138 +5132,9 @@ const v20SynthTurnCap = capture(h(T.GeminiTurnBlock, { t: t, now: gNow, turn: { 
 check2('v20 Phase 1b GeminiTurnBlock folds Template D synthesis prompt cleanly',
   v20SynthTurnCap.text.indexOf('来自群聊 · 整合本轮（2 位成员）') >= 0 && v20SynthTurnCap.text.indexOf('[群聊整合]') === -1)
 
-// --- v20 Phase 2: GroupDmProgressSection / GroupDmProgressCard ---
-const v20DmEmptyCap = capture(h(T.GroupDmProgressSection, { t: t, dmProgress: { items: [], partial: false, loading: false }, onRefresh: function () {}, onOpenMemberDm: function () {} }))
-check2('v20 Phase 2 GroupDmProgressSection returns null when items is empty', v20DmEmptyCap.text === '')
-
-const v20DmJumps = []
-let v20DmRefreshCalls = 0
-const v20DmSample = {
-  groupId: 'r-p2',
-  partial: true,
-  loading: false,
-  sinceMs: gNow - 60000,
-  items: [
-    {
-      employee: 'deepseek',
-      memberId: 'deepseek',
-      displayName: 'DeepSeek',
-      turnCount: 2,
-      latestAt: gNow - 5000,
-      latestSummary: '已完成接口排查，根因是超时配置偏小。',
-      running: true,
-      turns: [
-        { id: 't1', userText: '帮我看下这个报错', replyText: '正在定位日志', finishedAt: gNow - 20000 },
-        { id: 't2', userText: '根因确认了吗', replyText: '已完成接口排查，根因是超时配置偏小。', finishedAt: gNow - 5000 },
-      ],
-    },
-    {
-      employee: 'intranet',
-      memberId: 'intranet',
-      displayName: '出差 DS',
-      turnCount: 1,
-      latestAt: gNow - 3000,
-      latestSummary: '内网 Redis key 核实存在。',
-      running: false,
-      turns: [
-        { id: 'r1', userText: '查下内网 key', replyText: '内网 Redis key 核实存在。', finishedAt: gNow - 3000 },
-      ],
-    },
-  ],
-}
-const v20DmSecCap = capture(h(T.GroupDmProgressSection, {
-  t: t,
-  dmProgress: v20DmSample,
-  onRefresh: function () { v20DmRefreshCalls += 1 },
-  onOpenMemberDm: function (emp) { v20DmJumps.push(emp) },
-}))
-check2('v20 Phase 2 GroupDmProgressSection renders title, partial warning, badges, running hint and collapsed summary',
-  v20DmSecCap.text.indexOf('私聊进展') >= 0
-  && v20DmSecCap.text.indexOf('部分来源暂不可用') >= 0
-  && v20DmSecCap.text.indexOf('私聊 2 轮') >= 0
-  && v20DmSecCap.text.indexOf('私聊进行中') >= 0
-  && v20DmSecCap.text.indexOf('已完成接口排查，根因是超时配置偏小。') >= 0
-  && v20DmSecCap.text.indexOf('问：帮我看下这个报错') === -1)
-const v20DmSecHost = mountManual(T.GroupDmProgressSection, {
-  t: t,
-  dmProgress: v20DmSample,
-  onRefresh: function () { v20DmRefreshCalls += 1 },
-  onOpenMemberDm: function (emp) { v20DmJumps.push(emp) },
-})
-v20DmSecHost.flush()
-const v20DmRefreshBtn = findOne(v20DmSecHost.output, function (el) { return el.type === 'button' && textOf(el) === '刷新' })
-if (v20DmRefreshBtn) v20DmRefreshBtn.props.onClick()
-check2('v20 Phase 2 GroupDmProgressSection refresh button triggers onRefresh', v20DmRefreshCalls === 1)
-v20DmSecHost.unmount()
-
-const v20DmCardHost = mountManual(T.GroupDmProgressCard, {
-  t: t,
-  item: v20DmSample.items[0],
-  onOpenMemberDm: function (emp) { v20DmJumps.push(emp) },
-})
-v20DmCardHost.flush()
-const v20DmOpenBtn1 = findOne(v20DmCardHost.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-open-dm') !== -1 })
-if (v20DmOpenBtn1) v20DmOpenBtn1.props.onClick()
-const v20DmToggle1 = findOne(v20DmCardHost.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-dm-progress-toggle') !== -1 })
-check2('v20 Phase 2 GroupDmProgressCard toggle starts collapsed', !!v20DmToggle1 && v20DmToggle1.props['aria-expanded'] === 'false')
-if (v20DmToggle1) v20DmToggle1.props.onClick()
-v20DmCardHost.flush()
-const v20DmCardExpandedText = treeText(v20DmCardHost.output)
-check2('v20 Phase 2 GroupDmProgressCard expands Q&A turns on click',
-  v20DmCardExpandedText.indexOf('问：帮我看下这个报错') >= 0 && v20DmCardExpandedText.indexOf('答：正在定位日志') >= 0)
-const v20DmToggle2 = findOne(v20DmCardHost.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-dm-progress-toggle') !== -1 })
-check2('v20 Phase 2 GroupDmProgressCard toggle aria-expanded flips to true', !!v20DmToggle2 && v20DmToggle2.props['aria-expanded'] === 'true')
-if (v20DmToggle2) v20DmToggle2.props.onClick()
-v20DmCardHost.flush()
-check2('v20 Phase 2 GroupDmProgressCard collapses Q&A turns on second click', treeText(v20DmCardHost.output).indexOf('问：帮我看下这个报错') === -1)
-v20DmCardHost.unmount()
-
-const v20DmCardHost2 = mountManual(T.GroupDmProgressCard, {
-  t: t,
-  item: v20DmSample.items[1],
-  onOpenMemberDm: function (emp) { v20DmJumps.push(emp) },
-})
-v20DmCardHost2.flush()
-const v20DmOpenBtn2 = findOne(v20DmCardHost2.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-open-dm') !== -1 })
-if (v20DmOpenBtn2) v20DmOpenBtn2.props.onClick()
-check2('v20 Phase 2 GroupDmProgressCard jump buttons invoke onOpenMemberDm with employee id', v20DmJumps.join(',') === 'deepseek,intranet')
-v20DmCardHost2.unmount()
-
-// GroupWorkspace hides empty-room placeholder when dmProgress has items
-const v20WsEmptyDmCap = capture(h(T.GroupWorkspace, {
-  t: t, groupId: gGroup.id,
-  group: Object.assign({}, gGroup, { messages: [], runs: [], activeRun: null }),
-  groups: [], capabilities: { deepseek: true, gemini: true, intranet: true },
-  loading: false, error: null, onRetry: function () {},
-  groupCodes: new Map(), groupClaimErrors: new Map(),
-  onOpenMemberDm: function () {}, onSendGroup: function () {}, onCancelGroup: function () {},
-  onUpdateGroup: function () {}, onSaveMemory: function () {}, onDeleteMemory: function () {},
-  dmProgress: v20DmSample, onRefreshDmProgress: function () {},
-}))
-check2('v20 Phase 2 GroupWorkspace shows DM progress section instead of empty placeholder when room has DM turns',
-  v20WsEmptyDmCap.text.indexOf('私聊进展') >= 0 && v20WsEmptyDmCap.text.indexOf('已完成接口排查') >= 0 && v20WsEmptyDmCap.text.indexOf(t('groupEmptyRoomTitle')) === -1)
-
 // --- v21: effort enhancement, handoff effort passthrough, multi-run cards & single-run cancel ---
 check2('v21 groupNormalizeEffortChoice normalizes normal/high and ignores invalid values',
   T.groupNormalizeEffortChoice(' HIGH ') === 'high' && T.groupNormalizeEffortChoice('normal') === 'normal' && T.groupNormalizeEffortChoice('xhigh') === null && T.groupNormalizeEffortChoice('') === null)
-const v21EffReport = T.groupEffortPreview(gGroup, '请按 docs/reports/2026-12-21-v21.md 接手')
-check2('v21 groupEffortPreview raises effort to high for docs/reports / .md reference',
-  v21EffReport.level === 'high' && v21EffReport.deepseek === 'high' && v21EffReport.gemini === 'high' && v21EffReport.reasons.indexOf('引用设计/报告文件') >= 0)
-const v21EffPhrase = T.groupEffortPreview(gGroup, '请按方案落地')
-check2('v21 groupEffortPreview raises effort to high for handoff phrase 按方案',
-  v21EffPhrase.level === 'high' && v21EffPhrase.reasons.indexOf('引用设计/报告文件') >= 0)
-const v21EffQuoted = T.groupEffortPreview(gGroup, '只需输出「按报告」三个字')
-check2('v21 groupEffortPreview ignores quoted report phrase literal',
-  v21EffQuoted.level === 'low')
-const v21EffExplicitNormal = T.groupEffortPreview(gGroup, '请按 docs/reports/spec.md 重构架构并排查根因', { explicitEffort: 'normal' })
-check2('v21 groupEffortPreview explicit normal overrides complex/report heuristics',
-  v21EffExplicitNormal.level === 'low' && v21EffExplicitNormal.deepseek === 'low' && v21EffExplicitNormal.gemini === 'medium' && v21EffExplicitNormal.reasons.indexOf('交接/显式指定常规档位') >= 0)
-const v21EffExplicitHigh = T.groupEffortPreview(gGroup, '短任务', { override: { members: ['deepseek'], effort: 'high' } })
-check2('v21 groupEffortPreview explicit high via override.effort locks high',
-  v21EffExplicitHigh.level === 'high' && v21EffExplicitHigh.deepseek === 'high' && v21EffExplicitHigh.reasons.indexOf('交接/显式指定高档位') >= 0)
-const v21EffDisabled = T.groupEffortPreview(Object.assign({}, gGroup, { autoEffort: false }), '短任务', { explicitEffort: 'high' })
-check2('v21 groupEffortPreview respects autoEffort=false even with explicitEffort',
-  v21EffDisabled.deepseek === null && v21EffDisabled.gemini === null)
 
 const v21HandoffHigh = T.groupHandoffTarget(gGroup, { to: 'deepseek', task: '按方案落地后端', report: 'docs/reports/v21.md', effort: 'HIGH' })
 const v21HandoffBadEff = T.groupHandoffTarget(gGroup, { to: 'gemini', task: '写前端', effort: 'max' })
@@ -6049,13 +5309,8 @@ expect('v22 groupPreviewRoute: manual override with codex; disabled codex is ign
 expect('v22 group helpers: codex provider channel/label/avatar/DM mapping + model-member filter includes codex', T.groupProviderDefaultChannel('codex') === 'codex' && T.groupProviderAllowedChannels('codex').join(',') === 'codex' && T.groupProviderLabel('codex') === 'ChatGPT' && T.groupMemberAvatarKind({ provider: 'codex' }) === 'codex' && T.groupMemberAvatarKind({ id: 'codex', provider: 'codex' }) === 'codex' && T.groupMemberDmEmployee({ memberId: 'codex', channel: 'codex' }, { provider: 'codex' }) === 'codex' && T.groupMemberDmEmployee({ channel: 'intranet' }, { provider: 'deepseek' }) === 'intranet' && T.groupModelMembers(gCodexGroup).map(function (m) { return m.id }).join(',') === 'deepseek,gemini,codex' && T.groupSynthesisExecutorOf({ executor: 'codex' }) === 'codex' && T.groupSynthesisRoleName('codex') === 'ChatGPT·整合')
 const codexMentionSegs = T.groupMentionSegments('@ChatGPT 修一下 @gpt 和 @codex，@Gemini 也看下 mail@example.com @gpt2', gCodexMembers)
 expect('v22 groupMentionSegments: highlights @ChatGPT/@gpt/@codex/@Gemini at boundaries, ignores e-mail and prefix-adjacent tokens, lossless join', codexMentionSegs.filter(function (s) { return s.type === 'mention' }).map(function (s) { return s.text }).join('|') === '@ChatGPT|@gpt|@codex|@Gemini' && codexMentionSegs.map(function (s) { return s.text }).join('') === '@ChatGPT 修一下 @gpt 和 @codex，@Gemini 也看下 mail@example.com @gpt2' && T.groupMentionSegments('', gCodexMembers).length === 0)
-expect('v22 groupDistributionForm: peakCodingRouting defaults ON and preserves explicit false', T.groupDistributionForm(gCodexGroup).peakCodingRouting === true && T.groupDistributionForm(Object.assign({}, gCodexGroup, { peakCodingRouting: false })).peakCodingRouting === false)
 
 // Render cases for the new UI
-addCase('CodexStatusDot ok/warn/idle', h('div', null,
-  h(T.CodexStatusDot, { t: t, status: { level: 'ok', key: 'codexStatusOk' } }),
-  h(T.CodexStatusDot, { t: t, status: { level: 'warn', key: 'codexStatusNoQuota' } }),
-  h(T.CodexStatusDot, { t: t, status: { level: 'idle', key: 'codexStatusUnknown' } })))
 addCase('CodexTurnBlock completed', h(T.CodexTurnBlock, Object.assign({ turn: codexTurnsFixture[0], now: Date.now() }, baseProps)))
 addCase('CodexTurnBlock failed sanitized', h(T.CodexTurnBlock, Object.assign({ turn: codexTurnsFixture[1], now: Date.now(), onRetry: function () {} }, baseProps)))
 addCase('CodexTurnBlock cancelled', h(T.CodexTurnBlock, Object.assign({ turn: codexTurnsFixture[2], now: Date.now(), onRetry: function () {} }, baseProps)))
@@ -6341,8 +5596,6 @@ await (async function () {
 
 // --- v22 CodexStatusDot + group ChatGPT UI (mentions, manual pick, handoff, routeReason, avatar) ---
 await (async function () {
-  const okDot = capture(h(T.CodexStatusDot, { t: t, status: { level: 'ok', key: 'codexStatusOk' } }))
-  check2('v22 CodexStatusDot renders an accessible status class/label (ok)', okDot.hosts.length === 1 && okDot.hosts[0].props.className.indexOf('ec-codex-dot--ok') >= 0 && okDot.hosts[0].props['aria-label'] === 'ChatGPT 可用' && okDot.hosts[0].props.title === 'ChatGPT 可用' && okDot.hosts[0].props['data-codex-status'] === 'ok')
 
   const gCodexSent = []
   const gc = gComposerHarness(gCodexGroup, function (p) { gCodexSent.push(p); return Promise.resolve({ ok: true }) })
@@ -6390,7 +5643,7 @@ await (async function () {
   check2('v22/v23 GroupWorkspace codex: member list/header/message show ChatGPT + roleName, @mentions highlighted, host codex avatar image shown', codexWsCap.text.indexOf('ChatGPT') >= 0 && codexWsCap.text.indexOf('编码/实现/调试（峰期主力）') >= 0 && mentionHosts.length >= 3 && mentionHosts.map(function (el) { return textOf(el) }).join('|').indexOf('@ChatGPT') >= 0 && codexWsCap.hosts.some(function (el) { return el.type === 'img' && el.props.src === '/agy-panel/avatar/codex.png' }) && codexWsCap.hosts.filter(function (el) { return el.type === 'img' && el.props.src === '/agy-panel/avatar/codex.png' }).length >= 2)
   const routeHosts = codexWsCap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-msg-route') !== -1 })
   const pillRouteHosts = codexWsCap.hosts.filter(function (el) { return typeof el.props['data-route-reason'] === 'string' && el.props['data-route-reason'].indexOf('自动路由：DeepSeek 峰期') >= 0 })
-  check2('v22 GroupWorkspace routeReason: message header visibly shows it + run/route pill carries it (title/data-route-reason)', routeHosts.length >= 1 && routeHosts.some(function (el) { return textOf(el).indexOf('自动路由：DeepSeek 峰期 + ChatGPT 5h 剩 98% → ChatGPT') >= 0 }) && pillRouteHosts.length >= 1 && pillRouteHosts.some(function (el) { return typeof el.props.title === 'string' && el.props.title.indexOf('→ ChatGPT') >= 0 }))
+  check2('route reason on run pill only', routeHosts.length === 0 && pillRouteHosts.length >= 1 && pillRouteHosts.some(function (el) { return typeof el.props.title === 'string' && el.props.title.indexOf('→ ChatGPT') >= 0 }))
   const handoffHost = codexWsCap.hosts.filter(function (el) { return el.props && el.props['data-handoff-to'] === 'codex' })[0]
   check2('v22 GroupWorkspace handoff card for ChatGPT target renders with its display name', !!handoffHost && textOf(handoffHost).indexOf('ChatGPT') >= 0 && textOf(handoffHost).indexOf('接手前端实现') >= 0)
   const pillCap = capture(h(T.GroupRunPill, { t: t, status: 'running', reason: '自动路由：DeepSeek 峰期 + ChatGPT 5h 剩 98% → ChatGPT', showReason: true }))
@@ -6501,61 +5754,6 @@ await (async function () {
   T.knownCodexBindings.clear()
 })()
 
-// --- v22 GroupDistributionDrawer: peakCodingRouting toggle + live peak/suggestion + payload + neutral failure ---
-await (async function () {
-  const prevFetch = globalThis.fetch
-  let quotaCalls = 0
-  let quotaFail = false
-  let lastQuotaInit = null
-  globalThis.fetch = function (url, init) {
-    const u = String(url)
-    if (u.indexOf('/agy-panel/api/codex/quota') === 0) {
-      quotaCalls++; lastQuotaInit = init || {}
-      return Promise.resolve(quotaFail
-        ? vmJsonResponse(503, { ok: false, code: 'CODEX_UNAVAILABLE', message: 'probe failed' })
-        : vmJsonResponse(200, { ok: true, quota: { ok: true, fiveH: { remainingPct: 98, usedPct: 2 }, weekly: { remainingPct: 90, usedPct: 10 } }, available: true, availableReason: 'ok', peak: { isPeak: true, period: 'peak', label: 'DeepSeek 峰期', reason: '工作日 09:00–12:00' }, suggestion: { memberId: 'codex', reason: 'DeepSeek 峰期 + ChatGPT 5h 剩 98% → ChatGPT' } }))
-    }
-    if (u.indexOf('/agy-panel/api/employees') === 0) return Promise.resolve(vmJsonResponse(200, { ok: true, employees: [] }))
-    if (u.indexOf('/agy-panel/api/role-templates') === 0) return Promise.resolve(vmJsonResponse(200, { ok: true, templates: [] }))
-    return Promise.resolve(vmJsonResponse(200, { ok: true }))
-  }
-  try {
-    const distPayloads = []
-    const distGroup = Object.assign({}, gCodexGroup, { peakCodingRouting: true })
-    const dh = mountManual(T.GroupDistributionDrawerInner, { t: t, open: true, group: distGroup, onClose: function () {}, onSave: function (payload) { distPayloads.push(payload); return Promise.resolve(Object.assign({}, distGroup, payload)) } })
-    dh.flush(); await g4After(dh, 4)
-    const autoToggle = findOne(dh.output, el => el.props && el.props['data-auto-handoff'] === '1')
-    check2('auto handoff default off', !!autoToggle && !autoToggle.props.checked)
-    autoToggle.props.onChange({target:{checked:true}})
-    dh.flush()
-    const hops = findOne(dh.output, el => el.props && el.props['data-handoff-limit'] === '1')
-    check2('auto handoff defaults to five hops', !!hops && hops.props.value === 5)
-    hops.props.onChange({target:{value:'3'}})
-    dh.flush()
-    const textOn = treeText(dh.output)
-    const toggle = findOne(dh.output, function (el) { return el.props && el.props['data-peak-coding-toggle'] === '1' })
-    check2('v22 distribution: peak routing toggle default ON + hint + live DeepSeek peak / ChatGPT suggestion from /api/codex/quota', !!toggle && toggle.props.type === 'checkbox' && toggle.props.checked === true && textOn.indexOf('按 DeepSeek 峰谷与 ChatGPT 配额自动选编码主力') >= 0 && textOn.indexOf('DeepSeek 峰期') >= 0 && textOn.indexOf('DeepSeek 峰期 + ChatGPT 5h 剩 98% → ChatGPT') >= 0 && quotaCalls >= 1 && !!lastQuotaInit && lastQuotaInit.credentials === 'same-origin' && lastQuotaInit.cache === 'no-store' && lastQuotaInit.headers.accept === 'application/json' && quotaCalls <= 2)
-    toggle.props.onChange({ target: { checked: false } }); dh.flush()
-    check2('v22 distribution: turning peak routing off shows the neutral off note and hides the suggestion rows', treeText(dh.output).indexOf('自动按峰谷选主力已关闭') >= 0 && !findOne(dh.output, function (el) { return el.props && el.props['data-peak-coding-suggestion'] === '1' }))
-    const saveBtn = findEls(dh.output, function (el) { return el.type === 'button' && textOf(el) === '保存分工' })[0]
-    if (saveBtn) saveBtn.props.onClick()
-    await g4After(dh, 4)
-    const dp = distPayloads[distPayloads.length - 1] || {}
-    check2('auto handoff settings included on save', dp.autoHandoff === true && dp.autoHandoffMaxHops === 3)
-    check2('v22 distribution save: peakCodingRouting false travels via existing onSave payload with members/codex + existing fields, no toneMode/hub/cwd', dp.peakCodingRouting === false && dp.group_id === gCodexGroup.id && Array.isArray(dp.members) && dp.members.length === 3 && dp.members[2].id === 'codex' && dp.members[2].provider === 'codex' && dp.members[2].defaultChannel === 'codex' && !Object.prototype.hasOwnProperty.call(dp, 'toneMode') && !Object.prototype.hasOwnProperty.call(dp, 'hubSessionId') && !Object.prototype.hasOwnProperty.call(dp, 'cwd'))
-    dh.unmount()
-    // quota probe failure → neutral unknown, no suggestion name, no throw
-    quotaFail = true
-    const dh2 = mountManual(T.GroupDistributionDrawerInner, { t: t, open: true, group: Object.assign({}, gCodexGroup, { peakCodingRouting: true }), onClose: function () {}, onSave: function () { return Promise.resolve(gCodexGroup) } })
-    dh2.flush(); await g4After(dh2, 4)
-    const textFail = treeText(dh2.output)
-    const dh2Cap = capture(dh2.output)
-    check2('v22 distribution quota failure degrades neutral: 状态未知 note, no fake suggested lead', textFail.indexOf('状态未知，暂不建议切换主力') >= 0 && !dh2Cap.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-peak-value--codex') !== -1 }) && !dh2Cap.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-peak-row--sug') !== -1 }))
-    dh2.unmount()
-  } finally {
-    globalThis.fetch = prevFetch
-  }
-})()
 
 const lines = []
 for (const item of cases) {

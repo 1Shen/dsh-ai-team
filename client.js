@@ -56,7 +56,6 @@ const LS_ROOM_MODES = 'ec.room.modes.v1'
     const REMOTE_NOTICE_MS = 8000
     // --- v3 G2 group chat (shared memory / auto-call / DeepSeek+Gemini models) ---
     const GROUP_SNAPSHOT_URL = '/agy-panel/api/group/snapshot'
-    const GROUP_DM_PROGRESS_URL = '/agy-panel/api/group/dm-progress'
     const GROUP_MEMORY_LIST_URL = '/agy-panel/api/group/memory/list'
     const GROUP_CREATE_URL = '/agy-panel/api/group/create'
     const GROUP_UPDATE_URL = '/agy-panel/api/group/update'
@@ -72,13 +71,8 @@ const PERSONA_LIST_URL = '/agy-panel/api/personas'
 const PERSONA_SAVE_URL = '/agy-panel/api/personas/save'
 const PERSONA_RESTORE_URL = '/agy-panel/api/personas/restore'
 const PERSONA_DELETE_URL = '/agy-panel/api/personas/delete'
-const ROLE_TEMPLATE_LIST_URL = '/agy-panel/api/role-templates'
-const ROLE_TEMPLATE_APPLY_URL = '/agy-panel/api/role-templates/apply'
 const GROUP_ASSIGNMENT_GENERATE_URL = '/agy-panel/api/group/assignment/generate'
     // --- v5 Gemini App manual handoff (browser mode; group Gemini member only) ---
-    const GROUP_HANDOFF_IMPORT_URL = '/agy-panel/api/group/handoff/import'
-    const GROUP_HANDOFF_SKIP_URL = '/agy-panel/api/group/handoff/skip'
-const GROUP_HANDOFF_RETRY_URL = '/agy-panel/api/group/handoff/retry'
 const ROOMS_SNAPSHOT_URL = '/agy-panel/api/rooms/snapshot'
 const ROOM_MODE_URL = '/agy-panel/api/rooms/mode'
 const ROOM_ANCHOR_URL = '/agy-panel/api/rooms/anchor'
@@ -109,7 +103,6 @@ const DIAG_REPORT_URL = '/agy-panel/api/diag/report'
     }
     // Public, user-click-only entry page; never auto-opened, never driven.
     const GEMINI_APP_URL = 'https://gemini.google.com/app'
-    const GROUP_HANDOFF_MAX_TEXT_CHARS = 20000
     const INBOX_URL = '/agy-panel/api/inbox'
     const INBOX_POLL_MS = 4000
     const INBOX_HIDDEN_POLL_MS = 30000
@@ -123,7 +116,6 @@ const GROUP_CITED_MAX = 8
     const GROUP_DEFAULT_INTRANET_KEYWORDS = ['内网', '内网库', '内网服务器', '内网数据库', '线上环境', '测试服', '跳板机', '发版', '部署到内网', '远程验证', '出差DS', '出差 DS', '内网DS', '内网 DS']
 const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
     const GROUP_TONE_MODES = ['work', 'casual']
-    const GROUP_EFFORT_COMPLEX_KEYWORDS = ['架构', '重构', '调试', '排障', '根因', '疑难', '多步', '长程', '审计', '安全评估', '并发', '性能', '迁移', '跨文件', '多文件', '完整实现', '完整方案', '详细设计', '方案设计', '评审', '测试', '排查', '优化', '部署', '复杂', '深入', '详细', '全面', 'architect', 'refactor', 'debug', 'troubleshoot', 'root cause', 'audit', 'security', 'concurren', 'performance', 'migrat', 'cross-file', 'multi-file', 'review', 'test', 'optimi', 'deploy', 'complex', 'detailed', 'comprehensive']
     const DEFAULT_MODEL = 'gemini-4-neon-high'
     const MODEL_OPTIONS = [
       { id: 'gemini-4-neon-xhigh', label: 'Neon XHigh' },
@@ -572,16 +564,6 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupRelayTarget: '目标不可用',
       groupRelayFailed: '自动交接失败，请手动确认',
       groupDistAutoMemory: '自动沉淀任务记忆',
-      groupDistAutoEffort: '自动档位',
-      groupEffortSticky: '会话锁定（推荐·保缓存）',
-      groupEffortPerTurn: '逐轮自动',
-      groupEffortDisabled: '关闭（沿用默认）',
-      groupEffortReused: '沿用锁定·保缓存',
-      groupEffortAuto: '自动',
-      groupEffortManual: '手动',
-      groupEffortClear: '解除全部锁定',
-      groupEffortInstant: '成员档位（立即生效）',
-      groupDistAutoEffortHint: '{normal} · {complex}，不自动开 max/xhigh',
       groupDistApproval: '默认内网审批',
       groupDistApprovalLocal: '本机确认（local）',
       groupDistApprovalIntranet: '需内网验证码批准（intranet）',
@@ -661,19 +643,6 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupDistAssignmentBadgeCustom: '本房已自定义',
       groupDistRestoreGlobal: '恢复全局默认',
       groupDistRestoreGlobalHint: '清空本房覆盖，重新继承该成员的全局默认分工。',
-      groupDistTemplatesTitle: '分工模板',
-      groupDistTemplatesHint: '套用模板只调整匹配成员的角色名与职责，不增删成员、不改启用/默认呼叫与通道。',
-      groupDistTemplateSelect: '选择模板',
-      groupDistTemplateNone: '不套用模板',
-      groupDistTemplatePreview: '模板预览',
-      groupDistTemplateApplied: '将应用',
-      groupDistTemplateSkipped: '未匹配（跳过）',
-      groupDistTemplateApplyRoom: '应用到当前房间',
-      groupDistTemplateApplyGlobal: '设为全局默认',
-      groupDistTemplateAppliedRoom: '模板已应用到当前房间',
-      groupDistTemplateAppliedGlobal: '模板已设为全局默认',
-      groupDistTemplateFailed: '套用模板失败',
-      groupDistTemplateEmpty: '暂无模板',
       groupDistAssignmentGenTitle: '一键生成分工建议',
       groupDistAssignmentGenHint: '只在你点击时调用一次当前房间默认成员；结果先预览，不会自动写入，确认「应用分工」才保存。',
       groupDistAssignmentGenPlaceholder: '例如：两个人配合做代码审查和发布检查',
@@ -777,13 +746,6 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupContextTraceMemoryNone: '未命中共享记忆',
       groupContextTraceProfile: '关于你：已确认 {confirmed} 条',
       groupContextTraceOmitted: '省略 {n} 条',
-      groupDistVoiceCleanup: '语音清理（去语气词与口吃重复）',
-      groupDistVoiceCleanupHint: '默认开启：只在发给模型前保守清理句首填充词、紧邻口吃重复和多余空白；聊天记录保留原文，可查看对比。',
-      groupVoiceCleanupBadge: '已精简 {n} 字（对比原文）',
-      groupVoiceCleanupHide: '收起对比',
-      groupVoiceCleanupSent: '实际发送给模型的精简文本',
-      groupVoiceRawToggle: '本次用原文',
-      groupVoiceRawHint: '本次发送不做语音清理',
       groupCitationChipLabel: '引用原文',
       groupCitationRemove: '移除引用',
       groupCitationClear: '清空引用',
@@ -828,35 +790,12 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupToneSwitchedCasual: '已切换到闲聊模式，仅对之后的任务生效。',
       groupToneSwitchFailed: '切换语气模式失败，请稍后重试。',
       groupToneCurrent: '当前：{mode}模式',
-      groupEffortPlanNormal: '档位：普通（{members}）',
-      groupEffortPlanComplex: '档位：复杂（{members}）',
-      groupEffortPlanOff: '档位：自动已关闭（沿用默认）',
-      groupEffortPreviewNormal: '预计档位：普通',
-      groupEffortPreviewComplex: '预计档位：复杂',
-      groupEffortPreviewOff: '预计档位：自动档位已关闭，沿用通道默认',
-      groupEffortInherit: '沿用默认',
-      groupEffortUncontrolled: '不控档位',
-      groupEffortIntranetDefault: '内网默认（不控档位）',
-      groupEffortUncontrolled: '档位未控制',
-      groupEffortIntranetChannel: '内网通道：不控档位',
-      groupEffortSynthesis: '整合',
-      groupEffortWarningShort: '档位未生效，已按当前档位继续',
-      groupEffortReasonsLine: '复杂原因：{text}',
-      groupEffortReasonKeywords: '关键词：{list}',
-      groupEffortReasonLong: '长文本（去空白 {n} 字）',
-      groupEffortReasonMulti: '多成员协作（受叫 {n} 人）',
-      groupEffortReasonSynthesis: '预计多成员整合',
-      groupEffortReasonReport: '引用设计/报告文件',
-      groupEffortReasonExplicitHigh: '交接/显式指定高档位',
-      groupEffortReasonExplicitNormal: '交接/显式指定常规档位',
       groupPreviewLabel: '本轮呼叫：',
       groupRestoreAuto: '恢复自动',
       groupComposerPlaceholder: '@DeepSeek / @Gemini / @ChatGPT，或直接描述任务…',
       groupCancelBtn: '取消本轮',
       groupCancelling: '正在取消…',
       groupCancelFailed: '取消本轮失败，请稍后重试。',
-      groupDistGeminiAppFallback: 'Gemini App 兜底',
-      groupDistGeminiAppFallbackHint: 'Antigravity 额度用完时，Gemini 成员改为手动用 Gemini App 接续；默认开启。',
       groupStatusWaitingHandoff: '等待 Gemini App 接续',
       groupStatusNeedsHandoff: '等待接续',
       groupStatusSkipped: '已跳过',
@@ -866,9 +805,6 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupHandoffExplain: 'Antigravity 额度已用完，暂时无法直接调用 Gemini。可复制提示词到 Gemini App 继续，或跳过/取消。',
       groupHandoffReason: '原因：Antigravity 额度已用完',
       groupHandoffResetLine: '重置时间：周额度 {weekly} · 5h {five}',
-      groupHandoffCopyAndOpen: '复制提示词并打开 Gemini App',
-      groupHandoffCopyPrompt: '复制提示词',
-      groupHandoffOpenApp: '打开 Gemini App',
       groupHandoffShowPrompt: '查看提示词',
       groupHandoffHidePrompt: '收起提示词',
       groupHandoffPromptLabel: '只读提示词（可手动选中复制）',
@@ -883,41 +819,14 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupSyncFoldPlain: '来自群聊',
       groupSyncFoldSynth: '来自群聊 · 整合本轮（{n} 位成员）',
       groupSyncFoldSynthPlain: '来自群聊 · 整合本轮',
-      groupDmProgressTitle: '私聊进展',
-      groupDmProgressRefresh: '刷新',
-      groupDmProgressRefreshing: '刷新中…',
-      groupDmProgressPartial: '部分来源暂不可用',
-      groupDmProgressTurns: '私聊 {n} 轮',
-      groupDmProgressRunning: '私聊进行中',
-      groupDmProgressExpand: '展开最近问答',
-      groupDmProgressCollapse: '收起最近问答',
-      groupDmProgressQ: '问：',
-      groupDmProgressA: '答：',
       groupRunCancelBtn: '停止本轮',
       groupHandoffEffortHigh: '高档位',
       groupHandoffEffortNormal: '常规档位',
-      groupHandoffCopyFailed: '复制失败，请展开提示词后手动选中复制。',
       groupHandoffAppOpened: '已尝试打开 Gemini App；请手动粘贴提示词。',
       groupHandoffAppHint: '在 Gemini App 里可自行选择 Gemini Neon High（复杂任务）或 Medium（日常）。',
-      groupHandoffPastePlaceholder: '把 Gemini App 里的回复粘贴到这里',
-      groupHandoffPasteAria: '粘贴 Gemini App 的回复',
-      groupHandoffImportBtn: '导入并继续',
-      groupHandoffImporting: '正在导入…',
-      groupHandoffImported: '已导入 Gemini App 回复，正在继续。',
-      groupHandoffImportFailed: '导入 Gemini App 回复失败，请稍后重试。',
-      groupHandoffRetryBtn: '重试 Antigravity',
-      groupHandoffRetrying: '正在重试 Antigravity…',
-      groupHandoffRetryFailedFallback: '重试 Antigravity 失败，请稍后重试。',
-      groupHandoffSkipBtn: '跳过 Gemini，继续整合/结束',
-      groupHandoffSkipConfirmText: '将跳过 Gemini，由 DeepSeek 基于已有成员结果整合。如果本轮只有 Gemini 一名成员，将没有可用回复。',
-      groupHandoffSkipConfirmBtn: '确认跳过 Gemini',
-      groupHandoffSkipCancel: '先不跳过',
-      groupHandoffSkipping: '正在跳过…',
-      groupHandoffSkipFailed: '跳过 Gemini 失败，请稍后重试。',
       groupHandoffEmptyText: '请先粘贴 Gemini App 里的回复。',
       groupHandoffTooLong: '回复过长（最多 20000 字），请精简后再粘贴。',
       groupHandoffLastError: '上次重试未成功：{msg}',
-      groupHandoffSkippedNote: 'Gemini 已跳过（额度不足，未用 Gemini App 接续）',
       groupChannelGeminiApp: 'Gemini · 经 Gemini App（手动）',
       groupChannelGeminiAppShort: '经 Gemini App（手动）',
       groupMemoryBtn: '共享记忆',
@@ -1097,882 +1006,9 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       codexErrUnavailable: 'ChatGPT 通道暂不可用，请稍后重试。',
       codexErrFailed: 'ChatGPT 调用失败，请稍后重试。',
       groupChannelCodex: 'Codex',
-      groupDistPeakCoding: '按 DeepSeek 峰谷与 ChatGPT 配额自动选编码主力',
-      groupDistPeakCodingHint: '开启后，未点名的编码/实现/调试任务：DeepSeek 峰期且 ChatGPT 配额可用 → ChatGPT 单人承接；否则 DeepSeek。显式点名、手动选人与交接卡始终优先。',
-      groupDistPeakStatusTitle: '当前编码主力建议',
-      groupDistPeakStatusHint: '实时读取 DeepSeek 峰谷与 ChatGPT 配额；失败时保持中性，不影响派活。',
-      groupDistPeakLabel: 'DeepSeek 峰谷',
-      groupDistPeakSuggestionLabel: '建议主力',
-      groupDistPeakReasonLabel: '依据',
-      groupDistPeakUnknown: '状态未知，暂不建议切换主力',
-      groupDistPeakLoading: '正在读取峰谷与配额状态…',
-      groupDistPeakOff: '自动按峰谷选主力已关闭（显式点名、手动选人与交接卡仍生效）',
-      groupDistPeakPeak: '高峰时段',
-      groupDistPeakValley: '谷价时段',
-      groupDistPeakRefresh: '刷新状态',
     }
 
-    const enBase = {
-      panelLabel: 'AI Team',
-      open: 'Gemini',
-      openTitle: 'Open the Gemini process panel',
-      guideDesc: 'View Gemini conversations and DSH jobs',
-      readOnly: 'Read-only',
-      geminiComposerPlaceholder: 'Message Gemini…',
-      deepSeekComposerPlaceholder: 'Message DeepSeek…',
-      refresh: 'Refresh',
-      retry: 'Retry',
-      loading: 'Loading…',
-      statusRunning: 'Running',
-      statusCompleted: 'Completed',
-      statusFailed: 'Failed',
-      statusCancelled: 'Cancelled',
-      statusUnknown: 'Unknown',
-      noTurn: 'No Gemini conversation recorded yet',
-      noTurnHint: 'Send a message from AI Team’s Gemini tab and the prompt, reply, tool steps and token usage will appear here.',
-      turnLabel: 'Turn',
-      latestTurn: 'Latest / current turn',
-      latestTurnN: 'Latest / current turn ({n} turns)',
-      lookupFailed: 'Failed to load panel data: {msg}',
-      tokens: 'tokens {n}',
-      tokensLive: 'last-step tokens {n}',
-      duration: 'Duration',
-      userLabel: 'User',
-      agyLabel: 'Gemini',
-      finalBadge: 'Final answer',
-      streaming: 'Generating…',
-      toolLabel: 'Tool',
-      toolRunning: 'Running',
-      toolDone: 'Done',
-      toolError: 'Error',
-      argsLabel: 'Arguments',
-      outputLabel: 'Output ({n} chars)',
-      outputEmpty: '(no output)',
-      jobLink: 'View job {id}',
-      truncated: 'Content was truncated',
-      timelineTruncated: 'Timeline too long; showing the latest {n} items',
-      noTimeline: 'No events in this turn yet',
-      errorStep: 'Error step',
-      jobsTitle: 'DSH jobs',
-      jobsScope: 'All jobs; the selected turn above does not filter them',
-      jobsCount: '{total} jobs · {running} running',
-      jobsEmpty: 'No DSH jobs created through the agy-dsh MCP server yet.',
-      jobsTruncated: 'Showing the latest {shown} of {total} jobs.',
-      jobTask: 'Task',
-      jobAnswer: 'Final answer',
-      jobAnswerChars: 'Final answer ({n} chars)',
-      jobError: 'Error',
-      jobSession: 'DSH session',
-      jobNoSession: 'No session yet',
-      openSession: 'Open DSH session',
-      copyId: 'Copy ID',
-      copied: 'Copied',
-      copyFailed: 'Copy failed; select the ID and copy it manually',
-      openFailed: 'Could not open this session; copy the ID to find it manually',
-      jobNoAnswer: '(no answer text)',
-      permission: 'Permission {mode}',
-      cwdLabel: 'Folder {name}',
-      turnNotFound: 'The selected turn was not found; showing the latest turn',
-      footer: 'Read-only · polls only while visible: every 1s running, every 2.5s idle',
-      updatedAt: 'Updated {time}',
-      eventCount: '{n} events',
-      // --- v2 ---
-      viewTree: 'Tree',
-      viewWorkspace: 'Workspaces',
-      viewFlat: 'Flat',
-      viewModeLabel: 'Session grouping',
-      ungrouped: 'Ungrouped',
-      workspaceCollapse: 'Collapse this workspace',
-      workspaceExpand: 'Expand this workspace',
-      workspaceRunning: 'A session in this workspace is running',
-      turnCountTotal: 'Total: {n} turn(s)',
-      openNativeDetail: 'Native detail / trajectory ↗',
-      newBlockedBusy: 'Gemini is busy; start a new conversation after the current turn ends.',
-      handoffToDeepSeek: 'Hand off to DeepSeek (fill draft)',
-      handoffFilled: 'Filled the DeepSeek draft (not sent)',
-      handoffMerged: 'Appended to the DeepSeek draft (not sent)',
-      handoffAlready: 'The DeepSeek draft already contains this text (not duplicated, not sent)',
-      handoffCopied: 'Could not fill the draft directly; copied to clipboard — paste it into the input',
-      handoffFailedBoth: 'Could not fill the draft or copy to clipboard; please copy it manually.',
-      toGemini: 'Bring clipboard to Gemini',
-      toGeminiHint: 'Switch to Gemini and put clipboard text into that session draft (clipboard is read only on click)',
-      toGeminiFilled: 'Switched to Gemini and filled the draft from the clipboard (not sent)',
-      toGeminiSwitchedNoClipboard: 'Switched to Gemini; the clipboard was empty or unreadable — please paste manually',
-      pageErrorTitle: 'AI Team hit an error',
-      pageErrorHint: 'A UI component failed; the error was contained and DSH keeps working.',
-      reloadPage: 'Reload page',
-      sessionsError: 'Session list failed: {msg}',
-      geminiError: 'Gemini workspace failed: {msg}',
-      dsWorkspaceError: 'DeepSeek native workspace failed: {msg}',
-      drawerError: 'Process drawer failed: {msg}',
-      rightPaneError: 'Gemini process panel failed: {msg}',
-      componentError: 'Component error: {msg}',
-      clipboardFailed: 'Could not write to the clipboard; please copy manually.',
-      // --- v2.1: 出差 DS (remote DSH) ---
-      remoteEmployeeName: 'On-site DS',
-      remoteEmployeeHint: 'On-site DS (intranet DS)',
-      remoteStatusPending: 'Awaiting approval',
-      remoteStatusActive: 'Running',
-      remoteStatusFailed: 'Failed',
-      remoteStatusOnline: 'Online idle',
-      remoteStatusOffline: 'Offline',
-      remoteStatusUnconfigured: 'Not configured',
-      remoteStatusUnchecked: 'Not checked',
-      remoteStatusUnknown: 'Unknown',
-      remotePillOnline: 'Online',
-      remotePillOffline: 'Offline',
-      remotePillUnconfigured: 'Not configured',
-      remotePillUnknown: 'Unknown',
-      remoteWorkspaceFallbackTitle: 'On-site DS workspace',
-      remoteNoRemoteSession: 'No remote session bound',
-      remoteLocalSessionShort: 'Local session {id}',
-      remoteCopyRemoteSession: 'Copy remote session ID',
-      remoteRefreshing: 'Refreshing…',
-      remoteRefreshTooSoon: 'Too frequent; try again in 3 seconds',
-      remoteRefreshDebounced: 'Refresh request was coalesced; the latest result will appear shortly',
-      remoteRefreshFailed: 'Refresh failed; please try again.',
-      remoteUnconfiguredHint: 'On-site DS is not configured; sending is disabled.',
-      remoteOfflineGeneric: 'The intranet is currently offline; sending is disabled.',
-      remotePendingTitle: '{n} item(s) awaiting approval',
-      remotePendingNone: 'Nothing awaiting approval',
-      remotePendingNoneOffline: 'Nothing awaiting approval · currently offline',
-      remotePendingHint: 'Run /relay pending on the intranet to review and approve',
-      remotePendingTaskCodeHint: 'The code for the task just sent here is shown in the task card below (this page only)',
-      remotePendingLoading: 'Loading pending approvals…',
-      remotePendingError: 'Failed to load pending approvals: {msg}',
-      remoteTypeTask: 'Task',
-      remoteTypePull: 'File pull',
-      remoteTypePush: 'File push',
-      remoteTypeSecret: 'Credential save',
-      remoteTypeOther: 'Other',
-      remoteRemainingMinutes: '{n} min remaining',
-      remoteExpired: 'Expired',
-      remoteFoldExpand: 'Expand',
-      remoteFoldCollapse: 'Collapse',
-      remoteWorkspaceTag: 'Workspace {name}',
-      remoteApprovalIntranetTag: 'Intranet approval required',
-      remoteApprovalLocalTag: 'Local confirmation',
-      remoteStatePending: 'Awaiting approval',
-      remoteStateQueued: 'Queued',
-      remoteStateApproved: 'Approved',
-      remoteStateRunning: 'Running',
-      remoteStateUploading: 'Uploading',
-      remoteStateDownloading: 'Downloading',
-      remoteStateCompleted: 'Completed',
-      remoteStateFailed: 'Failed',
-      remoteStateDenied: 'Denied',
-      remoteStateExpired: 'Expired',
-      remoteStateCancelled: 'Cancelled',
-      remoteStateUnknown: 'Unknown state',
-      remoteViaDeepSeek: 'via DeepSeek',
-      remoteEmptyTitle: 'No remote tasks yet',
-      remoteEmptyHint: 'Type below to give an instruction directly to the remote DeepSeek.',
-      remotePendingNoCode: 'Waiting for intranet approval; check /relay pending on the intranet',
-      remoteCodeLabel: 'Intranet approval code',
-      remoteCopyRelay: 'Copy /relay command',
-      remoteCopyFailed: 'Copy failed; please copy manually.',
-      remoteCodeExpired: 'Code expired',
-      remoteCodeExpiresIn: 'expires in {time}',
-      remoteStopUnsupported: 'Remote stop is not supported yet',
-      remoteProgressLabel: 'Progress',
-      remoteNoResult: '(no result text)',
-      remoteTaskFailedFallback: 'The task failed without error detail.',
-      remoteTaskDeniedFallback: 'The intranet denied this task.',
-      remoteTaskExpiredFallback: 'The approval expired; please send again.',
-      remoteUnknownStateNote: 'Unknown state ({state})',
-      remoteNewMarker: 'The next send will start a new remote sub-session',
-      remoteNewResetAt: 'Reset at {time}',
-      remoteNewFailed: 'Could not mark a new conversation; please try again.',
-      remoteSendFailed: 'Sending failed; please try again.',
-      remotePlaceholder: 'Message On-site DS…',
-      remotePlaceholderOffline: 'Intranet offline — sending is unavailable…',
-      remotePlaceholderUnconfigured: 'On-site DS is not configured…',
-      remotePlaceholderSending: 'Sending…',
-      remoteApprovalToggle: 'Require intranet approval code',
-      remoteComposerWorkspace: 'Workspace: {name}',
-      remoteComposerNoWorkspace: 'Unnamed workspace',
-      remoteRecords: 'Remote records',
-      remoteRecordsTitle: 'Remote records',
-      remoteRecordsSubtitle: 'Latest 30 (including tool-initiated requests) · read-only',
-      remoteRecordsEmpty: 'No remote records yet',
-      remoteRecordsEmptyHint: 'Requests sent from the employee center or DeepSeek tools will appear here.',
-      remoteRecordsError: 'Failed to load remote records: {msg}',
-      remoteRecordsLoading: 'Loading remote records…',
-      remoteSnapshotFailed: 'Failed to load On-site DS data: {msg}',
-      remoteTaskCardError: 'This remote task failed to render: {msg}',
-      remotePendingBarError: 'The pending-approval bar failed to render: {msg}',
-      remoteComposerError: 'The remote composer failed to render: {msg}',
-      remoteWorkspaceError: 'The On-site DS workspace failed: {msg}',
-      remoteLoading: 'Loading On-site DS data…',
-      remoteNoTasks: 'No remote tasks yet',
-      remoteSummaryPendingNew: 'New session pending',
-      remoteSummaryPending: 'Approval pending · {text}',
-      remoteSummaryQueued: 'Queued · {text}',
-      remoteSummaryRunning: 'Running · {text}',
-      remoteSummaryCompleted: 'Completed · {text}',
-      remoteSummaryFailed: 'Failed · {text}',
-      remoteSummaryDenied: 'Denied · {text}',
-      remoteSummaryExpired: 'Expired · {text}',
-      remoteSummaryUnknown: 'Unknown state · {text}',
-      cancel: 'Cancel',
-      copy: 'Copy',
-      groupEntry: 'Group',
-      groupEntryTitle: 'Group chat (DeepSeek + Gemini)',
-      groupRunning: 'Running',
-      groupNoPreview: 'No messages yet',
-      groupUnnamed: 'Untitled group',
-      groupListTitle: 'Groups',
-      groupListLoading: 'Loading groups…',
-      groupListError: 'Group list failed: {msg}',
-      groupLoadFailed: 'Failed to load groups: {msg}',
-      groupLoadErrorGeneric: 'Please try again.',
-      groupEmptyListTitle: 'No groups yet',
-      groupEmptyListHint: 'Create a group and let DeepSeek and Gemini collaborate.',
-      groupNewChat: 'New group',
-      roomModeGroup: 'Group · all',
-      roomModeGroupTitle: 'All employees collaborate: routing, parallel members and synthesis',
-      roomModeLabel: 'Room mode',
-      roomAnchorFailed: 'Failed to create the room private chat. Please try again.',
-      roomModeFailed: 'Failed to switch room mode. Please try again.',
-      roomNewConversation: 'New conversation',
-      roomNewCreating: 'Creating…',
-      roomNewFailed: 'Failed to create a new conversation. Please try again.',
-      voiceInputTitle: 'Voice input',
-      voiceInput: 'Voice input',
-      voiceRequesting: 'Requesting microphone…',
-      voiceRecording: 'Recording…',
-      voiceTranscribing: 'Transcribing…',
-      voiceStop: 'Stop recording',
-      voiceUnavailable: 'Voice input is unavailable.',
-      voiceTooLarge: 'Recording is too large (over 4 MB). Please record a shorter message.',
-      voiceStartFailed: 'Could not start recording. Check microphone permission.',
-      voiceFailed: 'Voice transcription failed. Please try again.',
-      voiceEmpty: 'No speech was recognized.',
-      composerUsageTitle: 'This turn {round} tok · Total {total} tok',
-      composerRoundTokens: 'Turn {n} tok',
-      composerTotalTokens: 'Total {n} tok',
-      composerCacheHit: 'Cache hit {n}%',
-      composerStatsTurns: '{turns} turns',
-      composerStatsCounts: '{turns} turns {steps} steps',
-      composerTokCount: '{count} tok',
-      composerUsageDialogTitle: 'Token usage',
-      composerUsageRoundRow: 'This turn',
-      composerUsageCacheHitRow: 'Cache hit',
-      composerUsageInputRow: 'Uncached input',
-      composerUsageCacheReadRow: 'Cache read',
-      composerUsageOutputRow: 'Output',
-      archiveSession: 'Archive conversation',
-      sessionMoreActions: 'More actions',
-      archiveSuccess: 'Conversation archived.',
-      archiveFailed: 'Failed to archive conversation. Please try again.',
-      archiveConfirmTitle: 'Stop running work and archive?',
-      archiveConfirmDesc: 'Conversation "{title}" still has running work. Stop it and archive?',
-      archiveConfirmAction: 'Stop and archive',
-      composerModelLoading: 'Loading models…',
-      composerModelEmpty: 'Select model',
-      composerModelSelectFailed: 'Failed to switch model. Please try again.',
-      groupModelSeat: 'Model for this turn',
-      groupModelAuto: 'Auto routing',
-      groupModelIntranet: '出差 DS (intranet)',
-      groupModelMulti: 'Custom split',
-      groupNameLabel: 'Group name',
-      groupNamePlaceholder: 'e.g. Team collaboration',
-      groupNameHint: '1–{max} characters.',
-      groupNameInvalid: 'Group name must be 1–{max} characters.',
-      groupCreating: 'Creating…',
-      groupCreateBtn: 'Create',
-      groupCreateFailed: 'Could not create the group; please try again.',
-      groupCreateError: 'New group dialog failed: {msg}',
-      groupLoading: 'Loading group…',
-      groupIdle: 'Idle',
-      webPair: 'Pair Gemini Web',
-      webInstall: 'Enable developer mode in chrome://extensions, load gemini-web-bridge and paste the pairing code in the extension. Port',
-      webCopy: 'Copy pairing code',
-      webRotate: 'Rotate and copy code',
-      webCopied: 'Copied',
-      webResearch: 'Research in Gemini',
-      webFill: 'Open and fill for manual sending',
-      webClose: 'Close',
-      webReport: 'Gemini Web external report',
-      webFailed: 'Bridge request failed. Check the service.',
-      webRoomError: 'Room or workspace unavailable. Reselect the session.',
-      webQueueFull: 'Prompt queue full. Open Gemini or wait five minutes.',
-      webCopyError: 'Copy failed. Check clipboard permissions.',
-      webChrome: 'Could not start Chrome. Open Gemini manually.',
-      groupMemberDisabled: 'disabled',
-      groupDeepSeekChannelHint: 'local / intranet via On-site DS when needed',
-      groupQueueCount: 'queued {n}',
-      groupDistributionBtn: 'Roles',
-      groupDistributionTitle: 'Model roles',
-      groupDistHint: 'Applies to future runs only.',
-      groupDistGroupSettings: 'Group settings',
-      groupDistAutoCall: 'Auto-call by capability',
-      groupDistSynthesis: 'Auto-synthesize when multiple succeed',
-      groupDistSynthesisExecutor: 'Synthesis executor',
-      groupRelayAuto: 'Auto handoff after 5s, even in the background',
-      groupRelayHops: 'Maximum automatic hops',
-      groupRelayNow: 'Run now',
-      groupRelayChecking: 'Checking quota…',
-      groupRelayCountdown: 'Auto handoff in {n}s · Hop {hop}/{maxHops}',
-      groupRelaySent: 'Handed off automatically',
-      groupRelayManual: 'Handed off manually',
-      groupRelayCancelled: 'Auto handoff cancelled. Manual handoff available.',
-      groupRelayRecord: '{from} automatically handed off to {to} (hop {hop}/{maxHops})',
-      groupRelayConfirm: 'Manual handoff from {from} to {to}',
-      groupRelayQueue: 'Queued for execution',
-      groupRelayDisabled: 'Auto handoff off',
-      groupRelayToggle: 'Auto handoff',
-      groupRelayLimit: 'Limit of {maxHops} hops reached. Confirm manually.',
-      groupRelayVisited: 'Already involved in this chain. Confirm manually.',
-      groupRelayUnknown: 'Quota unknown. Confirm manually.',
-      groupRelayExhausted: 'Quota exhausted. Auto handoff stopped.',
-      groupRelayRestart: 'Service restarted. Confirm manually.',
-      groupRelayObsolete: 'Task changed. Confirm manually.',
-      groupRelaySingle: 'Only successful single-member replies qualify.',
-      groupRelayIntranet: 'Intranet handoffs require confirmation.',
-      groupRelayTarget: 'Target unavailable',
-      groupRelayFailed: 'Auto handoff failed. Confirm manually.',
-      groupDistAutoMemory: 'Auto task memory',
-      groupDistAutoEffort: 'Auto effort',
-      groupEffortSticky: 'Session lock (recommended)',
-      groupEffortPerTurn: 'Per turn',
-      groupEffortDisabled: 'Off (defaults)',
-      groupEffortReused: 'Reusing locked effort',
-      groupEffortAuto: 'Auto',
-      groupEffortManual: 'Manual',
-      groupEffortClear: 'Unlock all',
-      groupEffortInstant: 'Member effort (applies immediately)',
-      groupDistAutoEffortHint: '{normal} · {complex}. Never auto-enables max/xhigh.',
-      groupDistApproval: 'Default intranet approval',
-      groupDistApprovalLocal: 'Local approval (local)',
-      groupDistApprovalIntranet: 'Intranet approval code (intranet)',
-      groupDistTimeoutLabel: 'Member timeout (sec)',
-      groupDistTimeoutUnlimited: 'No time limit (never auto-timeout)',
-      groupDistTimeoutUnlimitedShort: 'Unlimited',
-      groupDistTimeoutUnlimitedHint: 'When on, member tasks never time out automatically and may occupy this group’s queue until you click “Cancel run”.',
-      groupDistIntranetKeywords: 'Intranet keywords (comma separated)',
-      groupDistMembersTitle: 'Model members',
-      groupDistMembersHint: 'Members come from global employees. On-site DS is DeepSeek’s intranet channel, not a member. Enable/disable employees and adjust default calls or roles per room.',
-      groupDistAddMember: 'Add employee',
-      groupDistAvailableMembers: 'Global employees available to add',
-      groupDistNoAvailableMembers: 'No global employees left to add',
-      groupDistSynthesisExecutorHint: 'Both automatic synthesis and Synthesize this run use the selected member. Candidates are enabled text-capable members in this room.',
-      groupEmployeesBtn: 'Employees',
-      groupEmployeesTitle: 'Employees',
-      groupEmployeesHint: 'Global employee profiles for built-in DeepSeek and Gemini (display name, default role, persona bindings and enabled state).',
-      groupEmployeesEmpty: 'No employees yet',
-      groupEmployeesEdit: 'Edit',
-      groupEmployeesSave: 'Save employee',
-      groupEmployeesCancel: 'Cancel',
-      groupEmployeesId: 'Employee ID',
-      groupEmployeesIdHint: 'Starts with a lower-case letter; lower-case letters, digits and hyphens only',
-      groupEmployeesName: 'Display name',
-      groupEmployeesProvider: 'Provider',
-      groupEmployeesModel: 'Model ID',
-      groupEmployeesModelBuiltinHint: 'Leave empty to follow the native model and automatic effort selection; normally no need to fill this in.',
-      groupEmployeesRole: 'Global default role name',
-      groupEmployeesPrompt: 'Global default responsibility prompt',
-      groupEmployeesEnabled: 'Enabled',
-      groupEmployeesReadonly: 'Provider and channel topology of built-in employees are read-only',
-      groupEmployeesSaved: 'Employee saved',
-      groupEmployeesLoadFailed: 'Failed to load employees',
-      groupEmployeesSaveFailed: 'Failed to save employee',
-      groupEmployeesTabEmployees: 'Employees',
-      groupEmployeesTabPersonas: 'Persona cards',
-      groupEmployeesPersonasHint: 'Global persona cards (one work + one casual per employee binding); synthesis, code and approval contexts always use the work card. Changes apply from the next run.',
-      groupPersonaAdd: 'New persona card',
-      groupPersonaEdit: 'Edit',
-      groupPersonaCopy: 'Duplicate',
-      groupPersonaRestore: 'Restore default',
-      groupPersonaDelete: 'Delete',
-      groupPersonaSave: 'Save persona',
-      groupPersonaCancel: 'Cancel',
-      groupPersonaBuiltin: 'Built-in',
-      groupPersonaCustom: 'Custom',
-      groupPersonaWork: 'Work',
-      groupPersonaCasual: 'Casual',
-      groupPersonaDisabled: 'Disabled',
-      groupPersonaEnabled: 'Enabled',
-      groupPersonaName: 'Card name',
-      groupPersonaNickname: 'Nickname (optional)',
-      groupPersonaTone: 'Mode',
-      groupPersonaDescription: 'Description (optional)',
-      groupPersonaSystemPrompt: 'Full persona prompt',
-      groupPersonaSystemPromptHint: 'Only the single matched card is injected; safety, tool and member-role rules are assembled separately and take precedence.',
-      groupPersonaSaved: 'Persona saved',
-      groupPersonaCopied: 'Copied as a custom card; edit it and save',
-      groupPersonaRestored: 'Built-in default restored',
-      groupPersonaDeleted: 'Persona deleted',
-      groupPersonaDeletedHint: 'Employees referencing a deleted card fall back to the generic built-in card',
-      groupPersonaLoadFailed: 'Failed to load personas',
-      groupPersonaSaveFailed: 'Failed to save persona',
-      groupPersonaRestoreFailed: 'Failed to restore default',
-      groupPersonaDeleteFailed: 'Failed to delete persona',
-      groupPersonaBuiltinNoDelete: 'Built-in personas cannot be deleted; restore default instead',
-      groupPersonaBuiltinToneReadonly: 'Built-in card mode is read-only; duplicate it to change mode',
-      groupPersonaPromptRequired: 'Please fill in the full persona prompt.',
-      groupPersonaNameRequired: 'Please fill in the card name.',
-      groupPersonaMissing: 'disabled or missing',
-      groupPersonaEmpty: 'No persona cards yet.',
-      groupEmployeesWorkPersona: 'Work persona card',
-      groupEmployeesCasualPersona: 'Casual persona card',
-      groupEmployeesPersonaAuto: 'Use generic fallback',
-      groupEmployeesPersonaHint: 'Employee-level binding only in v1; no room-level override.',
-      groupDistAssignmentBadgeInherited: 'Inheriting global default',
-      groupDistAssignmentBadgeCustom: 'Custom in this room',
-      groupDistRestoreGlobal: 'Restore global default',
-      groupDistRestoreGlobalHint: 'Clear the local override and inherit this employee’s global default assignment again.',
-      groupDistTemplatesTitle: 'Assignment templates',
-      groupDistTemplatesHint: 'Applying a template only changes matched members’ role names/prompts; it never adds/removes members or changes enabled/default-call/channel settings.',
-      groupDistTemplateSelect: 'Template',
-      groupDistTemplateNone: 'No template',
-      groupDistTemplatePreview: 'Template preview',
-      groupDistTemplateApplied: 'Will apply',
-      groupDistTemplateSkipped: 'No match (skipped)',
-      groupDistTemplateApplyRoom: 'Apply to this room',
-      groupDistTemplateApplyGlobal: 'Set as global default',
-      groupDistTemplateAppliedRoom: 'Template applied to this room',
-      groupDistTemplateAppliedGlobal: 'Template set as global default',
-      groupDistTemplateFailed: 'Failed to apply template',
-      groupDistTemplateEmpty: 'No templates',
-      groupDistAssignmentGenTitle: 'Generate assignment draft',
-      groupDistAssignmentGenHint: 'Calls the room’s current default member once only when you click; the result is a preview and is saved only after you click Apply.',
-      groupDistAssignmentGenPlaceholder: 'e.g. two people collaborate on code review and release checks',
-      groupDistAssignmentGenBtn: 'Generate draft',
-      groupDistAssignmentGenBusy: 'Generating…',
-      groupDistAssignmentGenRegenerate: 'Regenerate',
-      groupDistAssignmentGenApply: 'Apply assignments',
-      groupDistAssignmentGenApplied: 'Assignments applied and saved',
-      groupDistAssignmentGenSummary: 'Summary',
-      groupDistAssignmentGenMatchExplicit: 'Matched by explicit employee',
-      groupDistAssignmentGenMatchAuto: 'Auto matched',
-      groupDistAssignmentGenMatchUnmatched: 'Unmatched',
-      groupDistAssignmentGenMatchDuplicate: 'Duplicate assignment',
-      groupDistAssignmentGenIgnore: 'Ignore this item',
-      groupDistAssignmentGenRole: 'Role name',
-      groupDistAssignmentGenPrompt: 'Responsibility prompt',
-      groupDistAssignmentGenEmpty: 'Please enter a team goal or prompt first.',
-      groupDistAssignmentGenFailed: 'Failed to generate assignment draft',
-      groupDistNoMembers: 'No editable model members.',
-      groupDistEnabled: 'Enabled',
-      groupDistDefaultCall: 'Default member',
-      groupDistEnableAria: 'Enable {name}',
-      groupDistDefaultAria: 'Make {name} a default member',
-      groupDistDeepSeekChannelNote: 'DeepSeek runs locally; intranet keywords or @出差DS route it through On-site DS (intranet).',
-      groupDistRoleName: 'Role name',
-      groupDistPrompt: 'Responsibility prompt',
-      groupDistKeywords: 'Capability keywords',
-      groupDistKeywordsPlaceholder: 'Comma or Chinese comma separated',
-      groupDistResetDefaults: 'Restore defaults',
-      groupDistSaveBtn: 'Save roles',
-      groupDistSaving: 'Saving…',
-      groupDistSaved: 'Roles saved; applies to future runs only.',
-      groupDistSaveFailed: 'Could not save roles; please try again.',
-      groupDistResetDone: 'Default roles restored.',
-      groupDistResetFailed: 'Could not restore defaults; please try again.',
-      groupDistError: 'Roles drawer failed: {msg}',
-      groupDistTimeoutInvalid: 'Member timeout must be 30–1800 seconds.',
-      groupDistKeywordsTooMany: 'At most {max} keywords.',
-      groupDistKeywordTooLong: 'Each keyword must be at most {max} characters.',
-      groupDistRoleTooLong: 'Role name must be at most {max} characters.',
-      groupDistPromptTooLong: 'Prompt must be at most {max} characters.',
-      groupEmptyRoomTitle: 'Pick a group to start collaborating',
-      groupEmptyRoomHint: 'Create or select a group on the left. Only DeepSeek and Gemini are model members.',
-      groupMessageRenderFailed: 'This message failed to render: {msg}',
-      groupRunRenderFailed: 'The run card failed to render: {msg}',
-      groupRefreshFailed: 'Group refresh failed: {msg}',
-      groupComposerError: 'Group composer failed to render: {msg}',
-      groupWorkspaceError: 'Group room failed: {msg}',
-      groupCallModeAll: '@all',
-      groupCallModeAuto: 'Auto call',
-      groupCallModeChannel: 'On-site DS intranet channel',
-      groupCallModeFallback: 'Default member',
-      groupCallModeMention: '@ mention',
-      groupStatusQueued: 'Queued',
-      groupStatusRunning: 'Generating',
-      groupStatusPendingApproval: 'Awaiting intranet code',
-      groupStatusNeedsUser: 'Needs your input',
-      groupStatusFailed: 'Failed',
-      groupStatusTimeout: 'Timed out',
-      groupStatusCancelled: 'Cancelled',
-      groupStatusDone: 'Done',
-      groupStatusPartial: 'Partially done',
-      groupStatusUnknown: 'Unknown state',
-      groupRouteNoAvailable: 'No enabled members are available. Enable DeepSeek or Gemini in Roles.',
-      groupRouteNoDefault: 'Auto-call is off and no default member is set. Use @DeepSeek or @Gemini.',
-      groupRouteInvalidOverride: 'The manually selected members are invalid. Restore auto or choose again.',
-      groupRouteErrorUnknown: 'Could not determine which models to call.',
-      groupSelectAtLeastOne: 'Select at least one enabled model.',
-      groupRouteReasonLabel: 'Why called',
-      groupChannelIntranet: 'via On-site DS · intranet',
-      groupChannelAgy: 'Gemini channel',
-      groupChannelLocal: 'Local channel',
-      groupIntegrationTag: 'DeepSeek synthesis',
-      groupIntegrateBtn: 'Synthesize this run',
-      groupIntegrateRunning: 'Synthesizing…',
-      groupIntegrateHint: 'Spend one call to the selected synthesis member (switch DeepSeek / Gemini in Roles) to merge this run’s member replies into one answer',
-      groupIntegrateFailed: 'Synthesis failed; the original member replies are kept.',
-      groupMentionMenuLabel: '@ mention candidates',
-      groupMentionAll: 'Everyone',
-      groupMentionAllHint: '@all',
-      groupMentionIntranet: 'On-site DS (intranet)',
-      groupMentionIntranetHint: 'DeepSeek intranet channel',
-      groupQueuedText: 'Queued',
-      groupRunningText: 'Generating…',
-      groupNeedsUserText: 'DeepSeek needs you to handle something',
-      groupOpenInHub: 'Handle ↗',
-      groupClaimingCode: 'Claiming code…',
-      groupClaimUnavailable: 'The code was already claimed or has expired. Check /relay pending on the intranet.',
-      groupDoneInMessages: 'Done (see the message below)',
-      groupMemberFailedFallback: 'The model call failed. Please try again.',
-      groupMemberTimeoutFallback: 'The run timed out.',
-      groupSynthesisFailedFallback: 'Synthesis failed; the original model results are kept.',
-      groupSynthesisCancelledFallback: 'Synthesis was cancelled.',
-      groupCurrentRunTitle: 'Current run',
-      groupLastRunTitle: 'Last run',
-      groupInjectedMemoriesBtn: 'Shared memories brought in ({n})',
-      groupContextTraceBtn: 'Context brought in (by member)',
-      groupContextTraceSummary: 'Shared memories {memory} · Turn cards {cards} · Originals {expand}',
-      groupContextTraceHot: 'Recent originals {hot} (truncated {trunc})',
-      groupContextTraceMemoryTitle: 'Shared memories',
-      groupContextTraceMemoryNone: 'No shared memory matched',
-      groupContextTraceProfile: 'About you: {confirmed} confirmed',
-      groupContextTraceOmitted: 'Omitted {n}',
-      groupDistVoiceCleanup: 'Voice cleanup (fillers and stutters)',
-      groupDistVoiceCleanupHint: 'On by default: conservatively removes sentence-initial fillers, immediate stutters and extra spaces only before sending to models. Chat keeps originals and offers a comparison.',
-      groupVoiceCleanupBadge: 'Trimmed {n} chars (compare original)',
-      groupVoiceCleanupHide: 'Hide comparison',
-      groupVoiceCleanupSent: 'Text actually sent to models',
-      groupVoiceRawToggle: 'Use original this time',
-      groupVoiceRawHint: 'Skip voice cleanup for this message',
-      groupCitationChipLabel: 'Quoted original',
-      groupCitationRemove: 'Remove quote',
-      groupCitationClear: 'Clear quotes',
-      groupCitationHint: 'Included as original text with the next message',
-      groupCiteAction: 'Quote original',
-      groupCitedAction: 'Quoted',
-      groupCiteMax: 'At most {max} quoted originals',
-      groupTurnCardsToggle: 'Turn cards ({n})',
-      groupTurnCardsHide: 'Hide turn cards',
-      groupTurnCardTitle: 'Turn {id}',
-      groupTurnUserLabel: 'User: ',
-      groupTurnExpand: 'Show original',
-      groupTurnCollapse: 'Hide original',
-      groupTurnOriginalMissing: 'Original is outside the loaded message window',
-      groupTurnNoText: '(no text)',
-      groupInjectedMemoriesNone: 'No loaded memory entries matched this run.',
-      groupMemoriesLoading: 'Loading memories…',
-      groupMemoryScopeLabel: '{scope}',
-      groupMemoryScopeField: 'Save scope',
-      groupMemoryGlobal: 'Global',
-      groupMemoryThisGroup: 'This group',
-      groupCopyFailed: 'Copy failed; please copy manually.',
-      groupRemember: 'Remember',
-      groupSendFailed: 'Sending failed; please try again.',
-      groupChipIntranetSuffix: ' (via On-site DS · intranet)',
-      groupRemoveChipTitle: 'Remove {name}',
-      groupToggleDsChannel: 'Toggle DeepSeek channel (local / intranet)',
-      groupDsIntranet: 'Intranet',
-      groupDsLocal: 'Local',
-      groupManualSpecified: 'Manual selection',
-      groupTextTooLong: 'Message too long (over {max} characters); split it into parts.',
-      groupComposerHint: 'Enter to send · Shift+Enter for a new line',
-      groupComposerTip: 'Without @ the default member (DeepSeek) runs; use @ or the model menu to pick members',
-      groupToneAria: 'Group tone mode',
-      groupToneWork: 'Work',
-      groupToneCasual: 'Casual',
-      groupToneSwitchWork: 'Switch to work mode',
-      groupToneSwitchCasual: 'Switch to casual mode',
-      groupToneHint: 'Work mode: clean, delivery-ready output; Casual mode: relaxed chat with 大肥鱼 / 哈基米 — formal deliverables automatically return to a professional tone',
-      groupToneSwitching: 'Switching tone mode…',
-      groupToneSwitchedWork: 'Switched to Work mode; applies to new tasks only.',
-      groupToneSwitchedCasual: 'Switched to Casual mode; applies to new tasks only.',
-      groupToneSwitchFailed: 'Could not switch tone mode; please try again.',
-      groupToneCurrent: 'Current: {mode} mode',
-      groupEffortPlanNormal: 'Effort: Normal ({members})',
-      groupEffortPlanComplex: 'Effort: Complex ({members})',
-      groupEffortPlanOff: 'Effort: Auto off (channel defaults)',
-      groupEffortPreviewNormal: 'Predicted effort: Normal',
-      groupEffortPreviewComplex: 'Predicted effort: Complex',
-      groupEffortPreviewOff: 'Predicted effort: Auto effort is off; using channel defaults',
-      groupEffortInherit: 'Channel default',
-      groupEffortUncontrolled: 'Uncontrolled',
-      groupEffortIntranetDefault: 'Intranet default (uncontrolled)',
-      groupEffortUncontrolled: 'Effort uncontrolled',
-      groupEffortIntranetChannel: 'Intranet channel: uncontrolled',
-      groupEffortSynthesis: 'Synthesis',
-      groupEffortWarningShort: 'Effort was not applied; continuing at the current effort',
-      groupEffortReasonsLine: 'Complexity reasons: {text}',
-      groupEffortReasonKeywords: 'Keywords: {list}',
-      groupEffortReasonLong: 'Long text ({n} non-space chars)',
-      groupEffortReasonMulti: 'Multi-member collaboration ({n} called)',
-      groupEffortReasonSynthesis: 'Multi-member synthesis expected',
-      groupEffortReasonReport: 'Design/report file referenced',
-      groupEffortReasonExplicitHigh: 'Explicit high effort',
-      groupEffortReasonExplicitNormal: 'Explicit normal effort',
-      groupPreviewLabel: 'Calling:',
-      groupRestoreAuto: 'Restore auto',
-      groupComposerPlaceholder: '@DeepSeek / @Gemini / @ChatGPT, or describe the task…',
-      groupCancelBtn: 'Cancel run',
-      groupCancelling: 'Cancelling…',
-      groupCancelFailed: 'Could not cancel the run; please try again.',
-      groupDistGeminiAppFallback: 'Gemini App fallback',
-      groupDistGeminiAppFallbackHint: 'When Antigravity quota runs out, the Gemini member waits for you to continue manually in Gemini App. Default: on.',
-      groupStatusWaitingHandoff: 'Waiting for Gemini App',
-      groupStatusNeedsHandoff: 'Waiting for handoff',
-      groupStatusSkipped: 'Skipped',
-      groupHandoffTitle: 'Gemini · waiting for handoff',
-      groupHandoffWaitSynthesisMulti: 'Waiting for Gemini to continue in Gemini App before synthesis',
-      groupHandoffWaitSynthesisSingle: 'Waiting for handoff',
-      groupHandoffExplain: 'Antigravity quota is used up, so Gemini cannot be called directly. Copy the prompt into Gemini App to continue, or skip/cancel.',
-      groupHandoffReason: 'Reason: Antigravity quota used up',
-      groupHandoffResetLine: 'Resets: weekly {weekly} · 5h {five}',
-      groupHandoffCopyAndOpen: 'Copy prompt & open Gemini App',
-      groupHandoffCopyPrompt: 'Copy prompt',
-      groupHandoffOpenApp: 'Open Gemini App',
-      groupHandoffShowPrompt: 'Show prompt',
-      groupHandoffHidePrompt: 'Hide prompt',
-      groupHandoffPromptLabel: 'Read-only prompt (select to copy manually)',
-      groupHandoffPromptEmpty: 'Prompt unavailable; refresh the group and try again.',
-      groupHandoffCopied: 'Prompt copied to the clipboard.',
-      groupOpenMemberDm: 'View process in DM →',
-      groupOpenMemberDmView: 'Open in DM →',
-      groupOpenInDmApproval: 'Handle approval in DM →',
-      groupSyncFoldBoth: 'From group · setup & {n} sync updates',
-      groupSyncFoldConfig: 'From group · setup',
-      groupSyncFoldDelta: 'From group · {n} sync updates',
-      groupSyncFoldPlain: 'From group',
-      groupSyncFoldSynth: 'From group · synthesis ({n} members)',
-      groupSyncFoldSynthPlain: 'From group · synthesis',
-      groupDmProgressTitle: 'DM Progress',
-      groupDmProgressRefresh: 'Refresh',
-      groupDmProgressRefreshing: 'Refreshing…',
-      groupDmProgressPartial: 'Some sources unavailable',
-      groupDmProgressTurns: '{n} DM turns',
-      groupDmProgressRunning: 'DM running',
-      groupDmProgressExpand: 'Expand recent Q&A',
-      groupDmProgressCollapse: 'Collapse recent Q&A',
-      groupDmProgressQ: 'Q: ',
-      groupDmProgressA: 'A: ',
-      groupRunCancelBtn: 'Stop run',
-      groupHandoffEffortHigh: 'High effort',
-      groupHandoffEffortNormal: 'Normal effort',
-      groupHandoffCopyFailed: 'Copy failed; expand the prompt and copy it manually.',
-      groupHandoffAppOpened: 'Tried to open Gemini App in a new tag; paste the prompt manually.',
-      groupHandoffAppHint: 'In Gemini App you can pick Gemini Neon High (complex tasks) or Medium (everyday) yourself.',
-      groupHandoffPastePlaceholder: 'Paste the reply from Gemini App here',
-      groupHandoffPasteAria: 'Paste the Gemini App reply',
-      groupHandoffImportBtn: 'Import and continue',
-      groupHandoffImporting: 'Importing…',
-      groupHandoffImported: 'Gemini App reply imported; continuing.',
-      groupHandoffImportFailed: 'Could not import the Gemini App reply; please try again.',
-      groupHandoffRetryBtn: 'Retry Antigravity',
-      groupHandoffRetrying: 'Retrying Antigravity…',
-      groupHandoffRetryFailedFallback: 'Retrying Antigravity failed; please try again.',
-      groupHandoffSkipBtn: 'Skip Gemini, continue/finish',
-      groupHandoffSkipConfirmText: 'Gemini will be skipped and DeepSeek will synthesize the remaining member results. If Gemini was the only member, there will be no usable reply.',
-      groupHandoffSkipConfirmBtn: 'Skip Gemini',
-      groupHandoffSkipCancel: 'Not now',
-      groupHandoffSkipping: 'Skipping…',
-      groupHandoffSkipFailed: 'Could not skip Gemini; please try again.',
-      groupHandoffEmptyText: 'Paste the reply from Gemini App first.',
-      groupHandoffTooLong: 'Reply too long (max 20000 characters); shorten it and paste again.',
-      groupHandoffLastError: 'Last retry failed: {msg}',
-      groupHandoffSkippedNote: 'Gemini skipped (quota used up; no manual Gemini App reply)',
-      groupChannelGeminiApp: 'Gemini · via Gemini App (manual)',
-      groupChannelGeminiAppShort: 'via Gemini App (manual)',
-      groupMemoryBtn: 'Shared memory',
-      groupMemoryTitle: 'Shared memory',
-      groupMemoryHint: 'Only this group and global memories are visible; stored locally only.',
-      groupMemoryTabGroup: 'This group',
-      groupMemoryTabGlobal: 'Global',
-      groupMemoryTabProfile: 'About you',
-      groupMemoryNew: 'New memory',
-      groupMemoryProfileNote: 'Used for all group tasks; inferred items are never treated as hard rules.',
-      groupMemoryProfileEditorHint: 'About you applies to all group tasks; inferred items are never hard rules.',
-      groupMemoryInferredEditHint: 'This is an inferred item awaiting confirmation. Editing and saving keeps it inferred; use Confirm on the card.',
-      groupMemorySearchPlaceholder: 'Search title / content / tags',
-      groupMemoryFooter: 'Stored locally only; never save keys or verification codes.',
-      groupMemoryError: 'Memory drawer failed: {msg}',
-      groupMemoryLoadFailed: 'Could not load memories; please try again.',
-      groupMemoryTitleInvalid: 'Memory title must be 1–{max} characters.',
-      groupMemoryContentInvalid: 'Memory content must be 1–{max} characters.',
-      groupMemoryKindInvalid: 'Invalid memory kind.',
-      groupMemoryTagsTooMany: 'At most {max} tags.',
-      groupMemoryTagTooLong: 'Each tag must be at most {max} characters.',
-      groupMemoryScopeInvalid: 'Only this group or global scope is allowed.',
-      groupMemorySaved: 'Memory saved.',
-      groupMemorySaveFailed: 'Could not save the memory; please try again.',
-      groupMemoryPinned: 'Pinned.',
-      groupMemoryUnpinned: 'Unpinned.',
-      groupMemoryPinFailed: 'Could not update the pin; please try again.',
-      groupMemoryDeleted: 'Memory deleted.',
-      groupMemoryDeleteFailed: 'Could not delete the memory; please try again.',
-      groupMemoryAuto: 'Auto',
-      groupMemoryConfidenceConfirmed: 'Confirmed',
-      groupMemoryConfidenceInferred: 'Needs confirmation (inferred)',
-      groupMemoryConfirm: 'Confirm',
-      groupMemoryConfirming: 'Confirming…',
-      groupMemoryConfirmed: 'About-you item confirmed.',
-      groupMemoryConfirmFailed: 'Could not confirm; please try again.',
-      groupMemoryOriginManual: 'Manual',
-      groupMemoryOriginAuto: 'Model-extracted',
-      groupMemoryOriginPreflight: 'Legacy inferred',
-      groupMemoryOriginBot: 'BOT import',
-      groupMemoryPinnedTag: 'Pinned',
-      groupMemorySourceLabel: 'Source',
-      groupMemoryPin: 'Pin',
-      groupMemoryUnpin: 'Unpin',
-      groupMemoryEdit: 'Edit',
-      groupMemoryDeleting: 'Deleting…',
-      groupMemoryDelete: 'Delete',
-      groupMemoryEmpty: 'No memories yet',
-      groupMemoryEmptyHint: 'Add a manual memory, or use "Remember" on a message.',
-      groupMemoryEditTitle: 'Edit memory',
-      groupMemoryNewTitle: 'New memory',
-      groupMemoryKindLabel: 'Kind',
-      groupMemoryTitleLabel: 'Title',
-      groupMemoryContentLabel: 'Content',
-      groupMemoryTagsLabel: 'Tags',
-      groupMemoryTagsPlaceholder: 'Comma separated, up to 10',
-      groupMemoryPinnedEditor: 'Pinned (always on)',
-      groupMemoryPinnedHint: 'Pinned global memories are injected every turn; unpinned memories are recalled by keywords.',
-      groupMemorySkillTemplate: 'Skill index',
-      groupMemorySkillTemplateHint: 'Keep it to a 2–3 line light index; do not paste the whole SKILL.md, which spends prompt budget every turn.',
-      groupMemorySaving: 'Saving…',
-      groupMemorySave: 'Save',
-      groupMemoryKindTask: 'Task',
-      groupMemoryKindFact: 'Fact',
-      groupMemoryKindDecision: 'Decision',
-      groupMemoryKindPreference: 'Preference',
-      groupMemoryKindNote: 'Note',
-      groupMemoryKindProfile: 'About you · Fact',
-      groupMemoryKindHabit: 'About you · Habit',
-      groupMemoryKindRule: 'About you · Rule',
-      // v7 P0 unified inbox ("Waiting for you")
-      groupInboxTitle: 'Waiting for you',
-      groupInboxTitleN: 'Waiting for you ({n})',
-      groupInboxHint: 'Aggregates intranet approvals, DeepSeek items needing you, and Gemini App handoffs. Handle them where they live.',
-      groupInboxEmpty: 'Nothing is waiting for your decision.',
-      groupInboxLoading: 'Loading…',
-      groupInboxLoadFailed: 'Could not refresh the inbox: {msg}',
-      groupInboxLoadFailedShort: 'Please try again.',
-      groupInboxStaleNotice: 'Showing the last successful result.',
-      groupInboxRetry: 'Retry',
-      groupInboxOpenAria: 'Open the waiting-for-you inbox, {n} item(s)',
-      groupInboxCountUnknown: '?',
-      groupInboxTypeRemote: 'Intranet approval',
-      groupInboxTypeNeedsUser: 'DeepSeek needs you',
-      groupInboxTypeHandoff: 'Gemini handoff',
-      groupInboxWhereRemote: 'Out-of-office DS',
-      groupInboxWhereGroup: '{name}',
-      groupInboxMember: 'Member: {name}',
-      groupInboxCodeHint: 'View the code on the task card',
-      groupInboxWaitMinutes: 'Waiting {n} min',
-      groupInboxWaitUnderMinute: 'Just now',
-      groupInboxExpiresIn: 'Expires in {n} min',
-      groupInboxExpired: 'Expired',
-      groupInboxExpiresSoon: 'Expiring soon',
-      groupInboxGo: 'Go handle it',
-      groupInboxJumpMissing: 'Could not find that item — it may already be handled or expired.',
-      groupInboxRemoteOffline: 'Out-of-office DS is unavailable right now.',
-      groupInboxRemoteNoSession: 'Could not find the matching Out-of-office DS session.',
-      groupMemoryExposureAllow: 'Usable in groups',
-      groupMemoryExposureBlock: 'Only visible to me',
-      groupMemoryExposureLabel: 'Allow use in group chats',
-      groupMemoryExposureHint: 'When off, this memory stays private: it is not injected into members, synthesis or shared-memory recall. Sensitive content defaults to off; you can turn it on manually.',
-      groupMemorySlotLabel: 'Slot (optional single-value key)',
-      groupMemorySlotPlaceholder: 'e.g. output_style, reply_length; leave empty to skip slot replacement',
-      groupMemorySlotTag: 'Slot: {slot}',
-      groupMemorySlotInvalid: 'Slot may only use letters, digits, underscore, dot and hyphen (max 64 chars).',
-      groupMemoryDeleteHint: 'Forget this long-term memory: removes older versions of the same slot and future recall; original messages in chat history stay.',
-      groupMemoryDeleted: 'Memory deleted. Removed from long-term memory and future recall; original chat messages remain.',
-      groupMemorySavedBlocked: 'Saved as visible only to you (excluded from group chats by default). You can enable "Allow use in group chats" when editing.',
-      groupHandoffSuggestion: 'Suggest handing off to {name}: {task}',
-      groupHandoffBadge: 'Handoff',
-      groupHandoffReport: 'Report: {path}',
-      groupHandoffGo: 'Hand off to {name}',
-      groupHandoffSending: 'Handing off…',
-      groupHandoffFill: 'Fill composer',
-      groupHandoffRunningHint: 'This group is running; handoff is available after it finishes',
-      groupHandoffFailed: 'Could not hand off; please try again.',
-      // --- v22 ChatGPT (Codex) employee + peak/quota routing ---
-      codexStatusOk: 'ChatGPT available',
-      codexStatusNoQuota: 'ChatGPT quota low',
-      codexStatusLoggedOut: 'ChatGPT not signed in',
-      codexStatusUnknown: 'ChatGPT status unknown',
-      codexComposerPlaceholder: 'Message ChatGPT…',
-      codexPlaceholderBusy: 'ChatGPT is replying — you can keep typing…',
-      codexEmptyTitle: 'No ChatGPT conversation yet',
-      codexEmptyHint: 'Type below to start a conversation with the ChatGPT employee.',
-      codexLoadingThread: 'Loading the ChatGPT conversation…',
-      codexLoadFailed: 'Failed to load ChatGPT data: {msg}',
-      codexRefreshFailed: 'Refresh failed; showing the previous data.',
-      codexAwaiting: 'Sent, waiting for ChatGPT to start…',
-      codexThinking: 'ChatGPT is thinking…',
-      codexEmptyReply: '(ChatGPT returned no text)',
-      codexTurnErrorFallback: 'The ChatGPT call failed; please try again.',
-      codexRunning: 'Replying',
-      codexIdle: 'Idle',
-      codexModelDefault: 'Default model',
-      codexEffortLabel: 'Reasoning effort',
-      codexSandboxLabel: 'Sandbox',
-      codexEffortLow: 'Low',
-      codexEffortMedium: 'Medium',
-      codexEffortHigh: 'High',
-      codexEffortXHigh: 'Extra high',
-      codexEffortMax: 'Max',
-      codexEffortUltra: 'Ultra',
-      codexEffortPersistent: 'Persistent',
-      codexSandboxReadOnly: 'Read-only',
-      codexSandboxWorkspaceWrite: 'Workspace write',
-      codexSandboxFullAccess: 'Full access',
-      codexSandboxHint: 'Takes effect in a new ChatGPT session',
-      codexEffortTag: 'effort {level}',
-      codexReset: 'New chat',
-      codexResetting: 'Starting…',
-      codexResetRunningHint: 'ChatGPT is replying; stop the current turn or wait before starting a new chat.',
-      codexStopBeforeNew: 'ChatGPT is replying; stop the current turn before starting a new chat.',
-      codexModelsFailed: 'Could not load the model list; using the default model.',
-      codexStreamLabel: 'ChatGPT conversation',
-      codexWorkspaceError: 'ChatGPT workspace error: {msg}',
-      codexUsageInput: 'Input',
-      codexUsageCached: 'Cached',
-      codexUsageCacheWrite: 'Cache write',
-      codexUsageOutput: 'Output',
-      codexUsageReasoning: 'Reasoning',
-      codexUsageNone: 'No usage data yet',
-      codexQuotaLabel: 'ChatGPT quota',
-      codexQuotaUnknown: 'quota unknown',
-      codexQuotaEmpty: 'quota exhausted',
-      codexQuotaFiveShort: '5h {pct} left',
-      codexQuotaWeeklyShort: 'week {pct} left',
-      codexQuotaResetsShort: 'resets: 5h {five} · week {weekly}',
-      codexQuotaStale: '(cached, for reference only)',
-      codexErrInvalidModel: 'That model is unavailable; please pick another.',
-      codexErrInvalidEffort: 'Invalid reasoning effort; please pick another.',
-      codexErrInvalidSandbox: 'Invalid sandbox mode; please pick another.',
-      codexErrBusy: 'ChatGPT is replying; wait for this turn to finish or stop it first.',
-      codexErrSessionUnavailable: 'The current local session is unavailable; cannot send to ChatGPT.',
-      codexErrUnavailable: 'ChatGPT is unavailable right now; please try again later.',
-      codexErrFailed: 'The ChatGPT call failed; please try again.',
-      groupChannelCodex: 'Codex',
-      groupDistPeakCoding: 'Pick the lead coding model from DeepSeek peak/valley and ChatGPT quota',
-      groupDistPeakCodingHint: 'When on and nobody is named, coding/implementation/debugging tasks go to ChatGPT alone during DeepSeek peak hours with usable ChatGPT quota; otherwise DeepSeek. Explicit mentions, manual picks and handoff cards still win.',
-      groupDistPeakStatusTitle: 'Lead coding model suggestion',
-      groupDistPeakStatusHint: 'Reads DeepSeek peak/valley and ChatGPT quota live; failures stay neutral and never block work.',
-      groupDistPeakLabel: 'DeepSeek pricing window',
-      groupDistPeakSuggestionLabel: 'Suggested lead',
-      groupDistPeakReasonLabel: 'Why',
-      groupDistPeakUnknown: 'Status unknown; no lead switch suggested',
-      groupDistPeakLoading: 'Reading peak/quota status…',
-      groupDistPeakOff: 'Peak-based lead selection is off (explicit mentions, manual picks and handoff cards still work)',
-      groupDistPeakPeak: 'Peak hours',
-      groupDistPeakValley: 'Valley hours',
-      groupDistPeakRefresh: 'Refresh status',
-    }
-    // New keys fall back to the Chinese dictionary when no English copy exists.
-    const en = Object.assign({}, zhNative, enBase)
+  const en = zhNative
 
     const CSS = `
 .ec-root{--ec-gemini-accent:#6d4fd6;position:relative;display:flex;flex-direction:column;width:100%;height:100%;flex:1 1 auto;min-width:0;min-height:0;overflow:hidden;box-sizing:border-box;container-type:inline-size;container-name:ec;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5;text-align:left;font-family:inherit}
@@ -2667,16 +1703,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-group-tone-composer{font-size:11px;line-height:1.45;color:var(--dsw-alias-label-tertiary);white-space:nowrap}
 @container ec (max-width: 599px){.ec-group .ec-chat-actions{flex:1 1 100%;justify-content:flex-start}}
 /* ==== v4 G4.2 automatic effort policy ==== */
-.ec-group-effort-preview{display:flex;align-items:center;gap:5px;flex-wrap:wrap;width:100%;max-width:min(calc(100% - 16px),912px);margin:1px auto 0;min-width:0;box-sizing:border-box}
-.ec-group-effort-preview-label{font-size:11.5px;line-height:1.45;font-weight:600;color:var(--dsw-alias-label-primary);white-space:nowrap}
-.ec-effort-locks{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px}
-.ec-effort-locks label{display:inline-flex;gap:5px;align-items:center}
-.ec-effort-locks select{max-width:100%;color:inherit;background:var(--dsw-specific-input-major);border-radius:6px;padding:3px}
-.ec-group-effort-tag{font-variant-numeric:tabular-nums;letter-spacing:.1px;font-weight:600}
-.ec-group-effort-summary{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
-.ec-group-effort-reasons{width:100%;min-width:0;font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
 /* ==== v7 P0 unified inbox + memory exposure ==== */
-.ec-group-effort-warning{display:block;font-size:11px;line-height:1.45;color:var(--dsw-alias-state-warn-primary);overflow-wrap:anywhere;min-width:0}
 .ec-inbox-bar{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:none;min-height:30px;padding:2px 10px;box-sizing:border-box;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);min-width:0}
 .ec-inbox-bar-note{flex:1 1 auto;min-width:0;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ec-inbox-bar-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;flex:none;height:24px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap}
@@ -2757,16 +1784,12 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-group-turn-expand,.ec-group-turn-cite,.ec-group-cleanup-badge{align-self:flex-start}
 .ec-group-turn-cite--active{font-weight:600}
 .ec-group-turn-original{margin-top:4px;padding:6px 8px;border-left:2px solid var(--dsw-alias-border-l2);white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;color:var(--dsw-alias-label-secondary)}
-.ec-group-cleanup{display:flex;flex-direction:column;gap:4px;margin-top:4px}
-.ec-group-cleanup-diff{padding:6px 8px;border:1px dashed var(--dsw-alias-border-l2);border-radius:8px;white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:auto}
-.ec-group-cleanup-sent{font-size:12px;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;word-break:break-word}
 .ec-group-cite-action--active{font-weight:600}
 .ec-group-citations{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0;font-size:12px}
 .ec-group-citations-label{color:var(--dsw-alias-label-tertiary)}
 .ec-group-citation-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1)}
 .ec-group-citation-chip-text{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ec-group-citations-clear{align-self:center}
-.ec-group-raw-toggle{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;color:var(--dsw-alias-label-tertiary);margin-right:6px;white-space:nowrap}
 /* v17 Phase B: employee manager and dynamic member pool */
 .ec-employees-drawer{width:min(560px,96vw);max-width:96vw}
 .ec-employee-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
@@ -2798,12 +1821,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-group-dist-badge--inherited{color:var(--dsw-alias-label-secondary)}
 .ec-group-dist-badge--custom{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
 .ec-group-restore-default{font-size:11.5px;align-self:flex-start}
-.ec-group-dist-templates,.ec-group-assign-gen{border-top:1px dashed var(--dsw-alias-border-l2);padding-top:8px;margin-top:8px;display:flex;flex-direction:column;gap:6px}
-.ec-group-dist-template-preview{border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:6px 8px;display:flex;flex-direction:column;gap:4px}
-.ec-group-dist-template-row{display:flex;flex-direction:column;gap:2px}
-.ec-group-dist-template-skipped{opacity:.7}
-.ec-group-dist-template-actions,.ec-group-assign-gen-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.ec-group-dist-template-room,.ec-group-dist-template-global,.ec-group-assign-gen-btn,.ec-group-assign-gen-regenerate,.ec-group-assign-gen-apply{font-size:12px}
 .ec-group-assign-gen-draft{border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px}
 .ec-group-assign-gen-summary{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
 .ec-group-assign-gen-row{border-top:1px dashed var(--dsw-alias-border-l2);padding-top:6px;display:flex;flex-direction:column;gap:4px}
@@ -2829,24 +1846,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-sync-fold-btn{align-self:flex-start;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);border-radius:999px;padding:1px 8px;font-size:11px;line-height:1.5;cursor:pointer}
 .ec-sync-fold-body{margin:0;padding:6px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.45;white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto}
 .ec-sync-body{white-space:pre-wrap;word-break:break-word}
-.ec-dm-progress{display:flex;flex-direction:column;gap:6px;margin:4px 0 8px}
-.ec-dm-progress-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
-.ec-dm-progress-title{font-size:11.5px;font-weight:600;color:var(--dsw-alias-label-secondary)}
-.ec-dm-progress-meta{display:flex;align-items:center;gap:8px;min-width:0}
-.ec-dm-progress-partial{font-size:11px;color:var(--dsw-alias-state-warn-primary)}
-.ec-dm-progress-card{display:flex;flex-direction:column;gap:5px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);min-width:0}
-.ec-dm-progress-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
-.ec-dm-progress-name{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}
-.ec-dm-progress-badge{font-size:11px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);border-radius:999px;padding:0 7px;line-height:1.55;white-space:nowrap}
-.ec-dm-progress-running{font-size:11px;color:var(--dsw-alias-state-warn-primary);white-space:nowrap}
-.ec-dm-progress-time{font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}
-.ec-dm-progress-actions{margin-left:auto;display:flex;align-items:center;gap:6px;flex-shrink:0}
-.ec-dm-progress-toggle{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);border-radius:6px;padding:1px 7px;font-size:11px;line-height:1.45;cursor:pointer}
-.ec-dm-progress-summary{font-size:12.5px;line-height:1.5;color:var(--dsw-alias-label-primary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
-.ec-dm-progress-turns{display:flex;flex-direction:column;gap:6px;padding-top:5px;border-top:1px dashed var(--dsw-alias-border-l2)}
-.ec-dm-progress-turn{display:flex;flex-direction:column;gap:2px;font-size:12px;line-height:1.48}
-.ec-dm-progress-turn-q{color:var(--dsw-alias-label-secondary);word-break:break-word}
-.ec-dm-progress-turn-a{color:var(--dsw-alias-label-primary);white-space:pre-wrap;word-break:break-word}
 .ec-group-handoff-hint{font-size:11px;color:var(--dsw-alias-label-tertiary)}
 /* ==== v22 ChatGPT (Codex) employee + peak/quota routing ==== */
 .ec-codex{--ec-gemini-accent:var(--dsw-alias-brand-primary)}
@@ -2876,20 +1875,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-group-mention{color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);border-radius:4px;padding:0 2px;font-weight:600}
 .ec-group-run-pill-reason{font-weight:400;color:var(--dsw-alias-label-tertiary);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ec-group-msg-route{display:inline-block;max-width:100%;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
-.ec-group-peak-box{display:flex;flex-direction:column;gap:4px;margin:2px 0 4px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-2);min-width:0}
-.ec-group-peak-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
-.ec-group-peak-title{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary)}
-.ec-group-peak-refresh{flex:none;font-size:11px}
-.ec-group-peak-row{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;min-width:0;font-size:12px;line-height:1.5}
-.ec-group-peak-row--off,.ec-group-peak-row--unknown{color:var(--dsw-alias-label-tertiary)}
-.ec-group-peak-label{flex:none;color:var(--dsw-alias-label-tertiary)}
-.ec-group-peak-value{font-weight:600;color:var(--dsw-alias-label-primary)}
-.ec-group-peak-row--sug .ec-group-peak-value{color:var(--dsw-alias-brand-primary)}
-.ec-group-peak-value--codex{color:var(--dsw-alias-brand-primary)}
-.ec-group-peak-value--deepseek{color:var(--dsw-alias-label-primary)}
-.ec-group-peak-reason{color:var(--dsw-alias-label-secondary);font-size:11.5px;min-width:0;overflow-wrap:anywhere}
-.ec-group-peak-hint{font-size:11px}
-.ec-group-dist-template-select{max-width:100%}
 .ec-group-assign-gen-prompt{width:100%;min-height:72px;resize:vertical}
 .ec-group-assign-gen-role{width:100%}
 .ec-group-assign-gen-body{width:100%;min-height:64px;resize:vertical}
@@ -4109,26 +3094,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         const callMode = hasIntranetMention && mentionedEnabled.length === 0 ? 'channel' : 'mention'
         return { callMode: callMode, called: called, channels: buildChannels(called, intranetNeeded ? 'intranet' : 'local'), intranetNeeded: intranetNeeded, routeReason: routeReason, keywords: keywordsMap, ignoredMentions: ignoredMentions }
       }
-      // v22: explicit review phrases ("复核/二次排查/交叉验证/两家都看") call
-      // the two coding mains together (DeepSeek + ChatGPT; falls back to
-      // pairing whichever coding main exists with Gemini). Mirrors
-      // group-runner.js applyExplicitCrossReviewRoute.
-      if (/(复核|二次排查|交叉验证|两家都看|交叉评审|相互评审|独立评审|交叉复核|互相评审|相互复核|二次核查|交叉检查|cross[- ]review|independent review|second review|second opinion|both review)/i.test(textStr)) {
-        const dsCross = enabled.find(function (m) { return m.provider === 'deepseek' }) || null
-        const cxCross = enabled.find(function (m) { return m.provider === 'codex' }) || null
-        const gmCross = enabled.find(function (m) { return m.provider === 'gemini' }) || null
-        let crossPair = []
-        if (dsCross && cxCross) crossPair = [dsCross, cxCross]
-        else if (dsCross && gmCross) crossPair = [dsCross, gmCross]
-        else if (cxCross && gmCross) crossPair = [cxCross, gmCross]
-        if (crossPair.length >= 2) {
-          const crossChosen = enabled.filter(function (m) { return crossPair.indexOf(m) !== -1 })
-          const crossCalled = crossChosen.map(function (m) { return m.id })
-          const crossIntranet = !!(dsCross && (hasIntranetMention || intranetHits.length > 0))
-          routeReason.push('显式要求复核/交叉验证：' + crossChosen.map(function (m) { return m.displayName || m.id }).join(' + ') + ' 共同参与')
-          return { callMode: 'fallback', called: crossCalled, channels: buildChannels(crossCalled, crossIntranet ? 'intranet' : 'local'), intranetNeeded: crossIntranet, routeReason: routeReason, keywords: keywordsMap }
-        }
-      }
       // Slim routing: no keyword auto-call. Without @ only the default
       // member(s) run (DeepSeek in the default template); intranet keywords
       // may only switch the default DeepSeek's channel.
@@ -4406,188 +3371,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
     // Quoted literal-output segments are excluded from keyword scanning only;
     // length still counts the original text (including quotes) with whitespace
     // removed, matching what is actually sent.
-    function groupEffortStripQuoted(text) {
-      return String(text === null || text === undefined ? '' : text)
-        .replace(/「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"|'[^']*'/g, ' ')
-    }
-
-    function groupEffortKeywordHits(strippedText) {
-      const hits = []
-      const seen = {}
-      if (!GROUP_EFFORT_COMPLEX_KEYWORDS.length) return hits
-      const re = new RegExp(GROUP_EFFORT_COMPLEX_KEYWORDS.map(groupEscapeRe).join('|'), 'gi')
-      let m
-      while ((m = re.exec(strippedText)) !== null) {
-        const hit = m[0]
-        const key = hit.toLowerCase()
-        if (!seen[key]) { seen[key] = true; hits.push(hit) }
-        if (m.index === re.lastIndex) re.lastIndex += 1
-      }
-      return hits
-    }
-
-    const GROUP_EFFORT_REPORT_DIR_RE = /docs[\\/]reports\b/i
-    const GROUP_EFFORT_MD_PATH_RE = /[\w.\\/-]+\.md\b/i
-    const GROUP_EFFORT_REPORT_PHRASES = ['按报告', '按方案', '参考报告', '接手实现']
-
-    function groupEffortReasonText(reasonDetails) {
-      if (!Array.isArray(reasonDetails)) return ''
-      return reasonDetails.map(function (d) {
-        if (!d) return ''
-        if (d.type === 'explicit') return d.choice === 'high' ? '交接/显式指定高档位' : '交接/显式指定常规档位'
-        if (d.type === 'keywords') return '关键词：' + (d.keywords || []).join('、')
-        if (d.type === 'report') return '引用设计/报告文件'
-        if (d.type === 'long') return '长文本（去空白 ' + d.chars + ' 字）'
-        if (d.type === 'multi') return '多成员协作（受叫 ' + d.count + ' 人）'
-        if (d.type === 'synthesis') return '预计多成员整合'
-        return ''
-      }).filter(Boolean).join('；')
-    }
-
-    function groupEffortReasonSummary(t, reasonDetails) {
-      if (!Array.isArray(reasonDetails)) return ''
-      return reasonDetails.map(function (d) {
-        if (!d) return ''
-        if (d.type === 'explicit') return t(d.choice === 'high' ? 'groupEffortReasonExplicitHigh' : 'groupEffortReasonExplicitNormal')
-        if (d.type === 'keywords') return t('groupEffortReasonKeywords', { list: (d.keywords || []).join('、') })
-        if (d.type === 'report') return t('groupEffortReasonReport')
-        if (d.type === 'long') return t('groupEffortReasonLong', { n: d.chars })
-        if (d.type === 'multi') return t('groupEffortReasonMulti', { n: d.count })
-        if (d.type === 'synthesis') return t('groupEffortReasonSynthesis')
-        return ''
-      }).filter(Boolean).join('；')
-    }
-
-    function groupEffortPreview(group, text, options) {
-      const g = group && typeof group === 'object' ? group : {}
-      const opts = options && typeof options === 'object' ? options : {}
-      const autoEffort = g.autoEffort !== false
-      const rawText = text === null || text === undefined ? '' : String(text)
-      const override = opts.override && groupIsPlainObject(opts.override) ? opts.override : undefined
-      const route = groupPreviewRoute(g, rawText, override)
-      const called = (Array.isArray(opts.called) ? opts.called : (Array.isArray(route.called) ? route.called : [])).filter(function (id) { return typeof id === 'string' })
-      const calledCount = (typeof opts.calledCount === 'number' && isFinite(opts.calledCount)) ? Math.max(0, Math.floor(opts.calledCount)) : called.length
-      const stripped = groupEffortStripQuoted(rawText)
-      const explicitChoice = autoEffort ? groupNormalizeEffortChoice(opts.explicitEffort !== undefined ? opts.explicitEffort : (override ? override.effort : null)) : null
-      const keywordHits = explicitChoice ? [] : groupEffortKeywordHits(stripped.toLowerCase())
-      const compactLen = rawText.replace(/\s+/g, '').length
-      const explicitSynth = opts.synthesisExpected === true
-      const synthesisExpected = explicitSynth || (g.synthesis === true && calledCount >= 2)
-      const reasonDetails = []
-      let level
-      if (explicitChoice) {
-        level = explicitChoice === 'high' ? 'high' : 'low'
-        reasonDetails.push({ type: 'explicit', choice: explicitChoice })
-      } else {
-        if (keywordHits.length) reasonDetails.push({ type: 'keywords', keywords: keywordHits.slice() })
-        if (GROUP_EFFORT_REPORT_DIR_RE.test(stripped) || GROUP_EFFORT_MD_PATH_RE.test(stripped) || GROUP_EFFORT_REPORT_PHRASES.some(function (p) { return stripped.indexOf(p) !== -1 })) {
-          reasonDetails.push({ type: 'report' })
-        }
-        if (compactLen >= 180) reasonDetails.push({ type: 'long', chars: compactLen })
-        if (synthesisExpected) reasonDetails.push({ type: 'synthesis' })
-        level = reasonDetails.length ? 'high' : 'low'
-      }
-      const reasons = reasonDetails.map(function (d) {
-        if (d.type === 'explicit') return d.choice === 'high' ? '交接/显式指定高档位' : '交接/显式指定常规档位'
-        if (d.type === 'keywords') return '关键词：' + d.keywords.join('、')
-        if (d.type === 'report') return '引用设计/报告文件'
-        if (d.type === 'long') return '长文本（去空白 ' + d.chars + ' 字）'
-        if (d.type === 'multi') return '多成员协作（受叫 ' + d.count + ' 人）'
-        return '预计多成员整合'
-      })
-      const deepseek = autoEffort ? (level === 'high' ? 'high' : 'low') : null
-      const gemini = autoEffort ? (level === 'high' ? 'high' : 'medium') : null
-      const synthesis = autoEffort ? 'high' : null
-      const intranet = 'uncontrolled'
-      const plan = { autoEffort: autoEffort, level: level, reasons: reasons.slice(), deepseek: deepseek, gemini: gemini, synthesis: synthesis, intranet: intranet }
-      const members = called.map(function (id) {
-        const meta = Array.isArray(g.members) ? g.members.find(function (m) { return m && m.id === id }) : null
-        const channel = (route.channels && route.channels[id]) || (meta && meta.defaultChannel) || ''
-        const provider = meta && meta.provider ? meta.provider : (id === 'gemini' ? 'gemini' : 'deepseek')
-        let effort = ''
-        if (channel === 'intranet' || (provider === 'deepseek' && channel === 'intranet')) effort = 'uncontrolled'
-        else if (!autoEffort) effort = ''
-          else if (provider === 'gemini') effort = gemini || ''
-          else effort = deepseek || ''
-        const lock = (!g.effortMode || g.effortMode === 'sticky') && g.effortLocks?.[id]
-        const sticky = !!(lock && autoEffort && channel !== 'intranet' &&
-          (lock.source === 'manual' || lock.level === 'high' || effort !== 'high'))
-        if (sticky) effort = lock.level
-        return { id: id, provider: provider, channel: channel, sticky: sticky, effort: effort, displayName: meta && meta.displayName ? meta.displayName : id }
-      })
-      return {
-        autoEffort: autoEffort, level: level, reasons: reasons, reasonDetails: reasonDetails,
-        deepseek: deepseek, gemini: gemini, synthesis: synthesis, intranet: intranet,
-        plan: plan, called: called, calledCount: calledCount, synthesisExpected: synthesisExpected, members: members,
-      }
-    }
-
-    function groupEffortPlanForRun(run) {
-      return run && run.effortPlan && typeof run.effortPlan === 'object' && !Array.isArray(run.effortPlan) ? run.effortPlan : null
-    }
-
-    function groupEffortForMember(member, meta, plan) {
-      if (!plan) return ''
-      const channel = (member && member.channel) || ''
-      if (channel === 'intranet' || (member && member.effort === 'uncontrolled')) return 'uncontrolled'
-      if (plan.autoEffort === false) return 'inherit'
-      const provider = meta && meta.provider ? meta.provider : ((member && (member.memberId === 'gemini' || member.id === 'gemini')) ? 'gemini' : 'deepseek')
-      const explicit = member && typeof member.effort === 'string' ? member.effort : plan.byMember?.[member?.memberId]?.effort || ''
-      if (provider === 'codex' || member?.memberId === 'codex') return explicit || plan.codex || ''
-          if (provider === 'gemini') return explicit === 'high' ? 'high' : (explicit === 'medium' ? 'medium' : (plan.gemini === 'high' ? 'high' : 'medium'))
-      return explicit === 'high' ? 'high' : (explicit === 'low' ? 'low' : (plan.deepseek === 'high' ? 'high' : 'low'))
-    }
-
-      function groupEffortSynthesisValue(synth, plan) {
-        if (!plan) return ''
-        if (plan.autoEffort === false) return 'inherit'
-        if (synth?.effort) return synth.effort
-        return 'high'
-      }
-
-    function groupEffortMemberBadgeText(t, displayName, channel, value) {
-      if (!value) return ''
-        if (channel === 'intranet') return displayName + ' · ' + t('groupEffortIntranetDefault')
-        if (value === 'uncontrolled') return displayName + ' · ' + t('groupEffortUncontrolled')
-      if (value === 'inherit') return displayName + ' · ' + t('groupEffortInherit')
-      return displayName + ' · ' + value
-    }
-
-    function groupEffortSynthesisBadgeText(t, value) {
-      if (!value) return ''
-      return t('groupEffortSynthesis') + ' · ' + (value === 'inherit' ? t('groupEffortInherit') : (value === 'uncontrolled' ? t('groupEffortUncontrolled') : value))
-    }
-
-    function formatEffortPlanByMembers(t, plan, members) {
-      const labels = { deepseek: 'DeepSeek', gemini: 'Gemini', codex: 'ChatGPT' }
-      const list = members && members.length ? members : Object.keys(labels).filter(function (p) { return plan[p] }).map(function (provider) { return { provider: provider } })
-      return list.filter(function (m) { return m && m.enabled !== false }).map(function (m) {
-        const provider = m.provider || m.memberId || m.id
-        const name = m.displayName || labels[provider] || provider
-        const effort = m.channel === 'intranet' ? t('groupEffortIntranetDefault') : (plan.byMember?.[m.memberId || m.id]?.effort || plan[provider] || m.effort)
-        return effort ? name + ' ' + effort : ''
-      }).filter(Boolean).join(' / ')
-    }
-
-    function groupEffortPlanText(t, plan, members) {
-      if (!plan) return ''
-      if (plan.autoEffort === false) return t('groupEffortPlanOff')
-      const summary = formatEffortPlanByMembers(t, plan, members)
-      return summary ? t(plan.level === 'high' ? 'groupEffortPlanComplex' : 'groupEffortPlanNormal', { members: summary }) : ''
-    }
-
-    function groupEffortPreviewHeadline(t, preview) {
-      if (!preview) return t('groupEffortPreviewNormal')
-      if (preview.autoEffort === false) return t('groupEffortPreviewOff')
-      return t(preview.level === 'high' ? 'groupEffortPreviewComplex' : 'groupEffortPreviewNormal')
-    }
-
-    function groupEffortWarningTitle(warning) {
-      if (warning === null || warning === undefined) return ''
-      return String(warning).replace(/\s+/g, ' ').trim().slice(0, 200)
-    }
-
-    // ---- v7 P0 pure helpers: memory exposure/slot + unified inbox formatting ----
     function groupMemoryExposureOf(memory) {
       return memory && memory.groupExposure === 'block' ? 'block' : 'allow'
     }
@@ -5410,84 +4193,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
     // v20 Phase 2: on-demand read-only DM progress fetcher. Never polls on a
     // timer; fires only when entering group mode, switching rooms, after an
     // active group run finishes (refreshTrigger), or on manual refresh().
-    function useGroupDmProgress(active, groupId, anchorSessionId, refreshTrigger) {
-      const activeBool = !!active
-      const gid = typeof groupId === 'string' ? groupId : ''
-      const anchor = typeof anchorSessionId === 'string' ? anchorSessionId : ''
-      const pair = useState(function () {
-        return { groupId: '', items: [], partial: false, sinceMs: 0, loading: false, error: '' }
-      })
-      const st = pair[0]
-      const setSt = pair[1]
-      const manualPair = useState(0)
-      const manualSeq = manualPair[0]
-      const setManualSeq = manualPair[1]
-      const forceRefreshRef = useRef(false)
-      const refresh = function () {
-        forceRefreshRef.current = true
-        setManualSeq(function (n) { return n + 1 })
-      }
-      useEffect(function () {
-        if (!activeBool || !gid || !anchor) {
-          setSt(function (prev) {
-            if (!prev.items.length && !prev.loading && !prev.partial && prev.groupId === gid) return prev
-            return { groupId: gid, items: [], partial: false, sinceMs: 0, loading: false, error: '' }
-          })
-          return undefined
-        }
-        let disposed = false
-        const forceRefresh = forceRefreshRef.current
-        forceRefreshRef.current = false
-        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
-        setSt(function (prev) {
-          if (prev.groupId !== gid) return { groupId: gid, items: [], partial: false, sinceMs: 0, loading: true, error: '' }
-          return Object.assign({}, prev, { loading: true, error: '' })
-        })
-        const query = [
-          'group_id=' + encodeURIComponent(gid),
-          'anchor_session_id=' + encodeURIComponent(anchor),
-        ]
-        if (forceRefresh) query.push('refresh=1')
-        const url = GROUP_DM_PROGRESS_URL + '?' + query.join('&')
-        Promise.resolve().then(function () {
-          return getJsonSameOrigin(url, controller ? controller.signal : undefined)
-        }).then(function (json) {
-          if (disposed) return
-          const items = json && Array.isArray(json.items) ? json.items : []
-          setSt({
-            groupId: gid,
-            items: items,
-            partial: !!(json && json.partial),
-            sinceMs: Number(json && json.sinceMs) || 0,
-            loading: false,
-            error: '',
-          })
-        }).catch(function (e) {
-          if (disposed || (e && e.name === 'AbortError')) return
-          setSt(function (prev) {
-            return Object.assign({}, prev, {
-              groupId: gid,
-              loading: false,
-              error: (e && e.serverMessage) || '',
-            })
-          })
-        })
-        return function () {
-          disposed = true
-          if (controller) { try { controller.abort() } catch (e) { /* ignore */ } }
-        }
-      }, [activeBool, gid, anchor, refreshTrigger, manualSeq])
-      return {
-        groupId: st.groupId,
-        items: st.items,
-        partial: st.partial,
-        sinceMs: st.sinceMs,
-        loading: st.loading,
-        error: st.error,
-        refresh: refresh,
-      }
-    }
-
     // v8 room metadata + internal hidden-session blacklist. Polls slowly while
     // visible so running/waiting badges on other rooms stay current without a
     // second 1s loop; the selected room still uses useGroupSnapshot.
@@ -6024,123 +4729,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
     // ---------------------------------------------------------------------
     // Right sidebar: legacy global Panel (no sessionId) and session thread view
     // ---------------------------------------------------------------------
-    function LegacyPanel(props) {
-      const t = (props && props.t) || translate
-      useLocaleRevision(props.locale)
-      const selPair = useState('')
-      const selectedTurn = selPair[0]
-      const setSelectedTurn = selPair[1]
-      const snap = useSessionSnapshot('', true, { legacy: true, turnId: selectedTurn })
-      const data = snap.data
-      const turn = data && data.current_turn ? data.current_turn : null
-      const meta = turn ? turn.meta : null
-      const jobs = data && Array.isArray(data.jobs) ? data.jobs : []
-      let runningJobCount = 0
-      for (let i = 0; i < jobs.length; i++) if (jobs[i] && jobs[i].status === 'running') runningJobCount++
-      const anyRunning = !!(meta && meta.status === 'running') || runningJobCount > 0
-      const now = useNow(anyRunning)
-      const jumpToJob = function (jobId) {
-        if (typeof document === 'undefined') return
-        const el = document.getElementById('agy-job-' + jobId)
-        if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      }
-
-      if (!data && snap.loading) {
-        return h('div', { className: 'agy-panel' }, h('div', { className: 'agy-muted', role: 'status' }, t('loading')))
-      }
-      if (!data) {
-        return h('div', { className: 'agy-panel' },
-          h('div', { className: 'agy-alert', role: 'alert' },
-            h('span', null, t('lookupFailed', { msg: snap.error || '' })),
-            h('button', { type: 'button', className: 'agy-btn', onClick: snap.reload }, t('retry'))))
-      }
-
-      const relay = data.relay || {}
-      const convId = (meta && meta.conversation_id) || relay.conversation_id || null
-      const turns = Array.isArray(relay.turns) ? relay.turns : []
-      const headKids = [
-        h('div', { key: 'title', className: 'agy-title-row' },
-          h('span', { key: 'brand', className: 'agy-brand' }, h(EyeGlyph, { size: 15 }), h('span', null, t('open'))),
-          convId ? h('code', { key: 'conv', className: 'agy-chip', title: convId }, shortId(convId, 8)) : null,
-          h('span', { key: 'spacer', className: 'agy-spacer' }),
-          h('span', { key: 'ro', className: 'agy-readonly' }, t('readOnly')),
-          h('button', { key: 'refresh', type: 'button', className: 'agy-btn agy-icon', title: t('refresh'), 'aria-label': t('refresh'), onClick: snap.reload }, '↻')),
-      ]
-      if (meta) headKids.push(h(StatusBar, { key: 'statusbar', meta: meta, now: now, t: t }))
-      if (meta && meta.status === 'failed' && meta.error) {
-        headKids.push(h('div', { key: 'err', className: 'agy-alert', role: 'alert' }, meta.error))
-      }
-      if (meta && meta.status === 'cancelled' && meta.error) {
-        headKids.push(h('div', { key: 'cancel', className: 'agy-note' }, meta.error))
-      }
-      if (data.turn_error) headKids.push(h('div', { key: 'turnerr', className: 'agy-note agy-note-error' }, t('turnNotFound')))
-      if (snap.error) {
-        headKids.push(h('div', { key: 'perr', className: 'agy-alert', role: 'alert' },
-          h('span', null, t('lookupFailed', { msg: snap.error })),
-          h('button', { type: 'button', className: 'agy-btn', onClick: snap.reload }, t('retry'))))
-      }
-      const kids = [h('div', { key: 'head', className: 'agy-head' }, headKids)]
-
-      if (turns.length > 1) {
-        const options = [h('option', { key: '__latest', value: '' }, t('latestTurnN', { n: turns.length }))]
-        for (const item of turns) {
-          const time = fmtTime(item.started_at)
-          const st = statusInfo(item.status, t).label
-          const prev = item.prompt_preview ? ' · ' + item.prompt_preview : ''
-          options.push(h('option', { key: item.turn_id, value: item.turn_id }, time + ' · ' + st + prev))
-        }
-        kids.push(h('div', { key: 'turnsel', className: 'agy-turn-row' },
-          h('span', { className: 'agy-muted' }, t('turnLabel')),
-          h('select', { className: 'agy-select', value: selectedTurn, 'aria-label': t('turnLabel'), onChange: function (e) { setSelectedTurn(e.target.value) } }, options)))
-      }
-
-      if (!turn) {
-        kids.push(h('div', { key: 'empty', className: 'agy-empty' },
-          h('div', { className: 'agy-empty-title' }, t('noTurn')),
-          h('div', null, t('noTurnHint'))))
-      } else {
-        const timelineKids = []
-        if (turn.prompt) {
-          timelineKids.push(h('div', { key: 'user', className: 'agy-msg agy-msg-user' },
-            h('div', { className: 'agy-msg-head' },
-              h('span', { className: 'agy-who' }, t('userLabel')),
-              meta && meta.started_at ? h('span', null, fmtTime(meta.started_at)) : null),
-            h('div', { className: 'agy-text' }, turn.prompt)))
-        }
-        const items = Array.isArray(turn.timeline) ? turn.timeline : []
-        const hasAssistant = items.some(function (it) { return it && it.kind === 'assistant' && (it.text || it.streaming) })
-        if (meta && meta.status === 'running' && !hasAssistant) {
-          timelineKids.push(h('div', { key: 'pending', className: 'agy-msg agy-msg-assistant' },
-            h('div', { className: 'agy-msg-head' },
-              h('span', { className: 'agy-who agy-who-agy' }, t('agyLabel')),
-              h('span', { className: 'agy-streaming' }, h(AgySpinner), h('span', null, t('streaming'))))))
-        }
-        items.forEach(function (item, idx) {
-          timelineKids.push(h(TimelineItem, { key: (item && item.kind ? item.kind : 'item') + '-' + (item && item.step_index !== null && item.step_index !== undefined ? item.step_index : 'x') + '-' + idx, item: item, t: t, onJump: jumpToJob }))
-        })
-        if (!timelineKids.length) timelineKids.push(h('div', { key: 'notl', className: 'agy-empty' }, t('noTimeline')))
-        if (turn.timeline_truncated) timelineKids.push(h('div', { key: 'tltr', className: 'agy-note' }, t('timelineTruncated', { n: MAX_TIMELINE_ITEMS })))
-        kids.push(h('div', { key: 'timeline', className: 'agy-timeline' }, timelineKids))
-      }
-
-      const jobNodes = []
-      jobs.forEach(function (job, idx) {
-        jobNodes.push(h(JobCard, { key: job.job_id, job: job, isLatest: idx === 0, t: t, now: now, locale: props.locale, openSession: props.openSession }))
-      })
-      kids.push(h('div', { key: 'jobs', className: 'agy-section' },
-        h('div', { className: 'agy-section-head' },
-          h('span', { className: 'agy-section-title' }, t('jobsTitle')),
-          h('span', { className: 'agy-muted' }, t('jobsCount', { total: data.jobs_total || jobs.length, running: runningJobCount }))),
-        h('div', { className: 'agy-note' }, t('jobsScope')),
-        jobs.length ? jobNodes : h('div', { className: 'agy-empty' }, t('jobsEmpty')),
-        data.jobs_truncated ? h('div', { className: 'agy-muted' }, t('jobsTruncated', { shown: jobs.length, total: data.jobs_total })) : null))
-
-      kids.push(h('div', { key: 'footer', className: 'agy-footer' },
-        h('span', { className: 'agy-muted' }, t('footer')),
-        h('span', { className: 'agy-muted' }, t('updatedAt', { time: fmtTime(data.generated_at) }))))
-      return h('div', { className: 'agy-panel' }, kids)
-    }
-
     function ThreadTurn(props) {
       const t = props.t
       const turn = props.turn || {}
@@ -6285,9 +4873,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
             h('button', { type: 'button', className: 'agy-btn', onClick: retry }, t('retry'))))
       }
       return h(EcErrorBoundary, { key: sessionId || 'legacy', resetKey: sessionId, renderFallback: fallback },
-        sessionId
-          ? h(ThreadPanel, Object.assign({ key: sessionId }, props, { sessionId: sessionId }))
-          : h(LegacyPanel, props))
+        h(ThreadPanel, Object.assign({ key: sessionId }, props, { sessionId: sessionId })))
     }
 
     // ---------------------------------------------------------------------
@@ -7591,198 +6177,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 
     // ---- v10 unified custom composer for the DeepSeek private workspace --------
     const DEEPSEEK_MODEL_SEP = '\u0001'
-    function deepSeekModelChoices(state) {
-      const groups = state && Array.isArray(state.groups) ? state.groups : []
-      const current = state && state.current ? state.current : null
-      let currentValue = ''
-      const out = []
-      for (let gi = 0; gi < groups.length; gi++) {
-        const group = groups[gi] || {}
-        const models = Array.isArray(group.models) ? group.models : []
-        const options = []
-        for (let mi = 0; mi < models.length; mi++) {
-          const model = models[mi] || {}
-          const reasoning = model.reasoning && typeof model.reasoning === 'object' ? model.reasoning : null
-          const efforts = reasoning && Array.isArray(reasoning.efforts) && reasoning.efforts.length ? reasoning.efforts : [{ id: '', name: '' }]
-          const defaultEffort = reasoning && typeof reasoning.defaultEffort === 'string' ? reasoning.defaultEffort : ''
-          for (let ei = 0; ei < efforts.length; ei++) {
-            const effort = efforts[ei] || {}
-            const effortId = typeof effort.id === 'string' ? effort.id : ''
-            const value = String(group.id || '') + DEEPSEEK_MODEL_SEP + String(model.id || '') + DEEPSEEK_MODEL_SEP + effortId
-            const baseName = model.name || model.id || ''
-            options.push({ value: value, label: baseName + (effort.name ? ' · ' + effort.name : '') })
-            if (current && current.provider === group.id && current.model === model.id) {
-              const effectiveEffort = (typeof current.reasoningEffort === 'string' && current.reasoningEffort) ? current.reasoningEffort : defaultEffort
-              if ((effectiveEffort || '') === effortId) currentValue = value
-            }
-          }
-        }
-        out.push({ key: String(group.id || gi), label: group.name || group.id || '', options: options })
-      }
-      return { groups: out, currentValue: currentValue }
-    }
-
-    function DeepSeekComposer(props) {
-      const t = props.t
-      const sessionId = props.sessionId || ''
-      const inputActions = props.inputActions || null
-      const inputState = props.inputState || null
-      const draft = inputState && typeof inputState.draft === 'string' ? inputState.draft : ''
-      const phase = inputState && typeof inputState.phase === 'string' ? inputState.phase : 'plain'
-      // DSH only freezes the editor in these three phases; `claimed` is an
-      // editable command-claim state and must not lock Send/voice forever.
-      const submitting = phase === 'adjudicating' || phase === 'submitting' || phase === 'sending'
-      const hasSession = !!sessionId && !!inputActions
-      const overLimit = draft.length > MAX_MESSAGE_CHARS
-      const running = !!props.running
-      const showStop = running && !submitting && draft.trim().length === 0 && typeof props.stopSession === 'function'
-      const canSend = hasSession && !submitting && !overLimit && draft.trim().length > 0
-      const taRef = useRef(null)
-      const composingRef = useRef(false)
-      const modelErrRef = useRef(null)
-      const [modelSnapshot, setModelSnapshot] = useState(null)
-      const [modelError, setModelError] = useState('')
-      useEffect(function () {
-        modelErrRef.current = null
-        setModelError('')
-      }, [sessionId])
-      useEffect(function () {
-        let d = null
-        try { d = typeof props.getModelDirectory === 'function' ? props.getModelDirectory(sessionId) : null } catch (e) { d = null }
-        if (!d || !d.store) { setModelSnapshot(null); return undefined }
-        let active = true
-        const sync = function () { if (active) { try { setModelSnapshot(d.store.getSnapshot()) } catch (e) { /* ignore */ } } }
-        let unsub = function () {}
-        try { if (typeof d.store.subscribe === 'function') unsub = d.store.subscribe(sync) } catch (e) { /* ignore */ }
-        sync()
-        try { if (typeof d.load === 'function') { const p = d.load(); if (p && typeof p.catch === 'function') p.catch(function () {}) } } catch (e) { /* store carries failure */ }
-        return function () { active = false; try { unsub() } catch (e) { /* ignore */ } }
-      }, [sessionId, props.getModelDirectory])
-      useEffect(function () {
-        resizeNativeTextarea(taRef.current, draft)
-      }, [draft])
-      const focusCaret = function (pos) {
-        try {
-          const el = taRef.current
-          if (!el) return
-          el.focus()
-          setTimeout(function () { try { if (el && el.isConnected) el.setSelectionRange(pos, pos) } catch (e) { /* ignore */ } }, 0)
-        } catch (e) { /* ignore */ }
-      }
-      const insertVoiceText = function (text) {
-        if (typeof text !== 'string' || !text || !inputActions) return
-        const el = taRef.current
-        let start = draft.length
-        let end = draft.length
-        try { if (el && Number.isFinite(el.selectionStart) && Number.isFinite(el.selectionEnd)) { start = el.selectionStart; end = el.selectionEnd } } catch (e) { /* use end */ }
-        if (start < 0 || start > draft.length) start = draft.length
-        if (end < start || end > draft.length) end = start
-        const next = draft.slice(0, start) + text + draft.slice(end)
-        try { inputActions.setDraft(next) } catch (e) { /* ignore */ }
-        focusCaret(start + text.length)
-      }
-      const submit = function () {
-        if (!canSend) return
-        try { inputActions.submit() } catch (e) { /* input machine surfaces its own errors */ }
-      }
-      const onKeyDown = function (e) {
-        if (!e || e.key !== 'Enter') return
-        if (e.shiftKey) return
-        const native = e.nativeEvent || {}
-        if (native.isComposing || e.keyCode === 229 || composingRef.current) return
-        if (typeof e.preventDefault === 'function') e.preventDefault()
-        if (typeof e.stopPropagation === 'function') e.stopPropagation()
-        submit()
-      }
-      const onChange = function (e) {
-        const v = e && e.target ? e.target.value : ''
-        if (!inputActions) return
-        try { inputActions.setDraft(v) } catch (err) { /* ignore */ }
-      }
-      const choices = deepSeekModelChoices(modelSnapshot)
-      const modelOptions = choices.groups.map(function (group) {
-        return h('optgroup', { key: group.key, label: group.label }, group.options.map(function (opt) {
-          return h('option', { key: opt.value, value: opt.value }, opt.label)
-        }))
-      })
-      const hasOptions = choices.groups.some(function (group) { return group.options.length > 0 })
-      const modelSelectValue = choices.currentValue || ''
-      const describeError = function (err, fallback) {
-        if (!err) return fallback
-        if (typeof err === 'string') return err.slice(0, 180)
-        if (typeof err.message === 'string' && err.message) return err.message.slice(0, 180)
-        if (typeof err.code === 'string' && err.code) return err.code.slice(0, 180)
-        return fallback
-      }
-      const onModelChange = function (e) {
-        const raw = e && e.target ? String(e.target.value || '') : ''
-        const parts = raw.split(DEEPSEEK_MODEL_SEP)
-        if (parts.length < 3 || !parts[0] || !parts[1]) return
-        let d = null
-        try { d = typeof props.getModelDirectory === 'function' ? props.getModelDirectory(sessionId) : null } catch (err) { d = null }
-        if (!d || typeof d.select !== 'function') return
-        const selection = { provider: parts[0], model: parts[1] }
-        if (parts[2]) selection.reasoningEffort = parts[2]
-        try {
-          const result = d.select(selection)
-          if (result && typeof result.then === 'function') {
-            result.then(function (res) {
-              if (res && res.ok === false) {
-                modelErrRef.current = res.error || null
-                setModelError(describeError(res.error, t('composerModelSelectFailed')))
-              } else { setModelError('') }
-            }, function (err) {
-              modelErrRef.current = err
-              setModelError(describeError(err, t('composerModelSelectFailed')))
-            })
-          } else if (result && result.ok === false) {
-            modelErrRef.current = result.error || null
-            setModelError(describeError(result.error, t('composerModelSelectFailed')))
-          } else { setModelError('') }
-        } catch (err) {
-          modelErrRef.current = err
-          setModelError(describeError(err, t('composerModelSelectFailed')))
-        }
-      }
-      let hint = null
-      if (overLimit) hint = h('span', { className: 'ec-over-limit', role: 'alert' }, t('tooLong'))
-      else if (submitting) hint = h('span', null, t('sending'))
-      let promptErrText = ''
-      if (props.promptError && props.promptError.error) promptErrText = describeError(props.promptError.error, '')
-      const errorText = promptErrText || modelError
-      const kids = []
-      if (errorText) {
-        kids.push(h('div', { key: 'error', className: 'ec-composer-error', role: 'alert' },
-          h('span', null, errorText),
-          (modelError && errorText === modelError) ? h('button', { type: 'button', className: 'ec-icon-btn', title: t('dismiss'), 'aria-label': t('dismiss'), onClick: function () { setModelError('') } }, '✕') : null))
-      }
-      kids.push(h('div', { key: 'card', className: 'ec-composer ec-native-card' },
-          h('textarea', {
-            ref: taRef, className: 'ec-textarea ec-native-input', rows: 1, value: draft,
-            placeholder: t('deepSeekComposerPlaceholder'), 'aria-label': t('deepSeekComposerPlaceholder'), disabled: !hasSession || submitting,
-            spellCheck: false, onChange: onChange, onKeyDown: onKeyDown,
-            onCompositionStart: function () { composingRef.current = true },
-            onCompositionEnd: function () { composingRef.current = false },
-          }),
-          h('div', { className: 'ec-composer-bottom ec-native-row' },
-            hint ? h('div', { className: 'ec-composer-tools ec-composer-hint' }, hint) : h('div', { className: 'ec-composer-tools' }),
-            h('div', { className: 'ec-native-trailing' },
-              h('span', { className: 'ec-native-model ec-deepseek-model' },
-                h('select', {
-                  className: 'ec-model-select ec-native-model-select ec-deepseek-model-select',
-                  value: modelSelectValue, 'aria-label': t('modelLabel'), disabled: !hasSession || !hasOptions,
-                  onChange: onModelChange,
-                },
-                  modelSelectValue ? null : h('option', { key: '__ds_model_placeholder', value: '', disabled: true }, modelSnapshot && hasOptions ? t('composerModelEmpty') : t('composerModelLoading')),
-                  modelOptions),
-                h('span', { className: 'ec-native-model-chevron', 'aria-hidden': true }, h('svg', { viewBox: '0 0 12 12', width: 12, height: 12, fill: 'none' }, h('path', { d: 'M3 4.5L6 7.5L9 4.5', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' })))),
-              h(EcVoiceButton, { t: t, sessionId: sessionId, disabled: !hasSession || submitting, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertVoiceText }),
-              showStop
-                ? h('button', { type: 'button', className: 'ec-stop-btn ec-native-primary', title: t('stop'), 'aria-label': t('stop'), onClick: function () { try { const r = props.stopSession(sessionId); if (r && typeof r.catch === 'function') r.catch(function () {}) } catch (e) { /* session reports error */ } } }, EC_STOP_SVG)
-                : h('button', { type: 'button', className: 'ec-send-btn ec-native-primary', title: submitting ? t('sending') : t('send'), 'aria-label': submitting ? t('sending') : t('send'), 'aria-busy': submitting ? 'true' : undefined, disabled: !canSend, onClick: submit }, EC_SEND_SVG)))))
-      kids.push(h('div', { key: 'dock', className: 'ec-native-composer-dock', 'data-composer-dock': '', 'aria-hidden': 'true' }))
-      return h('div', { className: 'ec-composer-wrap ec-native-composer ec-deepseek-composer', 'data-native-composer': 'deepseek' }, kids)
-    }
 
     function ComposerBox(props) {
       const t = props.t
@@ -8968,13 +7362,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       }
     }
 
-    function CodexStatusDot(props) {
-      return h(PanelStatusDot, { t: props.t, codex: true, level: props.status?.level || 'idle',
-        labelKey: props.status?.key || 'codexStatusUnknown' })
-    }
-
-    // v22.2 unified private-panel status dot (DeepSeek / Gemini / ChatGPT):
-    // green = idle/ready, pulsing accent = busy, amber = needs user, red = failed.
     // Reuses the ChatGPT dot visual system; label is exposed via title/aria only.
     function useRoomStatusSummary(room, anchor, refresh) {
       const [result, set] = useState(null)
@@ -10141,143 +8528,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
     // =====================================================================
     // v3 G2 群聊 UI components (DeepSeek + Gemini only; no intranet member)
     // =====================================================================
-    function GroupListPaneInner(props) {
-      const t = props.t
-      const variant = props.variant || 'inline'
-      const groups = Array.isArray(props.groups) ? props.groups : []
-      const cls = 'ec-sessions ec-group-pane' + (variant === 'inline' ? ' ec-inline-sessions' : '') + (variant === 'full' ? ' ec-sessions--full' : '')
-      const rows = groups.map(function (g) {
-        if (!g || !g.id) return null
-        const active = props.selectedGroupId === g.id
-        const mems = groupModelMembers(g)
-        const status = g.activeRunStatus || null
-        const running = status === 'running' || status === 'queued'
-        const waitingHandoff = status === 'waiting_handoff'
-        const preview = typeof g.lastMessagePreview === 'string' && g.lastMessagePreview ? g.lastMessagePreview : t('groupNoPreview')
-        const at = g.lastMessageAt ? fmtTime(g.lastMessageAt) : ''
-        return h('button', {
-          key: g.id,
-          type: 'button',
-          className: 'ec-group-row' + (active ? ' ec-group-row--active' : ''),
-          'aria-current': active ? 'true' : undefined,
-          title: g.name || '',
-          onClick: function () { if (typeof props.onSelectGroup === 'function') props.onSelectGroup(g.id) },
-        },
-          h('span', { className: 'ec-group-row-top' },
-            h('span', { className: 'ec-group-row-name' }, g.name || t('groupUnnamed')),
-            h('span', { className: 'ec-group-row-time' }, at)),
-          h('span', { className: 'ec-group-row-meta' },
-            h('span', { className: 'ec-group-row-avs', 'aria-hidden': true }, mems.map(function (m) {
-              return h('span', { key: 'm-' + m.id, className: 'ec-group-row-av' }, h(Avatar, { kind: groupMemberAvatarKind(m), size: 18, alt: m.displayName || m.id }))
-            })),
-            h('span', { className: 'ec-group-row-preview' }, preview)),
-          waitingHandoff
-            ? h('span', { className: 'ec-group-row-run ec-group-row-run--waiting' }, h('span', { className: 'ec-group-row-waitdot', 'aria-hidden': true }), h('span', null, t(groupStatusKey(status))))
-            : (running ? h('span', { className: 'ec-group-row-run' }, h(Spinner, { small: true }), h('span', null, t(groupStatusKey(status)))) : null))
-      })
-      let content
-      if (!groups.length) {
-        if (props.loading) content = h('div', { className: 'ec-group-pane-state' }, h(Spinner, { small: true }), h('span', null, t('groupListLoading')))
-        else if (props.error) {
-          content = h('div', { className: 'ec-errorbar', role: 'alert' },
-            h('span', null, t('groupLoadFailed', { msg: props.error || t('groupLoadErrorGeneric') })),
-            typeof props.onRetry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: props.onRetry }, t('retry')) : null)
-        } else {
-          content = h('div', { className: 'ec-group-pane-state ec-group-pane-empty' },
-            h(GroupGlyph, { size: 32 }),
-            h('div', { className: 'ec-empty-title' }, t('groupEmptyListTitle')),
-            h('div', { className: 'ec-empty-hint' }, t('groupEmptyListHint')))
-        }
-      } else {
-        content = [
-          props.error ? h('div', { key: 'err', className: 'ec-errorbar', role: 'alert' }, h('span', null, t('groupLoadFailed', { msg: props.error || t('groupLoadErrorGeneric') })), typeof props.onRetry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: props.onRetry }, t('retry')) : null) : null,
-          rows,
-        ]
-      }
-      return h('aside', { className: cls, 'aria-label': t('groupListTitle') },
-        h('div', { className: 'ec-sessions-head' },
-          h('span', { key: 'title', className: 'ec-sessions-title' }, t('groupListTitle')),
-          h('button', {
-            key: 'new', type: 'button', className: 'ec-btn ec-group-new-btn', title: t('groupNewChat'),
-            onClick: function () { if (typeof props.onCreate === 'function') props.onCreate() },
-          }, '+ ' + t('groupNewChat'))),
-        h('div', { className: 'ec-sessions-scroll' }, content))
-    }
-
-    function GroupListPane(props) {
-      const t = props.t
-      const fallback = function (err, retry) {
-        return h('aside', { className: 'ec-sessions ec-group-pane' + (props.variant === 'inline' ? ' ec-inline-sessions' : '') + (props.variant === 'full' ? ' ec-sessions--full' : ''), 'aria-label': t('groupListTitle') },
-          h('div', { className: 'ec-sessions-head' }, h('span', { className: 'ec-sessions-title' }, t('groupListTitle'))),
-          h('div', { className: 'ec-sessions-scroll' },
-            h('div', { className: 'ec-errorbar', role: 'alert' },
-              h('span', null, t('groupListError', { msg: String((err && err.message) || err || '') })),
-              typeof retry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: retry }, t('retry')) : null)))
-      }
-      return h(EcErrorBoundary, { renderFallback: fallback }, h(GroupListPaneInner, props))
-    }
-
-    function GroupCreateDialogInner(props) {
-      const t = props.t
-      const namePair = useState('')
-      const name = namePair[0]
-      const setName = namePair[1]
-      const busyPair = useState(false)
-      const busy = busyPair[0]
-      const setBusy = busyPair[1]
-      const errPair = useState('')
-      const error = errPair[0]
-      const setError = errPair[1]
-      useEffect(function () {
-        const onKey = function (e) { if (e && e.key === 'Escape' && !busy) { try { props.onClose() } catch (e2) { /* ignore */ } } }
-        if (typeof document !== 'undefined') document.addEventListener('keydown', onKey)
-        return function () { if (typeof document !== 'undefined') document.removeEventListener('keydown', onKey) }
-      }, [busy, props.onClose])
-      const submit = function (e) {
-        if (e && typeof e.preventDefault === 'function') e.preventDefault()
-        if (busy) return
-        const trimmed = name.replace(/\s+/g, ' ').trim()
-        if (!trimmed || trimmed.length > GROUP_NAME_MAX) { setError(t('groupNameInvalid', { max: GROUP_NAME_MAX })); return }
-        setBusy(true); setError('')
-        Promise.resolve().then(function () { return props.onCreate(trimmed) }).then(function () { setBusy(false) }, function (err) {
-          setBusy(false); setError(remoteErrorText(t, err, 'groupCreateFailed'))
-        })
-      }
-      return h('div', { className: 'ec-drawer-layer ec-group-modal-layer' },
-        h('div', { className: 'ec-drawer-mask', onClick: function () { if (!busy) props.onClose() } }),
-        h('form', { className: 'ec-group-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('groupNewChat'), onSubmit: submit },
-          h('div', { className: 'ec-drawer-head' },
-            h('div', { className: 'ec-drawer-title' }, t('groupNewChat')),
-            h('button', { type: 'button', className: 'ec-icon-btn', title: t('dismiss'), 'aria-label': t('dismiss'), onClick: function () { if (!busy) props.onClose() } }, '✕')),
-          h('div', { className: 'ec-group-modal-body' },
-            h('label', { className: 'ec-group-form-label', htmlFor: 'ec-group-name-input' }, t('groupNameLabel')),
-            h('input', {
-              id: 'ec-group-name-input', type: 'text', className: 'ec-group-input', value: name, maxLength: GROUP_NAME_MAX,
-              placeholder: t('groupNamePlaceholder'), disabled: busy,
-              onChange: function (e) { setName(e && e.target ? e.target.value : '') },
-            }),
-            h('div', { className: 'ec-note' }, t('groupNameHint', { max: GROUP_NAME_MAX })),
-            error ? h('div', { className: 'ec-errorbar', role: 'alert' }, h('span', null, error)) : null,
-            h('div', { className: 'ec-group-modal-actions' },
-              h('button', { type: 'button', className: 'ec-btn', disabled: busy, onClick: function () { if (!busy) props.onClose() } }, t('cancel')),
-              h('button', { type: 'submit', className: 'ec-btn ec-btn--primary', disabled: busy }, busy ? t('groupCreating') : t('groupCreateBtn'))))))
-    }
-
-    function GroupCreateDialog(props) {
-      const t = props.t
-      if (!props.open) return null
-      const fallback = function (err, retry) {
-        return h('div', { className: 'ec-drawer-layer ec-group-modal-layer' },
-          h('div', { className: 'ec-drawer-mask', onClick: props.onClose }),
-          h('div', { className: 'ec-group-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('groupNewChat') },
-            h('div', { className: 'ec-drawer-head' },
-              h('div', { className: 'ec-drawer-title' }, t('groupNewChat')),
-              h('button', { type: 'button', className: 'ec-icon-btn', title: t('dismiss'), 'aria-label': t('dismiss'), onClick: props.onClose }, '✕')),
-            h('div', { className: 'ec-group-modal-body' },
-              h('div', { className: 'ec-errorbar', role: 'alert' }, h('span', null, t('groupCreateError', { msg: String((err && err.message) || err || '') })), typeof retry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: retry }, t('retry')) : null))))
-      }
-      return h(EcErrorBoundary, { renderFallback: fallback }, h(GroupCreateDialogInner, props))
-    }
 
     function GroupRunPill(props) {
       const t = props.t
@@ -10330,105 +8580,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const claimError = props.claimErrors && typeof props.claimErrors.get === 'function' ? props.claimErrors.get(key) : ''
       const remaining = codeEntry && codeEntry.expiresAt ? (Date.parse(codeEntry.expiresAt) - props.now) : null
       const expired = remaining !== null && Number.isFinite(remaining) && remaining <= 0
-      // --- v5 Gemini App manual handoff: local UI state (hooks are unconditional) ---
-      const groupId = typeof props.groupId === 'string' ? props.groupId : ''
-      const runId = props.run && typeof props.run.id === 'string' ? props.run.id : ''
-      const hPromptPair = useState(false)
-      const hPromptOpen = hPromptPair[0]
-      const setHPromptOpen = hPromptPair[1]
-      const hPastePair = useState('')
-      const hPaste = hPastePair[0]
-      const setHPaste = hPastePair[1]
-      const hBusyPair = useState('')
-      const hBusy = hBusyPair[0]
-      const setHBusy = hBusyPair[1]
-      const hErrPair = useState('')
-      const hError = hErrPair[0]
-      const setHError = hErrPair[1]
-      const hNoticePair = useState('')
-      const hNotice = hNoticePair[0]
-      const setHNotice = hNoticePair[1]
-      const hConfirmPair = useState(false)
-      const hConfirmSkip = hConfirmPair[0]
-      const setHConfirmSkip = hConfirmPair[1]
-      const hCopyPair = useState('')
-      const hCopyState = hCopyPair[0]
-      const setHCopyState = hCopyPair[1]
-      const handoff = member.handoff && typeof member.handoff === 'object' ? member.handoff : null
-      const handoffPrompt = handoff && typeof handoff.prompt === 'string' ? handoff.prompt : ''
-      const handoffQuota = handoff && handoff.quota && typeof handoff.quota === 'object' ? handoff.quota : null
-      // Opens the public Gemini App page ONLY in response to an explicit click.
-      // The app never reads browser cookies/accounts, never auto-fills or auto-submits.
-      const openGeminiApp = function () {
-        try {
-          if (typeof window !== 'undefined' && typeof window.open === 'function') {
-            window.open(GEMINI_APP_URL, '_blank', 'noopener,noreferrer')
-            return true
-          }
-        } catch (e) { /* ignore */ }
-        return false
-      }
-      const doHandoffCopy = function (alsoOpen) {
-        if (!handoffPrompt) { setHError(t('groupHandoffPromptEmpty')); return }
-        setHError(''); setHNotice('')
-        // Open synchronously inside the click gesture (before awaiting the clipboard),
-        // so popup blockers do not reject it.
-        const opened = alsoOpen ? openGeminiApp() : false
-        setHCopyState('')
-        Promise.resolve(copyText(handoffPrompt)).then(function () {
-          setHCopyState('copied')
-          setHNotice(opened ? (t('groupHandoffCopied') + ' ' + t('groupHandoffAppOpened')) : t('groupHandoffCopied'))
-        }, function () {
-          // Never report success when the clipboard write failed: expand the
-          // read-only prompt (selectable) and tell the user to copy manually.
-          setHCopyState('failed'); setHPromptOpen(true); setHNotice('')
-          setHError(t('groupHandoffCopyFailed'))
-        })
-      }
-      const doHandoffOpen = function () {
-        setHError(''); setHNotice('')
-        if (openGeminiApp()) setHNotice(t('groupHandoffAppOpened'))
-      }
-      const doHandoffImport = function () {
-        if (hBusy) return
-        const trimmed = String(typeof hPaste === 'string' ? hPaste : '').trim()
-        if (!trimmed) { setHError(t('groupHandoffEmptyText')); return }
-        if (trimmed.length > GROUP_HANDOFF_MAX_TEXT_CHARS) { setHError(t('groupHandoffTooLong')); return }
-        setHBusy('import'); setHError(''); setHNotice('')
-        Promise.resolve().then(function () {
-          if (typeof props.onHandoffImport !== 'function') throw Object.assign(new Error(t('groupHandoffImportFailed')), { serverMessage: t('groupHandoffImportFailed') })
-          return props.onHandoffImport({ group_id: groupId, run_id: runId, member_id: memberId, text: trimmed })
-        }).then(function () {
-          setHBusy(''); setHPaste(''); setHNotice(t('groupHandoffImported'))
-        }, function (err) {
-          // Failure keeps the pasted text and the handoff card intact.
-          setHBusy(''); setHError(remoteErrorText(t, err, 'groupHandoffImportFailed'))
-        })
-      }
-      const doHandoffRetry = function () {
-        if (hBusy) return
-        setHBusy('retry'); setHError(''); setHNotice('')
-        Promise.resolve().then(function () {
-          if (typeof props.onHandoffRetry !== 'function') throw Object.assign(new Error(t('groupHandoffRetryFailedFallback')), { serverMessage: t('groupHandoffRetryFailedFallback') })
-          return props.onHandoffRetry({ group_id: groupId, run_id: runId, member_id: memberId })
-        }).then(function () {
-          setHBusy('')
-        }, function (err) {
-          setHBusy(''); setHError(remoteErrorText(t, err, 'groupHandoffRetryFailedFallback'))
-        })
-      }
-      const doHandoffSkip = function () {
-        if (hBusy) return
-        setHBusy('skip'); setHError(''); setHNotice('')
-        Promise.resolve().then(function () {
-          if (typeof props.onHandoffSkip !== 'function') throw Object.assign(new Error(t('groupHandoffSkipFailed')), { serverMessage: t('groupHandoffSkipFailed') })
-          return props.onHandoffSkip({ group_id: groupId, run_id: runId, member_id: memberId })
-        }).then(function () {
-          setHBusy(''); setHConfirmSkip(false)
-        }, function (err) {
-          setHBusy(''); setHError(remoteErrorText(t, err, 'groupHandoffSkipFailed'))
-        })
-      }
       const copyCode = function () {
         if (!codeEntry || expired) return
         setCopyState('')
@@ -10442,24 +8593,15 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const canOpenDm = typeof props.onOpenMemberDm === 'function'
       const openDm = function () {
         if (canOpenDm) props.onOpenMemberDm(dmEmployee)
-        else if (typeof props.onOpenHub === 'function' && props.hubSessionId) props.onOpenHub(props.hubSessionId)
       }
       const errMentionsDm = typeof member.error === 'string' && member.error.indexOf('私聊') !== -1
-      const effortPlan = props.effortPlan || groupEffortPlanForRun(props.run)
-      const effortValue = groupEffortForMember(member, meta, effortPlan)
-      const effortBadge = groupEffortMemberBadgeText(t, meta.displayName || memberId, channel, effortValue)
-      const effortWarned = member.effortApplied === false || (typeof member.effortWarning === 'string' && member.effortWarning.trim().length > 0)
-      const effortWarnTitle = groupEffortWarningTitle(member.effortWarning)
       const kids = []
       kids.push(h('div', { key: 'head', className: 'ec-group-member-run-head' },
         h(Avatar, { kind: groupMemberAvatarKind(meta), size: 26, alt: meta.displayName || memberId }),
         h('span', { className: 'ec-group-member-run-name' }, meta.displayName || memberId),
         meta.roleName ? h('span', { className: 'ec-group-role' }, meta.roleName) : null,
         channelLabel ? h('span', { className: 'ec-group-tag' + (channel === 'intranet' ? ' ec-group-tag--intranet' : '') }, channelLabel) : null,
-        effortBadge ? h('span', { className: 'ec-group-tag ec-group-effort-tag' }, effortBadge,
-          member.effortSticky ? ' · ' + t('groupEffortReused') : '') : null,
         h(GroupRunPill, { t: t, status: status })))
-      if (effortWarned) kids.push(h('div', { key: 'effort-warning', className: 'ec-note ec-group-effort-warning', role: 'status', title: effortWarnTitle || undefined }, t('groupEffortWarningShort')))
       if (status === 'queued') {
         kids.push(h('div', { key: 'queued', className: 'ec-group-note' }, t('groupQueuedText') + (member.waitReason ? ' · ' + String(member.waitReason) : '') + (member.error ? ' · ' + String(member.error) : '')))
       } else if (status === 'running') {
@@ -10488,61 +8630,9 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         kids.push(h('div', { key: 'needs', className: 'ec-group-needs' },
           h('div', null, t('groupNeedsUserText') + (member.waitReason ? ' · ' + String(member.waitReason) : '')),
           h('button', {
-            type: 'button', className: 'ec-btn ec-group-open-hub ec-group-open-dm', disabled: !canOpenDm && !props.hubSessionId,
+            type: 'button', className: 'ec-btn ec-group-open-hub ec-group-open-dm', disabled: !canOpenDm,
             onClick: openDm,
           }, canOpenDm ? t('groupOpenInDmApproval') : t('groupOpenInHub'))))
-      } else if (status === 'needs_handoff') {
-        // v5 amber "waiting for Gemini App" card. Everything here is user-driven:
-        // copying is a click action, opening the public Gemini App page is a
-        // click action, importing is a click action; nothing runs automatically
-        // and no browser content/cookie/credential is ever read.
-        const promptId = 'ec-handoff-prompt-' + String(runId || 'run') + '-' + String(memberId || 'member')
-        const weeklyReset = handoffQuota && handoffQuota.weeklyResetAt ? fmtTime(handoffQuota.weeklyResetAt) : ''
-        const fiveReset = handoffQuota && handoffQuota.fiveHourResetAt ? fmtTime(handoffQuota.fiveHourResetAt) : ''
-        const resetText = (weeklyReset || fiveReset) ? t('groupHandoffResetLine', { weekly: weeklyReset || '—', five: fiveReset || '—' }) : ''
-        const lastErr = handoff && handoff.lastError && typeof handoff.lastError.message === 'string' && handoff.lastError.message ? handoff.lastError.message : ''
-        kids.push(h('div', { key: 'handoff', className: 'ec-handoff-card', role: 'group', 'aria-label': t('groupHandoffTitle'), 'data-handoff-card': '1' },
-          h('div', { className: 'ec-handoff-head' },
-            h('span', { className: 'ec-handoff-dot', 'aria-hidden': true }),
-            h('span', { className: 'ec-handoff-title' }, t('groupHandoffTitle')),
-            h('span', { className: 'ec-group-tag ec-group-tag--waiting' }, t('groupStatusNeedsHandoff'))),
-          h('div', { className: 'ec-note ec-handoff-explain' }, t('groupHandoffExplain')),
-          h('div', { className: 'ec-handoff-meta' },
-            h('span', null, t('groupHandoffReason')),
-            resetText ? h('span', null, resetText) : null),
-          h('div', { className: 'ec-handoff-actions' },
-            h('button', { type: 'button', className: 'ec-btn ec-btn--primary ec-handoff-copy-open', disabled: !handoffPrompt, onClick: function () { doHandoffCopy(true) } }, t('groupHandoffCopyAndOpen')),
-            h('button', { type: 'button', className: 'ec-btn ec-handoff-copy', disabled: !handoffPrompt, onClick: function () { doHandoffCopy(false) } }, hCopyState === 'copied' ? t('copied') : t('groupHandoffCopyPrompt')),
-            h('button', { type: 'button', className: 'ec-btn ec-handoff-open', onClick: doHandoffOpen }, t('groupHandoffOpenApp')),
-            h('button', { type: 'button', className: 'ec-link ec-handoff-toggle', 'aria-expanded': hPromptOpen ? 'true' : 'false', 'aria-controls': promptId, onClick: function () { setHPromptOpen(!hPromptOpen) } }, t(hPromptOpen ? 'groupHandoffHidePrompt' : 'groupHandoffShowPrompt'))),
-          hPromptOpen ? h('div', { className: 'ec-handoff-prompt-wrap', id: promptId },
-            h('div', { className: 'ec-note' }, t('groupHandoffPromptLabel')),
-            handoffPrompt
-              ? h('pre', { className: 'ec-handoff-prompt', tabIndex: 0, 'aria-label': t('groupHandoffPromptLabel') }, handoffPrompt)
-              : h('div', { className: 'ec-note ec-handoff-prompt-empty' }, t('groupHandoffPromptEmpty'))) : null,
-          h('div', { className: 'ec-note ec-handoff-app-hint' }, t('groupHandoffAppHint')),
-          h('label', { className: 'ec-handoff-paste-label', htmlFor: promptId + '-paste' }, t('groupHandoffPastePlaceholder')),
-          h('textarea', {
-            id: promptId + '-paste', className: 'ec-textarea ec-handoff-paste', rows: 4, value: hPaste, maxLength: GROUP_HANDOFF_MAX_TEXT_CHARS,
-            placeholder: t('groupHandoffPastePlaceholder'), 'aria-label': t('groupHandoffPasteAria'), spellCheck: false, disabled: hBusy === 'import',
-            onChange: function (e) { setHPaste(e && e.target ? e.target.value : ''); if (hError) setHError('') },
-          }),
-          h('div', { className: 'ec-note ec-handoff-paste-count' }, String(hPaste.length) + ' / ' + String(GROUP_HANDOFF_MAX_TEXT_CHARS)),
-          h('div', { className: 'ec-handoff-actions' },
-            h('button', { type: 'button', className: 'ec-btn ec-btn--primary ec-handoff-import', disabled: !!hBusy || !String(hPaste).trim(), onClick: doHandoffImport }, hBusy === 'import' ? t('groupHandoffImporting') : t('groupHandoffImportBtn')),
-            h('button', { type: 'button', className: 'ec-btn ec-handoff-retry', disabled: !!hBusy, onClick: doHandoffRetry }, hBusy === 'retry' ? t('groupHandoffRetrying') : t('groupHandoffRetryBtn')),
-            h('button', { type: 'button', className: 'ec-btn ec-handoff-skip', disabled: !!hBusy, onClick: function () { setHConfirmSkip(true); setHError('') } }, t('groupHandoffSkipBtn')),
-            h('button', { type: 'button', className: 'ec-btn ec-handoff-cancel', disabled: !!hBusy || props.canceling === true || typeof props.onCancel !== 'function', onClick: function () { if (typeof props.onCancel === 'function') props.onCancel() } }, props.canceling === true ? t('groupCancelling') : t('groupCancelBtn'))),
-          hConfirmSkip ? h('div', { className: 'ec-handoff-skip-confirm', role: 'group', 'aria-label': t('groupHandoffSkipConfirmBtn') },
-            h('div', { className: 'ec-note' }, t('groupHandoffSkipConfirmText')),
-            h('div', { className: 'ec-handoff-actions' },
-              h('button', { type: 'button', className: 'ec-btn ec-handoff-skip-confirm-btn', disabled: !!hBusy, onClick: doHandoffSkip }, hBusy === 'skip' ? t('groupHandoffSkipping') : t('groupHandoffSkipConfirmBtn')),
-              h('button', { type: 'button', className: 'ec-btn ec-handoff-skip-back', disabled: !!hBusy, onClick: function () { setHConfirmSkip(false); setHError('') } }, t('groupHandoffSkipCancel')))) : null,
-          hNotice ? h('div', { className: 'ec-handoff-notice', role: 'status' }, hNotice) : null,
-          hError ? h('div', { className: 'ec-error-item ec-handoff-error', role: 'alert' }, hError) : null,
-          !hError && lastErr ? h('div', { className: 'ec-error-item ec-handoff-error', role: 'alert' }, t('groupHandoffLastError', { msg: lastErr })) : null))
-      } else if (status === 'skipped') {
-        kids.push(h('div', { key: 'skipped', className: 'ec-group-cancel-note ec-handoff-skipped-note', role: 'status' }, t('groupHandoffSkippedNote')))
       } else if (status === 'failed' || status === 'timeout') {
         kids.push(h('div', { key: 'failed', className: 'ec-error-item ec-group-member-error', role: 'alert' },
           h('div', { className: 'ec-group-member-error-title' }, t(groupStatusKey(status))),
@@ -10590,11 +8680,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         ? synth.roleName
         : (configuredSynthMember && configuredSynthMember.displayName ? configuredSynthMember.displayName + '·整合' : groupSynthesisRoleName(configuredSynthProvider))
       const synthAvatarKind = configuredSynthProvider === 'gemini' ? 'gemini' : (configuredSynthProvider === 'codex' ? 'codex' : 'deepseek')
-      const effortPlan = groupEffortPlanForRun(run) || groupEffortPlanForRun(Array.isArray(group.runs) ? group.runs.find(function (r) { return r && r.id === run.id }) : null)
-      const synthEffortValue = synth ? groupEffortSynthesisValue(synth, effortPlan) : ''
-      const synthEffortBadge = synthEffortValue ? groupEffortSynthesisBadgeText(t, synthEffortValue) : ''
-      const synthEffortWarned = !!(synth && (synth.effortApplied === false || (typeof synth.effortWarning === 'string' && synth.effortWarning.trim().length > 0)))
-      const synthEffortWarnTitle = synth ? groupEffortWarningTitle(synth.effortWarning) : ''
       const hasSynthMessage = groupRunHasSynthesisMessage(messages, run.id)
       const integPair = useState(false)
       const integrating = integPair[0]
@@ -10648,25 +8733,17 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
             onClick: function () { props.onCancel(run.id) },
           }, props.canceling === true ? t('groupCancelling') : t('groupRunCancelBtn')) : null),
         routeText ? h('div', { className: 'ec-group-route-reason' }, t('groupRouteReasonLabel') + '：' + routeText) : null,
-        effortPlan ? h('div', { className: 'ec-group-effort-summary' },
-          h('span', { className: 'ec-group-tag ec-group-effort-tag' }, groupEffortPlanText(t, effortPlan, run.members && run.members.length ? run.members.map(function (m) {
-            return Object.assign({}, (group.members || []).find(function (g) { return g.id === m.memberId }), m, { enabled: true })
-          }) : group.members)),
-          effortPlan.autoEffort !== false && Array.isArray(effortPlan.reasons) && effortPlan.reasons.length
-            ? h('div', { className: 'ec-group-effort-reasons' }, t('groupEffortReasonsLine', { text: effortPlan.reasons.join('；') })) : null) : null,
         allowed.length ? h('div', { className: 'ec-group-run-members' }, allowed.map(function (m) {
           const meta = modelList.find(function (x) { return x && x.id === m.memberId }) || null
           const key = 'm-' + m.memberId
           const hasMsg = groupRunHasMemberMessage(messages, run.id, m)
-          return h(GroupMemberRunCard, { key: key, t: t, groupId: group.id, run: run, member: m, meta: meta, effortPlan: effortPlan, hubSessionId: group.anchorSessionId || group.hubSessionId, hasMessage: hasMsg, codes: props.codes, claimErrors: props.claimErrors, now: props.now, onOpenHub: props.onOpenHub, onOpenMemberDm: props.onOpenMemberDm, onReload: props.onReload, onHandoffImport: props.onHandoffImport, onHandoffSkip: props.onHandoffSkip, onHandoffRetry: props.onHandoffRetry, onCancel: props.onCancel, canceling: props.canceling, highlight: !!(props.highlight === true && ((props.highlightMemberId && props.highlightMemberId === m.memberId) || (props.highlightRemoteRequestId && props.highlightRemoteRequestId === m.remoteRequestId))) })
+          return h(GroupMemberRunCard, { key: key, t: t, groupId: group.id, run: run, member: m, meta: meta, hasMessage: hasMsg, codes: props.codes, claimErrors: props.claimErrors, now: props.now, onOpenHub: props.onOpenHub, onOpenMemberDm: props.onOpenMemberDm, onReload: props.onReload, onCancel: props.onCancel, canceling: props.canceling, highlight: !!(props.highlight === true && ((props.highlightMemberId && props.highlightMemberId === m.memberId) || (props.highlightRemoteRequestId && props.highlightRemoteRequestId === m.remoteRequestId))) })
         })) : null,
         synth ? h('div', { className: 'ec-group-synth' },
           h('div', { className: 'ec-group-synth-head' },
             h(Avatar, { kind: synthAvatarKind, size: 22, alt: synthLabel }),
             h('span', { className: 'ec-group-synth-name' }, synthLabel),
-            synthEffortBadge ? h('span', { className: 'ec-group-tag ec-group-effort-tag' }, synthEffortBadge) : null,
             h(GroupRunPill, { t: t, status: synth.status })),
-          synthEffortWarned ? h('div', { className: 'ec-note ec-group-effort-warning', role: 'status', title: synthEffortWarnTitle || undefined }, t('groupEffortWarningShort')) : null,
           synth.status === 'done'
             ? (hasSynthMessage ? h('div', { className: 'ec-note' }, t('groupDoneInMessages')) : (synth.text ? h(CollapsibleText, { t: t, text: String(synth.text), className: 'ec-group-msg-text' }) : null))
             : synth.status === 'failed' ? h('div', { className: 'ec-error-item', role: 'alert' }, synth.error ? String(synth.error) : t('groupSynthesisFailedFallback'))
@@ -10903,9 +8980,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const msg = props.msg || {}
       const role = msg.role === 'user' ? 'user' : msg.role === 'system' ? 'system' : 'member'
       const text = typeof msg.text === 'string' ? msg.text : ''
-      const cleanupPair = useState(false)
-      const cleanupOpen = cleanupPair[0]
-      const setCleanupOpen = cleanupPair[1]
       if (role === 'system') {
         const report = msg.meta?.externalReport
         if (report) return h('div', { className: 'ec-web-box' },
@@ -10916,18 +8990,9 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         return h('div', { className: 'ec-group-sys' }, h('span', null, rec ? t(rec.auto ? 'groupRelayRecord' : 'groupRelayConfirm', rec) : text))
       }
       if (role === 'user') {
-        const cleanup = msg.cleanup && msg.cleanup.changed === true && typeof msg.modelText === 'string' && msg.modelText !== text ? msg.cleanup : null
         return h('div', { className: 'ec-user-row ec-group-user-row' },
           h('div', { className: 'ec-group-user-col' },
             h('div', { className: 'ec-user-bubble ec-group-user-bubble' }, h(CollapsibleText, { t: t, text: text, className: 'ec-group-msg-text', mentionMembers: (props.group && Array.isArray(props.group.members)) ? props.group.members : [] })),
-            cleanup ? h('div', { className: 'ec-group-cleanup' },
-              h('button', {
-                type: 'button', className: 'ec-link ec-group-cleanup-badge', 'aria-expanded': cleanupOpen ? 'true' : 'false',
-                onClick: function () { setCleanupOpen(!cleanupOpen) },
-              }, cleanupOpen ? t('groupVoiceCleanupHide') : t('groupVoiceCleanupBadge', { n: Number(cleanup.removedChars) || 0 })),
-              cleanupOpen ? h('div', { className: 'ec-group-cleanup-diff' },
-                h('div', { className: 'ec-note' }, t('groupVoiceCleanupSent')),
-                h('div', { className: 'ec-group-cleanup-sent' }, msg.modelText)) : null) : null,
             h(GroupMessageActions, {
               t: t, text: text, onRemember: function () { if (typeof props.onRemember === 'function') props.onRemember(msg) }, onReload: props.onReload,
               cited: props.cited === true,
@@ -10940,42 +9005,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const isSynth = isGroupSynthesisRoleName(msg.roleName)
       const isGeminiApp = msg.channel === 'gemini-app'
       const kind = memberMeta ? groupMemberAvatarKind(memberMeta) : (msg.memberId === 'gemini' ? 'gemini' : 'deepseek')
-      let msgRun = null
-      const groupRuns = props.group && Array.isArray(props.group.runs) ? props.group.runs : []
-      if (msg.runId) {
-        msgRun = groupRuns.find(function (r) { return r && r.id === msg.runId }) || null
-        if (!msgRun && props.group) {
-          const actList = groupActiveRunsOf(props.group)
-          msgRun = actList.find(function (r) { return r && r.id === msg.runId }) || null
-        }
-      }
-      const msgEffortPlan = groupEffortPlanForRun(msgRun) || groupEffortPlanForRun(groupRuns.find(function (r) { return r && r.id === msg.runId }))
-      // v22: surface the backend's automatic-routing reason on the message
-      // header (e.g. "自动路由：DeepSeek 峰期 + ChatGPT 5h 剩 98% → ChatGPT").
-      const msgRouteText = msgRun ? groupRouteReasonArray(msgRun.routeReason).join('；') : ''
-      let effortBadge = ''
-      let effortWarned = false
-      let effortWarnTitle = ''
-      if (msgEffortPlan) {
-        if (isSynth) {
-          const synthObj = msgRun && msgRun.synthesis ? msgRun.synthesis : null
-          effortBadge = groupEffortSynthesisBadgeText(t, groupEffortSynthesisValue(synthObj, msgEffortPlan))
-          if (synthObj && (synthObj.effortApplied === false || (typeof synthObj.effortWarning === 'string' && synthObj.effortWarning.trim().length > 0))) {
-            effortWarned = true
-            effortWarnTitle = groupEffortWarningTitle(synthObj.effortWarning)
-          }
-        } else {
-          const runMembers = Array.isArray(msgRun.members) ? msgRun.members : []
-          const runMember = runMembers.find(function (m) { return m && m.memberId === msg.memberId && (!m.channel || !msg.channel || m.channel === msg.channel) }) || null
-          const provMeta = memberMeta || { id: msg.memberId, provider: msg.memberId === 'gemini' ? 'gemini' : 'deepseek', displayName: displayName }
-          const effVal = groupEffortForMember({ memberId: msg.memberId, channel: msg.channel, effort: runMember ? runMember.effort : undefined }, provMeta, msgEffortPlan)
-          effortBadge = groupEffortMemberBadgeText(t, displayName, msg.channel, effVal)
-          if (runMember && (runMember.effortApplied === false || (typeof runMember.effortWarning === 'string' && runMember.effortWarning.trim().length > 0))) {
-            effortWarned = true
-            effortWarnTitle = groupEffortWarningTitle(runMember.effortWarning)
-          }
-        }
-      }
       return h('div', { className: 'ec-assistant ec-group-assistant', 'data-channel': typeof msg.channel === 'string' ? msg.channel : undefined },
         h('span', { className: 'ec-assistant-av' }, h(Avatar, { kind: kind, size: 28, alt: displayName })),
         h('div', { className: 'ec-assistant-body ec-group-msg-col' },
@@ -10986,9 +9015,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
             isSynth ? h('span', { className: 'ec-group-tag ec-group-tag--integration' }, roleName || t('groupIntegrationTag')) : null,
             roleName ? h('span', { className: 'ec-group-role' }, roleName) : null,
             msg.channel === 'intranet' ? h('span', { className: 'ec-group-tag ec-group-tag--intranet' }, t('groupChannelIntranet')) : null,
-            effortBadge ? h('span', { className: 'ec-group-tag ec-group-effort-tag' }, effortBadge) : null,
-            msgRouteText ? h('span', { className: 'ec-group-msg-route', title: t('groupRouteReasonLabel') + '：' + msgRouteText }, t('groupRouteReasonLabel') + '：' + msgRouteText) : null),
-          effortWarned ? h('div', { className: 'ec-note ec-group-effort-warning', role: 'status', title: effortWarnTitle || undefined }, t('groupEffortWarningShort')) : null,
+          ),
           h('div', { className: 'ec-group-msg-card' }, h(CollapsibleText, { t: t, text: text, className: 'ec-group-msg-text', mentionMembers: (props.group && Array.isArray(props.group.members)) ? props.group.members : [] })),
             h(GroupMessageActions, {
               t: t, text: text, onRemember: function () { if (typeof props.onRemember === 'function') props.onRemember(msg) }, onReload: props.onReload,
@@ -11105,9 +9132,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const voiceActivePair = useState(false)
       const voiceActive = voiceActivePair[0]
       const setVoiceActive = voiceActivePair[1]
-      const rawTextPair = useState(false)
-      const useRawText = rawTextPair[0]
-      const setUseRawText = rawTextPair[1]
       const taRef = useRef(null)
       const composingRef = useRef(false)
       const sendingRef = useRef(false)
@@ -11133,7 +9157,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         setManualDsChannel('local')
         setSending(false)
         setError('')
-        setUseRawText(false)
       }, [groupId])
       useEffect(function () {
         return function () {
@@ -11173,10 +9196,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const route = manual ? manualRoute : autoRoute
       const checked = manual ? (manualRoute || { called: [], channels: {} }) : autoRoute
       const calledIds = (manual ? validManualMembers : autoRoute.called) || []
-      const effortOverride = manual && validManualMembers.length ? { members: validManualMembers.slice(), deepseekChannel: manualDsChannel } : undefined
-      const effortPreview = groupEffortPreview(group, draft, { override: effortOverride, called: calledIds })
-      const effortReasonText = effortPreview.autoEffort && effortPreview.reasonDetails.length ? groupEffortReasonSummary(t, effortPreview.reasonDetails) : ''
-      const effortSynthesisExpected = effortPreview.autoEffort && !!group && group.synthesis === true && effortPreview.calledCount >= 2
       const overLimit = draft.length > GROUP_MAX_TEXT_CHARS
       let routeErrorText = ''
       if (manual && validManualMembers.length === 0) routeErrorText = t('groupSelectAtLeastOne')
@@ -11271,7 +9290,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         if (override) payload.override = { members: override.members.slice(), deepseekChannel: override.deepseekChannel }
         const cited = Array.isArray(props.citedMessages) ? props.citedMessages.filter(function (x) { return x && typeof x.id === 'string' && x.id }) : []
         if (cited.length) payload.quotedMessageIds = cited.map(function (x) { return x.id })
-        if (useRawText) payload.useRawText = true
         return payload
       }
       const doSend = function (payload, text, gid, seq) {
@@ -11285,7 +9303,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           sendingRef.current = false
           setSending(false)
           opLockRef.current = false
-          setUseRawText(false)
           if (typeof props.onClearCitations === 'function') props.onClearCitations()
           if (groupRef.current === gid && draftRef.current === text) { draftRef.current = ''; setDraftState('') }
         }, function (err) {
@@ -11410,8 +9427,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         h('div', { className: 'ec-group-preview' },
           h('span', { className: 'ec-group-preview-label' }, t('groupPreviewLabel')),
           chips.length ? chips : null,
-          effortPreview.members.filter(m => m.sticky).map(m => h('span', { key: 'lock-' + m.id, className: 'ec-group-tag' },
-            m.displayName + ' · ' + m.effort + ' · ' + t('groupEffortReused'))),
           addButtons,
         manual ? h('span', { className: 'ec-group-manual-tag' }, t('groupManualSpecified')) : null,
         h('button', { type: 'button', className: 'ec-link ec-group-restore-auto', disabled: !manual, onClick: restoreAuto }, t('groupRestoreAuto'))),
@@ -11486,11 +9501,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           h('div', { className: 'ec-composer-bottom ec-native-row' + (voiceActive ? ' ec-native-row--voice' : '') },
             hint ? h('div', { className: 'ec-composer-tools ec-composer-hint' }, hint) : h('div', { className: 'ec-composer-tools' }),
         h('div', { className: 'ec-native-trailing' },
-          group.voiceCleanup === false ? null : h('label', { className: 'ec-group-raw-toggle', title: t('groupVoiceRawHint') },
-            h('input', {
-              type: 'checkbox', checked: useRawText, disabled: sending,
-              onChange: function (e) { setUseRawText(!!(e && e.target && e.target.checked)) },
-            }), h('span', null, t('groupVoiceRawToggle'))),
           groupModelSeat,
               h(EcVoiceButton, { t: t, sessionId: groupId, disabled: groupVoiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertGroupVoiceText, onActiveChange: setVoiceActive }),
               h('button', { type: 'button', className: 'ec-send-btn ec-native-primary', title: sendTitle, 'aria-label': sendTitle, 'aria-busy': sending ? 'true' : undefined, disabled: !canSend, onClick: submit }, EC_SEND_SVG)))),
@@ -11512,11 +9522,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         autoMemory: g.autoMemory !== false,
         autoHandoff: g.autoHandoff === true,
         autoHandoffMaxHops: g.autoHandoffMaxHops || 5,
-    effortMode: g.effortMode || (g.autoEffort === false ? 'off' : 'sticky'),
-    autoEffort: g.autoEffort !== false,
-        peakCodingRouting: g.peakCodingRouting !== false,
-        geminiAppFallback: g.geminiAppFallback !== false,
-        voiceCleanup: g.voiceCleanup !== false,
     approval: g.approval === 'intranet' ? 'intranet' : 'local',
         memberTimeoutSec: String(g.memberTimeoutSec !== null && g.memberTimeoutSec !== undefined && Number.isFinite(Number(g.memberTimeoutSec)) ? Number(g.memberTimeoutSec) : 600),
         memberTimeoutUnlimited: g.memberTimeoutSec === null || g.memberTimeoutSec === undefined,
@@ -11555,15 +9560,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const poolPair = useState([])
       const employeePool = poolPair[0]
       const setEmployeePool = poolPair[1]
-      const templatePair = useState([])
-      const roleTemplates = templatePair[0]
-      const setRoleTemplates = templatePair[1]
-      const selectedTemplatePair = useState('')
-      const selectedTemplateId = selectedTemplatePair[0]
-      const setSelectedTemplateId = selectedTemplatePair[1]
-      const templateBusyPair = useState(false)
-      const templateBusy = templateBusyPair[0]
-      const setTemplateBusy = templateBusyPair[1]
       const genPromptPair = useState('')
       const genPrompt = genPromptPair[0]
       const setGenPrompt = genPromptPair[1]
@@ -11578,23 +9574,12 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const setGenDraft = genDraftPair[1]
       // v22: live DeepSeek peak/valley + ChatGPT quota suggestion for the
       // lead-coding switch. Read-only, neutral on failure, never blocks save.
-      const peakQuotaHook = useCodexQuota(!!props.open)
-      const peakQuota = normalizeCodexQuota(peakQuotaHook.data)
       useEffect(function () {
         let alive = true
         try {
           Promise.resolve(getJsonSameOrigin(EMPLOYEE_LIST_URL)).then(function (json) {
             if (alive) setEmployeePool(Array.isArray(json && json.employees) ? json.employees : [])
           }, function () { /* pool is optional; errors are non-blocking */ })
-        } catch (e) { /* ignore */ }
-        return function () { alive = false }
-      }, [group.id])
-      useEffect(function () {
-        let alive = true
-        try {
-          Promise.resolve(getJsonSameOrigin(ROLE_TEMPLATE_LIST_URL)).then(function (json) {
-            if (alive) setRoleTemplates(Array.isArray(json && json.templates) ? json.templates : [])
-          }, function () { /* templates optional; non-blocking */ })
         } catch (e) { /* ignore */ }
         return function () { alive = false }
       }, [group.id])
@@ -11622,13 +9607,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           const members = prev.members.map(function (m, i) { return i === idx ? Object.assign({}, m, nextPatch) : m })
           return Object.assign({}, prev, { members: members })
         })
-      }
-      const changeLock = function (memberId, level) {
-        if (busy) return
-        setBusy(true); setError(''); setNotice('')
-        Promise.resolve().then(() => props.onSave({ group_id: group.id, memberId, level }))
-          .catch(err => setError(remoteErrorText(t, err, 'groupDistSaveFailed')))
-          .finally(() => setBusy(false))
       }
       const validateAndBuild = function (overrideForm) {
         const src = overrideForm || form
@@ -11661,12 +9639,8 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           group_id: group.id, autoCall: !!src.autoCall, synthesis: !!src.synthesis, synthesisExecutor: src.synthesisExecutor || 'gemini', autoMemory: !!src.autoMemory,
           approval: src.approval === 'intranet' ? 'intranet' : 'local', memberTimeoutSec: timeoutUnlimited ? null : Math.round(timeout),
           intranetKeywords: intranetKeywords, members: members,
-          effortMode: src.effortMode, autoEffort: src.autoEffort === true,
-          peakCodingRouting: src.peakCodingRouting !== false,
-          geminiAppFallback: src.geminiAppFallback === true,
           autoHandoff: src.autoHandoff === true,
           autoHandoffMaxHops: src.autoHandoffMaxHops || 5,
-          voiceCleanup: src.voiceCleanup !== false,
         } }
       }
       const save = function () {
@@ -11688,7 +9662,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         Promise.resolve().then(function () { return props.onSave({ group_id: group.id, resetDefaults: true }) }).then(function (updated) {
           setBusy(false)
           setForm(groupDistributionForm(updated && Array.isArray(updated.members) ? updated : Object.assign({}, group, {
-            effortMode: 'sticky', autoCall: true, synthesis: false, synthesisExecutor: 'gemini', autoHandoff: false, autoHandoffMaxHops: 5, autoMemory: true, geminiAppFallback: true, voiceCleanup: true, autoEffort: true, approval: 'local', memberTimeoutSec: null, memberTimeoutUnlimited: true, peakCodingRouting: true,
+            autoCall: true, synthesis: false, synthesisExecutor: 'gemini', autoHandoff: false, autoHandoffMaxHops: 5, autoMemory: true, approval: 'local', memberTimeoutSec: null, memberTimeoutUnlimited: true, 
             intranetKeywords: GROUP_DEFAULT_INTRANET_KEYWORDS.slice(),
           })))
           setNotice(t('groupDistResetDone'))
@@ -11701,38 +9675,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         if (!emp) { setError(t('groupEmployeesLoadFailed')); return }
         patchMember(idx, { roleName: emp.defaultRoleName || '', prompt: emp.defaultPrompt || '', assignmentCustom: false })
         setNotice(''); setError('')
-      }
-      const selectedTemplate = (Array.isArray(roleTemplates) ? roleTemplates : []).find(function (x) { return x && x.id === selectedTemplateId }) || null
-      const templatePreview = (function () {
-        if (!selectedTemplate) return { matched: [], skipped: [] }
-        const targets = form.members.map(function (m) { return { id: m.id, displayName: m.displayName, provider: m.provider } })
-        const used = {}
-        const matched = []
-        const skipped = []
-        ;(Array.isArray(selectedTemplate.roles) ? selectedTemplate.roles : []).forEach(function (role) {
-          let target = null
-          if (role && role.employeeId) target = targets.find(function (x) { return x.id === role.employeeId }) || null
-          if (!target && role && role.provider) target = targets.find(function (x) { return !used[x.id] && x.provider === role.provider }) || null
-          if (!target) { skipped.push({ roleName: (role && role.roleName) || '', employeeId: (role && role.employeeId) || '', provider: (role && role.provider) || '' }); return }
-          used[target.id] = true
-          matched.push({ id: target.id, displayName: target.displayName || target.id, roleName: role.roleName || '', prompt: role.prompt || '' })
-        })
-        return { matched: matched, skipped: skipped }
-      })()
-      const applyRoleTemplate = function (scope) {
-        if (!selectedTemplate || templateBusy || busy) return
-        setTemplateBusy(true); setError(''); setNotice('')
-        const payload = { templateId: selectedTemplate.id, scope: scope === 'global' ? 'global' : 'room', ...(scope === 'global' ? {} : roomFields) }
-        Promise.resolve().then(function () { return postJsonRemote(ROLE_TEMPLATE_APPLY_URL, payload) }).then(function (json) {
-          setTemplateBusy(false)
-          if (scope === 'global') {
-            setNotice(t('groupDistTemplateAppliedGlobal'))
-            if (typeof props.onReload === 'function') props.onReload()
-          } else {
-            if (json && json.group && Array.isArray(json.group.members)) setForm(groupDistributionForm(json.group))
-            setNotice(t('groupDistTemplateAppliedRoom'))
-          }
-        }, function (err) { setTemplateBusy(false); setError(remoteErrorText(t, err, 'groupDistTemplateFailed')) })
       }
       const generateAssignmentDraft = function () {
         if (genBusy || busy) return
@@ -11798,7 +9740,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
             h('input', { type: 'text', className: 'ec-group-input', value: m.roleName, maxLength: 60, disabled: busy, onChange: function (e) { patchMember(idx, { roleName: e && e.target ? e.target.value : '' }) } })),
           h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistPrompt')),
             h('textarea', { className: 'ec-textarea ec-group-dist-prompt', rows: 4, value: m.prompt, maxLength: 4000, disabled: busy, onChange: function (e) { patchMember(idx, { prompt: e && e.target ? e.target.value : '' }) } })),
-          m.assignmentCustom !== false ? h('button', { type: 'button', className: 'ec-btn ec-group-restore-default', disabled: busy || templateBusy, title: t('groupDistRestoreGlobalHint'), onClick: function () { restoreMemberDefault(idx, m) } }, t('groupDistRestoreGlobal')) : null)
+          m.assignmentCustom !== false ? h('button', { type: 'button', className: 'ec-btn ec-group-restore-default', disabled: busy, title: t('groupDistRestoreGlobalHint'), onClick: function () { restoreMemberDefault(idx, m) } }, t('groupDistRestoreGlobal')) : null)
       })
       const availableEmployees = (Array.isArray(employeePool) ? employeePool : []).filter(function (emp) {
         return emp && emp.enabled !== false && !form.members.some(function (m) { return m && m.id === emp.id })
@@ -11808,10 +9750,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       if (form.synthesisExecutor && !selectableMembers.some(function (m) { return m.id === form.synthesisExecutor })) {
         synthExecutorOptions.push(h('option', { key: 'sx-fallback', value: form.synthesisExecutor }, form.synthesisExecutor))
       }
-      const templateOptions = [h('option', { key: 'tpl-none', value: '' }, t('groupDistTemplateNone'))]
-      ;(Array.isArray(roleTemplates) ? roleTemplates : []).forEach(function (tpl) {
-        if (tpl && tpl.id) templateOptions.push(h('option', { key: 'tpl-' + tpl.id, value: tpl.id }, tpl.name || tpl.id))
-      })
       const addEmployeeToForm = function (emp) {
         if (!emp || !emp.id || busy) return
         const m = {
@@ -11851,76 +9789,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
                 h('select', { className: 'ec-group-select', 'data-handoff-limit': '1', value: form.autoHandoffMaxHops, disabled: busy, onChange: function (e) { patchForm({ autoHandoffMaxHops: Number(e.target.value) }) } },
                   [2, 3, 5].map(function (n) { return h('option', { value: n, key: n }, String(n)) }))) : null,
               h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: form.autoMemory, disabled: busy, onChange: function (e) { patchForm({ autoMemory: !!(e && e.target && e.target.checked) }) } }), h('span', null, t('groupDistAutoMemory'))),
-              h('label', { className: 'ec-effort-locks' }, t('groupDistAutoEffort'),
-                h('select', { value: form.effortMode, disabled: busy, onChange: function (e) {
-                  patchForm({ effortMode: e.target.value, autoEffort: e.target.value !== 'off' })
-                } }, h('option', { value: 'sticky' }, t('groupEffortSticky')),
-                h('option', { value: 'per-turn' }, t('groupEffortPerTurn')),
-                h('option', { value: 'off' }, t('groupEffortDisabled')))),
-              form.effortMode === 'sticky' ? h('div', { className: 'ec-effort-locks' },
-                t('groupEffortInstant'),
-                (group.members || []).filter(m => ['deepseek', 'gemini', 'codex'].includes(m.provider)).map(function (m) {
-                  const lock = group.effortLocks?.[m.id]
-                  const normal = m.provider === 'gemini' ? 'medium' : 'low'
-                  return h('label', { key: m.id }, m.displayName || m.id,
-                    h('select', { disabled: busy, value: lock ? lock.source + ':' + lock.level : '',
-                      onChange: e => changeLock(m.id, e.target.value.split(':')[1] || null) },
-                    h('option', { value: '' }, t('groupEffortAuto')),
-                    lock?.source === 'auto' ? h('option', { value: 'auto:' + lock.level, disabled: true }, t('groupEffortAuto') + ' · ' + lock.level) : null,
-                    [normal, 'high'].map(level => h('option', { key: level, value: 'manual:' + level }, t('groupEffortManual') + ' · ' + level))))
-                }),
-                h('button', { type: 'button', className: 'ec-link', disabled: busy, onClick: () => changeLock('*', null) }, t('groupEffortClear'))) : null,
-              h('div', { className: 'ec-note' }, t('groupDistAutoEffortHint', {
-                normal: groupEffortPlanText(t, { deepseek: 'low', gemini: 'medium', codex: 'low' }, form.members),
-                complex: groupEffortPlanText(t, { level: 'high', deepseek: 'high', gemini: 'high', codex: 'high' }, form.members),
-              })),
-              h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: form.peakCodingRouting !== false, disabled: busy, 'data-peak-coding-toggle': '1', onChange: function (e) { patchForm({ peakCodingRouting: !!(e && e.target && e.target.checked) }) } }), h('span', null, t('groupDistPeakCoding'))),
-              h('div', { className: 'ec-note' }, t('groupDistPeakCodingHint')),
-              h('div', { className: 'ec-group-peak-box', 'data-peak-coding-status': '1' },
-                h('div', { className: 'ec-group-peak-head' },
-                  h('span', { className: 'ec-group-peak-title' }, t('groupDistPeakStatusTitle')),
-                  h('button', {
-                    type: 'button', className: 'ec-link ec-group-peak-refresh',
-                    disabled: peakQuotaHook.loading === true,
-                    onClick: function () { peakQuotaHook.refresh(true) },
-                  }, peakQuotaHook.loading === true ? t('loading') : t('groupDistPeakRefresh'))),
-                (function () {
-                  const rows = []
-                  if (form.peakCodingRouting === false) {
-                    rows.push(h('div', { key: 'peak-off', className: 'ec-group-peak-row ec-group-peak-row--off' }, t('groupDistPeakOff')))
-                    return rows
-                  }
-                  if (!peakQuota) {
-                    const loading = peakQuotaHook.loading === true || !peakQuotaHook.error
-                    rows.push(h('div', { key: 'peak-unknown', className: 'ec-group-peak-row ec-group-peak-row--unknown', role: 'status' }, t(loading ? 'groupDistPeakLoading' : 'groupDistPeakUnknown')))
-                    return rows
-                  }
-                  const peak = peakQuota.peak
-                  const peakLabel = peak ? (peak.label || t(peak.isPeak === true ? 'groupDistPeakPeak' : 'groupDistPeakValley')) : ''
-                  if (peakLabel) {
-                    rows.push(h('div', { key: 'peak-now', className: 'ec-group-peak-row' },
-                      h('span', { className: 'ec-group-peak-label' }, t('groupDistPeakLabel')),
-                      h('span', { className: 'ec-group-peak-value' }, peakLabel),
-                      peak && peak.reason ? h('span', { className: 'ec-group-peak-reason' }, peak.reason) : null))
-                  }
-                  const sug = peakQuota.suggestion
-                  if (sug && sug.memberId) {
-                    const sugName = sug.memberId === 'codex' ? 'ChatGPT' : 'DeepSeek'
-                    rows.push(h('div', { key: 'peak-sug', className: 'ec-group-peak-row ec-group-peak-row--sug' },
-                      h('span', { className: 'ec-group-peak-label' }, t('groupDistPeakSuggestionLabel')),
-                      h('span', { className: 'ec-group-peak-value ec-group-peak-value--' + sug.memberId }, sugName),
-                      sug.reason ? h('span', { className: 'ec-group-peak-reason' }, t('groupDistPeakReasonLabel') + '：' + sug.reason) : null))
-                  }
-                  if (!sug || !sug.memberId) {
-                    rows.push(h('div', { key: 'peak-nosug', className: 'ec-group-peak-row ec-group-peak-row--unknown', role: 'status' }, t('groupDistPeakUnknown')))
-                  }
-                  return rows
-                })(),
-                h('div', { className: 'ec-note ec-group-peak-hint' }, t('groupDistPeakStatusHint'))),
-              h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: form.geminiAppFallback !== false, disabled: busy, onChange: function (e) { patchForm({ geminiAppFallback: !!(e && e.target && e.target.checked) }) } }), h('span', null, t('groupDistGeminiAppFallback'))),
-              h('div', { className: 'ec-note' }, t('groupDistGeminiAppFallbackHint')),
-              h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: form.voiceCleanup !== false, disabled: busy, onChange: function (e) { patchForm({ voiceCleanup: !!(e && e.target && e.target.checked) }) } }), h('span', null, t('groupDistVoiceCleanup'))),
-                  h('div', { className: 'ec-note' }, t('groupDistVoiceCleanupHint')),
               h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistApproval')),
                 h('select', { className: 'ec-group-select', value: form.approval, disabled: busy, onChange: function (e) { patchForm({ approval: e && e.target && e.target.value === 'intranet' ? 'intranet' : 'local' }) } },
                   h('option', { value: 'local' }, t('groupDistApprovalLocal')),
@@ -11943,25 +9811,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
                   onClick: function () { addEmployeeToForm(emp) },
                 }, '+ ' + t('groupDistAddMember') + ' · ' + (emp.displayName || emp.id))
               })) : null,
-            h('div', { className: 'ec-group-dist-section' },
-              h('div', { className: 'ec-group-dist-section-title' }, t('groupDistTemplatesTitle')),
-              h('div', { className: 'ec-note' }, t('groupDistTemplatesHint')),
-              roleTemplates.length ? h('div', { className: 'ec-group-dist-templates' },
-                h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistTemplateSelect')),
-                  h('select', { className: 'ec-group-select ec-group-dist-template-select', value: selectedTemplateId, disabled: busy || templateBusy, onChange: function (e) { setSelectedTemplateId(e && e.target ? e.target.value : ''); setError(''); setNotice('') } }, templateOptions)),
-                selectedTemplate ? h('div', { className: 'ec-group-dist-template-preview' },
-                  h('div', { className: 'ec-note' }, t('groupDistTemplatePreview') + (selectedTemplate.description ? '：' + selectedTemplate.description : '')),
-                  templatePreview.matched.map(function (x) {
-                    return h('div', { key: 'tm-' + x.id, className: 'ec-group-dist-template-row' },
-                      h('span', null, t('groupDistTemplateApplied') + '：' + x.displayName + ' → ' + x.roleName),
-                      h('span', { className: 'ec-note' }, x.prompt))
-                  }),
-                  templatePreview.skipped.map(function (x, i) {
-                    return h('div', { key: 'ts-' + i, className: 'ec-group-dist-template-row ec-group-dist-template-skipped' }, t('groupDistTemplateSkipped') + '：' + (x.roleName || x.employeeId || x.provider))
-                  }),
-                  h('div', { className: 'ec-group-dist-template-actions' },
-                    h('button', { type: 'button', className: 'ec-btn ec-btn--primary ec-group-dist-template-room', disabled: busy || templateBusy || !templatePreview.matched.length, onClick: function () { applyRoleTemplate('room') } }, t('groupDistTemplateApplyRoom')),
-                    h('button', { type: 'button', className: 'ec-btn ec-group-dist-template-global', disabled: busy || templateBusy, onClick: function () { applyRoleTemplate('global') } }, t('groupDistTemplateApplyGlobal')))) : null) : h('div', { className: 'ec-note' }, t('groupDistTemplateEmpty'))),
             h('div', { className: 'ec-group-dist-section' },
               h('div', { className: 'ec-group-dist-section-title' }, t('groupDistAssignmentGenTitle')),
               h('div', { className: 'ec-note' }, t('groupDistAssignmentGenHint')),
@@ -12663,72 +10512,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 
     // v20 Phase 2: collapsible per-employee DM progress card shown in the group
     // stream between historical messages and activeRun/terminalRun.
-    function GroupDmProgressCard(props) {
-      const t = props.t
-      const item = props.item && typeof props.item === 'object' ? props.item : null
-      const expPair = useState(false)
-      const expanded = expPair[0]
-      const setExpanded = expPair[1]
-      if (!item) return null
-      const emp = typeof item.employee === 'string' && item.employee ? item.employee : 'deepseek'
-      const displayName = typeof item.displayName === 'string' && item.displayName ? item.displayName : emp
-      const turnCount = Number(item.turnCount) || 0
-      const turns = Array.isArray(item.turns) ? item.turns : []
-      const hasTurns = turns.length > 0
-      const latestSummary = typeof item.latestSummary === 'string' ? item.latestSummary : ''
-      const timeLabel = item.latestAt ? fmtTime(item.latestAt) : ''
-      return h('div', { className: 'ec-dm-progress-card', 'data-employee': emp },
-        h('div', { className: 'ec-dm-progress-row' },
-          h('span', { className: 'ec-dm-progress-name' }, displayName),
-          h('span', { className: 'ec-dm-progress-badge' }, t('groupDmProgressTurns', { n: turnCount })),
-          item.running === true ? h('span', { className: 'ec-dm-progress-running' }, t('groupDmProgressRunning')) : null,
-          timeLabel ? h('span', { className: 'ec-dm-progress-time' }, timeLabel) : null,
-          h('div', { className: 'ec-dm-progress-actions' },
-            typeof props.onOpenMemberDm === 'function' ? h('button', {
-              type: 'button', className: 'ec-link ec-group-open-dm',
-              onClick: function () { props.onOpenMemberDm(emp) },
-            }, t('groupOpenMemberDmView')) : null,
-            hasTurns ? h('button', {
-              type: 'button', className: 'ec-dm-progress-toggle',
-              'aria-expanded': expanded ? 'true' : 'false',
-              title: t(expanded ? 'groupDmProgressCollapse' : 'groupDmProgressExpand'),
-              onClick: function () { setExpanded(function (v) { return !v }) },
-            }, expanded ? '▾' : '▸') : null)),
-        !expanded && latestSummary ? h('div', { className: 'ec-dm-progress-summary' }, latestSummary) : null,
-        expanded && hasTurns ? h('div', { className: 'ec-dm-progress-turns' },
-          turns.map(function (turn, idx) {
-            if (!turn || typeof turn !== 'object') return null
-            const key = turn.id ? String(turn.id) : ('turn-' + idx)
-            const uTxt = typeof turn.userText === 'string' ? turn.userText : ''
-            const rTxt = typeof turn.replyText === 'string' ? turn.replyText : ''
-            return h('div', { key: key, className: 'ec-dm-progress-turn' },
-              uTxt ? h('div', { className: 'ec-dm-progress-turn-q' }, t('groupDmProgressQ') + uTxt) : null,
-              rTxt ? h('div', { className: 'ec-dm-progress-turn-a' }, t('groupDmProgressA') + rTxt) : null)
-          })) : null)
-    }
-
-    function GroupDmProgressSection(props) {
-      const t = props.t
-      const dm = props.dmProgress && typeof props.dmProgress === 'object' ? props.dmProgress : null
-      const items = dm && Array.isArray(dm.items) ? dm.items.filter(function (x) { return x && Number(x.turnCount) > 0 }) : []
-      if (!items.length) return null
-      const loading = !!(dm && dm.loading)
-      const partial = !!(dm && dm.partial)
-      return h('section', { className: 'ec-dm-progress', 'aria-label': t('groupDmProgressTitle') },
-        h('div', { className: 'ec-dm-progress-head' },
-          h('span', { className: 'ec-dm-progress-title' }, t('groupDmProgressTitle')),
-          h('div', { className: 'ec-dm-progress-meta' },
-            partial ? h('span', { className: 'ec-dm-progress-partial' }, t('groupDmProgressPartial')) : null,
-            typeof props.onRefresh === 'function' ? h('button', {
-              type: 'button', className: 'ec-link', disabled: loading,
-              onClick: props.onRefresh,
-            }, loading ? t('groupDmProgressRefreshing') : t('groupDmProgressRefresh')) : null)),
-        items.map(function (item, idx) {
-          const key = (item.employee || item.memberId || 'emp') + '-' + idx
-          return h(GroupDmProgressCard, { key: key, t: t, item: item, onOpenMemberDm: props.onOpenMemberDm })
-        }))
-    }
-
     function GroupWorkspace(props) {
       const t = props.t
       const group = props.group && typeof props.group === 'object' ? props.group : null
@@ -13079,11 +10862,8 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           h('button', { key: 'dist', type: 'button', className: 'ec-btn ec-group-dist-btn', onClick: function () { setDistOpen(true) } }, t('groupDistributionBtn')),
           h('button', { key: 'employees', type: 'button', className: 'ec-btn ec-group-emp-btn', onClick: function () { setEmpOpen(true) } }, t('groupEmployeesBtn')),
             h('button', { key: 'cancel', type: 'button', className: 'ec-btn ec-group-cancel-btn', disabled: (!activeRuns.length && !(terminalRun && terminalRun.synthesis && terminalRun.synthesis.status === 'running')) || canceling, onClick: function () { doCancel() } }, canceling ? t('groupCancelling') : t('groupCancelBtn'))))
-      const dmProgressItems = props.dmProgress && Array.isArray(props.dmProgress.items)
-        ? props.dmProgress.items.filter(function (x) { return x && Number(x.turnCount) > 0 })
-        : []
       const streamKids = []
-      if (!messages.length && !activeRuns.length && !terminalRun && !dmProgressItems.length) {
+      if (!messages.length && !activeRuns.length && !terminalRun) {
         streamKids.push(h('div', { key: 'empty', className: 'ec-empty ec-group-empty' },
           h(GroupGlyph, { size: 40 }),
           h('div', { className: 'ec-empty-title' }, t('groupEmptyRoomTitle')),
@@ -13107,12 +10887,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           cited: !!(msg && msg.id && citedIds.indexOf(msg.id) !== -1), onCite: toggleCitation,
         })))
       })
-      if (dmProgressItems.length) {
-        streamKids.push(h(GroupDmProgressSection, {
-          key: 'dm-progress', t: t, dmProgress: props.dmProgress,
-          onRefresh: props.onRefreshDmProgress, onOpenMemberDm: props.onOpenMemberDm,
-        }))
-      }
       const runFallback = function (err, retry) {
         return h('div', { className: 'ec-group-run-card' },
           h('div', { className: 'ec-error-item', role: 'alert' }, t('groupRunRenderFailed', { msg: String((err && err.message) || err || '') })),
@@ -13128,7 +10902,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
               highlightRemoteRequestId: anchorHighlight ? (anchorHighlight.remoteRequestId || '') : '',
               memories: lookupValid ? lookup.list : null, memoriesLoading: lookupValid && lookup.loading, memoriesError: lookupValid ? lookup.error : '',
               onLoadMemories: ensureLookupMemories, onOpenHub: props.onOpenHub, onOpenMemberDm: props.onOpenMemberDm, onReload: props.onRetry,
-              onHandoffImport: props.onHandoffImport, onHandoffSkip: props.onHandoffSkip, onHandoffRetry: props.onHandoffRetry,
               onIntegrate: props.onIntegrate,
               onCancel: function () { doCancel(aRun.id) }, canceling: canceling,
             })))
@@ -13142,7 +10915,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
             highlightRemoteRequestId: anchorHighlight ? (anchorHighlight.remoteRequestId || '') : '',
             memories: lookupValid ? lookup.list : null, memoriesLoading: lookupValid && lookup.loading, memoriesError: lookupValid ? lookup.error : '',
             onLoadMemories: ensureLookupMemories, onOpenHub: props.onOpenHub, onOpenMemberDm: props.onOpenMemberDm, onReload: props.onRetry,
-            onHandoffImport: props.onHandoffImport, onHandoffSkip: props.onHandoffSkip, onHandoffRetry: props.onHandoffRetry,
             onIntegrate: props.onIntegrate,
             onCancel: doCancel, canceling: canceling,
           })))
@@ -13666,21 +11438,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         : []
       const groupActiveRunIdsKey = groupActiveRunIds.join(',')
       const prevGroupActiveRunIdsRef = useRef({ groupId: '', ids: [] })
-      const dmProgressTriggerPair = useState(0)
-      const dmProgressTrigger = dmProgressTriggerPair[0]
-      const setDmProgressTrigger = dmProgressTriggerPair[1]
-      useEffect(function () {
-        const prev = prevGroupActiveRunIdsRef.current
-        const curGid = selectedGroupId || ''
-        if (prev.groupId === curGid && prev.ids.length) {
-          const curSet = new Set(groupActiveRunIds)
-          const anyFinished = prev.ids.some(function (id) { return !curSet.has(id) })
-          if (anyFinished) setDmProgressTrigger(function (n) { return n + 1 })
-        }
-        prevGroupActiveRunIdsRef.current = { groupId: curGid, ids: groupActiveRunIds.slice() }
-      }, [selectedGroupId, groupActiveRunIdsKey])
-      const dmProgressAnchor = (groupSelectedGroup && typeof groupSelectedGroup.anchorSessionId === 'string' && groupSelectedGroup.anchorSessionId) || selectedId || ''
-      const dmProgressState = useGroupDmProgress(groupMode, selectedGroupId, dmProgressAnchor, dmProgressTrigger)
       useEffect(function () {
         if (!selectedId) return
         const byAnchor = roomMetaByAnchor.get(selectedId)
@@ -13728,15 +11485,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         groupPendingSig = gRun.id + '::' + (Array.isArray(gRun.members) ? gRun.members : []).filter(function (m) { return m && m.status === 'pending_approval' }).map(function (m) { return m.memberId }).join(',')
       }
       const groupRunning = (Array.isArray(groupState.groups) ? groupState.groups : []).some(function (g) { return g && (g.activeRunStatus === 'running' || g.activeRunStatus === 'queued') })
-      useEffect(function () {
-        if (groupState.group && groupState.group.hubSessionId) addGroupHubId(groupState.group.hubSessionId)
-        if (groupState.group && groupState.group.clarifySessionId) addGroupHubId(groupState.group.clarifySessionId)
-        const list = Array.isArray(groupState.groups) ? groupState.groups : []
-        for (let i = 0; i < list.length; i++) {
-          if (list[i] && list[i].hubSessionId) addGroupHubId(list[i].hubSessionId)
-          if (list[i] && list[i].clarifySessionId) addGroupHubId(list[i].clarifySessionId)
-        }
-      }, [groupState.group, groupState.groups])
       useEffect(function () {
         // Leaving group mode (to a private thread) also drops one-time codes
         // and claim errors: they belong to the visible approval card only.
@@ -14807,8 +12555,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         if (selectedId) payload.source_session_id = selectedId
         return postJsonRemote(GROUP_CREATE_URL, payload).then(function (json) {
           const g = json && json.group ? json.group : null
-          if (g && g.hubSessionId) addGroupHubId(g.hubSessionId)
-          if (g && g.clarifySessionId) addGroupHubId(g.clarifySessionId)
           if (g && g.id) setSelectedGroupId(g.id)
           setGroupCreateOpen(false)
           setMobilePage('chat')
@@ -14852,36 +12598,9 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       // v5 manual Gemini App handoff. All three are explicit POSTs (same Host /
       // CSRF guards as every group write); nothing here opens a browser or
       // reads the clipboard — only the member card's click handlers do that.
-      const handoffGroupImport = function (payload) {
-        return postJsonRemote(GROUP_HANDOFF_IMPORT_URL, payload || {}).then(function (json) {
-          reloadGroups()
-          loadInbox()
-          return json
-        })
-      }
-      const handoffGroupSkip = function (payload) {
-        return postJsonRemote(GROUP_HANDOFF_SKIP_URL, payload || {}).then(function (json) {
-          reloadGroups()
-          loadInbox()
-          return json
-        })
-      }
-      const handoffGroupRetry = function (payload) {
-        return postJsonRemote(GROUP_HANDOFF_RETRY_URL, payload || {}).then(function (json) {
-          reloadGroups()
-          loadInbox()
-          return json
-        }, function (err) {
-          // A still-exhausted / failed retry changed member.handoff.lastError on
-          // the server: refresh the authoritative snapshot before reporting.
-          reloadGroups()
-          loadInbox()
-          throw err
-        })
-      }
       const updateGroupSettings = function (patch) {
         const payload = Object.assign({ group_id: selectedGroupId, anchor_session_id: selectedId || (groupSelectedGroup && groupSelectedGroup.anchorSessionId) || '', title: sessionTitle || (groupSelectedGroup && groupSelectedGroup.name) || '' }, patch || {})
-        const url = patch?.memberId ? '/agy-panel/api/group/effort-lock' : GROUP_UPDATE_URL
+        const url = GROUP_UPDATE_URL
         return postJsonRemote(url, payload).then(function (json) {
           reloadGroups()
           reloadRooms()
@@ -15291,10 +13010,8 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
               return postJsonRemote(url, payload).finally(function () { reloadGroups(); reloadRooms() })
             },
             onOpenHub: openGroupHub, onOpenMemberDm: openGroupMemberDm, onSendGroup: sendGroupMessage, onCancelGroup: cancelGroupRun,
-            dmProgress: dmProgressState, onRefreshDmProgress: dmProgressState.refresh,
             onIntegrate: synthesizeGroupRun,
             onUpdateGroup: updateGroupSettings, onSaveMemory: saveGroupMemory, onDeleteMemory: deleteGroupMemory,
-            onHandoffImport: handoffGroupImport, onHandoffSkip: handoffGroupSkip, onHandoffRetry: handoffGroupRetry,
             focusTarget: inboxFocus && inboxFocus.groupId === selectedGroupId ? inboxFocus : null,
             voiceTranscribe: props.voiceTranscribe, voiceAvailable: props.voiceAvailable,
           }))
