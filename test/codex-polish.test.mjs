@@ -56,7 +56,7 @@ test('polish: DeepSeek adapter waits while background child sessions run, then r
       return [{ id: 'child-1', parentSessionId: 'hub-child', running: false }]
     },
   })
-  const out = await adapter.callLocal({ hubSessionId: 'hub-child', prompt: '干活', requestId: 'req-child' })
+  const out = await adapter.callLocal({ sessionId: 'hub-child', prompt: '干活', requestId: 'req-child' })
   assert.equal(out.text, '最终汇总：子任务全部完成。', 'must pick the last wake-up assistant message, not the first-turn preamble')
   assert.ok(listCalls >= 3, 'adapter kept polling session summaries while the child was running')
   assert.equal(wakeInjected, true)
@@ -77,7 +77,7 @@ test('polish: without a session-list source the DeepSeek adapter keeps the legac
     cancel() { return { accepted: true } },
   }
   const adapter = createDeepSeekAdapter(sc)
-  const out = await adapter.callLocal({ hubSessionId: 'hub-legacy', prompt: 'hi', requestId: 'req-legacy' })
+  const out = await adapter.callLocal({ sessionId: 'hub-legacy', prompt: 'hi', requestId: 'req-legacy' })
   assert.equal(out.text, '第一轮回答')
 })
 
@@ -101,13 +101,13 @@ test('polish: abort signal and timeout guard still stop the child-wait loop (nev
   const abortAdapter = createDeepSeekAdapter(sc, { listSessions, childPollMs: 10, childSettleGraceMs: 50 })
   setTimeout(() => ac.abort(), 25)
   await assert.rejects(
-    () => abortAdapter.callLocal({ hubSessionId: 'hub-wait', prompt: 'x', requestId: 'req-wait', signal: ac.signal }),
+    () => abortAdapter.callLocal({ sessionId: 'hub-wait', prompt: 'x', requestId: 'req-wait', signal: ac.signal }),
     (err) => err && (err.name === 'AbortError' || err.code === 'ABORTED'),
   )
 
   const timeoutAdapter = createDeepSeekAdapter(sc, { listSessions, childPollMs: 20, childSettleGraceMs: 50 })
   await assert.rejects(
-    () => timeoutAdapter.callLocal({ hubSessionId: 'hub-wait', prompt: 'x', requestId: 'req-wait', timeoutMs: 40 }),
+    () => timeoutAdapter.callLocal({ sessionId: 'hub-wait', prompt: 'x', requestId: 'req-wait', timeoutMs: 40 }),
     (err) => err && (err.name === 'TimeoutError' || err.code === 'TIMEOUT'),
   )
 })
@@ -116,7 +116,7 @@ test('polish: Gemini quota failure without an injected quota probe is a normal f
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '无预检群', hubSessionId: 'hub-noquota', cwd: dir })
+  const g = store.createGroup({ name: '无预检群', anchorSessionId: 'hub-noquota', cwd: dir })
   let gemCalls = 0
   const runner = createGroupRunner({
     store,

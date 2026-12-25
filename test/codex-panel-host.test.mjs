@@ -10,15 +10,6 @@ import {
   createCodexPanelResource,
   defaultCodexBridgeDir,
 } from '../codex-panel-host.js'
-import {
-  CODEX_PROGRESS_STATUS_MAP,
-  DM_DEFAULT_DISPLAY_NAMES,
-  DM_PROGRESS_EMPLOYEES,
-  DM_PROGRESS_MAX_TURNS,
-  DM_PROGRESS_TTL_MS,
-  createDmProgressService,
-  extractCodexDmTurns,
-} from '../group-dm-progress.js'
 import { createGroupStore } from '../group-store.js'
 
 const PORT = 52880
@@ -548,13 +539,8 @@ test('codex host: models passthrough/sanitized with cached fallback; quota combi
   assert.equal(q.quota.ordinaryUsageAllowed, true)
   assert.equal(JSON.stringify(q).includes('acct-secret'), false, 'accountId is stripped')
   assert.equal(JSON.stringify(q).includes('raw_error'), false, 'unknown quota fields are stripped')
-  assert.equal(q.peak.isPeak, true)
-  assert.equal(q.peak.period, 'peak')
-  assert.equal(typeof q.peak.label, 'string')
-  assert.equal(typeof q.peak.reason, 'string')
-  assert.equal(typeof q.peak.nextChangeAt, 'string')
-  assert.equal(q.suggestion.memberId, 'codex')
-  assert.equal(q.suggestion.reason, q.availableReason)
+  assert.equal(q.peak, null)
+  assert.equal(q.suggestion, null)
   assert.deepEqual(h.calls.quota[h.calls.quota.length - 1], { forceRefresh: false })
   await host.quota({ refresh: true })
   assert.deepEqual(h.calls.quota[h.calls.quota.length - 1], { forceRefresh: true })
@@ -562,8 +548,6 @@ test('codex host: models passthrough/sanitized with cached fallback; quota combi
   // Evening Beijing (12:00Z) is valley.
   h.clock = Date.parse('2026-12-21T12:00:00.000Z')
   const evening = await host.quota()
-  assert.equal(evening.peak.isPeak, false)
-  assert.equal(evening.peak.period, 'valley')
   h.clock = Date.parse('2026-12-21T02:00:00.000Z')
 
   // Quota exhausted -> suggestion falls back to DeepSeek.
@@ -577,8 +561,6 @@ test('codex host: models passthrough/sanitized with cached fallback; quota combi
   const exhausted = await host.quota()
   assert.equal(exhausted.ok, true)
   assert.equal(exhausted.available, false)
-  assert.equal(exhausted.suggestion.memberId, 'deepseek')
-  assert.ok(exhausted.suggestion.reason.includes('回退 DeepSeek'))
   assert.equal(exhausted.quota.fiveH.remainingPct, 0)
 
   // Probe returns a sanitized failure (not logged in) with hostile raw text:
@@ -591,7 +573,6 @@ test('codex host: models passthrough/sanitized with cached fallback; quota combi
   assert.equal(notLoggedIn.quota.code, 'cli-not-logged-in')
   assert.equal(JSON.stringify(notLoggedIn).includes('sk-rawsecret'), false)
   assert.equal(JSON.stringify(notLoggedIn).includes('C:\\\\Users'), false)
-  assert.equal(notLoggedIn.suggestion.memberId, 'deepseek')
   assert.ok(notLoggedIn.availableReason.includes('未登录'))
 
   // Probe throws -> fixed redacted error payload, never the raw error.
@@ -602,7 +583,6 @@ test('codex host: models passthrough/sanitized with cached fallback; quota combi
   assert.equal(failed.message, CODEX_ERROR_MESSAGES.QUOTA_FAILED)
   assert.equal(failed.available, false)
   assert.equal(failed.quota, null)
-  assert.equal(failed.suggestion.memberId, 'deepseek')
   assert.equal(JSON.stringify(failed).includes('sk-quota-leak'), false)
   assert.equal(JSON.stringify(failed).includes('C:\\\\secret'), false)
 })
@@ -795,7 +775,7 @@ test('codex resource: GET snapshot/models/quota + POST send/cancel/reset with 1M
   body = await res.json()
   assert.equal(body.ok, true)
   assert.equal(body.available, true)
-  assert.equal(body.suggestion.memberId, 'codex')
+  assert.equal(body.suggestion, null)
   assert.equal(JSON.stringify(body).includes('acct-secret'), false)
   assert.deepEqual(h.calls.quota[h.calls.quota.length - 1], { forceRefresh: true })
 
@@ -973,31 +953,6 @@ function codexRunMeta(overrides = {}) {
   }
 }
 
-test('dm-progress: codex is the 4th employee', () => {
-  assert.deepEqual([...DM_PROGRESS_EMPLOYEES], ['deepseek', 'gemini', 'intranet', 'codex'])
-  assert.equal(DM_DEFAULT_DISPLAY_NAMES.codex, 'ChatGPT')
-  assert.deepEqual(Object.keys(CODEX_PROGRESS_STATUS_MAP).sort(), ['cancelled', 'completed', 'failed', 'running'])
-  assert.equal(CODEX_PROGRESS_STATUS_MAP.completed, 'done')
-  assert.equal(CODEX_PROGRESS_STATUS_MAP.failed, 'failed')
-  assert.equal(CODEX_PROGRESS_STATUS_MAP.running, 'running')
-  assert.equal(DM_PROGRESS_MAX_TURNS, 5)
-
-  const saved = { runs: process.env.CODEX_RUNS_DIR, bridge: process.env.CODEX_BRIDGE_DIR, home: process.env.DSH_HOME }
-  delete process.env.CODEX_RUNS_DIR
-  delete process.env.CODEX_BRIDGE_DIR
-  delete process.env.DSH_HOME
-  try {
-    assert.equal(defaultCodexBridgeDir(), path.join(os.homedir(), '.dsh', 'codex-bridge'))
-    process.env.CODEX_BRIDGE_DIR = path.join(os.tmpdir(), 'custom-codex-bridge')
-    assert.equal(defaultCodexBridgeDir(), process.env.CODEX_BRIDGE_DIR)
-  } finally {
-    for (const [key, envName] of [['runs', 'CODEX_RUNS_DIR'], ['bridge', 'CODEX_BRIDGE_DIR'], ['home', 'DSH_HOME']]) {
-      if (saved[key] === undefined) delete process.env[envName]
-      else process.env[envName] = saved[key]
-    }
-  }
-})
-
 test('group turns share anchor history but never enter DM progress', async t => {
   const host = createHarness(t).makeHost()
   const anchor = 'S-group-test'
@@ -1009,119 +964,7 @@ test('group turns share anchor history but never enter DM progress', async t => 
   assert.equal(host.getBinding(anchor), 'thread')
   const [turn] = host.snapshotTurns(anchor)
   assert.equal(turn.reply_text, 'reply')
-  const dm = { ...turn, source: 'dm', user_text: 'question' }
-  const excluded = { codexJobIds: new Set(['job']), codexTurnIds: new Set([id]) }
-  const result = extractCodexDmTurns([turn, dm, { ...dm, id: 'other' }, { ...dm, job_id: 'other' },
-    { ...dm, id: 'private', job_id: 'private' }], { excluded })
-  assert.deepEqual(result.turns.map(t => t.userText), ['question'])
-  assert.equal(extractCodexDmTurns([turn]).turns.length, 0)
-  assert.equal(extractCodexDmTurns([dm], { sinceMs: Date.parse(turn.finished_at) }).turns.length, 0)
-})
-
-test('dm-progress service: codex source projects ChatGPT item with TTL cache, running/failed statuses, clipping and partial on corrupt/failing source', async (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-dm-service-'))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
-  let clock = Date.parse('2026-12-21T03:00:00.000Z')
-  const store = createGroupStore(path.join(root, 'ec'), { now: () => clock })
-  const g = store.createGroup({ name: 'codex 投影群', anchorSessionId: 'S-codex-dm', cwd: root })
-  const turns = []
-  let corrupt = false
-  const longReply = '最终回复' + 'x'.repeat(700)
-  for (let i = 1; i <= 6; i++) {
-    const ts = new Date(Date.UTC(2026, 11, 21, 2, i, 0)).toISOString()
-    turns.push(codexRunMeta({
-      user_text: 'question', job_id: 'codex-r' + i, finished_at: ts, reply_text: i === 6 ? longReply : '回复 ' + i,
-      usage: { input_tokens: 100 + i, cached_input_tokens: 1, output_tokens: 50, reasoning_output_tokens: 2 },
-    }))
-  }
-  // Newest run is a failed one with no final_text and a raw error that must not surface.
-  turns.push(codexRunMeta({
-    job_id: 'codex-r-failed', status: 'failed', created_at: '2026-12-21T02:09:00.000Z', updated_at: '2026-12-21T02:09:01.000Z',
-    finished_at: '2026-12-21T02:09:02.000Z', final_text: null, error: 'raw-secret-error C:\\secret\\token',
-  }))
-
-  const base = {
-    store,
-    now: () => clock,
-    getDeepSeekEvents: async () => [],
-    getGeminiSnapshot: () => ({ turns: [] }),
-    getLoopbackOrigin: () => 'http://127.0.0.1:1',
-    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ tasks: [] }) }),
-  }
-  const service = createDmProgressService({ ...base, getCodexSnapshot: anchor => {
-    assert.equal(anchor, 'S-codex-dm')
-    return { turns, partial: corrupt }
-  } })
-  const first = await service.getDmProgress({ groupId: g.id, anchorSessionId: 'S-codex-dm' })
-  assert.equal(first.ok, true)
-  assert.equal(first.partial, false)
-  assert.equal(first.generated_at, new Date(clock).toISOString())
-  const item = first.items.find((it) => it.employee === 'codex')
-  assert.ok(item, 'codex is projected as an employee item')
-  assert.equal(item.memberId, 'codex')
-  assert.equal(item.displayName, 'ChatGPT')
-  assert.equal(item.turnCount, 5, 'only the newest 5 runs')
-  assert.equal(item.turns.length, 5)
-  assert.equal(item.running, false)
-  assert.equal(item.latestSummary, '本轮未返回内容。', 'failed latest turn gets an honest status label, not a fake reply')
-  assert.equal(item.latestAt, Date.parse('2026-12-21T02:09:02.000Z'))
-  const ids = item.turns.map((x) => x.id)
-  assert.deepEqual(ids, ['codex-r3', 'codex-r4', 'codex-r5', 'codex-r6', 'codex-r-failed'], 'ascending by time, oldest dropped')
-  const failedTurn = item.turns[item.turns.length - 1]
-  assert.equal(failedTurn.status, 'failed')
-  assert.equal(failedTurn.replyText, '')
-  assert.equal(failedTurn.userText, '')
-  const clipped = item.turns.find((x) => x.id === 'codex-r6')
-  assert.equal(clipped.status, 'done')
-  assert.equal(clipped.replyText.length, 600)
-  assert.equal(clipped.replyText.endsWith('…'), true)
-  assert.equal(clipped.userText, 'question')
-  assert.deepEqual(clipped.usage, { input_tokens: 106, cached_input_tokens: 1, output_tokens: 50, reasoning_output_tokens: 2 })
-  assert.equal(JSON.stringify(first).includes('raw-secret-error'), false)
-  assert.equal(JSON.stringify(first).includes('secret'), false)
-  // Other three sources have no data here and are simply absent from items.
-  assert.deepEqual(first.items.map((it) => it.employee), ['codex'])
-
-  // 3s TTL cache: same response object inside the window, recomputed after it.
-  clock += 2500
-  const cached = await service.getDmProgress({ groupId: g.id, anchorSessionId: 'S-codex-dm' })
-  assert.equal(cached, first, 'cache hit returns the same object; no fs rescan')
-  clock += 600
-  const recomputed = await service.getDmProgress({ groupId: g.id, anchorSessionId: 'S-codex-dm' })
-  assert.notEqual(recomputed, first)
-  assert.equal(recomputed.generated_at, new Date(clock).toISOString())
-  assert.equal(service.cacheSize() >= 1, true)
-  const forced = await service.getDmProgress({ groupId: g.id, anchorSessionId: 'S-codex-dm', refresh: true })
-  assert.notEqual(forced, recomputed)
-  assert.equal(forced.generated_at, new Date(clock).toISOString())
-  service.clearCache()
-  assert.equal(service.cacheSize(), 0)
-
-  // Corrupt meta turns the view partial but still returns the good turns.
-  corrupt = true
-  const partial = await service.getDmProgress({ groupId: g.id, anchorSessionId: 'S-codex-dm', refresh: true })
-  assert.equal(partial.ok, true)
-  assert.equal(partial.partial, true)
-  assert.equal(partial.items.find((it) => it.employee === 'codex').turns.length, 5)
-
-  const failing = createDmProgressService({ ...base, getCodexSnapshot: async () => { throw new Error('unavailable') } })
-  const degraded = await failing.getDmProgress({ groupId: g.id, anchorSessionId: 'S-codex-dm', refresh: true })
-  assert.equal(degraded.ok, true)
-  assert.equal(degraded.partial, true)
-  assert.deepEqual(degraded.items, [])
-
-  const getter = createDmProgressService({ ...base, getCodexSnapshot: async () => [codexRunMeta({ job_id: 'codex-from-getter', reply_text: '来自 getter' })] })
-  const fromGetter = await getter.getDmProgress({ groupId: g.id, anchorSessionId: 'S-codex-dm', refresh: true })
-  assert.equal(fromGetter.partial, false)
-  const getterItem = fromGetter.items.find((it) => it.employee === 'codex')
-  assert.equal(getterItem.turns.length, 1)
-  assert.equal(getterItem.turns[0].id, 'codex-from-getter')
-  assert.equal(getterItem.turns[0].replyText, '来自 getter')
-
-  const legacy = await createDmProgressService(base).getDmProgress({ groupId: g.id, anchorSessionId: 'S-codex-dm', refresh: true })
-  assert.equal(legacy.partial, false)
-  assert.equal(legacy.items.some((it) => it.employee === 'codex'), false)
-  assert.equal(DM_PROGRESS_TTL_MS, 3000)
+  assert.equal(turn.source, 'group')
 })
 
 test('v22 polish: default model is gpt-6.3-astra when unset, still switchable per preference', async (t) => {

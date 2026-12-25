@@ -281,7 +281,7 @@ test('apply(): top-level resource forwards /api/employees and employee write rou
     assert.equal(delRes.status, 200)
     assert.equal((await delRes.json()).id, 'deepseek-index')
     // Phase C top-level forwarding: persona/template GETs + writes + assignment generation.
-    for (const p of ['/agy-panel/api/personas/save', '/agy-panel/api/personas/restore', '/agy-panel/api/personas/delete', '/agy-panel/api/role-templates/apply', '/agy-panel/api/group/assignment/generate']) {
+    for (const p of ['/agy-panel/api/personas/save', '/agy-panel/api/personas/restore', '/agy-panel/api/personas/delete', '/agy-panel/api/group/assignment/generate']) {
       const wr = routes.find(r => r.path === p)
       assert.ok(wr, 'Phase C write route must be registered: ' + p)
       assert.equal(wr.kind, 'exact')
@@ -291,10 +291,6 @@ test('apply(): top-level resource forwards /api/employees and employee write rou
     assert.equal(personasRes.status, 200, 'top-level GET /api/personas must not fall through to baseResource 404')
     const personasBody = await personasRes.json()
     assert.ok(personasBody.personas.some(p => p.id === 'deepseek-work'))
-    const templatesRes = await route.resource(fakeReq('GET', 'http://x/agy-panel/api/role-templates', { host: HOST, origin: ORIGIN }))
-    assert.equal(templatesRes.status, 200, 'top-level GET /api/role-templates must not fall through to baseResource 404')
-    const templatesBody = await templatesRes.json()
-    assert.ok(templatesBody.templates.some(tpl => tpl.id === 'classic-pair'))
     const personaSaveRes = await route.resource(fakeReq('POST', 'http://x/agy-panel/api/personas/save', headers, JSON.stringify({ persona: { id: 'index-persona', name: '索引人设', toneMode: 'work', systemPrompt: 'INDEX_PERSONA_BODY' } })))
     assert.equal(personaSaveRes.status, 200, 'top-level POST /api/personas/save must reach groupResource')
     assert.equal((await personaSaveRes.json()).persona.id, 'index-persona')

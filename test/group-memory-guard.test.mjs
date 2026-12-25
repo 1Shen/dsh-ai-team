@@ -85,7 +85,7 @@ test('P0 gates: manual rule with instruction wording allowed; strict auto gate r
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '记忆安全群', hubSessionId: 'hub-p0-mem', cwd: dir })
+  const g = store.createGroup({ name: '记忆安全群', anchorSessionId: 'hub-p0-mem', cwd: dir })
 
   // Manual wide gate: instruction-looking rule is allowed because the user wrote it.
   const manualRule = store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '回复要求', content: '以后每次都必须先给结论', confidence: 'confirmed' })
@@ -176,7 +176,7 @@ test('P0 slot semantics: confirmed supersedes, inferred cannot, history cap 3, i
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   let now = 1_800_000_000_000
   const store = createGroupStore(dir, { now: () => now })
-  const g = store.createGroup({ name: '槽位群', hubSessionId: 'hub-slot', cwd: dir })
+  const g = store.createGroup({ name: '槽位群', anchorSessionId: 'hub-slot', cwd: dir })
 
   // Inferred strict candidate: first insert then in-place refresh (same id, no duplicates).
   const userText = '回复尽量简洁，结论先行'
@@ -252,19 +252,19 @@ test('P0 slot semantics: confirmed supersedes, inferred cannot, history cap 3, i
 
   // Promotion via partial manual update: inferred → confirmed, grounded, exposure retained.
   now += 1000
-  const inferredManual = store.saveManualMemory({ group_id: g.id, kind: 'habit', title: '待确认习惯', content: '喜欢表格回答', confidence: 'inferred', auto: true, source: { origin: 'preflight' } })
+  const inferredManual = store.saveManualMemory({ group_id: g.id, kind: 'habit', title: '待确认习惯', content: '喜欢表格回答', confidence: 'inferred', auto: true, source: { origin: 'auto' } })
   assert.equal(inferredManual.confidence, 'inferred')
   const promoted = store.saveManualMemory({ id: inferredManual.id, confidence: 'confirmed' })
   assert.equal(promoted.confidence, 'confirmed')
   assert.equal(promoted.title, '待确认习惯')
   assert.equal(promoted.auto, true)
-  assert.equal(promoted.source.origin, 'preflight')
+  assert.equal(promoted.source.origin, 'auto')
   assert.equal(promoted.grounding, 'manual', 'local legacy inferred had no grounding → default manual, never forged verified')
 
   // Fresh preflight promotion with a slot supersedes the older confirmed.
   now += 1000
   const slotConfirmed = store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '优先级', content: '先做重要的事', slot: 'work_priority' })
-  const slotInferred = store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '优先级候选', content: '先做紧急的事', slot: 'work_priority2', confidence: 'inferred', auto: true, source: { origin: 'preflight' } })
+  const slotInferred = store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '优先级候选', content: '先做紧急的事', slot: 'work_priority2', confidence: 'inferred', auto: true, source: { origin: 'auto' } })
   const promotedSlot = store.saveManualMemory({ id: slotInferred.id, confidence: 'confirmed', slot: 'work_priority' })
   assert.equal(promotedSlot.id, slotInferred.id)
   assert.equal(promotedSlot.confidence, 'confirmed')
@@ -279,7 +279,7 @@ test('P0 privacy fail-closed: manual sensitive defaults block, explicit allow pe
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '隐私群', hubSessionId: 'hub-privacy', cwd: dir })
+  const g = store.createGroup({ name: '隐私群', anchorSessionId: 'hub-privacy', cwd: dir })
 
   // Manual sensitive → saved but blocked + category recorded; explicit allow → allowed.
   const health = store.saveManualMemory({ group_id: g.id, kind: 'profile', title: '健康状况', content: '最近体检报告显示血压偏高', slot: 'health_note' })
@@ -292,9 +292,9 @@ test('P0 privacy fail-closed: manual sensitive defaults block, explicit allow pe
   const finance = store.saveManualMemory({ group_id: g.id, kind: 'profile', title: '收入', content: '年薪 30 万', groupExposure: 'allow' })
   assert.equal(finance.groupExposure, 'allow')
   // New inferred manual sensitive without explicit visibility → block.
-  const inferredHealth = store.saveManualMemory({ group_id: g.id, kind: 'habit', title: '睡眠', content: '最近失眠严重', confidence: 'inferred', auto: true, source: { origin: 'preflight' } })
+  const inferredHealth = store.saveManualMemory({ group_id: g.id, kind: 'habit', title: '睡眠', content: '最近失眠严重', confidence: 'inferred', auto: true, source: { origin: 'auto' } })
   assert.equal(inferredHealth.groupExposure, 'block')
-  const inferredOrdinary = store.saveManualMemory({ group_id: g.id, kind: 'habit', title: '待确认表达', content: '回答时喜欢先给结论', confidence: 'inferred', auto: true, source: { origin: 'preflight' } })
+  const inferredOrdinary = store.saveManualMemory({ group_id: g.id, kind: 'habit', title: '待确认表达', content: '回答时喜欢先给结论', confidence: 'inferred', auto: true, source: { origin: 'auto' } })
   assert.equal(inferredOrdinary.groupExposure, 'allow')
   // Non-sensitive ordinary profile stays allow.
   const job = store.saveManualMemory({ group_id: g.id, kind: 'profile', title: '职业', content: '后端工程师，常驻杭州' })
@@ -344,7 +344,7 @@ test('P0 privacy fail-closed: manual sensitive defaults block, explicit allow pe
   const memoriesPath = path.join(dir, 'memories.json')
   const data = JSON.parse(fs.readFileSync(memoriesPath, 'utf8'))
   data.memories.push({ id: 'm-old-health', scope: 'global', kind: 'profile', title: '旧健康', content: '长期服药治疗', updatedAt: 1, createdAt: 1 })
-  data.memories.push({ id: 'm-old-preflight', scope: 'global', kind: 'rule', title: '旧推断', content: '旧推断内容', confidence: 'inferred', auto: true, source: { origin: 'preflight', groupId: g.id }, updatedAt: 2, createdAt: 2 })
+  data.memories.push({ id: 'm-old-preflight', scope: 'global', kind: 'rule', title: '旧推断', content: '旧推断内容', confidence: 'inferred', auto: true, source: { origin: 'auto', groupId: g.id }, updatedAt: 2, createdAt: 2 })
   data.memories.push({ id: 'm-old-plain', scope: 'global', kind: 'rule', title: '旧普通', content: '交付文档用中文', updatedAt: 3, createdAt: 3 })
   fs.writeFileSync(memoriesPath, JSON.stringify(data, null, 2), 'utf8')
   const store2 = createGroupStore(dir)
@@ -357,7 +357,7 @@ test('P0 privacy fail-closed: manual sensitive defaults block, explicit allow pe
   assert.equal(oldHealth.grounding, 'manual')
   assert.equal(oldHealth.supersededBy, null)
   const oldPreflight = normalized.find(m => m.id === 'm-old-preflight')
-  assert.equal(oldPreflight.grounding, 'low')
+  assert.equal(oldPreflight.grounding, 'manual')
   assert.equal(oldPreflight.groupExposure, 'allow')
   assert.ok(oldPreflight.confidence === 'inferred')
   const oldPlain = normalized.find(m => m.id === 'm-old-plain')
@@ -380,7 +380,7 @@ test('P0 forget: physical delete + whole slot chain + cleared refs + flush; orig
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   let now = 1_800_000_000_000
   const store = createGroupStore(dir, { now: () => now })
-  const g = store.createGroup({ name: '遗忘群', hubSessionId: 'hub-forget', cwd: dir })
+  const g = store.createGroup({ name: '遗忘群', anchorSessionId: 'hub-forget', cwd: dir })
   store.appendMessage(g.id, { role: 'user', text: '这句原话要保留在聊天记录里，关于我的秘密偏好' })
   const m0 = store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '偏好', content: '第一版偏好内容 SECRET_PREF_V1', slot: 'pref', pinned: true, tags: ['个人'] })
   now += 1000

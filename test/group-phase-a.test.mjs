@@ -55,87 +55,13 @@ function makeRunner(store, dir, handlers = {}) {
   return { runner, calls }
 }
 
-test('voiceCleanup setting: default on, persisted false/true, invalid rejected, resetDefaults restores default, old room normalizes', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '语音清理设置', hubSessionId: 'hub-voice-settings', cwd: dir })
-  assert.equal(g.voiceCleanup, true, 'new room defaults voice cleanup on')
-  assert.equal(store.updateGroup(g.id, { voiceCleanup: false }).voiceCleanup, false)
-  await store.flushAll()
-  const store2 = createGroupStore(dir)
-  assert.equal(store2.getGroupMeta(g.id).voiceCleanup, false)
-  assert.throws(() => store2.updateGroup(g.id, { voiceCleanup: 'no' }), e => e.status === 400 && e.code === 'INVALID_VOICE_CLEANUP')
-  assert.equal(store2.getGroupMeta(g.id).voiceCleanup, false)
-  assert.equal(store2.updateGroup(g.id, { resetDefaults: true }).voiceCleanup, true)
-  // Old room missing the field normalizes to default (true).
-  await store2.flushAll()
-  const idxPath = path.join(dir, 'groups-index.json')
-  const idx = JSON.parse(fs.readFileSync(idxPath, 'utf8'))
-  delete idx.groups[0].voiceCleanup
-  fs.writeFileSync(idxPath, JSON.stringify(idx, null, 2), 'utf8')
-  const store3 = createGroupStore(dir)
-  assert.equal(store3.getGroupMeta(g.id).voiceCleanup, true)
-})
-
-test('enqueue voice cleanup: original stored/displayed intact, cleaned modelText sent to member prompt, metadata recorded; useRawText and room switch skip cleanup', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const { runner, calls } = makeRunner(store, dir)
-  t.after(() => runner.stop())
-  const g = store.createGroup({ name: '语音清理群', hubSessionId: 'hub-voice-1', cwd: dir })
-  const raw = '嗯，第一行  内容\n这个这个需求先做'
-  const cleaned = '第一行 内容\n这个需求先做'
-  const first = (await runner.enqueueMessage({ groupId: g.id, text: raw, override: { members: ['deepseek'] } })).run
-  await runner.waitIdle()
-  const detail = store.getGroupDetail(g.id)
-  const userMsg = detail.messages.find(m => m.role === 'user')
-  assert.equal(userMsg.text, raw, 'chat record keeps original raw text')
-  assert.equal(userMsg.modelText, cleaned, 'derived modelText stored separately')
-  assert.equal(userMsg.cleanup.changed, true)
-  assert.equal(userMsg.cleanup.removedChars, raw.length - cleaned.length)
-  const storedRun = store.getRun(g.id, first.id)
-  assert.equal(storedRun.text, raw)
-  assert.equal(storedRun.modelText, cleaned)
-  assert.equal(storedRun.cleanup.changed, true)
-  assert.equal(calls.ds.length, 1)
-  assert.ok(calls.ds[0].prompt.endsWith('\n\n' + cleaned), 'member prompt uses cleaned modelText as the user task')
-  assert.equal(calls.ds[0].prompt.includes('嗯，第一行'), false, 'raw fillers are not sent to the model')
-  // Trace exists per member, with memory/recent/profile metadata.
-  const tr = storedRun.contextTraces.deepseek
-  assert.ok(tr && tr.memory && tr.recent && tr.profile)
-  assert.equal(tr.taskChars, cleaned.length)
-  assert.equal(tr.recent.hot.messageIds.includes(userMsg.id), false, 'own task is not duplicated in recent context')
-
-  // useRawText=true: only this message uses raw text; record/modelText/flag reflect it.
-  const second = (await runner.enqueueMessage({ groupId: g.id, text: '呃，这次用原文', useRawText: true, override: { members: ['deepseek'] } })).run
-  await runner.waitIdle()
-  assert.equal(calls.ds.length, 2)
-  // v20 scene C (config unchanged, nobody else spoke since DeepSeek's last reply): raw user text only.
-  assert.equal(calls.ds[1].prompt, '呃，这次用原文')
-  const secondStored = store.getRun(g.id, second.id)
-  assert.equal(secondStored.cleanup.enabled, false)
-  assert.equal(secondStored.cleanup.changed, false)
-  assert.equal(secondStored.modelText, '呃，这次用原文')
-
-  // Room switch OFF: cleanup skipped for later messages.
-  store.updateGroup(g.id, { voiceCleanup: false })
-  await runner.enqueueMessage({ groupId: g.id, text: '嗯，房间关闭后原文', override: { members: ['deepseek'] } })
-  await runner.waitIdle()
-  assert.equal(calls.ds[2].prompt, '嗯，房间关闭后原文')
-  const thirdUserMsg = store.getGroupDetail(g.id).messages.filter(m => m.role === 'user').slice(-1)[0]
-  assert.equal(thirdUserMsg.cleanup.enabled, false)
-  assert.equal(thirdUserMsg.cleanup.changed, false)
-})
-
 test('per-member contextTrace is channel-accurate for mixed intranet/normal members; memory snapshots are frozen metadata', async (t) => {
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const { runner, calls } = makeRunner(store, dir)
   t.after(() => runner.stop())
-  const g = store.createGroup({ name: '混合通道追踪群', hubSessionId: 'hub-mixed-trace', cwd: dir })
+  const g = store.createGroup({ name: '混合通道追踪群', anchorSessionId: 'hub-mixed-trace', cwd: dir })
   store.saveManualMemory({ group_id: g.id, scope: 'global', kind: 'fact', title: '全局技术记忆', content: 'global-only-token', pinned: true, tags: ['trace'] })
   store.saveManualMemory({ group_id: g.id, scope: `group:${g.id}`, kind: 'fact', title: '本群技术记忆', content: 'group-only-token', pinned: true, tags: ['trace'] })
   const result = await runner.enqueueMessage({
@@ -187,7 +113,7 @@ test('turn cards persist locally (zero extra model calls); v20 slim prompt injec
     },
   })
   t.after(() => runner.stop())
-  const g = store.createGroup({ name: '回合卡集成群', hubSessionId: 'hub-turn-cards', cwd: dir })
+  const g = store.createGroup({ name: '回合卡集成群', anchorSessionId: 'hub-turn-cards', cwd: dir })
   const r1 = (await runner.enqueueMessage({ groupId: g.id, text: '第一轮：处理 legacy-parser 并写报告', override: { members: ['deepseek'] } })).run
   await runner.waitIdle()
   const d1 = store.getGroupDetail(g.id)
@@ -239,7 +165,7 @@ test('turn cards persist locally (zero extra model calls); v20 slim prompt injec
   assert.equal(fifthPrompt.includes('【引用原文】'), false)
   const r5Trace = r5Run.contextTraces.deepseek
   assert.equal(r5Trace.recent.expanded.length, 0)
-  assert.equal(r5Run.cleanup.changed, false)
+  assert.equal(r5Run.cleanup, undefined)
   assert.equal(calls.ds.length, 5, 'still no extra model calls for turn cards/context')
   assert.equal(store.getGroupDetail(g.id).turns.length, 5)
 })
@@ -250,7 +176,7 @@ test('P1 regression: capitalized names in a normal task do not auto-expand histo
   const store = createGroupStore(dir)
   const { runner, calls } = makeRunner(store, dir)
   t.after(() => runner.stop())
-  const g = store.createGroup({ name: 'P1 误判回归群', hubSessionId: 'hub-p1-regress', cwd: dir })
+  const g = store.createGroup({ name: 'P1 误判回归群', anchorSessionId: 'hub-p1-regress', cwd: dir })
   const oldUser = store.appendMessage(g.id, { role: 'user', text: '旧任务：看看 Gemini 和 DeepSeek 的 Phase 结论' })
   const oldReply = store.appendMessage(g.id, { role: 'member', memberId: 'deepseek', displayName: 'DeepSeek', roleName: '规划/架构/编码', channel: 'local', text: '旧回复：Gemini 与 DeepSeek 的 Phase 历史内容，不该被自动展开。', runId: 'r-old', status: 'done' })
   store.addRun(g.id, {

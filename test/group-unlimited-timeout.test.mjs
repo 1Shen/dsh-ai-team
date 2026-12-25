@@ -17,7 +17,7 @@ test('memberTimeoutSec accepts null (unlimited) or 30–1800, rejects invalid, p
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '超时设置群', hubSessionId: 'hub-timeout', cwd: dir })
+  const g = store.createGroup({ name: '超时设置群', anchorSessionId: 'hub-timeout', cwd: dir })
   assert.equal(g.memberTimeoutSec, null, 'v21: new rooms default to unlimited')
   const unlimited = store.updateGroup(g.id, { memberTimeoutSec: null })
   assert.equal(unlimited.memberTimeoutSec, null)
@@ -43,7 +43,7 @@ test('runner forwards null timeout to DeepSeek local, Gemini relay and intranet 
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '不限时执行群', hubSessionId: 'hub-unlim', cwd: dir })
+  const g = store.createGroup({ name: '不限时执行群', anchorSessionId: 'hub-unlim', cwd: dir })
   store.updateGroup(g.id, { memberTimeoutSec: null, synthesisExecutor: 'deepseek' })
   const dsCalls = []
   const gemCalls = []
@@ -81,7 +81,7 @@ test('runner forwards null timeout to DeepSeek local, Gemini relay and intranet 
   assert.ok(synthCall)
   assert.equal(synthCall.timeoutMs, null, 'on-demand synthesis also has no deadline in an unlimited room')
 
-  const gFinite = store.createGroup({ name: '有限超时群', hubSessionId: 'hub-finite', cwd: dir })
+  const gFinite = store.createGroup({ name: '有限超时群', anchorSessionId: 'hub-finite', cwd: dir })
   store.updateGroup(gFinite.id, { memberTimeoutSec: 120 })
   dsCalls.length = 0
   await runner.enqueueMessage({ groupId: gFinite.id, text: '@DeepSeek 有限超时' })
@@ -114,7 +114,7 @@ test('DeepSeek adapter unlimited vs finite deadline (deterministic fake clock)',
   const clock = { now: 0 }
   const unlim = makeSc()
   const adapter = createDeepSeekAdapter(unlim.sc, { now: () => clock.now, waitSliceMs: 5000 })
-  const res = await adapter.callLocal({ hubSessionId: 'hub-1', prompt: 'p', requestId: 'r-unlim', timeoutMs: null })
+  const res = await adapter.callLocal({ sessionId: 'hub-1', prompt: 'p', requestId: 'r-unlim', timeoutMs: null })
   assert.equal(res.text, 'unlimited ok')
   assert.equal(unlim.waits, 4, 'kept polling after many 5000ms slices without a deadline')
   assert.deepEqual(unlim.slices, [5000, 5000, 5000, 5000])
@@ -123,7 +123,7 @@ test('DeepSeek adapter unlimited vs finite deadline (deterministic fake clock)',
   clock.now = 0
   const fin = makeSc()
   const adapterFin = createDeepSeekAdapter(fin.sc, { now: () => clock.now, waitSliceMs: 5000 })
-  await assert.rejects(() => adapterFin.callLocal({ hubSessionId: 'hub-1', prompt: 'p', requestId: 'r-fin', timeoutMs: 2000 }),
+  await assert.rejects(() => adapterFin.callLocal({ sessionId: 'hub-1', prompt: 'p', requestId: 'r-fin', timeoutMs: 2000 }),
     e => e.name === 'TimeoutError')
   assert.equal(fin.waits, 1)
   assert.equal(fin.slices[0], 2000)

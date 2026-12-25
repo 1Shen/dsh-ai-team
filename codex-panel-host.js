@@ -30,13 +30,6 @@ import {
 // The peak/valley router is delivered by the domain layer. Imported lazily so
 // this module can still be loaded (quota then reports `peak: null`) in
 // environments where that module is not deployed yet.
-let defaultGetDeepSeekPeakState = null
-try {
-  const peakModule = await import('./group-peak-router.js')
-  if (peakModule && typeof peakModule.getDeepSeekPeakState === 'function') {
-    defaultGetDeepSeekPeakState = peakModule.getDeepSeekPeakState
-  }
-} catch { /* optional at load time; index wiring always ships group-peak-router.js */ }
 
 export const CODEX_PANEL_STATE_VERSION = 1
 export const CODEX_PANEL_MAX_TURNS = 20
@@ -377,9 +370,6 @@ export function createCodexPanelHost(options = {}) {
   const listModelsFn = typeof options.listCodexModels === 'function' ? options.listCodexModels : runnerListCodexModels
   const getStatusFn = typeof options.getCodexStatus === 'function' ? options.getCodexStatus : runnerGetCodexStatus
   const resolveCwdForSession = typeof options.resolveCwdForSession === 'function' ? options.resolveCwdForSession : null
-  const peakStateFn = typeof options.getDeepSeekPeakState === 'function'
-    ? options.getDeepSeekPeakState
-    : defaultGetDeepSeekPeakState
   const pollSliceMs = Number.isFinite(options.pollSliceMs) && options.pollSliceMs > 0
     ? options.pollSliceMs
     : CODEX_DEFAULT_POLL_SLICE_MS
@@ -585,26 +575,8 @@ export function createCodexPanelHost(options = {}) {
 
   // --- Quota + peak suggestion ---
 
-  function safePeakState() {
-    try {
-      if (typeof peakStateFn !== 'function') return null
-      const peak = peakStateFn(new Date(now()))
-      if (!isPlainObject(peak)) return null
-      const nextRaw = peak.nextChangeAt
-      return {
-        isPeak: peak.isPeak === true,
-        period: typeof peak.period === 'string' ? peak.period : null,
-        label: typeof peak.label === 'string' ? peak.label : null,
-        reason: typeof peak.reason === 'string' ? peak.reason : null,
-        nextChangeAt: typeof nextRaw === 'string' || typeof nextRaw === 'number' ? nextRaw : null,
-      }
-    } catch {
-      return null
-    }
-  }
 
   async function quota({ refresh = false } = {}) {
-    const peak = safePeakState()
     try {
       const probe = ensureQuotaProbe()
       if (!probe || typeof probe.getQuota !== 'function') throw new Error('quota probe unavailable')
@@ -619,11 +591,7 @@ export function createCodexPanelHost(options = {}) {
         quota: sanitized,
         available,
         availableReason,
-        peak,
-        suggestion: {
-          memberId: available ? 'codex' : 'deepseek',
-          reason: available ? availableReason : `${availableReason}，回退 DeepSeek`,
-        },
+        peak: null, suggestion: null,
       }
     } catch {
       quotaCache = { has: true, at: now(), quota: null, available: false }
@@ -634,8 +602,7 @@ export function createCodexPanelHost(options = {}) {
         quota: null,
         available: false,
         availableReason: 'ChatGPT 配额状态未知',
-        peak,
-        suggestion: { memberId: 'deepseek', reason: 'ChatGPT 配额状态未知，回退 DeepSeek' },
+        peak: null, suggestion: null,
       }
     }
   }

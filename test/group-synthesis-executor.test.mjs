@@ -15,7 +15,7 @@ test('synthesisExecutor: default gemini (v21), deepseek update persists, invalid
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '整合者设置群', hubSessionId: 'hub-exec-set', cwd: dir })
+  const g = store.createGroup({ name: '整合者设置群', anchorSessionId: 'hub-exec-set', cwd: dir })
   assert.equal(g.synthesisExecutor, 'gemini')
   const upd = store.updateGroup(g.id, { synthesisExecutor: 'deepseek' })
   assert.equal(upd.synthesisExecutor, 'deepseek')
@@ -42,7 +42,7 @@ test('auto synthesis runs on Gemini when synthesisExecutor=gemini; DeepSeek only
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: 'Gemini 自动整合群', hubSessionId: 'hub-auto-gem', cwd: dir })
+  const g = store.createGroup({ name: 'Gemini 自动整合群', anchorSessionId: 'hub-auto-gem', cwd: dir })
   store.updateGroup(g.id, { synthesis: true, synthesisExecutor: 'gemini' })
   const dsCalls = []
   const gemCalls = []
@@ -99,7 +99,7 @@ test('on-demand synthesis uses the group executor (Gemini); missing executor ada
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: 'Gemini 按需整合群', hubSessionId: 'hub-manual-gem', cwd: dir })
+  const g = store.createGroup({ name: 'Gemini 按需整合群', anchorSessionId: 'hub-manual-gem', cwd: dir })
   store.updateGroup(g.id, { synthesisExecutor: 'gemini' })
   const dsCalls = []
   const gemCalls = []
@@ -135,14 +135,14 @@ test('on-demand synthesis uses the group executor (Gemini); missing executor ada
   assert.ok(synthCall)
   assert.ok(synthCall.prompt.startsWith('[群聊整合]'))
   assert.equal(synthCall.callerKey, 'hub-manual-gem')
-  assert.equal(synthCall.effort, 'medium')
+  assert.equal(synthCall.effort, 'high')
   const msgs = store.getGroupDetail(g.id).messages.filter(m => m.roleName === 'Gemini·整合')
   assert.equal(msgs.length, 1)
   assert.equal(msgs[0].memberId, 'gemini')
   assert.equal(msgs[0].channel, 'agy')
 
   // Another run; a runner without a Gemini adapter fails manual synthesis with 503 GEMINI_UNAVAILABLE, keeping replies.
-  const g2 = store.createGroup({ name: '无 Gemini 适配器群', hubSessionId: 'hub-no-gem', cwd: dir })
+  const g2 = store.createGroup({ name: '无 Gemini 适配器群', anchorSessionId: 'hub-no-gem', cwd: dir })
   store.updateGroup(g2.id, { synthesisExecutor: 'gemini' })
   const runner2 = createGroupRunner({
     store, autoSeed: false,

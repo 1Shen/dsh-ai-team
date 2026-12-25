@@ -7,7 +7,6 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createGroupStore } from '../group-store.js'
 import { createGroupRunner } from '../group-runner.js'
 import { createGroupResource, GROUP_WRITE_PATHS } from '../group-routes.js'
-import { formatTurnCard, buildLayeredRecentContext } from '../group-context.js'
 import { createHandoffQuotaCheck, widgetQuotaStatus } from '../index.js'
 
 const reply = to => ({ text: '已完成当前步骤，结论已记录。' + (to ? '\n<!-- GROUP_HANDOFF ' +
@@ -102,9 +101,6 @@ test('Host clock survives refresh, expiry competes with immediate clicks, receip
   assert.equal(runs[1].handoffChain.hop,1)
   assert.equal(runs[0].autoHandoff.childRunId,runs[1].id)
   assert.equal((await f.runner.triggerHandoff(f.id,source)).childRunId,runs[1].id)
-  assert.doesNotMatch(formatTurnCard(turns[1]),/用户：/)
-  assert.match(formatTurnCard(turns[1]),/成员交接/)
-  assert.match(JSON.stringify(buildLayeredRecentContext({messages,runs})), /成员交接/)
   const back = f.cards()[1].id
   f.runner.cancelAutoHandoff(f.id,back)
   await Promise.allSettled([f.runner.triggerHandoff(f.id,back), f.runner.triggerHandoff(f.id,back)])
@@ -193,21 +189,6 @@ test('late response cannot revive a previous epoch after disable/re-enable or ne
   }
 })
 
-test('fresh input cancels auto work during context assembly before adapter invocation', async t => {
-  const gate = Promise.withResolvers()
-  let projections = 0
-  const f = setup(t,{dmProgress:{project:()=>++projections === 2 ? gate.promise : null}})
-  const source = await f.start()
-  const {childRunId} = await f.runner.triggerHandoff(f.id,source,true)
-  await until(()=>projections === 2)
-  await f.send(['codex'])
-  gate.resolve(null)
-  await until(()=>f.store.getRun(f.id,childRunId).status==='cancelled')
-  assert.equal(f.calls.filter(c=>c.provider==='gemini').length,0)
-  assert.equal(f.store.getMessage(f.id,source).autoHandoff.state,'cancelled')
-  assert.equal(f.store.getGroupQueueState(f.id).activeRunIds.includes(childRunId),false)
-})
-
 test('duplicate user send does not invalidate countdown, explicit cancellation does', async t => {
   const f = setup(t)
   const first = await f.send(['deepseek'],{requestId:'same'})
@@ -246,27 +227,6 @@ test('cancel while waiting for enqueue lock commits neither message nor run', as
   assert.deepEqual(f.calls.map(c=>c.provider),['deepseek','codex'])
 })
 
-for (const restart of [true,false]) {
-  test('busy target with waiting_handoff sibling: '+(restart?'restart':'preemption'), async t => {
-    const f = setup(t)
-    const source = await f.start()
-    const held = {id:'held',status:'waiting_handoff',called:['gemini'],channels:{gemini:'agy'},members:[{memberId:'gemini',channel:'agy',status:'needs_handoff'}]}
-    f.store.addRun(f.id,held)
-    f.store.setGroupQueueState(f.id,{activeRunIds:['held'],pendingQueue:[]})
-    const {childRunId} = await f.runner.triggerHandoff(f.id,source,true)
-    assert.equal(f.store.getRun(f.id,childRunId).status,'queued')
-    let store = f.store
-    if (restart) {
-      await store.flushAll()
-      store = createGroupStore(f.dir)
-      store.recoverInterruptedRuns()
-    } else await f.send()
-    assert.equal(store.getRun(f.id,childRunId).status,'cancelled')
-    assert.deepEqual(store.getGroupQueueState(f.id).pendingQueue,[])
-    assert.equal(store.getRun(f.id,'held').status,'waiting_handoff')
-    assert.equal(f.calls.filter(c=>c.provider==='gemini').length,0)
-  })
-}
 
 test('restart restores countdown as manual only and stop clears timer', async t => {
   const f = setup(t)

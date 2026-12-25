@@ -3,7 +3,6 @@
 // cap from `./host.js`. Never returns verification codes on snapshot/send.
 import { checkRequest, MAX_BODY_BYTES, ROUTE_PREFIX } from './host.js'
 import { buildInboxItems } from './group-inbox.js'
-import { createDmProgressService } from './group-dm-progress.js'
 
 export const GROUP_WRITE_PATHS = [
   ROUTE_PREFIX + '/api/gemini-web/active',
@@ -20,20 +19,15 @@ export const GROUP_WRITE_PATHS = [
   ROUTE_PREFIX + '/api/personas/save',
   ROUTE_PREFIX + '/api/personas/restore',
   ROUTE_PREFIX + '/api/personas/delete',
-  ROUTE_PREFIX + '/api/role-templates/apply',
   ROUTE_PREFIX + '/api/group/assignment/generate',
   ROUTE_PREFIX + '/api/group/create',
   ROUTE_PREFIX + '/api/group/update',
-  ROUTE_PREFIX + '/api/group/effort-lock',
   ROUTE_PREFIX + '/api/group/send',
   ROUTE_PREFIX + '/api/group/handoff/trigger',
   ROUTE_PREFIX + '/api/group/handoff/cancel-auto',
   ROUTE_PREFIX + '/api/group/synthesize',
   ROUTE_PREFIX + '/api/group/claim-code',
   ROUTE_PREFIX + '/api/group/cancel',
-  ROUTE_PREFIX + '/api/group/handoff/import',
-  ROUTE_PREFIX + '/api/group/handoff/skip',
-  ROUTE_PREFIX + '/api/group/handoff/retry',
   ROUTE_PREFIX + '/api/group/memory/save',
   ROUTE_PREFIX + '/api/group/memory/delete',
   // ChatGPT (Codex) private-chat writes are served by codex-panel-host.js but
@@ -71,11 +65,10 @@ function errorToResponse(err, fallbackCode = 'INTERNAL_ERROR', fallbackMessage =
   return fail(500, fallbackCode, fallbackMessage)
 }
 
-export function createGroupResource({ geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex, geminiQuota = null, dmProgress = null }) {
+export function createGroupResource({ geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex }) {
   // v20 Phase 2 read-only DM progress projection. The Host injects the real
   // multi-source service (DeepSeek / Gemini / intranet / ChatGPT); without it every source degrades to partial:true
   // (still HTTP 200, never a 500).
-  const dmProgressService = dmProgress || createDmProgressService({ store, now })
   async function cwdFromSourceSession(sourceId) {
     if (typeof sourceId !== 'string' || !sourceId || typeof resolveCwdForSession !== 'function') return null
     try {
@@ -133,11 +126,7 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
       synthesisExecutor: 'gemini',
       autoMemory: true,
       autoHandoff: false, autoHandoffMaxHops: 5, autoHandoffEpoch: 0,
-      peakCodingRouting: true,
       toneMode: 'work',
-      autoEffort: true, effortMode: 'sticky', effortLocks: {},
-      geminiAppFallback: true,
-      voiceCleanup: true,
       memberTimeoutSec: null,
       messages: [],
       runs: [],
@@ -196,17 +185,6 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
           return jsonResponse({ ok: true, personas: typeof store.listPersonas === 'function' ? store.listPersonas() : [] }, 200)
         } catch (err) {
           return errorToResponse(err, 'PERSONAS_READ_FAILED', '读取人设卡失败，请稍后重试。')
-        }
-      }
-      if (sub === '/api/role-templates') {
-        try {
-          if (typeof store.ensureLibraryFiles === 'function') {
-            store.ensureLibraryFiles()
-            await store.flushAll().catch(() => {})
-          }
-          return jsonResponse({ ok: true, templates: typeof store.listRoleTemplates === 'function' ? store.listRoleTemplates() : [] }, 200)
-        } catch (err) {
-          return errorToResponse(err, 'ROLE_TEMPLATES_READ_FAILED', '读取分工模板失败，请稍后重试。')
         }
       }
       if (sub === '/api/rooms/snapshot') {
@@ -273,40 +251,6 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
         }
       }
 
-      if (sub === '/api/group/dm-progress') {
-        // v20 Phase 2: on-demand read-only DM progress (never part of the 1s
-        // snapshot polling). GET only, loopback-only via checkRequest above,
-        // 3s in-memory TTL unless refresh=1. Unpersisted native r-* rooms are
-        // served with sinceMs=0 when anchor_session_id is supplied.
-        try {
-          const groupId = (url.searchParams.get('group_id') || '').trim()
-          const anchorParam = (url.searchParams.get('anchor_session_id') || '').trim()
-          const refresh = url.searchParams.get('refresh') === '1'
-          if (!groupId) return fail(400, 'INVALID_GROUP', '群标识不合法。')
-          let room = typeof store.getGroupMeta === 'function' ? store.getGroupMeta(groupId) : null
-          let ephemeral = false
-          if (!room) {
-            if (groupId.startsWith('r-') && anchorParam) {
-              ephemeral = true
-              room = { id: groupId, anchorSessionId: anchorParam, members: [], messages: [], runs: [] }
-            } else {
-              return fail(404, 'GROUP_NOT_FOUND', '找不到该群聊。')
-            }
-          }
-          const anchorSessionId = typeof room.anchorSessionId === 'string' && room.anchorSessionId ? room.anchorSessionId : anchorParam
-          if (!anchorSessionId) return fail(400, 'INVALID_GROUP', '房间缺少锚点会话。')
-          const result = await dmProgressService.getDmProgress({
-            groupId,
-            anchorSessionId,
-            refresh,
-            ...(ephemeral ? { sinceMs: 0 } : {}),
-          })
-          return jsonResponse(result, 200)
-        } catch (err) {
-          return errorToResponse(err, 'DM_PROGRESS_FAILED', '读取私聊进展失败，请稍后重试。')
-        }
-      }
-
       if (sub === '/api/group/memory/list') {
         try {
           const groupId = url.searchParams.get('group_id') || ''
@@ -358,37 +302,6 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
         }
       }
 
-      if (sub === '/api/gemini/quota') {
-        // v5 read-only Antigravity quota probe. GET only, no side effects other
-        // than the probe's own 2-3 min cache (refresh=1 forces a fresh read).
-        // Any failure degrades to 200 available:false; raw stderr, command
-        // paths and credentials never appear here.
-        const force = url.searchParams.get('refresh') === '1' || url.searchParams.get('force') === '1'
-        let q = null
-        try {
-          if (geminiQuota && typeof geminiQuota.getQuota === 'function') q = await geminiQuota.getQuota(force ? { force: true } : undefined)
-        } catch { q = null }
-        const available = !!(q && q.available === true)
-        const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1 ? v : null)
-        const iso = (v) => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null)
-        const errorCode = (v) => (typeof v === 'string' && /^[a-z][a-z0-9_]{0,40}$/.test(v) ? v : 'quota_unavailable')
-        const weeklyRemaining = available ? num(q.weeklyRemaining) : null
-        const fiveHourRemaining = available ? num(q.fiveHourRemaining) : null
-        return jsonResponse({
-          ok: true,
-          available,
-          weeklyRemaining,
-          fiveHourRemaining,
-          weeklyResetAt: available ? iso(q.weeklyResetAt) : null,
-          fiveHourResetAt: available ? iso(q.fiveHourResetAt) : null,
-          exhausted: available
-            ? (q.exhausted === true || (weeklyRemaining !== null && weeklyRemaining <= 0) || (fiveHourRemaining !== null && fiveHourRemaining <= 0))
-            : false,
-          fetchedAt: q && iso(q.fetchedAt) ? iso(q.fetchedAt) : new Date(now()).toISOString(),
-          cached: q ? q.cached === true : false,
-          ...(available ? {} : { error: q ? errorCode(q.error) : 'quota_unavailable' }),
-        }, 200)
-      }
 
       return fail(404, 'NOT_FOUND', '接口不存在')
     }
@@ -503,26 +416,6 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
         }
       }
 
-      if (sub === '/api/role-templates/apply') {
-        try {
-          const templateId = typeof body.templateId === 'string' ? body.templateId.trim() : ''
-          const scope = body.scope === 'global' ? 'global' : 'room'
-          if (scope === 'global') {
-            const result = store.applyRoleTemplateToGlobal(templateId)
-            await store.flushAll().catch(() => {})
-            return jsonResponse({ ok: true, scope, ...result }, 200)
-          }
-          const groupId = typeof body.group_id === 'string' ? body.group_id.trim() : ''
-          if (!groupId) return fail(400, 'INVALID_GROUP', '群标识不合法。')
-          await ensureRoomForRequest(groupId, body.anchor_session_id, body.title)
-          const result = store.applyRoleTemplateToGroup(groupId, templateId)
-          await store.flushAll().catch(() => {})
-          return jsonResponse({ ok: true, scope, templateId: result.templateId, templateName: result.templateName, applied: result.applied, skipped: result.skipped, group: result.group }, 200)
-        } catch (err) {
-          return errorToResponse(err, 'ROLE_TEMPLATE_APPLY_FAILED', '套用分工模板失败。')
-        }
-      }
-
       if (sub === '/api/group/assignment/generate') {
         try {
           const groupId = typeof body.group_id === 'string' ? body.group_id.trim() : ''
@@ -589,20 +482,6 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
         }, 200)
       }
 
-      if (sub === '/api/group/effort-lock') {
-        const { groupId = body.group_id, memberId, level } = body
-        if (typeof groupId !== 'string' || !groupId || typeof memberId !== 'string' ||
-            (memberId === '*' ? level != null : level !== null && typeof level !== 'string')) {
-          return fail(400, 'INVALID_EFFORT_LOCK', '成员或档位无效。')
-        }
-        await ensureRoomForRequest(groupId, body.anchor_session_id || '', body.title)
-        const group = memberId === '*' ? store.clearEffortLocks(groupId)
-          : store.setMemberEffortLock(groupId, memberId, level === null ? null
-            : { level, source: 'manual', updatedAt: Date.now(), upgrades: 0 })
-        await store.flushAll()
-        return jsonResponse({ ok: true, group }, 200)
-      }
-
       if (sub === '/api/group/update') {
         const groupId = typeof body.group_id === 'string' ? body.group_id.trim() : ''
         if (!groupId) return fail(400, 'INVALID_GROUP', '群标识不合法。')
@@ -616,9 +495,6 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
           autoHandoff: body.autoHandoff,
           autoHandoffMaxHops: body.autoHandoffMaxHops,
           toneMode: body.toneMode,
-          autoEffort: body.autoEffort, effortMode: body.effortMode,
-          geminiAppFallback: body.geminiAppFallback,
-          voiceCleanup: body.voiceCleanup,
           approval: body.approval,
           memberTimeoutSec: body.memberTimeoutSec,
           members: body.members,
@@ -648,9 +524,8 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
           groupId,
           text: body.text,
           requestId: body.request_id,
-          override: body.override, manualLock: body.manualLock,
+          override: body.override,
           quotedMessageIds: body.quotedMessageIds,
-          useRawText: body.useRawText,
         })
         return jsonResponse({ ok: true, group_id: res.group_id, run: res.run }, 200)
       }
@@ -681,24 +556,6 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
         return jsonResponse({ ok: true, code: claimed.code, expires_at: claimed.expires_at }, 200)
       }
 
-      if (sub === '/api/group/handoff/import' || sub === '/api/group/handoff/skip' || sub === '/api/group/handoff/retry') {
-        // v5 manual Gemini App handoff. Same Host/Origin/CSRF/1MiB guards as
-        // every other group write. All state validation happens in the runner;
-        // errors are controlled {ok:false, code, message} (no prompt/code echo).
-        const groupId = typeof body.group_id === 'string' ? body.group_id.trim() : ''
-        const runId = typeof body.run_id === 'string' ? body.run_id.trim() : ''
-        const memberId = typeof body.member_id === 'string' ? body.member_id.trim() : ''
-        if (!groupId || !runId || !memberId) return fail(400, 'INVALID_HANDOFF_REQUEST', '缺少接续所需参数。')
-        let res
-        if (sub === '/api/group/handoff/import') {
-          res = await runner.importGeminiAppReply({ groupId, runId, memberId, text: body.text })
-        } else if (sub === '/api/group/handoff/skip') {
-          res = await runner.skipGeminiHandoff({ groupId, runId, memberId })
-        } else {
-          res = await runner.retryGeminiHandoff({ groupId, runId, memberId })
-        }
-        return jsonResponse({ ok: true, outcome: res && res.outcome ? res.outcome : '', run: res && res.run ? res.run : null }, 200)
-      }
 
       if (sub === '/api/group/cancel') {
         const groupId = typeof body.group_id === 'string' ? body.group_id.trim() : ''

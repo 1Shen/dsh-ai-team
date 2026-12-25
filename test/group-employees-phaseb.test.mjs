@@ -144,7 +144,7 @@ test('employee routes: GET list, save/delete; removed /api/employees/test return
   const bad = await resource(makeReq('POST', '/agy-panel/api/employees/save', { headers: { origin: 'http://evil.test' }, body: { id: 'x' } }))
   assert.equal(bad.status, 403)
   // Add the custom deepseek preset as a member and set synthesisExecutor to it; legacy preflightExecutor is silently ignored.
-  const g = store.createGroup({ name: '执行者动态群', hubSessionId: 'hub-exec', cwd: dir })
+  const g = store.createGroup({ name: '执行者动态群', anchorSessionId: 'hub-exec', cwd: dir })
   const member = roomMemberFromEmployee(saved)
   const members = g.members.map(m => m.id === 'deepseek' ? { ...m, enabled: false, defaultCall: false } : m).concat([member])
   const upd = await resource(makeReq('POST', '/agy-panel/api/group/update', { headers, body: { group_id: g.id, members, synthesisExecutor: 'deepseek-route', preflightExecutor: 'deepseek-route' } }))
@@ -171,7 +171,7 @@ test('global employee disabled state overlays room availability without deleting
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '旧房执行者迁移', hubSessionId: 'hub-old-exec', cwd: dir })
+  const g = store.createGroup({ name: '旧房执行者迁移', anchorSessionId: 'hub-old-exec', cwd: dir })
   store.saveEmployee({ id: 'gemini', enabled: false })
   const meta = store.getGroupMeta(g.id)
   const gm = meta.members.find(m => m.id === 'gemini')
@@ -201,7 +201,7 @@ test('new rooms and resetDefaults inherit edited global employee displayName/def
   const store = createGroupStore(dir)
   store.saveEmployee({ id: 'deepseek', displayName: 'DS 全局名', defaultRoleName: '全局规划架构', defaultPrompt: '全局规划职责说明', modelId: 'ds-global-model' })
   store.saveEmployee({ id: 'gemini', displayName: 'Gemini 全局名', defaultRoleName: '全局调研设计', defaultPrompt: '全局调研职责说明', modelId: 'gm-global-model' })
-  const g = store.createGroup({ name: '继承全局默认分工的新房', hubSessionId: 'hub-inherit-global', cwd: dir })
+  const g = store.createGroup({ name: '继承全局默认分工的新房', anchorSessionId: 'hub-inherit-global', cwd: dir })
   const ds = g.members.find(m => m.id === 'deepseek')
   const gm = g.members.find(m => m.id === 'gemini')
   assert.equal(ds.displayName, 'DS 全局名')
@@ -226,20 +226,15 @@ test('new rooms and resetDefaults inherit edited global employee displayName/def
   await store.flushAll()
 })
 
-test('v20 legacy fallback: saved HTTP members are filtered on room update; unsupported provider still rejected otherwise', async (t) => {
+test('v20 legacy fallback: unsupported HTTP members are rejected on room update; unsupported provider still rejected otherwise', async (t) => {
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '旧成员兜底群', hubSessionId: 'hub-legacy-members', cwd: dir })
+  const g = store.createGroup({ name: '旧成员兜底群', anchorSessionId: 'hub-legacy-members', cwd: dir })
   const legacyMember = { id: 'http-live', provider: 'openai-compatible', displayName: 'HTTP 旧成员', roleName: '评审', prompt: '旧职责', enabled: true, defaultChannel: 'http', supportedChannels: ['http'] }
-  // updateGroup must drop the legacy provider member instead of throwing INVALID_PROVIDER.
-  const updated = store.updateGroup(g.id, { members: [...g.members, legacyMember] })
-  assert.equal(updated.members.some(m => m.provider === 'openai-compatible'), false)
-  assert.deepEqual(updated.members.map(m => m.id).sort(), ['codex', 'deepseek', 'gemini'])
-  // Direct validation: legacy provider filtered, unknown provider still rejected, all-legacy list rejected.
-  const ok = validateAndNormalizeMembers([...g.members, legacyMember])
-  assert.equal(ok.ok, true)
-  assert.equal(ok.members.some(m => m.provider === 'openai-compatible'), false)
+  assert.throws(() => store.updateGroup(g.id, { members: [...g.members, legacyMember] }), { code: 'INVALID_PROVIDER' })
+  assert.deepEqual(store.getGroupMeta(g.id).members, g.members)
+  assert.equal(validateAndNormalizeMembers([...g.members, legacyMember]).code, 'INVALID_PROVIDER')
   const unknown = validateAndNormalizeMembers([...g.members, { ...legacyMember, id: 'mystery', provider: 'mystery-provider' }])
   assert.equal(unknown.ok, false)
   assert.equal(unknown.code, 'INVALID_PROVIDER')
@@ -266,7 +261,7 @@ test('codex employee: provider topology helpers, exact seed, validation/public/r
   // Exact built-in seed object.
   const seed = defaultEmployeeSeed().find(e => e.id === 'codex')
   assert.deepEqual(seed, {
-    id: 'codex',
+    id: 'codex', defaultEffort: 'medium',
     displayName: 'ChatGPT',
     provider: 'codex',
     modelId: 'gpt-6.3-astra',

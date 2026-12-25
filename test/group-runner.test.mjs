@@ -53,7 +53,7 @@ test('parallel multi-model run + DeepSeek local synthesis + auto memory + no aut
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '员工协作群', hubSessionId: 'hub-1', cwd: dir })
+  const g = store.createGroup({ name: '员工协作群', anchorSessionId: 'hub-1', cwd: dir })
   store.updateGroup(g.id, { synthesis: true, synthesisExecutor: 'deepseek' }) // explicit opt-in to auto synthesis with DeepSeek executor
   store.saveManualMemory({
     group_id: g.id,
@@ -134,7 +134,7 @@ test('pure intranet task calls ONLY DeepSeek(intranet), burn-on-read claimCode n
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '员工协作群', hubSessionId: 'hub-intra', cwd: dir })
+  const g = store.createGroup({ name: '员工协作群', anchorSessionId: 'hub-intra', cwd: dir })
   store.updateGroup(g.id, { approval: 'intranet' })
 
   const CODE_SENTINEL = sampleDigits1
@@ -215,9 +215,9 @@ test('Gemini busy retry + timeout, DeepSeek needs_user recovery, cancel & queue 
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g1 = store.createGroup({ name: '群1', hubSessionId: 'hub-g1', cwd: dir })
-  const g2 = store.createGroup({ name: '群2', hubSessionId: 'hub-g2', cwd: dir })
-  const g3 = store.createGroup({ name: '群3', hubSessionId: 'hub-g3', cwd: dir })
+  const g1 = store.createGroup({ name: '群1', anchorSessionId: 'hub-g1', cwd: dir })
+  const g2 = store.createGroup({ name: '群2', anchorSessionId: 'hub-g2', cwd: dir })
+  const g3 = store.createGroup({ name: '群3', anchorSessionId: 'hub-g3', cwd: dir })
 
   // 1) Gemini busy retries twice then succeeds
   let gemAttempt = 0
@@ -355,13 +355,13 @@ test('createDeepSeekAdapter handles truncated wait fallback to events() + rpcId 
     cancel() { return { accepted: true } },
   }
   const dsAdapter = createDeepSeekAdapter(fakeSc)
-  const out = await dsAdapter.callLocal({ hubSessionId: 'hub-x', prompt: 'hello', requestId: 'req-xyz' })
+  const out = await dsAdapter.callLocal({ sessionId: 'hub-x', prompt: 'hello', requestId: 'req-xyz' })
   assert.equal(out.text, '最终答案 OK')
   assert.equal(eventsCalled, 1)
 
   // Restart recovery marks leftover running runs as failed
   const store1 = createGroupStore(dir)
-  const g = store1.createGroup({ name: '重启恢复群', hubSessionId: 'hub-rec', cwd: dir })
+  const g = store1.createGroup({ name: '重启恢复群', anchorSessionId: 'hub-rec', cwd: dir })
   store1.addRun(g.id, {
     id: 'r-leftover',
     text: '未完成任务',
@@ -385,13 +385,13 @@ test('v20 slim prompt: first-use [群聊设定]/[共享记忆] carries confirmed
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '画像注入群', hubSessionId: 'hub-profile', cwd: dir })
+  const g = store.createGroup({ name: '画像注入群', anchorSessionId: 'hub-profile', cwd: dir })
   store.updateGroup(g.id, { synthesis: true, synthesisExecutor: 'deepseek' })
   store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '置顶规则', content: '交付文档用中文且可直接对外', pinned: true, confidence: 'confirmed' })
   for (let i = 0; i < 8; i++) {
     store.saveManualMemory({ group_id: g.id, kind: i % 2 ? 'habit' : 'profile', title: `画像${i}`, content: `画像内容${i}`, confidence: 'confirmed' })
   }
-  store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '推断规则标题', content: 'INFERRED_RULE_SHOULD_NOT_BE_HARD', confidence: 'inferred', auto: true, source: { origin: 'preflight' } })
+  store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '推断规则标题', content: 'INFERRED_RULE_SHOULD_NOT_BE_HARD', confidence: 'inferred', auto: true, source: { origin: 'auto' } })
   store.saveManualMemory({ group_id: g.id, kind: 'fact', title: '共享事实', content: '项目用 ESM 零依赖', pinned: true })
 
   const dsPrompts = []
@@ -459,13 +459,13 @@ test('关于你 prompt: members only get confirmed about-you, never inferred obs
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   let clock = 1_000_000
   const store = createGroupStore(dir, { now: () => (clock += 1000) })
-  const g = store.createGroup({ name: '预算群', hubSessionId: 'hub-budget', cwd: dir })
+  const g = store.createGroup({ name: '预算群', anchorSessionId: 'hub-budget', cwd: dir })
   store.saveManualMemory({ group_id: g.id, kind: 'profile', title: '超大画像', content: 'A'.repeat(2000), confidence: 'confirmed', pinned: true })
   store.saveManualMemory({ group_id: g.id, kind: 'rule', title: 'C规则', content: 'C'.repeat(700), confidence: 'confirmed' })
   for (let i = 9; i >= 0; i--) {
-    store.saveManualMemory({ group_id: g.id, kind: 'rule', title: `推断${i}`, content: 'I'.repeat(800), confidence: 'inferred', auto: true, source: { origin: 'preflight' } })
+    store.saveManualMemory({ group_id: g.id, kind: 'rule', title: `推断${i}`, content: 'I'.repeat(800), confidence: 'inferred', auto: true, source: { origin: 'auto' } })
   }
-  const g2 = store.createGroup({ name: '别群', hubSessionId: 'hub-other', cwd: dir })
+  const g2 = store.createGroup({ name: '别群', anchorSessionId: 'hub-other', cwd: dir })
   store.saveManualMemory({ group_id: g2.id, kind: 'rule', title: '别群专属规则', content: 'OTHER_GROUP_SCOPED_ONLY', scope: `group:${g2.id}`, confidence: 'confirmed' })
   const memberPrompts = []
   const runner = createGroupRunner({
@@ -506,11 +506,11 @@ test('toneMode work (default): first-use [群聊设定] carries the verbatim Dee
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '工作模式群', hubSessionId: 'hub-tone-work', cwd: dir })
+  const g = store.createGroup({ name: '工作模式群', anchorSessionId: 'hub-tone-work', cwd: dir })
   store.updateGroup(g.id, { synthesis: true, synthesisExecutor: 'deepseek' })
   store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '交付规则', content: '交付文档默认中文', confidence: 'confirmed' })
   store.saveManualMemory({ group_id: g.id, kind: 'fact', title: '共享事实', content: '项目用 ESM 零依赖', pinned: true })
-  store.saveManualMemory({ group_id: g.id, kind: 'habit', title: '推断习惯', content: 'INFERRED_NOT_HARD_RULE', confidence: 'inferred', auto: true, source: { origin: 'preflight' } })
+  store.saveManualMemory({ group_id: g.id, kind: 'habit', title: '推断习惯', content: 'INFERRED_NOT_HARD_RULE', confidence: 'inferred', auto: true, source: { origin: 'auto' } })
   const dsPrompts = []
   const gemPrompts = []
   const runner = createGroupRunner({
@@ -570,11 +570,11 @@ test('toneMode casual: first-use [群聊设定] uses casual persona; forced-work
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '闲聊模式群', hubSessionId: 'hub-tone-casual', cwd: dir })
+  const g = store.createGroup({ name: '闲聊模式群', anchorSessionId: 'hub-tone-casual', cwd: dir })
   store.updateGroup(g.id, { toneMode: 'casual', synthesis: true, synthesisExecutor: 'deepseek' })
   store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '交付规则', content: '交付文档默认中文', confidence: 'confirmed' })
   store.saveManualMemory({ group_id: g.id, kind: 'fact', title: '共享事实', content: '项目用 ESM 零依赖', pinned: true })
-  store.saveManualMemory({ group_id: g.id, kind: 'habit', title: '推断习惯', content: 'INFERRED_NOT_HARD_RULE', confidence: 'inferred', auto: true, source: { origin: 'preflight' } })
+  store.saveManualMemory({ group_id: g.id, kind: 'habit', title: '推断习惯', content: 'INFERRED_NOT_HARD_RULE', confidence: 'inferred', auto: true, source: { origin: 'auto' } })
   let dsPrompts = []
   let gemPrompts = []
   let relayPrompts = []
@@ -679,7 +679,7 @@ test('toneMode run snapshot: enqueue-time mode survives mid-queue group switches
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '快照群', hubSessionId: 'hub-tone-snap', cwd: dir })
+  const g = store.createGroup({ name: '快照群', anchorSessionId: 'hub-tone-snap', cwd: dir })
   const prompts = []
   const releases = []
   let blockNext = false
@@ -777,140 +777,11 @@ test('toneMode run snapshot: enqueue-time mode survives mid-queue group switches
   }
 })
 
-test('autoEffort plan & application: normal→DeepSeek low/Gemini medium; complex→high; synthesis always high; never max/xhigh', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '档位策略群', hubSessionId: 'hub-effort-1', cwd: dir })
-  const dsCalls = []
-  const gemCalls = []
-  const allowed = new Set(['low', 'medium', 'high', null, undefined])
-  const runner = createGroupRunner({
-    store, autoSeed: false,
-    createHub: async () => ({ sessionId: 'clarify-effort-1' }),
-    adapters: {
-      deepseek: {
-        isAvailable: () => true,
-        async callLocal(args) {
-          dsCalls.push(args)
-          const eff = args.effort ?? null
-          return {
-            text: args.requestId.endsWith(':synthesis') ? '整合结果：完成。' : 'DeepSeek 回复：完成。',
-            effort: eff ? { requested: eff, applied: true, level: eff } : null,
-          }
-        },
-        cancelLocal() {},
-      },
-      gemini: {
-        isAvailable: () => true,
-        async call(args) {
-          gemCalls.push(args)
-          const eff = args.effort ?? null
-          return { text: 'Gemini 回复：完成。', effort: eff ? { requested: eff, applied: true, level: eff, model: 'gemini-4-neon-' + eff } : null }
-        },
-        cancel() {},
-      },
-      relay: { isAvailable: () => false },
-    },
-  })
-  t.after(() => runner.stop())
-
-  // 1) Normal single DeepSeek: the literal sentence contains 测试 only inside 「」 → low.
-  const normalText = '只回复「档位 low 测试 OK」，不要调用工具'
-  let r = await runner.enqueueMessage({ groupId: g.id, text: normalText, override: { members: ['deepseek'] } })
-  assert.deepEqual(r.run.called, ['deepseek'])
-  assert.deepEqual(Object.keys(r.run.effortPlan.byMember), ['deepseek'])
-  assert.deepEqual(r.run.effortPlan, { effortMode: 'sticky', byMember: r.run.effortPlan.byMember,
-    autoEffort: true, level: 'low', reasons: [],
-    deepseek: 'low', gemini: 'medium', codex: 'low', synthesis: 'high', intranet: 'uncontrolled',
-  })
-  await runner.waitIdle()
-  let stored = store.getRun(g.id, r.run.id)
-  assert.equal(stored.status, 'done')
-  assert.equal(dsCalls[dsCalls.length - 1].effort, 'low')
-  assert.equal(stored.members[0].effort, 'low')
-  assert.equal(stored.members[0].effortRequested, 'low')
-  assert.equal(stored.members[0].effortApplied, true)
-
-  // 2) Complex keywords, single DeepSeek (override keeps member selection fixed).
-  const complexText = '请分析并详细设计一个多步迁移方案：先给 3 条要点，不要调用工具、不改文件'
-  r = await runner.enqueueMessage({ groupId: g.id, text: complexText, override: { members: ['deepseek'] } })
-  assert.equal(r.run.effortPlan.autoEffort, true)
-  assert.equal(r.run.effortPlan.level, 'high')
-  assert.equal(r.run.effortPlan.deepseek, 'high')
-  assert.equal(r.run.effortPlan.gemini, 'high')
-  assert.equal(r.run.effortPlan.synthesis, 'high')
-  assert.equal(r.run.effortPlan.intranet, 'uncontrolled')
-  assert.ok(r.run.effortPlan.reasons.some(x => x.includes('关键词')))
-  await runner.waitIdle()
-  assert.equal(dsCalls[dsCalls.length - 1].effort, 'high')
-  stored = store.getRun(g.id, r.run.id)
-  assert.equal(stored.members[0].effort, 'high')
-  assert.equal(stored.members[0].effortApplied, true)
-
-  // 3) Normal Gemini-only (@Gemini mention) → medium.
-  r = await runner.enqueueMessage({ groupId: g.id, text: '@Gemini 今天天气不错' })
-  assert.deepEqual(r.run.called, ['gemini'])
-  assert.equal(r.run.effortPlan.level, 'low')
-  assert.equal(r.run.effortPlan.gemini, 'medium')
-  await runner.waitIdle()
-  assert.equal(gemCalls[gemCalls.length - 1].effort, 'medium')
-  stored = store.getRun(g.id, r.run.id)
-  assert.equal(stored.members[0].effort, 'medium')
-  assert.equal(stored.members[0].effortRequested, 'medium')
-  assert.equal(stored.members[0].effortApplied, true)
-  assert.equal(stored.members[0].effortModel, 'gemini-4-neon-medium')
-
-  // 4) Two members, auto synthesis OFF (default): NOT treated as complex;
-  //    DeepSeek retains high, Gemini medium, and no synthesis call runs.
-  dsCalls.length = 0
-  gemCalls.length = 0
-  r = await runner.enqueueMessage({ groupId: g.id, text: '请设计一个页面并写出实现代码', override: { members: ['deepseek', 'gemini'] } })
-  assert.deepEqual(r.run.called.slice().sort(), ['deepseek', 'gemini'])
-  assert.equal(r.run.effortPlan.level, 'low')
-  assert.deepEqual(r.run.effortPlan.reasons, [])
-  await runner.waitIdle()
-  const dsMemberCall = dsCalls.find(x => !x.requestId.endsWith(':synthesis'))
-  const dsSynthCall = dsCalls.find(x => x.requestId.endsWith(':synthesis'))
-  assert.equal(dsMemberCall.effort, 'high')
-  assert.equal(r.run.effortPlan.byMember.deepseek.sticky, true)
-  assert.equal(dsSynthCall, undefined, 'no synthesis call when synthesis is OFF')
-  assert.equal(gemCalls[gemCalls.length - 1].effort, 'medium')
-  stored = store.getRun(g.id, r.run.id)
-  assert.equal(stored.synthesis && stored.synthesis.status === 'done', false)
-  assert.equal(stored.members.find(m => m.memberId === 'gemini').effort, 'medium')
-
-  // 4b) Explicitly turning auto synthesis ON: now synthesisExpected → high for
-  //     both members and the synthesis call (opt-in legacy behavior).
-  store.updateGroup(g.id, { synthesis: true, synthesisExecutor: 'deepseek' })
-  dsCalls.length = 0
-  gemCalls.length = 0
-  r = await runner.enqueueMessage({ groupId: g.id, text: '请设计一个页面并写出实现代码', override: { members: ['deepseek', 'gemini'] } })
-  assert.equal(r.run.effortPlan.level, 'high')
-  assert.ok(r.run.effortPlan.reasons.some(x => x.includes('预计多模型整合')))
-  await runner.waitIdle()
-  assert.equal(dsCalls.find(x => !x.requestId.endsWith(':synthesis')).effort, 'high')
-  assert.equal(dsCalls.find(x => x.requestId.endsWith(':synthesis')).effort, 'high')
-  assert.equal(gemCalls[gemCalls.length - 1].effort, 'high')
-  stored = store.getRun(g.id, r.run.id)
-  assert.equal(stored.synthesis.effort, 'high')
-  assert.equal(stored.synthesis.effortApplied, true)
-  store.updateGroup(g.id, { synthesis: false })
-
-  // No captured effort is ever max/xhigh or outside the allowed automatic set.
-  for (const c of [...dsCalls, ...gemCalls]) {
-    const eff = c.effort ?? null
-    assert.ok(allowed.has(eff), 'unexpected effort passed to adapter: ' + String(eff))
-    assert.notEqual(eff, 'max')
-    assert.notEqual(eff, 'xhigh')
-  }
-})
-
 test('autoEffort=false, intranet uncontrolled, applied:false record never fakes success', async (t) => {
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '档位边界群', hubSessionId: 'hub-effort-2', cwd: dir })
+  const g = store.createGroup({ name: '档位边界群', anchorSessionId: 'hub-effort-2', cwd: dir })
   const dsCalls = []
   const gemCalls = []
   const relayCalls = []
@@ -962,9 +833,6 @@ test('autoEffort=false, intranet uncontrolled, applied:false record never fakes 
   assert.equal(r.run.intranetNeeded, true)
   assert.deepEqual(r.run.called, ['deepseek'])
   assert.equal(r.run.channels.deepseek, 'intranet')
-  assert.equal(r.run.effortPlan.level, 'high')
-  assert.equal(r.run.effortPlan.deepseek, 'high')
-  assert.equal(r.run.effortPlan.intranet, 'uncontrolled')
   await runner.waitIdle()
   assert.equal(relayCalls.length, 1)
   assert.equal('effort' in relayCalls[0], false, 'intranet relay must not receive any effort parameter')
@@ -977,177 +845,24 @@ test('autoEffort=false, intranet uncontrolled, applied:false record never fakes 
   // 2) Adapter applied:false → run still done, member effort null (not faked), requested kept, controlled warning stored.
   dsForceAppliedFalse = true
   r = await runner.enqueueMessage({ groupId: g.id, text: '只回复「OK」', override: { members: ['deepseek'] } })
-  assert.equal(r.run.effortPlan.level, 'low')
   await runner.waitIdle()
   stored = store.getRun(g.id, r.run.id)
   assert.equal(stored.status, 'done')
   const degraded = stored.members[0]
   assert.equal(degraded.status, 'done')
   assert.equal(degraded.effort, null, 'applied:false must not claim the planned effort as applied')
-  assert.equal(degraded.effortRequested, 'low')
+  assert.equal(degraded.effortRequested, 'auto')
   assert.equal(degraded.effortApplied, false)
   assert.equal(degraded.effortWarning, '档位未生效，已按当前档位继续。')
   dsForceAppliedFalse = false
 
-  // 4) autoEffort=false: level/reasons still recorded, every channel value null, nothing passed to adapters.
-  store.updateGroup(g.id, { autoEffort: false })
-  dsCalls.length = 0
-  gemCalls.length = 0
-  r = await runner.enqueueMessage({ groupId: g.id, text: '请设计一个页面并写出实现代码', override: { members: ['deepseek', 'gemini'] } })
-  assert.deepEqual(r.run.called.slice().sort(), ['deepseek', 'gemini'])
-  assert.equal(r.run.effortPlan.autoEffort, false)
-  assert.equal(r.run.effortPlan.level, 'low')
-  assert.deepEqual(r.run.effortPlan.reasons, [])
-  assert.equal(r.run.effortPlan.deepseek, null)
-  assert.equal(r.run.effortPlan.gemini, null)
-  assert.equal(r.run.effortPlan.synthesis, null)
-  assert.equal(r.run.effortPlan.intranet, 'uncontrolled')
-  await runner.waitIdle()
-  assert.equal(dsCalls.length, 1, 'DeepSeek member only; synthesis is OFF by default')
-  assert.equal(gemCalls.length, 1)
-  for (const c of [...dsCalls, ...gemCalls]) {
-    assert.ok(c.effort === null || c.effort === undefined, 'autoEffort=false must not pass an effort: ' + String(c.effort))
+  for (const effort of ['high', 'low']) {
+    await runner.enqueueMessage({ groupId: g.id, text: 'test', override: { members: ['deepseek'], effortOverride: effort } })
+    await runner.waitIdle()
+    assert.equal(dsCalls.at(-1).effort, effort)
   }
-  stored = store.getRun(g.id, r.run.id)
-  for (const m of stored.members) {
-    assert.equal(m.effort, null)
-    assert.equal(m.effortRequested, null)
-  }
-  assert.equal(stored.synthesis && stored.synthesis.status === 'done', false)
-  // 4) Turning autoEffort back on applies the plan again for the NEXT run only.
-  store.updateGroup(g.id, { autoEffort: true })
-  r = await runner.enqueueMessage({ groupId: g.id, text: '只回复「OK」', override: { members: ['deepseek'] } })
-  assert.equal(r.run.effortPlan.autoEffort, true)
-  assert.equal(r.run.effortPlan.deepseek, 'low')
-  await runner.waitIdle()
-  assert.equal(dsCalls[dsCalls.length - 1].effort, 'low')
-
   // No max/xhigh anywhere in captured args, plans or stored runs.
   const raw = JSON.stringify({ dsCalls, gemCalls, relayCalls, runs: store.getGroupDetail(g.id).runs })
-  assert.equal(raw.includes('xhigh'), false)
-  assert.equal(raw.includes('"max"'), false)
-})
-
-test('effortPlan snapshot: autoEffort changes after enqueue do not affect the queued run; toneMode is independent; old runs without effortPlan pass no effort', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '档位快照群', hubSessionId: 'hub-effort-snap', cwd: dir })
-  const calls = []
-  const releases = []
-  let blockNext = false
-  const runner = createGroupRunner({
-    store, autoSeed: false,
-    adapters: {
-      deepseek: {
-        isAvailable: () => true,
-        async callLocal({ prompt, requestId, effort }) {
-          const eff = effort ?? null
-          calls.push({ prompt, requestId, effort: eff })
-          if (blockNext) {
-            blockNext = false
-            return await new Promise(resolve => releases.push(() => resolve({
-              text: '阻断任务完成。',
-              effort: eff ? { requested: eff, applied: true, level: eff } : null,
-            })))
-          }
-          return {
-            text: requestId.endsWith(':synthesis') ? '整合完成。' : '普通回复内容。',
-            effort: eff ? { requested: eff, applied: true, level: eff } : null,
-          }
-        },
-        cancelLocal() {},
-      },
-      gemini: { isAvailable: () => false },
-      relay: { isAvailable: () => false },
-    },
-  })
-  t.after(() => runner.stop())
-  const findTaskCall = async (taskText) => {
-    for (let i = 0; i < 300; i++) {
-      const hit = calls.find(c => c.prompt === taskText || c.prompt.endsWith('\n\n' + taskText))
-      if (hit) return hit
-      await new Promise(r => setTimeout(r, 10))
-    }
-    throw new Error('task call not captured: ' + taskText)
-  }
-
-  // (a) enqueued while autoEffort=true → group turned off before execution → still low.
-  blockNext = true
-  await runner.enqueueMessage({ groupId: g.id, text: '阻断任务甲', override: { members: ['deepseek'] } })
-  const blockerA = await findTaskCall('阻断任务甲')
-  assert.equal(blockerA.effort, 'low')
-  const queuedLow = await runner.enqueueMessage({ groupId: g.id, text: '排队任务甲', override: { members: ['deepseek'] } })
-  assert.equal(queuedLow.run.effortPlan.autoEffort, true)
-  assert.equal(queuedLow.run.effortPlan.deepseek, 'low')
-  store.updateGroup(g.id, { autoEffort: false })
-  releases.shift()()
-  await runner.waitIdle()
-  const callA = await findTaskCall('排队任务甲')
-  assert.equal(callA.effort, 'low', 'run snapshotted with autoEffort=true keeps its low effort after group toggled off')
-  assert.equal(store.getRun(g.id, queuedLow.run.id).effortPlan.autoEffort, true)
-  assert.equal(store.getGroupMeta(g.id).autoEffort, false)
-
-  // (b) enqueued while autoEffort=false → group turned on before execution → still no effort.
-  blockNext = true
-  await runner.enqueueMessage({ groupId: g.id, text: '阻断任务乙', override: { members: ['deepseek'] } })
-  const blockerB = await findTaskCall('阻断任务乙')
-  assert.equal(blockerB.effort, null, 'autoEffort=false means no effort is passed')
-  const queuedOff = await runner.enqueueMessage({ groupId: g.id, text: '排队任务乙', override: { members: ['deepseek'] } })
-  assert.equal(queuedOff.run.effortPlan.autoEffort, false)
-  assert.equal(queuedOff.run.effortPlan.deepseek, null)
-  store.updateGroup(g.id, { autoEffort: true })
-  releases.shift()()
-  await runner.waitIdle()
-  const callB = await findTaskCall('排队任务乙')
-  assert.equal(callB.effort, null, 'run snapshotted with autoEffort=false keeps no effort after group toggled on')
-  const storedB = store.getRun(g.id, queuedOff.run.id)
-  assert.equal(storedB.effortPlan.autoEffort, false)
-  assert.equal(storedB.members[0].effort, null)
-  assert.equal(storedB.members[0].effortApplied, null)
-
-  // (c) next new run uses the new setting (autoEffort=true).
-  const nextRun = await runner.enqueueMessage({ groupId: g.id, text: '新任务丙', override: { members: ['deepseek'] } })
-  assert.equal(nextRun.run.effortPlan.autoEffort, true)
-  assert.equal(nextRun.run.effortPlan.deepseek, 'low')
-  await runner.waitIdle()
-  assert.equal((await findTaskCall('新任务丙')).effort, 'low')
-
-  // (d) toneMode switching does not affect effort.
-  store.updateGroup(g.id, { toneMode: 'casual' })
-  const casualRun = await runner.enqueueMessage({ groupId: g.id, text: '新任务丁', override: { members: ['deepseek'] } })
-  assert.equal(casualRun.run.toneMode, 'casual')
-  assert.equal(casualRun.run.effortPlan.autoEffort, true)
-  assert.equal(casualRun.run.effortPlan.deepseek, 'low')
-  await runner.waitIdle()
-  const callD = await findTaskCall('新任务丁')
-  assert.equal(callD.effort, 'low', 'casual toneMode does not change effort policy')
-  assert.ok(callD.prompt.includes(`语气：DeepSeek · 闲聊模式：${PERSONA_PROMPTS.dsCasual}。规则：`), 'toneMode switch to casual re-injects the casual persona')
-  store.updateGroup(g.id, { toneMode: 'work' })
-
-  // (e) legacy queued run without effortPlan: executes normally, passes no effort, records nulls.
-  const legacyId = 'r-legacy-no-effort-plan'
-  store.addRun(g.id, {
-    id: legacyId, userMessageId: null, text: '旧任务没有档位快照', createdAt: Date.now(), status: 'queued',
-    toneMode: 'work', callMode: 'fallback', called: ['deepseek'], channels: { deepseek: 'local' },
-    intranetNeeded: false, routeReason: [], injectedMemoryIds: [],
-    members: [{ memberId: 'deepseek', channel: 'local', status: 'queued', attempts: 0 }], synthesis: { status: 'none' },
-  })
-  store.setGroupQueueState(g.id, { activeRunId: null, pendingQueue: [legacyId] })
-  const trigger = await runner.enqueueMessage({ groupId: g.id, text: '触发旧任务', override: { members: ['deepseek'] } })
-  await runner.waitIdle()
-  const legacyCall = await findTaskCall('旧任务没有档位快照')
-  assert.ok(legacyCall.effort === null || legacyCall.effort === undefined, 'old run without effortPlan must not pass an effort')
-  const legacyRun = store.getRun(g.id, legacyId)
-  assert.equal(legacyRun.status, 'done')
-  assert.equal(legacyRun.effortPlan, undefined, 'old run has no effortPlan field (UI simply does not show it)')
-  assert.equal(legacyRun.members[0].effort, null)
-  assert.equal(legacyRun.members[0].effortRequested, null)
-  assert.equal(legacyRun.members[0].effortApplied, null)
-  assert.equal(store.getRun(g.id, trigger.run.id).status, 'done')
-
-  // No max/xhigh anywhere.
-  const raw = JSON.stringify(calls)
   assert.equal(raw.includes('xhigh'), false)
   assert.equal(raw.includes('"max"'), false)
 })
@@ -1156,7 +871,7 @@ test('slim default flow: synthesis OFF keeps local finalAnswerText + auto memory
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '按需整合群', hubSessionId: 'hub-ondemand', cwd: dir })
+  const g = store.createGroup({ name: '按需整合群', anchorSessionId: 'hub-ondemand', cwd: dir })
   store.updateGroup(g.id, { synthesisExecutor: 'deepseek' })
   const dsCalls = []
   const gemCalls = []
@@ -1197,7 +912,7 @@ test('slim default flow: synthesis OFF keeps local finalAnswerText + auto memory
   assert.equal(res.deduplicated, false)
   assert.equal(dsCalls.length, 2)
   assert.ok(dsCalls[1].requestId.endsWith(':synthesis:manual'), 'manual synthesis requestId carries the reserved ec-grp: group prefix')
-  assert.equal(dsCalls[1].effort, 'low')
+  assert.equal(dsCalls[1].effort, 'auto')
   stored = store.getRun(g.id, run.id)
   assert.equal(stored.synthesis.status, 'done')
   assert.equal(stored.synthesis.text, '按需整合结论：两位成员的回答已合并。')
@@ -1223,7 +938,7 @@ test('manual synthesis holds the per-group lock, rejects concurrent synthesis, c
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '按需整合锁群', hubSessionId: 'hub-synth-lock', cwd: dir })
+  const g = store.createGroup({ name: '按需整合锁群', anchorSessionId: 'hub-synth-lock', cwd: dir })
   store.updateGroup(g.id, { synthesisExecutor: 'deepseek' })
   let blockSynthesis = true
   let synthStartedResolve
@@ -1292,32 +1007,3 @@ test('manual synthesis holds the per-group lock, rejects concurrent synthesis, c
   assert.equal(runner.activeGroupCount(), 0)
 })
 
-test('sticky member effort survives normal handoff, manual low wins over high, per-turn bypasses locks', async t => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '锁定', hubSessionId: 'effort-hub', cwd: dir })
-  const seen = []
-  const runner = createGroupRunner({ store, autoSeed: false, adapters: {
-    deepseek: { isAvailable: () => true, async callLocal({ effort }) { seen.push(effort); return { text: 'ok' } } },
-  } })
-  t.after(() => runner.stop())
-  async function send(effort, manualLock) {
-    const { run } = await runner.enqueueMessage({ groupId: g.id, text: '短消息', manualLock, override: { members: ['deepseek'], effort } })
-    await runner.waitIdle()
-    return store.getRun(g.id, run.id).members[0]
-  }
-  assert.equal((await send('normal')).effortChanged, false)
-  assert.equal((await send('high')).effortChanged, true)
-  assert.equal((await send('normal')).effortSticky, true)
-  assert.equal(store.getGroupMeta(g.id).effortLocks.deepseek.upgrades, 1)
-  await send('high', { deepseek: 'low' })
-  assert.equal((await send('high')).effortSticky, true)
-  store.updateGroup(g.id, { effortMode: 'per-turn' })
-  await send('high')
-  await send('normal')
-  store.updateGroup(g.id, { effortMode: 'off' })
-  await send('high')
-  assert.deepEqual(seen, ['low', 'high', 'high', 'low', 'low', 'high', 'low', null])
-  assert.equal(store.getGroupMeta(g.id).effortLocks.deepseek.source, 'manual')
-})

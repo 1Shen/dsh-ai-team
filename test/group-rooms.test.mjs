@@ -58,8 +58,7 @@ test('rooms layout migrates legacy groups once, preserves data/bindings/memories
   fs.mkdirSync(wd, { recursive: true })
 
   const legacy = createGroupStore(ec)
-  const g = legacy.createGroup({ name: '员工协作群', hubSessionId: 'session-a390-old', cwd: wd })
-  legacy.setClarifySessionId(g.id, 'session-e09-old')
+  const g = legacy.createGroup({ name: '员工协作群', anchorSessionId: 'session-a390-old', cwd: wd })
   legacy.appendMessage(g.id, { role: 'user', text: '旧消息仍在', createdAt: 1000 })
   legacy.addRun(g.id, { id: 'run-old', status: 'done', text: '旧消息仍在' })
   legacy.saveManualMemory({ group_id: g.id, scope: `group:${g.id}`, kind: 'task', title: '旧记忆', content: '旧房间共享记忆' })
@@ -90,12 +89,12 @@ test('rooms layout migrates legacy groups once, preserves data/bindings/memories
   assert.equal(list[0].anchorSessionId, null)
   assert.equal(list[0].lastMode, 'group')
   // v20: legacy hubSessionId is dropped on read; only the clarify session stays internal.
-  assert.deepEqual(rooms.listInternalSessionIds().sort(), ['session-e09-old'])
+  assert.deepEqual(rooms.listInternalSessionIds().sort(), [])
 
   const detail = rooms.getGroupDetail(g.id)
   assert.equal(detail.hubSessionId, undefined)
   assert.equal(detail.anchorSessionId, null, 'legacy hub id is ignored; the old room has no anchor until lazily claimed')
-  assert.equal(detail.clarifySessionId, 'session-e09-old')
+  assert.equal(detail.clarifySessionId, undefined)
   assert.equal(detail.messages[0].text, '旧消息仍在')
   assert.equal(detail.runs[0].id, 'run-old')
   assert.equal(rooms.listMemories(g.id)[0].title, '旧记忆')
@@ -138,9 +137,8 @@ test('native rooms are lazy, idempotent, anchor-unique, and keep lastMode/hub/cl
   assert.equal(store.listGroupSummaries().length, 2)
 
   store.setRoomLastMode(roomA, 'group')
-  store.setClarifySessionId(roomA, 'session-clarify-new')
   await store.flushAll()
-  assert.deepEqual(store.listInternalSessionIds().sort(), ['session-clarify-new'])
+  assert.deepEqual(store.listInternalSessionIds().sort(), [])
   assert.equal(store.getGroupMeta(roomA).lastMode, 'group')
   assert.equal(store.getGroupMeta(roomA).anchorSessionId, anchorA)
   assert.equal(store.getGroupMeta(roomB).hubSessionId, undefined)
@@ -219,8 +217,7 @@ test('room routes: /api/rooms/snapshot + mode + lazy native group send + hidden 
 
   // Seed one legacy group through the legacy layout then migrate by opening room layout.
   const legacy = createGroupStore(ec)
-  const old = legacy.createGroup({ name: '员工协作群', hubSessionId: 'session-a390-route', cwd: wd })
-  legacy.setClarifySessionId(old.id, 'session-e09-route')
+  const old = legacy.createGroup({ name: '员工协作群', anchorSessionId: 'session-a390-route', cwd: wd })
   legacy.appendMessage(old.id, { role: 'user', text: '迁移前消息', createdAt: 1000 })
   await legacy.flushAll()
   // Simulate genuine pre-v20 on-disk record: hidden hubSessionId, no anchorSessionId.
@@ -261,7 +258,7 @@ test('room routes: /api/rooms/snapshot + mode + lazy native group send + hidden 
   assert.equal(s0.rooms[0].id, old.id)
   assert.equal(s0.rooms[0].kind, 'legacy-group')
   assert.equal(s0.rooms[0].lastMode, 'group')
-  assert.deepEqual(s0.hiddenSessionIds.sort(), ['session-e09-route'])
+  assert.deepEqual(s0.hiddenSessionIds.sort(), [])
   assert.equal((await store.getGroupDetail(old.id)).messages[0].text, '迁移前消息')
 
   // Legacy room first private use claims a fresh anchor; never hides the anchor; idempotent.
@@ -275,7 +272,7 @@ test('room routes: /api/rooms/snapshot + mode + lazy native group send + hidden 
   assert.equal((await a2.json()).anchor_session_id, 'session-new-1')
   assert.equal(seq, 1, 'anchor is created once')
   const s1 = await (await resource(makeReq('GET', '/agy-panel/api/rooms/snapshot'))).json()
-  assert.deepEqual(s1.hiddenSessionIds.sort(), ['session-e09-route'])
+  assert.deepEqual(s1.hiddenSessionIds.sort(), [])
   assert.equal(s1.hiddenSessionIds.includes('session-new-1'), false)
 
   // Native room: mode update lazily materializes metadata only, no hub yet.

@@ -4,7 +4,6 @@
 //   - deepseek: built-in DSH local/intranet channels (seed)
 //   - gemini: built-in Antigravity CLI (seed)
 //   - codex: built-in OpenAI Codex CLI / ChatGPT account (seed)
-// Legacy `openai-compatible` records on disk are ignored on read (no migration).
 import { defaultPersonaIdsForProvider } from './group-personas.js'
 
 export const EMPLOYEES_VERSION = 1
@@ -44,7 +43,7 @@ export function defaultEmployeeSeed() {
       displayName: 'DeepSeek',
       provider: 'deepseek',
       modelId: '',
-      defaultChannel: 'local',
+      defaultChannel: 'local', defaultEffort: 'auto',
       supportedChannels: ['local', 'intranet'],
       enabled: true,
       builtin: true,
@@ -57,7 +56,7 @@ export function defaultEmployeeSeed() {
       displayName: 'Gemini',
       provider: 'gemini',
       modelId: '',
-      defaultChannel: 'agy',
+      defaultChannel: 'agy', defaultEffort: 'high',
       supportedChannels: ['agy'],
       enabled: true,
       builtin: true,
@@ -70,7 +69,7 @@ export function defaultEmployeeSeed() {
       displayName: 'ChatGPT',
       provider: 'codex',
       modelId: 'gpt-6.3-astra',
-      defaultChannel: 'codex',
+      defaultChannel: 'codex', defaultEffort: 'medium',
       supportedChannels: ['codex'],
       enabled: true,
       builtin: true,
@@ -153,7 +152,7 @@ export function validateAndNormalizeEmployee(raw, { existing = null } = {}) {
     personaIds[mode] = trimmed
   }
   const employee = {
-    id: idRaw,
+    id: idRaw, defaultEffort: existing?.defaultEffort || ({ deepseek: 'auto', gemini: 'high', codex: 'medium' })[provider],
     displayName,
     provider,
     modelId,
@@ -172,7 +171,6 @@ export function validateAndNormalizeEmployee(raw, { existing = null } = {}) {
 
 /**
  * Public representation: never includes secret values. Legacy records whose
- * provider is no longer supported (removed `openai-compatible`) are ignored by
  * returning null so lists/room sync skip them without crashing.
  */
 export function publicEmployee(employee) {
@@ -200,6 +198,7 @@ export function roomMemberFromEmployee(employee, overrides = {}) {
     keywords: [],
     defaultCall: false,
     enabled: true,
+    defaultEffort: employee.defaultEffort,
     defaultChannel: employee.defaultChannel || providerDefaultChannel(employee.provider),
     supportedChannels: Array.isArray(employee.supportedChannels) ? employee.supportedChannels.slice() : providerAllowedChannels(employee.provider),
   }

@@ -51,7 +51,7 @@ test('Gemini employee as group member: @mention routes to the gemini adapter wit
   const store = createGroupStore(dir)
   const { runner, calls } = makeRunner(store, dir)
   t.after(() => runner.stop())
-  const g = store.createGroup({ name: 'Gemini成员路由群', hubSessionId: 'hub-gemini-route', cwd: dir })
+  const g = store.createGroup({ name: 'Gemini成员路由群', anchorSessionId: 'hub-gemini-route', cwd: dir })
   store.updateGroup(g.id, { members: g.members.map(m => m.id === 'deepseek' ? { ...m, defaultCall: false } : m) })
   const r = (await runner.enqueueMessage({ groupId: g.id, text: '@gemini 请调研一下这个方向' })).run
   await runner.waitIdle()
@@ -76,7 +76,7 @@ test('auto and manual synthesis can use the Gemini employee executor; DeepSeek o
   const store = createGroupStore(dir)
   const { runner, calls } = makeRunner(store, dir)
   t.after(() => runner.stop())
-  const g = store.createGroup({ name: 'Gemini整合执行者群', hubSessionId: 'hub-gemini-synth', cwd: dir })
+  const g = store.createGroup({ name: 'Gemini整合执行者群', anchorSessionId: 'hub-gemini-synth', cwd: dir })
   store.updateGroup(g.id, { members: g.members, synthesis: true, synthesisExecutor: 'gemini' })
   const r = (await runner.enqueueMessage({ groupId: g.id, text: '两位一起回答', override: { members: ['deepseek', 'gemini'] } })).run
   await runner.waitIdle()
@@ -119,7 +119,7 @@ test('global employee disabled overlay blocks routing and runtime calls; re-enab
   const store = createGroupStore(dir)
   const { runner, calls } = makeRunner(store, dir)
   t.after(() => runner.stop())
-  const g = store.createGroup({ name: '全局停用员工群', hubSessionId: 'hub-disabled-overlay', cwd: dir })
+  const g = store.createGroup({ name: '全局停用员工群', anchorSessionId: 'hub-disabled-overlay', cwd: dir })
   const geminiMember = g.members.find(m => m.id === 'gemini')
   store.updateGroup(g.id, { members: [{ ...geminiMember, defaultCall: true }] })
   store.saveEmployee({ id: 'gemini', enabled: false })
@@ -145,7 +145,7 @@ test('manual synthesizeRun prechecks the selected Gemini executor adapter (not D
   const store = createGroupStore(dir)
   const { runner, calls } = makeRunner(store, dir)
   t.after(() => runner.stop())
-  const g = store.createGroup({ name: 'Gemini手动整合预检群', hubSessionId: 'hub-gemini-precheck', cwd: dir })
+  const g = store.createGroup({ name: 'Gemini手动整合预检群', anchorSessionId: 'hub-gemini-precheck', cwd: dir })
   store.updateGroup(g.id, { members: g.members, synthesis: false, synthesisExecutor: 'gemini' })
   const r = (await runner.enqueueMessage({ groupId: g.id, text: '两位先回答，稍后手动整合', override: { members: ['deepseek', 'gemini'] } })).run
   await runner.waitIdle()

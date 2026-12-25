@@ -92,7 +92,7 @@ test('P1-11 & P1-14: Gemini prompt stays under 26k budget and recent chat redact
     fs.rmSync(wd, { recursive: true, force: true })
   })
   const store = createGroupStore(root)
-  const g = store.createGroup({ name: '预算群', cwd: wd, hubSessionId: 'hub-1' })
+  const g = store.createGroup({ name: '预算群', cwd: wd, anchorSessionId: 'hub-1' })
   store.updateGroup(g.id, { clarifyBeforeStart: false })
   for (let i = 0; i < 6; i++) {
     store.appendMessage(g.id, { role: 'user', text: '近期消息_' + i + '_' + '甲'.repeat(280) })
@@ -131,7 +131,7 @@ test('P1-12: multi local DeepSeek members sharing one hubSessionId run sequentia
     fs.rmSync(wd, { recursive: true, force: true })
   })
   const store = createGroupStore(root)
-  const g = store.createGroup({ name: '串行群', cwd: wd, hubSessionId: 'hub-shared' })
+  const g = store.createGroup({ name: '串行群', cwd: wd, anchorSessionId: 'hub-shared' })
   const dualDsMembers = [
     { id: 'ds1', provider: 'deepseek', displayName: 'DS1', roleName: '主架构', defaultChannel: 'local', enabled: true },
     { id: 'ds2', provider: 'deepseek', displayName: 'DS2', roleName: '评审', defaultChannel: 'local', enabled: true },
@@ -167,50 +167,6 @@ test('P1-12: multi local DeepSeek members sharing one hubSessionId run sequentia
   assert.equal(maxLocal, 1, 'multiple local DeepSeek members sharing one hubSessionId must serialize')
 })
 
-test('P1-13: two Gemini members needing handoff stay waiting_handoff until both are resolved', async (t) => {
-  const root = makeTempDir('p1-multi-ho-')
-  const wd = makeTempDir('p1-multi-ho-wd-')
-  t.after(() => {
-    fs.rmSync(root, { recursive: true, force: true })
-    fs.rmSync(wd, { recursive: true, force: true })
-  })
-  const store = createGroupStore(root)
-  const g = store.createGroup({ name: '双G群', cwd: wd, hubSessionId: 'hub-g2' })
-  store.updateGroup(g.id, { synthesis: false, clarifyBeforeStart: false, geminiAppFallback: true })
-  const dualGeminiMembers = [
-    { id: 'g1', provider: 'gemini', displayName: 'Gemini-1', roleName: '方案', defaultChannel: 'agy', enabled: true },
-    { id: 'g2', provider: 'gemini', displayName: 'Gemini-2', roleName: '复核', defaultChannel: 'agy', enabled: true },
-  ]
-  // These synthetic members exist only in getGroupMeta, outside persisted room membership.
-  store.updateGroup(g.id, { effortMode: 'per-turn' })
-  const origGetMeta = store.getGroupMeta.bind(store)
-  store.getGroupMeta = (id) => {
-    const meta = origGetMeta(id)
-    return meta && id === g.id ? { ...meta, members: dualGeminiMembers } : meta
-  }
-  const runner = createGroupRunner({
-    store,
-    autoSeed: false,
-    geminiQuota: { getQuota: async () => ({ ok: true, available: true, weeklyRemaining: 0, fiveHourRemaining: 0, exhausted: true, cached: false }) },
-    adapters: { gemini: { call: async () => { throw new Error('should not call agy') } } },
-  })
-  const enq = await runner.enqueueMessage({ groupId: g.id, text: '双G协作', requestId: 'req-g2', override: { members: ['g1', 'g2'] } })
-  await runner.waitIdle()
-  let run = store.getRun(g.id, enq.run.id)
-  assert.equal(run.status, 'waiting_handoff')
-
-  // Import first Gemini member -> run must STILL stay waiting_handoff for g2
-  await runner.importGeminiAppReply({ groupId: g.id, runId: enq.run.id, memberId: 'g1', text: 'G1 的回复' })
-  run = store.getRun(g.id, enq.run.id)
-  assert.equal(run.status, 'waiting_handoff')
-  assert.equal(run.handoff.memberId, 'g2')
-
-  // Import second Gemini member -> now run finishes
-  await runner.importGeminiAppReply({ groupId: g.id, runId: enq.run.id, memberId: 'g2', text: 'G2 的回复' })
-  run = store.getRun(g.id, enq.run.id)
-  assert.equal(run.status, 'done')
-})
-
 test('P1-16: GET /api/rooms/snapshot and GET /api/group/snapshot do not materialize native rooms on disk', async (t) => {
   const root = makeTempDir('p1-get-ro-')
   const wd = makeTempDir('p1-get-ro-wd-')
@@ -220,7 +176,7 @@ test('P1-16: GET /api/rooms/snapshot and GET /api/group/snapshot do not material
   })
   const store = createGroupStore(root)
   // Seed one legacy group so legacy default seed is already satisfied
-  store.createGroup({ name: '现有群', cwd: wd, hubSessionId: 'hub-existing' })
+  store.createGroup({ name: '现有群', cwd: wd, anchorSessionId: 'hub-existing' })
   const runner = createGroupRunner({ store, autoSeed: false })
   const resource = createGroupResource({
     store,
@@ -256,7 +212,7 @@ test('v13: POST /api/rooms/archive marks room archived and exposes archived flag
     fs.rmSync(wd, { recursive: true, force: true })
   })
   const store = createGroupStore(root, { layout: 'rooms' })
-  const g = store.createGroup({ name: '老群聊', cwd: wd, hubSessionId: 'hub-old-1' })
+  const g = store.createGroup({ name: '老群聊', cwd: wd, anchorSessionId: 'hub-old-1' })
   const runner = createGroupRunner({ store, autoSeed: false })
   const resource = createGroupResource({
     store,

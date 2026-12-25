@@ -1,4 +1,3 @@
-import { EFFORT_MODES, normalizeEffortMode, validEffortLock } from './group-effort.js'
 // v3 Group Chat + Shared Memory + Auto-Call persistence and pure domain helpers.
 // Pure ESM, zero third-party deps. Stores data in:
 //   - groups-index.json (group metadata only, no messages/runs)
@@ -8,8 +7,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
-import { buildTurnCardsFromData } from './group-context.js'
-import { normalizeCleanupMeta } from './group-text-clean.js'
+function buildTurnCardsFromData({ messages, runs }) {
+  const byId = new Map(messages.map(m => [m.id, m]))
+  return Object.values(runs).map(run => ({
+    turnId: run.id, runId: run.id, modelSummary: null, userText: (byId.get(run.userMessageId)?.text || run.text || '').slice(0, 240),
+    members: (run.members || []).map(m => ({ memberId: m.memberId, messageId: messages.find(x => x.runId === run.id && x.memberId === m.memberId)?.id, localSummary: (m.text || '').slice(0, 180) })),
+  }))
+}
 import {
   EMPLOYEES_VERSION, BUILTIN_EMPLOYEE_IDS,
   defaultEmployeeSeed, validateAndNormalizeEmployee, publicEmployee,
@@ -20,10 +24,6 @@ import {
   getBuiltinPersonaSeeds, defaultPersonaIdsForProvider,
   validateAndNormalizePersona,
 } from './group-personas.js'
-import {
-  ROLE_TEMPLATES_VERSION, defaultRoleTemplatesSeed, normalizeRoleTemplatesData,
-  validateRoleTemplate, matchTemplateRoles,
-} from './group-role-templates.js'
 
 export const MAX_GROUPS = 30
 export const MAX_ROOMS = 500
@@ -72,7 +72,7 @@ export const ALLOWED_APPROVALS = new Set(['local', 'intranet'])
 export const ALLOWED_MEMORY_KINDS = new Set(['task', 'fact', 'decision', 'preference', 'note', 'profile', 'habit', 'rule'])
 export const PROFILE_MEMORY_KINDS = new Set(['profile', 'habit', 'rule'])
 export const ALLOWED_MEMORY_CONFIDENCE = new Set(['confirmed', 'inferred'])
-export const ALLOWED_MEMORY_ORIGINS = new Set(['manual', 'auto', 'preflight', 'bot'])
+export const ALLOWED_MEMORY_ORIGINS = new Set(['manual', 'auto', 'bot'])
 // P0 memory guard: optional fields added lazily to old memories (JSON stays
 // backward compatible; no SQLite migration).
 export const ALLOWED_GROUP_EXPOSURE = new Set(['allow', 'block'])
@@ -86,7 +86,6 @@ export const MEMORY_SLOT_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/
 export const PRIVATE_MEMORY_KINDS = new Set(['profile', 'habit', 'rule'])
 export const DEFAULT_TONE_MODE = 'work'
 export const ALLOWED_TONE_MODES = new Set(['work', 'casual'])
-export const DEFAULT_AUTO_EFFORT = true
 // Slim defaults: a message is routed straight to the chosen/default member(s).
 // Clarification and automatic synthesis are opt-in.
 export const DEFAULT_SYNTHESIS = false
@@ -136,22 +135,12 @@ export const GROUP_INDEX_VERSION = 3
 // v5: when Antigravity quota is exhausted, a group Gemini member can wait for
 // the user to continue manually in Gemini App. Default ON; only an explicit
 // stored `false` turns it off. Missing (old groups) normalises to true.
-export const DEFAULT_GEMINI_APP_FALLBACK = true
-// v22: [按 DeepSeek 峰谷 + ChatGPT 配额自动选编码主力] ON by default; only an
-// explicit stored `false` turns it off. Missing (old rooms) normalizes to true.
-export const DEFAULT_PEAK_CODING_ROUTING = true
-// v17 Phase A: conservative local voice cleanup is ON by default (per-room toggle).
-export const DEFAULT_VOICE_CLEANUP = process.env.DSH_EMPLOYEE_CENTER_VOICE_CLEANUP !== '0'
 
 /** Normalize a stored/requested tone mode: only 'casual' is casual, anything else is 'work'. */
 export function normalizeToneMode(value) {
   return value === 'casual' ? 'casual' : 'work'
 }
 
-/** Normalize a stored auto-effort flag: only an explicit false disables it. */
-export function normalizeAutoEffort(value) {
-  return value !== false
-}
 
 export const DEFAULT_INTRANET_KEYWORDS = [
   '内网',
@@ -269,7 +258,7 @@ export function validateAndNormalizeMembers(rawMembers) {
   // v20: HTTP employees are removed. Legacy rooms may still carry members for
   // the removed provider; filter them out on update instead of rejecting the
   // whole save (no migration, never crash).
-  const sourceMembers = rawMembers.filter(raw => !(isPlainObject(raw) && raw.provider === 'openai-compatible'))
+  const sourceMembers = rawMembers
   if (sourceMembers.length === 0) {
     return { ok: false, code: 'INVALID_MEMBERS', message: '成员列表中没有受支持的员工。' }
   }
@@ -329,7 +318,7 @@ export function validateAndNormalizeMembers(rawMembers) {
       keywords,
       defaultCall: raw.defaultCall === true,
       enabled: raw.enabled !== false,
-      defaultChannel,
+      defaultChannel, defaultEffort: raw.defaultEffort || ({ deepseek: 'auto', gemini: 'high', codex: 'medium' })[provider],
       supportedChannels,
     }
     if (typeof raw.modelId === 'string' && raw.modelId.trim()) {
@@ -660,7 +649,7 @@ export function resolveRoute(group, text, override = null) {
         }
       }
       const eff = override.effort.trim().toLowerCase()
-      if (eff !== 'normal' && eff !== 'high') {
+      if (!['normal','low','medium','high'].includes(eff)) {
         return {
           callMode: 'mention', called: [], channels: {}, intranetNeeded: false,
           routeReason: [], keywords: {}, error: 'INVALID_OVERRIDE',
@@ -1020,7 +1009,7 @@ export function normalizeMemoryForOutput(m) {
   }
   if (!ALLOWED_GROUNDING.has(out.grounding)) {
     const origin = out.source && typeof out.source === 'object' ? out.source.origin : undefined
-    out.grounding = origin === 'preflight' ? 'low' : 'manual'
+    out.grounding = 'manual'
   }
   return out
 }
@@ -1293,12 +1282,6 @@ export function createGroupStore(baseDir, options = {}) {
     (p) => isPlainObject(p) && Array.isArray(p.personas),
     nowFn,
   )
-  const roleTemplatesFile = createJsonFile(
-    path.join(dir, 'role-templates.json'),
-    () => ({ version: ROLE_TEMPLATES_VERSION, templates: defaultRoleTemplatesSeed() }),
-    (p) => isPlainObject(p) && Array.isArray(p.templates),
-    nowFn,
-  )
   function ensureEmployeeDefaults() {
     const data = employeesFile.get()
     let changed = false
@@ -1468,72 +1451,14 @@ export function createGroupStore(baseDir, options = {}) {
     return { ok: true, id: personaId }
   }
 
-  function ensureRoleTemplateDefaults() {
-    const data = roleTemplatesFile.get()
-    const before = JSON.stringify(data)
-    // v20: also filters legacy HTTP templates/roles (e.g. old `http-review`)
-    // and back-fills built-in seeds/timestamps in place.
-    normalizeRoleTemplatesData(data, nowFn)
-    if (JSON.stringify(data) !== before) roleTemplatesFile.touch()
-    return data
-  }
 
   /** Create the editable seed data files on disk when first opened in the UI. */
   function ensureLibraryFiles() {
     let touched = false
     if (!fs.existsSync(path.join(dir, 'personas.json'))) { personasFile.touch(); touched = true }
-    if (!fs.existsSync(path.join(dir, 'role-templates.json'))) { roleTemplatesFile.touch(); touched = true }
     return touched
   }
 
-  function listRoleTemplates() {
-    const data = ensureRoleTemplateDefaults()
-    const seedOrder = defaultRoleTemplatesSeed().map(t => t.id)
-    const rank = (t) => {
-      const i = seedOrder.indexOf(t && t.id)
-      return i >= 0 ? i : seedOrder.length
-    }
-    return data.templates
-      .filter(t => t && typeof t.id === 'string')
-      .slice()
-      .sort((a, b) => rank(a) - rank(b) || Number(a.createdAt || 0) - Number(b.createdAt || 0))
-      .map(t => deepClone(t))
-  }
-
-  function applyRoleTemplateToGroup(groupId, templateId) {
-    const rawTemplate = ensureRoleTemplateDefaults().templates.find(t => t && t.id === templateId)
-    if (!rawTemplate) throw Object.assign(new Error('找不到该分工模板。'), { status: 404, code: 'ROLE_TEMPLATE_NOT_FOUND' })
-    const checked = validateRoleTemplate(rawTemplate, { existing: rawTemplate, now: nowFn })
-    if (!checked.ok) throw Object.assign(new Error(checked.message), { status: 400, code: checked.code })
-    const template = checked.template
-    const group = getGroupMeta(groupId)
-    if (!group) throw Object.assign(new Error('找不到该群聊。'), { status: 404, code: 'GROUP_NOT_FOUND' })
-    const matched = matchTemplateRoles(template, group.members)
-    if (!matched.matched.length) throw Object.assign(new Error('模板没有匹配到本房间的任何成员。'), { status: 400, code: 'ROLE_TEMPLATE_NO_MATCH' })
-    const byTarget = new Map(matched.matched.map(m => [m.targetId, m]))
-    const nextMembers = group.members.map(m => {
-      const hit = byTarget.get(m.id)
-      if (!hit) return m
-      return { ...m, roleName: hit.roleName, prompt: hit.prompt, assignmentCustom: true }
-    })
-    const updated = updateGroup(groupId, { members: nextMembers })
-    return { templateId, templateName: template.name, applied: matched.matched, skipped: matched.skipped, group: updated }
-  }
-
-  function applyRoleTemplateToGlobal(templateId) {
-    const rawTemplate = ensureRoleTemplateDefaults().templates.find(t => t && t.id === templateId)
-    if (!rawTemplate) throw Object.assign(new Error('找不到该分工模板。'), { status: 404, code: 'ROLE_TEMPLATE_NOT_FOUND' })
-    const checked = validateRoleTemplate(rawTemplate, { existing: rawTemplate, now: nowFn })
-    if (!checked.ok) throw Object.assign(new Error(checked.message), { status: 400, code: checked.code })
-    const template = checked.template
-    const data = ensureEmployeeDefaults()
-    const matched = matchTemplateRoles(template, data.employees)
-    if (!matched.matched.length) throw Object.assign(new Error('模板没有匹配到任何全局员工。'), { status: 400, code: 'ROLE_TEMPLATE_NO_MATCH' })
-    for (const hit of matched.matched) {
-      saveEmployee({ id: hit.targetId, defaultRoleName: hit.roleName, defaultPrompt: hit.prompt })
-    }
-    return { templateId, templateName: template.name, applied: matched.matched, skipped: matched.skipped }
-  }
 
   function normalizeMemberAssignmentFlags(g) {
     if (!g || !Array.isArray(g.members)) return false
@@ -1580,7 +1505,7 @@ export function createGroupStore(baseDir, options = {}) {
       const emp = byId.get(m.id)
       if (!emp) return m
       return {
-        ...m,
+        ...m, defaultEffort: emp.defaultEffort,
         displayName: emp.displayName || m.displayName,
         roleName: typeof emp.defaultRoleName === 'string' && emp.defaultRoleName ? emp.defaultRoleName : m.roleName,
         prompt: typeof emp.defaultPrompt === 'string' ? emp.defaultPrompt : m.prompt,
@@ -1699,6 +1624,15 @@ export function createGroupStore(baseDir, options = {}) {
   function normalizeGroupMetaInPlace(g) {
     if (!isPlainObject(g)) return false
     let changed = false
+    for (const key of ['hubSessionId', 'clarifySessionId', 'effortMode', 'autoEffort', 'effortLocks', 'voiceCleanup', 'peakCodingRouting', 'geminiAppFallback']) {
+      if (key in g) { delete g[key]; changed = true }
+    }
+    for (const member of g.members || []) {
+      if (member && !member.defaultEffort) {
+        member.defaultEffort = ({ deepseek: 'auto', gemini: 'high', codex: 'medium' })[member.provider] || null
+        changed = true
+      }
+    }
     if (typeof g.synthesis !== 'boolean') {
       g.synthesis = DEFAULT_SYNTHESIS
       changed = true
@@ -1707,46 +1641,14 @@ export function createGroupStore(baseDir, options = {}) {
       g.synthesisExecutor = resolveDefaultExecutorId(g, DEFAULT_SYNTHESIS_EXECUTOR)
       changed = true
     }
-    if (g.clarifySessionId === undefined) {
-      g.clarifySessionId = null
-      changed = true
-    } else if (g.clarifySessionId !== null && (typeof g.clarifySessionId !== 'string' || !g.clarifySessionId)) {
-      g.clarifySessionId = null
-      changed = true
-    }
     if (g.toneMode !== 'work' && g.toneMode !== 'casual') {
       g.toneMode = DEFAULT_TONE_MODE
       changed = true
-    }
-    const mode = normalizeEffortMode(g.effortMode, g.autoEffort)
-    if (g.effortMode !== mode || g.autoEffort !== (mode !== 'off')) {
-      g.effortMode = mode
-      g.autoEffort = mode !== 'off'
-      changed = true
-    }
-    if (!isPlainObject(g.effortLocks)) {
-      g.effortLocks = {}
-      changed = true
-    }
-    for (const id of Object.keys(g.effortLocks)) {
-      const member = Array.isArray(g.members) && g.members.find(m => m?.id === id)
-      if (!member || !validEffortLock(member.provider, g.effortLocks[id])) {
-        delete g.effortLocks[id]
-        changed = true
-      }
     }
     // v21: missing memberTimeoutSec takes the new unlimited default; an
     // explicit stored finite/integer or null value is preserved as-is.
     if (g.memberTimeoutSec === undefined) {
       g.memberTimeoutSec = DEFAULT_MEMBER_TIMEOUT_SEC
-      changed = true
-    }
-    if (typeof g.geminiAppFallback !== 'boolean') {
-      g.geminiAppFallback = DEFAULT_GEMINI_APP_FALLBACK
-      changed = true
-    }
-    if (typeof g.peakCodingRouting !== 'boolean') {
-      g.peakCodingRouting = DEFAULT_PEAK_CODING_ROUTING
       changed = true
     }
     if (g.codexSessionId === undefined) {
@@ -1759,10 +1661,6 @@ export function createGroupStore(baseDir, options = {}) {
     if (typeof g.autoHandoff !== 'boolean') { g.autoHandoff = false; changed = true }
     if (![2, 3, 4, 5, 6].includes(g.autoHandoffMaxHops)) { g.autoHandoffMaxHops = 5; changed = true }
     if (!Number.isSafeInteger(g.autoHandoffEpoch)) { g.autoHandoffEpoch = 0; changed = true }
-    if (typeof g.voiceCleanup !== 'boolean') {
-      g.voiceCleanup = DEFAULT_VOICE_CLEANUP
-      changed = true
-    }
     // v22: one-time smooth migration for pre-codex rooms: add the built-in
     // ChatGPT (codex) member. `codexMemberSeeded` keeps an explicit later
     // removal from being undone on every read; historical messages/runs/
@@ -1779,10 +1677,6 @@ export function createGroupStore(baseDir, options = {}) {
     }
     // v20: the hidden group hub is gone. Legacy persisted hubSessionId is
     // silently dropped on read (no migration, never crash).
-    if ('hubSessionId' in g) {
-      delete g.hubSessionId
-      changed = true
-    }
     if (g.promptStates !== undefined && !isPlainObject(g.promptStates)) {
       g.promptStates = {}
       changed = true
@@ -1849,12 +1743,7 @@ export function createGroupStore(baseDir, options = {}) {
       } : {}),
       createdAt: g.createdAt,
       updatedAt: g.updatedAt,
-      clarifySessionId: typeof g.clarifySessionId === 'string' && g.clarifySessionId ? g.clarifySessionId : null,
       toneMode: g.toneMode === 'casual' ? 'casual' : DEFAULT_TONE_MODE,
-      effortMode: g.effortMode, effortLocks: deepClone(g.effortLocks),
-      autoEffort: g.autoEffort !== false,
-      geminiAppFallback: g.geminiAppFallback !== false,
-      peakCodingRouting: g.peakCodingRouting !== false,
       codexSessionId: typeof g.codexSessionId === 'string' && g.codexSessionId ? g.codexSessionId : null,
       members: (Array.isArray(g.members) ? g.members : []).map(m => ({
         id: m.id,
@@ -1875,7 +1764,6 @@ export function createGroupStore(baseDir, options = {}) {
     const out = new Set()
     const root = indexFile.get()
     for (const g of root.groups) {
-      if (typeof g.clarifySessionId === 'string' && g.clarifySessionId) out.add(g.clarifySessionId)
     }
     if (Array.isArray(root.retiredSessionIds)) {
       for (const sid of root.retiredSessionIds) {
@@ -1932,7 +1820,7 @@ export function createGroupStore(baseDir, options = {}) {
     // run, no scoped memories) before rejecting.
     if (indexFile.get().groups.length >= MAX_ROOMS) {
       const candidates = indexFile.get().groups
-        .filter(g => g && g.kind === 'native' && !g.clarifySessionId && !g.activeRunStatus && !g.lastMessageAt)
+        .filter(g => g && g.kind === 'native' && !g.activeRunStatus && !g.lastMessageAt)
         .sort((a, b) => (Number(a.updatedAt) || 0) - (Number(b.updatedAt) || 0))
       let pruned = false
       for (const cand of candidates) {
@@ -1972,15 +1860,9 @@ export function createGroupStore(baseDir, options = {}) {
       synthesisExecutor: DEFAULT_SYNTHESIS_EXECUTOR,
       autoMemory: true,
       autoHandoff: false, autoHandoffMaxHops: 5, autoHandoffEpoch: 0,
-      clarifySessionId: null,
       toneMode: DEFAULT_TONE_MODE,
-      effortMode: 'sticky', effortLocks: {},
-      autoEffort: DEFAULT_AUTO_EFFORT,
-      geminiAppFallback: DEFAULT_GEMINI_APP_FALLBACK,
-      peakCodingRouting: DEFAULT_PEAK_CODING_ROUTING,
       codexSessionId: null,
       codexMemberSeeded: true,
-      voiceCleanup: DEFAULT_VOICE_CLEANUP,
       approval: 'local',
       memberTimeoutSec: DEFAULT_MEMBER_TIMEOUT_SEC,
       intranetKeywords: DEFAULT_INTRANET_KEYWORDS.slice(),
@@ -2029,17 +1911,6 @@ export function createGroupStore(baseDir, options = {}) {
   }
 
   /** Internal-only: remember the lazy-created clarify session of a group. */
-  function setClarifySessionId(groupId, sessionId) {
-    const idx = findGroupIndex(groupId)
-    if (idx < 0) throw Object.assign(new Error('找不到该群聊。'), { status: 404, code: 'GROUP_NOT_FOUND' })
-    const g = indexFile.get().groups[idx]
-    const next = typeof sessionId === 'string' && sessionId.trim() ? sessionId.trim() : null
-    if (g.clarifySessionId !== next) {
-      g.clarifySessionId = next
-      indexFile.touch()
-    }
-    return deepClone(g)
-  }
 
   /**
    * v22 internal-only: remember the room's group-chat ChatGPT (Codex) thread
@@ -2059,7 +1930,7 @@ export function createGroupStore(baseDir, options = {}) {
     return deepClone(g)
   }
 
-  function createGroup({ name, anchorSessionId = null, hubSessionId = null, cwd, workspaceId = null }) {
+  function createGroup({ name, anchorSessionId = null, cwd, workspaceId = null }) {
     const trimmed = typeof name === 'string' ? name.replace(/\s+/g, ' ').trim() : ''
     if (!trimmed || trimmed.length > MAX_GROUP_NAME_CHARS) {
       throw Object.assign(new Error(`群名需为 1–${MAX_GROUP_NAME_CHARS} 字。`), { status: 400, code: 'INVALID_NAME' })
@@ -2073,7 +1944,7 @@ export function createGroupStore(baseDir, options = {}) {
     // the hidden-hub concept is gone and nothing is stored under that name.
     const anchor = typeof anchorSessionId === 'string' && anchorSessionId.trim()
       ? anchorSessionId.trim()
-      : (typeof hubSessionId === 'string' && hubSessionId.trim() ? hubSessionId.trim() : null)
+      : null
     const meta = {
       id,
       name: trimmed,
@@ -2088,15 +1959,9 @@ export function createGroupStore(baseDir, options = {}) {
       synthesisExecutor: DEFAULT_SYNTHESIS_EXECUTOR,
       autoMemory: true,
       autoHandoff: false, autoHandoffMaxHops: 5, autoHandoffEpoch: 0,
-      clarifySessionId: null,
       toneMode: DEFAULT_TONE_MODE,
-      effortMode: 'sticky', effortLocks: {},
-      autoEffort: DEFAULT_AUTO_EFFORT,
-      geminiAppFallback: DEFAULT_GEMINI_APP_FALLBACK,
-      peakCodingRouting: DEFAULT_PEAK_CODING_ROUTING,
       codexSessionId: null,
       codexMemberSeeded: true,
-      voiceCleanup: DEFAULT_VOICE_CLEANUP,
       approval: 'local',
       memberTimeoutSec: DEFAULT_MEMBER_TIMEOUT_SEC,
       intranetKeywords: DEFAULT_INTRANET_KEYWORDS.slice(),
@@ -2121,24 +1986,8 @@ export function createGroupStore(baseDir, options = {}) {
     return g.autoHandoffEpoch
   }
 
-  function setMemberEffortLock(groupId, memberId, lock) {
-    const g = indexFile.get().groups[findGroupIndex(groupId)]
-    if (!g) throw Object.assign(new Error('找不到该群聊。'), { status: 404, code: 'GROUP_NOT_FOUND' })
-    const member = g.members.find(m => m.id === memberId)
-    if (memberId === '*' && lock === null) g.effortLocks = {}
-    else if (!member || (lock !== null && !validEffortLock(member.provider, lock))) {
-      throw Object.assign(new Error('成员或档位无效。'), { status: 400, code: 'INVALID_EFFORT_LOCK' })
-    } else if (lock === null) delete g.effortLocks[memberId]
-    else g.effortLocks[memberId] = deepClone(lock)
-    g.updatedAt = nowFn()
-    indexFile.touch()
-    return deepClone(g)
-  }
 
   function updateGroup(groupId, patch = {}) {
-    if (patch.effortMode !== undefined && !EFFORT_MODES.includes(patch.effortMode)) {
-      throw Object.assign(new Error('档位模式无效。'), { status: 400, code: 'INVALID_EFFORT_MODE' })
-    }
     if ((patch.autoHandoff !== undefined && typeof patch.autoHandoff !== 'boolean') ||
         (patch.autoHandoffMaxHops !== undefined && !Number.isInteger(patch.autoHandoffMaxHops))) {
       throw Object.assign(new Error('自动交接设置无效。'), { status: 400, code: 'INVALID_AUTO_HANDOFF' })
@@ -2152,12 +2001,6 @@ export function createGroupStore(baseDir, options = {}) {
       g.synthesisExecutor = DEFAULT_SYNTHESIS_EXECUTOR
       g.autoMemory = true
       g.toneMode = DEFAULT_TONE_MODE
-      g.effortMode = 'sticky'
-      g.effortLocks = {}
-      g.autoEffort = DEFAULT_AUTO_EFFORT
-      g.geminiAppFallback = DEFAULT_GEMINI_APP_FALLBACK
-      g.peakCodingRouting = DEFAULT_PEAK_CODING_ROUTING
-      g.voiceCleanup = DEFAULT_VOICE_CLEANUP
       g.approval = 'local'
       g.memberTimeoutSec = DEFAULT_MEMBER_TIMEOUT_SEC
       g.intranetKeywords = DEFAULT_INTRANET_KEYWORDS.slice()
@@ -2178,35 +2021,6 @@ export function createGroupStore(baseDir, options = {}) {
         throw Object.assign(new Error('语气模式只能是 work 或 casual。'), { status: 400, code: 'INVALID_TONE_MODE' })
       }
       g.toneMode = patch.toneMode
-    }
-    if (patch.autoEffort !== undefined) {
-      if (typeof patch.autoEffort !== 'boolean') {
-        throw Object.assign(new Error('自动档位只能是布尔值。'), { status: 400, code: 'INVALID_AUTO_EFFORT' })
-      }
-      g.effortMode = !patch.autoEffort ? 'off' : g.effortMode === 'per-turn' ? 'per-turn' : 'sticky'
-      g.autoEffort = patch.autoEffort
-    }
-    if (patch.effortMode !== undefined) {
-      g.effortMode = patch.effortMode
-      g.autoEffort = g.effortMode !== 'off'
-    }
-    if (patch.geminiAppFallback !== undefined) {
-      if (typeof patch.geminiAppFallback !== 'boolean') {
-        throw Object.assign(new Error('Gemini App 兜底开关只能是 true 或 false。'), { status: 400, code: 'INVALID_GEMINI_APP_FALLBACK' })
-      }
-      g.geminiAppFallback = patch.geminiAppFallback
-    }
-    if (patch.peakCodingRouting !== undefined) {
-      if (typeof patch.peakCodingRouting !== 'boolean') {
-        throw Object.assign(new Error('峰谷自动路由开关只能是 true 或 false。'), { status: 400, code: 'INVALID_PEAK_CODING_ROUTING' })
-      }
-      g.peakCodingRouting = patch.peakCodingRouting
-    }
-    if (patch.voiceCleanup !== undefined) {
-      if (typeof patch.voiceCleanup !== 'boolean') {
-        throw Object.assign(new Error('语音清理开关只能是 true 或 false。'), { status: 400, code: 'INVALID_VOICE_CLEANUP' })
-      }
-      g.voiceCleanup = patch.voiceCleanup
     }
     if (patch.approval !== undefined) {
       if (!ALLOWED_APPROVALS.has(patch.approval)) {
@@ -2293,8 +2107,6 @@ export function createGroupStore(baseDir, options = {}) {
       ...(msg.status ? { status: String(msg.status) } : {}),
       ...(Array.isArray(msg.mentions) ? { mentions: msg.mentions.slice(0, 10) } : {}),
       ...(msg.memoryId ? { memoryId: String(msg.memoryId) } : {}),
-      ...(typeof msg.modelText === 'string' ? { modelText: msg.modelText.slice(0, MAX_USER_TEXT_CHARS) } : {}),
-      ...(normalizeCleanupMeta(msg.cleanup) ? { cleanup: normalizeCleanupMeta(msg.cleanup) } : {}),
       ...(isPlainObject(msg.handoff) && typeof msg.handoff.to === 'string' && msg.handoff.to.trim() && typeof msg.handoff.task === 'string' && msg.handoff.task.trim()
         ? {
             autoHandoff: { state: 'idle' },
@@ -2302,7 +2114,7 @@ export function createGroupStore(baseDir, options = {}) {
               to: msg.handoff.to.trim().slice(0, 64),
               task: msg.handoff.task.trim().slice(0, 300),
               ...(typeof msg.handoff.report === 'string' && msg.handoff.report.trim() ? { report: msg.handoff.report.trim().slice(0, 260) } : {}),
-              ...(typeof msg.handoff.effort === 'string' && /^(?:normal|high)$/i.test(msg.handoff.effort.trim())
+              ...(typeof msg.handoff.effort === 'string' && /^(?:normal|low|medium|high)$/i.test(msg.handoff.effort.trim())
                 ? { effort: msg.handoff.effort.trim().toLowerCase() }
                 : {}),
             },
@@ -2436,29 +2248,14 @@ export function createGroupStore(baseDir, options = {}) {
           changed = true
         }
       }
-      // v5: a run waiting for the user to continue in Gemini App is NOT an
-      // interrupted run. It has no live process, so a restart must keep the
-      // waiting_handoff run(s), their handoff prompts and the pending queue
-      // intact — the user can still import / skip / retry / cancel afterwards.
-      // v21: multiple active runs may exist; only waiting_handoff ones survive,
-      // every other running/queued run is failed as interrupted.
-      const activeRunList = data.activeRunIds
-        .map(id => data.runs.find(r => r && r.id === id))
-        .filter(Boolean)
-      const waitingIds = activeRunList.filter(r => r && r.status === 'waiting_handoff').map(r => r.id)
-      const activeWaiting = waitingIds.length > 0
-      const keepQueuedIds = activeWaiting && Array.isArray(data.pendingQueue)
-        ? new Set(data.pendingQueue)
-        : new Set()
       for (const r of data.runs) {
-        if (r && (r.status === 'running' || r.status === 'queued')) {
-          if (r.status === 'queued' && keepQueuedIds.has(r.id)) continue
+        if (r && ['running', 'queued', 'waiting_handoff'].includes(r.status)) {
           r.status = interrupted.has(r.id) ? 'cancelled' : 'failed'
           r.finishedAt = now
           r.error = '进程重启，运行中断'
           if (Array.isArray(r.members)) {
             for (const m of r.members) {
-              if (m && (m.status === 'running' || m.status === 'queued' || m.status === 'needs_user' || m.status === 'pending_approval')) {
+              if (m && ['running','queued','needs_user','pending','needs_handoff'].includes(m.status)) {
                 m.status = r.status
                 m.error = '进程重启，运行中断'
                 m.finishedAt = now
@@ -2474,18 +2271,12 @@ export function createGroupStore(baseDir, options = {}) {
           recovered += 1
         }
       }
-      if (!activeWaiting) {
         if (data.activeRunIds.length > 0 || (Array.isArray(data.pendingQueue) && data.pendingQueue.length > 0)) {
           data.activeRunIds = []
           data.activeRunId = null
           data.pendingQueue = []
           changed = true
         }
-      } else if (data.activeRunIds.length !== waitingIds.length || waitingIds.some((id, i) => data.activeRunIds[i] !== id)) {
-        data.activeRunIds = waitingIds.slice()
-        data.activeRunId = waitingIds[0] || null
-        changed = true
-      }
       if (changed) df.touch()
       const nextStatus = computeActiveRunStatusFromData(data)
       if (g.activeRunStatus !== nextStatus) {
@@ -2977,7 +2768,7 @@ export function createGroupStore(baseDir, options = {}) {
       }
       if (!ALLOWED_GROUNDING.has(existing.grounding)) {
         const origin = existing.source && typeof existing.source === 'object' ? existing.source.origin : undefined
-        existing.grounding = origin === 'preflight' ? 'low' : 'manual'
+        existing.grounding = 'manual'
       }
       // Keep every old source field (groupId/memberId/channel/runId/...); only
       // origin / botId change when explicitly supplied.
@@ -3170,7 +2961,6 @@ export function createGroupStore(baseDir, options = {}) {
     const root = indexFile.get()
     const removed = root.groups[idx]
     const retired = Array.isArray(root.retiredSessionIds) ? new Set(root.retiredSessionIds) : new Set()
-    if (removed && typeof removed.clarifySessionId === 'string' && removed.clarifySessionId) retired.add(removed.clarifySessionId)
     if (retired.size > 0) root.retiredSessionIds = [...retired]
     root.groups.splice(idx, 1)
     groupDataFiles.delete(roomId)
@@ -3180,7 +2970,7 @@ export function createGroupStore(baseDir, options = {}) {
   }
 
   async function flushAll() {
-    const tasks = [indexFile.flush(), memoriesFile.flush(), employeesFile.flush(), personasFile.flush(), roleTemplatesFile.flush()]
+    const tasks = [indexFile.flush(), memoriesFile.flush(), employeesFile.flush(), personasFile.flush()]
     for (const f of groupDataFiles.values()) tasks.push(f.flush())
     await Promise.all(tasks)
   }
@@ -3201,17 +2991,12 @@ export function createGroupStore(baseDir, options = {}) {
     savePersona,
     restorePersonaDefault,
     deletePersona,
-    listRoleTemplates,
     ensureLibraryFiles,
-    applyRoleTemplateToGroup,
-    applyRoleTemplateToGlobal,
     syncTurnCards,
     getContextData,
     getMessagesPage,
     createGroup,
     updateGroup,
-    setMemberEffortLock,
-    clearEffortLocks: groupId => setMemberEffortLock(groupId, '*', null),
     peekActivity(id, anchor) {
       const data = groupDataFiles.get(id)?.get()
       const meta = indexFile.get().groups.find(g => g.id === id)
@@ -3231,7 +3016,6 @@ export function createGroupStore(baseDir, options = {}) {
       const msg = getGroupDataFile(groupId)?.get().messages.find(m => m.id === id)
       return msg ? deepClone(msg) : null
     },
-    setClarifySessionId,
     setCodexSessionId,
     setMemberPromptState,
     ensureNativeRoom,

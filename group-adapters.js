@@ -8,7 +8,9 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 import { pythonCandidates, resolveRelayPath, sanitizeTurnError } from './host.js'
-import { isGeminiQuotaError } from './group-gemini-quota.js'
+function isQuotaErrorText(err) {
+  return /429|quota|rate_limit|resource_exhausted|额度.*耗尽/i.test([err?.code, err?.message, err?.stderr, err].join(' '))
+}
 import {
   startCodexJob as realStartCodexJob,
   waitCodexJob as realWaitCodexJob,
@@ -468,7 +470,6 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
 
   async function callLocal({
     sessionId,
-    hubSessionId,
     prompt,
     signal,
     timeoutMs = 600_000,
@@ -480,7 +481,7 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
     if (!sc || typeof sc.prompt !== 'function' || typeof sc.wait !== 'function' || typeof sc.state !== 'function') {
       throw makeError('DEEPSEEK_UNAVAILABLE', '本机 DeepSeek 会话服务暂不可用。')
     }
-    const targetId = sessionId || hubSessionId
+    const targetId = sessionId
     if (!targetId) throw makeError('SESSION_MISSING', '群聊会话未就绪。')
     if (signal?.aborted) throw makeError('ABORTED', '已取消。', 'AbortError')
 
@@ -1154,7 +1155,7 @@ export function createGeminiAdapter(options = {}) {
           message: [pErr, payload?.message, payload?.detail, res.stderr].filter(x => typeof x === 'string' && x).join('\n'),
           quotaExhausted: payload?.quota_exhausted === true || payload?.quotaExhausted === true,
         }
-        if (pCode !== 'busy' && pCode !== 'timeout' && pCode !== 'cancelled' && isGeminiQuotaError(quotaClassifyInput)) {
+        if (pCode !== 'busy' && pCode !== 'timeout' && pCode !== 'cancelled' && isQuotaErrorText(quotaClassifyInput)) {
           const quotaErr = makeError('GEMINI_QUOTA_EXHAUSTED', 'Antigravity 额度已用完，可改用 Gemini App 手动接续。')
           quotaErr.quotaExhausted = true
           throw quotaErr

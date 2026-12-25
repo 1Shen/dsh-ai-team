@@ -9,7 +9,6 @@ import { createGroupRunner, parseAssignmentDraft, buildAssignmentGenerationPromp
 import { createGroupResource } from '../group-routes.js'
 import { roomMemberFromEmployee } from '../group-employees.js'
 import { getBuiltinPersonaSeeds, defaultPersonaIdsForProvider, resolveToneMode } from '../group-personas.js'
-import { defaultRoleTemplatesSeed } from '../group-role-templates.js'
 
 function makeTempDir(prefix = 'dsh-phasec-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -138,7 +137,7 @@ test('persona runtime injection: employee-level custom work/casual cards, forced
   void customWork
   // Bind both cards to DeepSeek globally.
   store.saveEmployee({ id: 'deepseek', personaIds: { work: 'custom-work', casual: 'custom-casual' } })
-  const g = store.createGroup({ name: '人设注入群', hubSessionId: 'hub-persona', cwd: dir })
+  const g = store.createGroup({ name: '人设注入群', anchorSessionId: 'hub-persona', cwd: dir })
   // Only deepseek is default-called.
   const members = g.members.map(m => m.id === 'gemini' ? { ...m, enabled: false } : m)
   store.updateGroup(g.id, { members, toneMode: 'casual' })
@@ -182,7 +181,7 @@ test('assignment inheritance/override/restore: global defaults propagate to inhe
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '分工继承群', hubSessionId: 'hub-assign-inherit', cwd: dir })
+  const g = store.createGroup({ name: '分工继承群', anchorSessionId: 'hub-assign-inherit', cwd: dir })
   assert.equal(g.members.find(m => m.id === 'deepseek').assignmentCustom, false)
   // Global default edit propagates to inherited member.
   store.saveEmployee({ id: 'deepseek', defaultRoleName: '全局新角色', defaultPrompt: '全局新职责' })
@@ -209,11 +208,11 @@ test('assignment inheritance/override/restore: global defaults propagate to inhe
   meta = store.getGroupMeta(g.id)
   assert.equal(meta.members.find(m => m.id === 'deepseek').roleName, '全局第三次角色')
   // New room inherits current global defaults with inherited flag.
-  const g2 = store.createGroup({ name: '新房间继承', hubSessionId: 'hub-assign-inherit-2', cwd: dir })
+  const g2 = store.createGroup({ name: '新房间继承', anchorSessionId: 'hub-assign-inherit-2', cwd: dir })
   assert.equal(g2.members.find(m => m.id === 'deepseek').roleName, '全局第三次角色')
   assert.equal(g2.members.find(m => m.id === 'deepseek').assignmentCustom, false)
   // Old stored members without assignmentCustom: equal-to-global inferred inherited, different inferred custom.
-  const old = store.createGroup({ name: '旧房迁移', hubSessionId: 'hub-assign-old', cwd: dir })
+  const old = store.createGroup({ name: '旧房迁移', anchorSessionId: 'hub-assign-old', cwd: dir })
   await store.flushAll()
   const idxPath = path.join(dir, 'groups-index.json')
   const idx = JSON.parse(fs.readFileSync(idxPath, 'utf8'))
@@ -231,77 +230,11 @@ test('assignment inheritance/override/restore: global defaults propagate to inhe
   await store2.flushAll()
 })
 
-test('role templates: builtin seeds, room/global apply matching by employeeId/provider, preview metadata, no member/defaultCall changes, persistence and missing target handling', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  let templates = store.listRoleTemplates()
-  assert.deepEqual(templates.map(x => x.id), defaultRoleTemplatesSeed().map(x => x.id))
-  assert.deepEqual(templates.map(x => x.id), ['classic-pair', 'pair-review', 'research-write', 'peak-coding-trio'])
-  assert.equal(templates.some(x => x.id === 'http-review'), false)
-  const g = store.createGroup({ name: '模板群', hubSessionId: 'hub-tpl', cwd: dir })
-  const before = store.getGroupMeta(g.id)
-  // Apply pair-review to room: both builtin members become custom with roles; defaultCall/enabled unchanged.
-  const resRoom = store.applyRoleTemplateToGroup(g.id, 'pair-review')
-  assert.equal(resRoom.applied.length, 2)
-  assert.deepEqual(resRoom.applied.map(x => x.targetId), ['deepseek', 'gemini'])
-  assert.equal(resRoom.skipped.length, 0)
-  const after = store.getGroupMeta(g.id)
-  assert.equal(after.members.find(m => m.id === 'deepseek').roleName, '实现 / 调试')
-  assert.equal(after.members.find(m => m.id === 'gemini').roleName, '独立评审 / 风险检查')
-  assert.equal(after.members.find(m => m.id === 'deepseek').assignmentCustom, true)
-  assert.equal(after.members.find(m => m.id === 'gemini').assignmentCustom, true)
-  assert.deepEqual(after.members.map(m => [m.id, m.defaultCall, m.enabled]), before.members.map(m => [m.id, m.defaultCall, m.enabled]))
-  assert.equal(after.members.length, before.members.length, 'template never adds/removes members')
-  // Classic pair on a room missing Gemini: applies DeepSeek, skips Gemini with reason.
-  const g2 = store.createGroup({ name: '缺员工模板群', hubSessionId: 'hub-tpl-2', cwd: dir })
-  store.updateGroup(g2.id, { members: g2.members.filter(m => m.id === 'deepseek') })
-  const res2 = store.applyRoleTemplateToGroup(g2.id, 'classic-pair')
-  assert.equal(res2.applied.length, 1)
-  assert.equal(res2.applied[0].targetId, 'deepseek')
-  assert.equal(res2.skipped.length, 1)
-  assert.equal(res2.skipped[0].employeeId, 'gemini')
-  assert.equal(res2.skipped[0].reason, 'no_matching_member')
-  assert.equal(store.getGroupMeta(g2.id).members[0].roleName, '规划/架构/编码/整合')
-  // Apply as global default: updates matching global employees; inherited rooms reflect, custom overrides stay.
-  const customG = store.getGroupMeta(g.id)
-  const dsGlobalDefaults = store.getEmployee('deepseek')
-  store.updateGroup(g.id, { members: customG.members.map(m => m.id === 'gemini' ? { ...m, roleName: '本房Gemini自定义', prompt: '本房Gemini职责', assignmentCustom: true } : { ...m, roleName: dsGlobalDefaults.defaultRoleName, prompt: dsGlobalDefaults.defaultPrompt, assignmentCustom: false }) })
-  const resGlobal = store.applyRoleTemplateToGlobal('pair-review')
-  assert.equal(resGlobal.applied.length, 2)
-  const emps = store.listEmployees()
-  assert.equal(emps.find(e => e.id === 'deepseek').defaultRoleName, '实现 / 调试')
-  assert.equal(emps.find(e => e.id === 'gemini').defaultRoleName, '独立评审 / 风险检查')
-  const gAfterGlobal = store.getGroupMeta(g.id)
-  assert.equal(gAfterGlobal.members.find(m => m.id === 'deepseek').roleName, '实现 / 调试')
-  assert.equal(gAfterGlobal.members.find(m => m.id === 'deepseek').assignmentCustom, false)
-  assert.equal(gAfterGlobal.members.find(m => m.id === 'gemini').roleName, '本房Gemini自定义', 'room override not overwritten by global template')
-  // Custom template file edit preserved + included; missing target handling.
-  await store.flushAll()
-  const tplFile = JSON.parse(fs.readFileSync(path.join(dir, 'role-templates.json'), 'utf8'))
-  tplFile.templates.push({ id: 'custom-template', name: '自定义模板', description: '手工编辑', builtin: false, roles: [{ employeeId: 'deepseek', roleName: '自定义角色', prompt: '自定义职责' }, { provider: 'openai-compatible', roleName: 'HTTP 外部角色', prompt: '外部职责' }] })
-  tplFile.templates.push({ id: 'ghost-template', name: '无匹配模板', description: '缺失员工', builtin: false, roles: [{ employeeId: 'ghost', roleName: '幽灵', prompt: '不存在' }] })
-  tplFile.templates.push({ id: 'http-review', name: '旧 HTTP 模板', description: '旧版残留', builtin: true, roles: [{ provider: 'openai-compatible', roleName: '独立评审', prompt: '旧职责' }] })
-  fs.writeFileSync(path.join(dir, 'role-templates.json'), JSON.stringify(tplFile, null, 2), 'utf8')
-  const store3 = createGroupStore(dir)
-  templates = store3.listRoleTemplates()
-  assert.ok(templates.some(x => x.id === 'custom-template'))
-  assert.equal(templates.some(x => x.id === 'http-review'), false, 'legacy HTTP template ignored on load')
-  assert.deepEqual(templates.find(x => x.id === 'custom-template').roles.map(r => r.roleName), ['自定义角色'], 'legacy HTTP role filtered out')
-  assert.equal(templates.length, defaultRoleTemplatesSeed().length + 2)
-  const custRes = store3.applyRoleTemplateToGroup(g2.id, 'custom-template')
-  assert.equal(custRes.applied.length, 1)
-  assert.equal(custRes.skipped.length, 0)
-  assert.throws(() => store3.applyRoleTemplateToGroup(g.id, 'nope'), e => e.status === 404 && e.code === 'ROLE_TEMPLATE_NOT_FOUND')
-  assert.throws(() => store3.applyRoleTemplateToGlobal('ghost-template'), e => e.status === 400 && e.code === 'ROLE_TEMPLATE_NO_MATCH')
-  await store3.flushAll()
-})
-
 test('assignment draft generation: one default-member call, controlled JSON, auto/explicit matching, no writes until user applies; validation/timeouts/errors; Gemini default works', async (t) => {
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '分工生成群', hubSessionId: 'hub-gen', cwd: dir })
+  const g = store.createGroup({ name: '分工生成群', anchorSessionId: 'hub-gen', cwd: dir })
   // This part of the test covers the DeepSeek default-member path explicitly;
   // v21 makes Gemini the default (covered by the Gemini section below).
   store.updateGroup(g.id, { members: g.members.map(m => ({ ...m, defaultCall: m.id === 'deepseek' })) })
@@ -325,10 +258,8 @@ test('assignment draft generation: one default-member call, controlled JSON, aut
   const draftRes = await runner.generateAssignmentDraft({ groupId: g.id, prompt: '两个人配合做开发和代码审查' })
   assert.equal(dsCalls, 1, 'generation calls default member adapter exactly once')
   assert.equal(calls.gemini.length, 0)
-  assert.equal(calls.hub, 1, 'generation lazily creates the independent clarify session')
-  assert.equal(calls.ds[0].sessionId, 'hub-created-1')
-  assert.notEqual(calls.ds[0].sessionId, 'hub-gen', 'generation never uses the normal group session S')
-  assert.equal(store.getGroupMeta(g.id).clarifySessionId, 'hub-created-1')
+  assert.equal(calls.hub, 0)
+  assert.equal(calls.ds[0].sessionId, 'hub-gen')
   assert.equal(store.getGroupMeta(g.id).anchorSessionId, 'hub-gen')
   assert.equal(store.getGroupMeta(g.id).hubSessionId, undefined)
   assert.ok(typeof draftRes.draft.summary === 'string' && draftRes.draft.summary.includes('配合'))
@@ -386,7 +317,7 @@ test('Phase C routes: personas GET/save/restore/delete, role templates GET/apply
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: 'Phase C 路由群', hubSessionId: 'hub-phase-c-routes', cwd: dir })
+  const g = store.createGroup({ name: 'Phase C 路由群', anchorSessionId: 'hub-phase-c-routes', cwd: dir })
   let genCalls = 0
   const runner = {
     capabilities: () => ({}),
@@ -423,26 +354,6 @@ test('Phase C routes: personas GET/save/restore/delete, role templates GET/apply
   r = await resource(makeReq('POST', '/agy-panel/api/personas/delete', { headers, body: { id: 'deepseek-work' } }))
   assert.equal(r.status, 400)
   // templates list + apply room + apply global
-  r = await resource(makeReq('GET', '/agy-panel/api/role-templates', { headers: { origin: 'http://127.0.0.1:18080' } }))
-  assert.equal(r.status, 200)
-  assert.ok((await r.json()).templates.some(x => x.id === 'classic-pair'))
-  assert.ok(fs.existsSync(path.join(dir, 'role-templates.json')), 'opening template library materializes editable role-templates.json seed file')
-  r = await resource(makeReq('POST', '/agy-panel/api/role-templates/apply', { headers, body: { templateId: 'pair-review', scope: 'room', group_id: g.id } }))
-  assert.equal(r.status, 200)
-  body = await r.json()
-  assert.equal(body.ok, true)
-  assert.equal(body.scope, 'room')
-  assert.equal(body.applied.length, 2)
-  assert.equal(body.group.members.find(m => m.id === 'deepseek').roleName, '实现 / 调试')
-  assert.equal(body.group.members.find(m => m.id === 'deepseek').assignmentCustom, true)
-  r = await resource(makeReq('POST', '/agy-panel/api/role-templates/apply', { headers, body: { templateId: 'research-write', scope: 'global' } }))
-  assert.equal(r.status, 200)
-  assert.equal((await r.json()).scope, 'global')
-  assert.equal(store.listEmployees().find(e => e.id === 'deepseek').defaultRoleName, '成稿 / 整合')
-  // unknown template controlled 404
-  r = await resource(makeReq('POST', '/agy-panel/api/role-templates/apply', { headers, body: { templateId: 'missing-tpl', scope: 'global' } }))
-  assert.equal(r.status, 404)
-  assert.equal((await r.json()).code, 'ROLE_TEMPLATE_NOT_FOUND')
   // assignment generate route
   r = await resource(makeReq('POST', '/agy-panel/api/group/assignment/generate', { headers, body: { group_id: g.id, prompt: '做开发与审查' } }))
   assert.equal(r.status, 200)
@@ -469,7 +380,7 @@ test('GET /api/group/memory/list is strictly read-only: never getContextData/syn
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '只读记忆列表群', hubSessionId: 'hub-ro-list', cwd: dir })
+  const g = store.createGroup({ name: '只读记忆列表群', anchorSessionId: 'hub-ro-list', cwd: dir })
   store.appendMessage(g.id, { role: 'user', text: '嗯，这个这个方案先看看，记录一条用户消息' })
   await store.flushAll()
   const dataPath = path.join(dir, 'groups', `${g.id}.json`)
@@ -521,7 +432,7 @@ test('assignment generation returns 409 GROUP_BUSY while the room is running (no
     },
   })
   t.after(() => runner.stop())
-  const g = store.createGroup({ name: '生成避让运行群', hubSessionId: 'hub-generation-busy', cwd: dir })
+  const g = store.createGroup({ name: '生成避让运行群', anchorSessionId: 'hub-generation-busy', cwd: dir })
   // DeepSeek is the explicit default-member path under test here (v21 default is Gemini).
   store.updateGroup(g.id, { members: g.members.map(m => ({ ...m, defaultCall: m.id === 'deepseek' })) })
   const run = (await runner.enqueueMessage({ groupId: g.id, text: '先执行一个正在运行的任务' })).run
@@ -537,10 +448,8 @@ test('assignment generation returns 409 GROUP_BUSY while the room is running (no
   const draft = await runner.generateAssignmentDraft({ groupId: g.id, prompt: '两个人配合做开发与评审' })
   assert.equal(draft.draft.summary, '空闲后生成的草案')
   assert.equal(calls.ds.length, 2)
-  assert.equal(calls.hub, 1, 'a separate clarify session is lazily created')
-  assert.equal(calls.ds[1].sessionId, 'hub-created-1')
-  assert.notEqual(calls.ds[1].sessionId, 'hub-generation-busy')
-  assert.equal(store.getGroupMeta(g.id).clarifySessionId, 'hub-created-1')
+  assert.equal(calls.hub, 0)
+  assert.equal(calls.ds[1].sessionId, 'hub-generation-busy')
   assert.equal(store.getGroupMeta(g.id).anchorSessionId, 'hub-generation-busy', 'the normal group session S is untouched')
   await store.flushAll()
 })

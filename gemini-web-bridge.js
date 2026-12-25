@@ -84,8 +84,7 @@ export function createGeminiWebBridge({ store, dir, pluginVersion, port = proces
   }
   function rooms() {
     const list = store.listGroupSummaries()
-    const hidden = new Set(list.flatMap(r => [r.hubSessionId, r.clarifySessionId]).filter(Boolean))
-    return list.filter(r => !r.archived && !r.hidden && !hidden.has(r.anchorSessionId) && !['hub', 'clarify'].includes(r.kind))
+    return list.filter(r => !r.archived && !r.hidden && !['hub', 'clarify'].includes(r.kind))
       .map(({ id, name, cwd, updatedAt }) => ({ id, name, cwd, updatedAt }))
   }
   function target(id) {

@@ -18,7 +18,6 @@ import { createCodexAdapter, createDeepSeekAdapter, createGeminiAdapter, createR
 import { createGroupRunner } from './group-runner.js'
 import { createGeminiWebBridge } from './gemini-web-bridge.js'
 import { createGroupResource, GROUP_WRITE_PATHS } from './group-routes.js'
-import { createDmProgressService } from './group-dm-progress.js'
 import { createDiagResource, createDiagStore, DIAG_WRITE_PATH } from './diag-store.js'
 import { createCodexPanelHost, createCodexPanelResource, defaultCodexBridgeDir } from './codex-panel-host.js'
 import { createCodexQuotaProbe, isCodexQuotaAvailable } from './bridge/codex-quota.mjs'
@@ -179,20 +178,6 @@ export function apply(ctx, config = {}) {
     if (!Number.isInteger(port) || port <= 0) return ''
     return `${protocol || 'http:'}//127.0.0.1:${port}`
   }
-  const dmProgress = createDmProgressService({
-    store: groupStore,
-    getDeepSeekEvents: async (sessionId) => {
-      const sc = serviceOf(ctx, 'sessionController')
-      if (!sc || typeof sc.events !== 'function') throw new Error('sessionController events unavailable')
-      const resp = await sc.events({ address: { kind: 'session', sessionId }, maxMessages: 60 })
-      return Array.isArray(resp?.records) ? resp.records : (Array.isArray(resp) ? resp : [])
-    },
-    getGeminiSnapshot: (sessionId) => (store && typeof store.snapshotSession === 'function' ? store.snapshotSession(sessionId) : null),
-    getLoopbackOrigin,
-    // v22: read-only ChatGPT (Codex) DM progress source. Opt-in so unit tests
-    // that omit it keep the legacy 3-source view; the Host always passes it.
-    getCodexSnapshot: anchor => codexHost.snapshotTurns(anchor),
-  })
 
   async function resolveDefaultGroupCwd() {
     try {
@@ -281,7 +266,6 @@ export function apply(ctx, config = {}) {
     resolveDefaultCwd: resolveDefaultGroupCwd,
     codexQuota,
     autoHandoffQuotaCheck: createHandoffQuotaCheck(getLoopbackOrigin, codexQuota),
-    dmProgress,
     // v8: no automatic standalone group seeding; legacy group is migrated to
     // a room and native sessions are projected by the client.
     autoSeed: false,
@@ -321,7 +305,6 @@ export function apply(ctx, config = {}) {
     peekGemini: anchor => store.peekActivity(anchor),
     peekCodex: anchor => codexHost.peekActivity(anchor),
     getRelayBridge: () => currentRelayBridge,
-    dmProgress,
     server: {
       getPort: () => ctx.webServer.port,
       getProtocol: () => ctx.webServer.protocol,
@@ -379,8 +362,8 @@ export function apply(ctx, config = {}) {
       if (sub === '/api/diag' || sub === '/api/diag/report') return await diagResource(request)
       if (sub.startsWith('/api/codex/')) return await codexResource(request)
       if (sub.startsWith('/api/gemini-web/') || sub.startsWith('/api/group/') || sub.startsWith('/api/rooms/') || sub.startsWith('/api/employees/') || sub === '/api/employees'
-        || sub === '/api/personas' || sub.startsWith('/api/personas/') || sub === '/api/role-templates' || sub.startsWith('/api/role-templates/')
-        || sub === '/api/inbox' || sub === '/api/gemini/quota') return await groupResource(request)
+        || sub === '/api/personas' || sub.startsWith('/api/personas/')
+        || sub === '/api/inbox') return await groupResource(request)
     } catch { /* let baseResource handle malformed URL */ }
     return await baseResource(request)
   }

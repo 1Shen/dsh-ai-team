@@ -54,9 +54,8 @@ test('v18 old room compatibility: legacy fields ignored, clarifySessionId hidden
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '旧房间', hubSessionId: 'hub-old-room', cwd: dir })
-  store.setClarifySessionId(g.id, 'aux-old-session')
-  store.saveManualMemory({ group_id: g.id, scope: 'global', kind: 'habit', title: '旧推断习惯', content: '回答先给结论', confidence: 'inferred', auto: true, source: { origin: 'preflight' } })
+  const g = store.createGroup({ name: '旧房间', anchorSessionId: 'hub-old-room', cwd: dir })
+  store.saveManualMemory({ group_id: g.id, scope: 'global', kind: 'habit', title: '旧推断习惯', content: '回答先给结论', confidence: 'inferred', auto: true, source: { origin: 'auto' } })
   await store.flushAll()
   const idxPath = path.join(dir, 'groups-index.json')
   const idx = JSON.parse(fs.readFileSync(idxPath, 'utf8'))
@@ -67,12 +66,12 @@ test('v18 old room compatibility: legacy fields ignored, clarifySessionId hidden
   const memRaw = JSON.parse(fs.readFileSync(memPath, 'utf8'))
   memRaw.memories.push({
     id: 'm-old-inferred-raw', scope: 'global', kind: 'rule', title: '历史推断规则', content: '旧房间推断内容',
-    confidence: 'inferred', auto: true, source: { origin: 'preflight', groupId: g.id }, createdAt: 1, updatedAt: 2,
+    confidence: 'inferred', auto: true, source: { origin: 'auto', groupId: g.id }, createdAt: 1, updatedAt: 2,
   })
   fs.writeFileSync(memPath, JSON.stringify(memRaw, null, 2), 'utf8')
   const store2 = createGroupStore(dir)
   const meta = store2.getGroupMeta(g.id)
-  assert.equal(meta.clarifySessionId, 'aux-old-session')
+  assert.equal(meta.clarifySessionId, undefined)
   // v20: legacy hubSessionId is silently dropped on read; the id is just the room anchor now.
   assert.equal(meta.hubSessionId, undefined)
   assert.equal(meta.anchorSessionId, 'hub-old-room')
@@ -83,7 +82,7 @@ test('v18 old room compatibility: legacy fields ignored, clarifySessionId hidden
   assert.equal(sum.habitFeedback, undefined)
   const hidden = store2.listInternalSessionIds()
   assert.equal(hidden.includes('hub-old-room'), false, 'removed hidden-hub concept: old hubSessionId is no longer tracked')
-  assert.ok(hidden.includes('aux-old-session'), 'historical clarify session must stay hidden from native sidebar')
+  assert.ok(!hidden.includes('aux-old-session'))
 
   const runner = {
     capabilities: () => ({}),
@@ -96,7 +95,7 @@ test('v18 old room compatibility: legacy fields ignored, clarifySessionId hidden
   assert.equal(snapRes.status, 200)
   const snap = await snapRes.json()
   assert.equal('pendingPreflight' in snap, false)
-  assert.ok(snap.hiddenSessionIds.includes('aux-old-session'))
+  assert.ok(!snap.hiddenSessionIds.includes('aux-old-session'))
   assert.equal(snap.hiddenSessionIds.includes('hub-old-room'), false)
 
   // Historical inferred memories stay visible and can be confirmed / deleted.
@@ -110,7 +109,7 @@ test('v18 old room compatibility: legacy fields ignored, clarifySessionId hidden
   const confirmed = (await confirmRes.json()).memory
   assert.equal(confirmed.confidence, 'confirmed')
   assert.equal(confirmed.title, '历史推断规则')
-  assert.equal(confirmed.source.origin, 'preflight')
+  assert.equal(confirmed.source.origin, 'auto')
   const delRes = await resource(makeReq('POST', '/agy-panel/api/group/memory/delete', { headers, body: { id: 'm-old-inferred-raw' } }))
   assert.equal(delRes.status, 200)
   assert.equal(store2.listMemories(g.id).some(m => m.id === 'm-old-inferred-raw'), false)
@@ -120,7 +119,7 @@ test('v18 generateAssignmentDraft still uses independent auxiliary session and n
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '分工辅助会话群', hubSessionId: 'hub-real', cwd: dir })
+  const g = store.createGroup({ name: '分工辅助会话群', anchorSessionId: 'hub-real', cwd: dir })
   // DeepSeek is the explicit default-member path under test (v21 default is Gemini).
   store.updateGroup(g.id, { members: g.members.map(m => m.id === 'gemini' ? { ...m, defaultCall: false } : { ...m, defaultCall: true }) })
   const { runner, calls } = makeRunner(store, dir, {
@@ -129,10 +128,8 @@ test('v18 generateAssignmentDraft still uses independent auxiliary session and n
   t.after(() => runner.stop())
   const result = await runner.generateAssignmentDraft({ groupId: g.id, prompt: '做开发和评审' })
   assert.equal(result.draft.assignments[0].employeeId, 'deepseek')
-  assert.equal(calls.hub, 1)
-  assert.equal(calls.ds[0].sessionId, 'aux-created-1')
-  assert.notEqual(calls.ds[0].sessionId, 'hub-real')
-  assert.equal(store.getGroupMeta(g.id).clarifySessionId, 'aux-created-1')
+  assert.equal(calls.hub, 0)
+  assert.equal(calls.ds[0].sessionId, 'hub-real')
   assert.equal(store.getGroupMeta(g.id).anchorSessionId, 'hub-real')
   assert.equal(store.getGroupMeta(g.id).hubSessionId, undefined)
 })
@@ -141,7 +138,7 @@ test('v18 explicit multi-member request still runs members in parallel', async (
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '显式并行群', hubSessionId: 'hub-parallel', cwd: dir })
+  const g = store.createGroup({ name: '显式并行群', anchorSessionId: 'hub-parallel', cwd: dir })
   let resolveGeminiStarted
   const geminiStarted = new Promise(resolve => { resolveGeminiStarted = resolve })
   const { runner, calls } = makeRunner(store, dir, {
@@ -171,7 +168,7 @@ test('v18 work-mode member prompt includes clarification, long-report and handof
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '工作态约定群', hubSessionId: 'hub-work-rules', cwd: dir })
+  const g = store.createGroup({ name: '工作态约定群', anchorSessionId: 'hub-work-rules', cwd: dir })
   const { runner, calls } = makeRunner(store, dir)
   t.after(() => runner.stop())
   await runner.enqueueMessage({ groupId: g.id, text: '请整理一份完整设计', override: { members: ['deepseek'] } })
@@ -237,7 +234,7 @@ test('v18 GROUP_HANDOFF host parsing is applied to DeepSeek and Gemini outputs b
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '交接双适配器群', hubSessionId: 'hub-handoff-adapters', cwd: dir })
+  const g = store.createGroup({ name: '交接双适配器群', anchorSessionId: 'hub-handoff-adapters', cwd: dir })
   const marker = (obj) => '\n<!-- GROUP_HANDOFF ' + JSON.stringify(obj) + ' -->'
   const { runner, calls } = makeRunner(store, dir, {
     deepseek: async () => ({ text: 'DeepSeek 结论' + marker({ to: 'gemini', task: '请做独立评审', report: 'docs/reports/ds.md' }) }),
@@ -285,7 +282,7 @@ test('v18 GROUP_HANDOFF is parsed before redaction: sk- key and /relay code in m
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '交接脱敏顺序群', hubSessionId: 'hub-handoff-redact', cwd: dir })
+  const g = store.createGroup({ name: '交接脱敏顺序群', anchorSessionId: 'hub-handoff-redact', cwd: dir })
   const marker = (obj) => '\n<!-- GROUP_HANDOFF ' + JSON.stringify(obj) + ' -->'
   const { runner } = makeRunner(store, dir, {
     deepseek: async () => ({ text: '正文一' + marker({ to: 'gemini', task: 'sk-1234567890abcdef1234' }) }),

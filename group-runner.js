@@ -21,27 +21,17 @@ import {
   DEFAULT_INTRANET_KEYWORDS,
 } from './group-store.js'
 import { resolveToneMode, resolvePersonaCard } from './group-personas.js'
-import { resolveStickyMemberEffort, buildEffortPlan, normalizeEffortChoice } from './group-effort.js'
-import { isGeminiQuotaExhausted, isGeminiQuotaError, quotaSummaryForHandoff } from './group-gemini-quota.js'
-import { cleanVoiceText } from './group-text-clean.js'
-import { CONTEXT_LIMITS } from './group-context.js'
+function normalizeEffortOverride(v) {
+  return ['normal','low','medium','high'].includes(v) ? v : null
+}
 import { createAutoHandoff } from './group-auto-handoff.js'
 import { EMPLOYEE_BUSY_MESSAGES } from './group-adapters.js'
-import {
-  clipProgressText,
-  DM_DEFAULT_DISPLAY_NAMES,
-  DM_PROGRESS_MAX_GROUP_SYNC_LINES,
-  DM_PROGRESS_SUMMARY_MAX_CHARS,
-} from './group-dm-progress.js'
 
 const MAX_GLOBAL_CONCURRENT_RUNS = 4
 const DEFAULT_GEMINI_BUSY_WAIT_MS = 120_000
 const DEFAULT_GEMINI_BUSY_RETRY_MS = 3_500
 // v5 Gemini App manual handoff (group Gemini member only).
-export const MAX_HANDOFF_PROMPT_CHARS = 30_000
-export const HANDOFF_WAIT_REASON = '等待 Gemini App 接续'
 export const HANDOFF_SKIP_ERROR = '已跳过（额度不足，未用 Gemini App 接续）'
-export const HANDOFF_WAITING_STATUS = 'waiting_handoff'
 export const GROUP_HANDOFF_MAX_TASK_CHARS = 300
 export const GROUP_HANDOFF_MAX_REPORT_CHARS = 260
 function isPlainObject(v) {
@@ -132,7 +122,6 @@ function sleepAbortable(ms, signal) {
 function modelTaskTextOf(run) {
   if (!run || typeof run !== 'object') return ''
   if (typeof run.modelAugmentedText === 'string' && run.modelAugmentedText) return run.modelAugmentedText
-  if (typeof run.modelText === 'string' && run.modelText) return run.modelText
   if (typeof run.augmentedText === 'string' && run.augmentedText) return run.augmentedText
   return typeof run.text === 'string' ? run.text : ''
 }
@@ -147,7 +136,7 @@ function sanitizeQuotedMessageIds(raw) {
     if (!id || seen.has(id)) continue
     seen.add(id)
     out.push(id)
-    if (out.length >= CONTEXT_LIMITS.quoteMaxExplicit) break
+    if (out.length >= 8) break
   }
   return out
 }
@@ -301,7 +290,6 @@ export function memberSlotsOfRun(run) {
   return slots
 }
 
-const DM_PROGRESS_INJECT_TIMEOUT_MS = 1500
 // Local display-name fallback for the codex DM-progress source. group-dm-progress
 // owns DM_DEFAULT_DISPLAY_NAMES; this keeps codex injection working even if
 // that table lags behind.
@@ -353,90 +341,10 @@ function buildMemberDeltaEntries(messages, memberId) {
   return [...latest.values()]
 }
 
-function resolveDmProgressSafe(dmProgress, { group, groupId, sinceMs, timeoutMs }) {
-  if (!dmProgress || typeof dmProgress.project !== 'function') return Promise.resolve(null)
-  const anchorSessionId = roomSessionIdOf(group)
-  if (!anchorSessionId) return Promise.resolve(null)
-  return new Promise((resolve) => {
-    let settled = false
-    const finish = (value) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      resolve(value)
-    }
-    const timer = setTimeout(() => finish(null), timeoutMs)
-    timer.unref?.()
-    Promise.resolve()
-      .then(() => dmProgress.project({
-        groupId,
-        anchorSessionId,
-        sinceMs,
-        refresh: true,
-        useCache: false,
-        timeoutMs,
-      }))
-      .then((res) => finish(res || null), () => finish(null))
-  })
-}
-
-/**
- * v20 Phase 2 compact cross-employee sync. Besides other members' latest group
- * conclusions since this member's own last participation, append other
- * employees' latest completed PRIVATE DM conclusion (`latestAt >
- * lastSelfGroupMsgAt`) unless that employee already posted a newer group
- * conclusion after the DM turn. The read-only projection is bounded to
- * <= 1500ms and silently degrades to the pure group delta on any failure, so
- * sending is never blocked by a DM source. Combined lines stay <= 6.
- */
-async function buildMemberDeltaSection({ messages, memberId, selfEmployee, group, groupId, dmProgress }) {
+async function buildMemberDeltaSection({ messages, memberId, selfEmployee, group, groupId }) {
   const list = Array.isArray(messages) ? messages : []
   const groupEntries = buildMemberDeltaEntries(list, memberId)
-  let lastSelfGroupMsgAt = 0
-  const lastGroupAtByEmployee = new Map()
-  for (const m of list) {
-    if (!m || m.role !== 'member' || !m.memberId) continue
-    const employee = groupEmployeeOfMemberMessage(m)
-    if (!employee) continue
-    const at = messageCreatedAtMs(m)
-    if (at > (lastGroupAtByEmployee.get(employee) || 0)) lastGroupAtByEmployee.set(employee, at)
-    if (employee === selfEmployee && at > lastSelfGroupMsgAt) lastSelfGroupMsgAt = at
-  }
-  const dmEntries = []
-  if (selfEmployee && dmProgress) {
-    const projection = await resolveDmProgressSafe(dmProgress, {
-      group,
-      groupId,
-      sinceMs: lastSelfGroupMsgAt,
-      timeoutMs: DM_PROGRESS_INJECT_TIMEOUT_MS,
-    })
-    const items = projection && Array.isArray(projection.items) ? projection.items : []
-    for (const item of items) {
-      if (!item || typeof item !== 'object') continue
-      const employee = typeof item.employee === 'string' ? item.employee : ''
-      if (!employee || employee === selfEmployee || (!DM_DEFAULT_DISPLAY_NAMES[employee] && !DM_DISPLAY_NAME_FALLBACK[employee])) continue
-      if (!(Number(item.turnCount) > 0)) continue
-      const latestAt = Number(item.latestAt)
-      if (!Number.isFinite(latestAt) || !(latestAt > lastSelfGroupMsgAt)) continue
-      // That employee already posted a newer group conclusion: group wins.
-      if ((lastGroupAtByEmployee.get(employee) || 0) > latestAt) continue
-      const summary = normInline(item.latestSummary)
-      if (!summary) continue
-      const name = normInline(item.displayName) || DM_DEFAULT_DISPLAY_NAMES[employee] || DM_DISPLAY_NAME_FALLBACK[employee]
-      const line = clipProgressText(`- ${name}（私聊最新结论）：${summary}`, DM_PROGRESS_SUMMARY_MAX_CHARS)
-      dmEntries.push({ at: latestAt, line })
-    }
-  }
-  if (dmEntries.length === 0) {
-    // Byte-for-byte the pre-Phase-2 group-only delta.
-    return groupEntries.slice(-DM_PROGRESS_MAX_GROUP_SYNC_LINES).map(e => e.line).join('\n')
-  }
-  const merged = [
-    ...groupEntries.map((e, i) => ({ at: e.at, line: e.line, seq: i })),
-    ...dmEntries.map((e, i) => ({ at: e.at, line: e.line, seq: groupEntries.length + i })),
-  ]
-  merged.sort((a, b) => (a.at - b.at) || (a.seq - b.seq))
-  return merged.slice(-DM_PROGRESS_MAX_GROUP_SYNC_LINES).map(e => e.line).join('\n')
+  return groupEntries.slice(-6).map(e => e.line).join('\n')
 }
 
 function buildMemoryFingerprintSource(allMemories, groupId) {
@@ -700,7 +608,7 @@ export function parseGroupHandoffTail(rawText, { group = null, memberId = '', ac
   // v21: optional explicit effort for the handoff card ('normal' | 'high',
   // case-insensitive, trimmed). Invalid values are silently ignored and never
   // invalidate the rest of the handoff.
-  const effort = normalizeEffortChoice(parsed.effort) || undefined
+  const effort = normalizeEffortOverride(parsed.effort) || undefined
   return {
     text,
     handoff: { to, task, ...(report ? { report } : {}), ...(effort ? { effort } : {}) },
@@ -722,21 +630,14 @@ export function createGroupRunner({
   autoSeed = true,
   // v5 read-only Antigravity quota probe ({ getQuota }). Optional: when absent
   // (old setups / unit tests) the pre-check is simply "unknown" and skipped.
-  geminiQuota = null,
   // v20 Phase 2: read-only DM progress projector (same service as the
   // GET /api/group/dm-progress route). Optional: when absent the [群聊同步]
   // delta is built from group messages only (pre-Phase-2 behavior).
-  dmProgress = null,
   // v22: ChatGPT (Codex) realtime quota probe ({ getQuota }). Optional: when
   // absent/erroring the quota is "unknown" and peak routing falls back to DeepSeek.
   codexQuota = null,
   autoHandoffQuotaCheck = null,
   handoffClock = globalThis,
-  // v22: optional peak router override ({ getDeepSeekPeakState, decidePeakCodingRoute }).
-  // Defaults to the shared ./group-peak-router.js module (lazy-loaded).
-  peakRouter = null,
-  // v22: injectable clock for the peak-state calculation (tests); defaults to new Date().
-  peakNow = null,
 }) {
   const currentAdapters = {
     deepseek: adapters.deepseek || null,
@@ -827,7 +728,7 @@ export function createGroupRunner({
       let run = null
       try { run = store.getRun(groupId, id) } catch { run = null }
       if (!run) continue
-      if (run.status !== 'running' && run.status !== 'waiting_handoff') continue
+      if (run.status !== 'running') continue
       for (const slot of memberSlotsOfRun(run)) busy.add(slot)
     }
     return busy
@@ -851,9 +752,6 @@ export function createGroupRunner({
   /** @type {Map<string, { runId: string, memberId: string, controller: AbortController }>} */
   const retryingByGroup = new Map()
 
-  const quotaProbe = geminiQuota && typeof geminiQuota.getQuota === 'function' ? geminiQuota : null
-  const codexQuotaProbe = codexQuota && typeof codexQuota.getQuota === 'function' ? codexQuota : null
-  const peakNowFn = typeof peakNow === 'function' ? peakNow : () => new Date()
 
   /** @type {Map<string, { groupId: string, runId: string, memberId: string, code: string, expiresAt: string|null, createdAt: number }>} */
   const verificationCodes = new Map()
@@ -1104,7 +1002,7 @@ export function createGroupRunner({
         if (signal.aborted || err?.name === 'AbortError') throw err
         // v5: an explicit quota error is never retried as "busy"; handoff
         // classification happens in the member's catch / precheck path.
-        if (err?.quotaExhausted === true || isGeminiQuotaError(err)) throw err
+        if (err?.quotaExhausted === true) throw err
         if (err?.code === 'RELAY_BUSY' || err?.retryable === true) {
           if (store.getRun(groupId, runId)?.origin === 'auto-handoff') throw err
           const left = busyDeadline - now()
@@ -1121,48 +1019,6 @@ export function createGroupRunner({
         throw err
       }
     }
-  }
-
-  /**
-   * Prompt stored for the manual Gemini App handoff. It is the exact member
- * prompt built by buildSlimMemberPrompt for this round, passed through the
-   * existing secret/code redaction and a generous length cap (never contains an
-   * active verification code, bearer token or API-key pattern).
-   */
-  function safeHandoffPrompt(prompt) {
-    const redacted = redactSensitiveText(String(prompt ?? ''), getActiveCodes())
-    if (redacted.length <= MAX_HANDOFF_PROMPT_CHARS) return redacted
-    return redacted.slice(0, MAX_HANDOFF_PROMPT_CHARS - 1) + '…'
-  }
-
-  /**
-   * Persist one Gemini member as `needs_handoff` (pre-check hit or explicit
-   * quota error during the call). Any partial text/error is discarded so a
-   * half answer can never leak into the round.
-   */
-  function enterHandoff({ groupId, runId, memberMeta, channel, prompt, quota = null, quotaError = false, effortRecord = null }) {
-    const at = now()
-    const summary = quotaSummaryForHandoff(quota)
-    const handoff = {
-      reason: 'quota_exhausted',
-      prompt: safeHandoffPrompt(prompt),
-      createdAt: at,
-      ...(summary ? { quota: summary } : {}),
-      ...(quotaError ? { detectedDuringCall: true } : {}),
-      retryCount: 0,
-    }
-    updateMemberState(groupId, runId, memberMeta.id, {
-      status: 'needs_handoff',
-      text: undefined,
-      error: undefined,
-      waitReason: HANDOFF_WAIT_REASON,
-      finishedAt: undefined,
-      // Keep the planned effort fields visible (effortApplied stays null until
-      // an actual agy/import/retry outcome is recorded).
-      ...(effortRecord && typeof effortRecord === 'object' ? effortRecord : {}),
-      handoff,
-    })
-    return { memberId: memberMeta.id, displayName: memberMeta.displayName || memberMeta.id, channel, status: 'needs_handoff' }
   }
 
   async function callCodexAdapter({ group, runId, prompt, model = null, effort = null, signal, timeoutMs, callerKey = '', sessionId = undefined, persistSession = true }) {
@@ -1227,20 +1083,6 @@ export function createGroupRunner({
     // v5 legacy Gemini App fallback is now off in production: index.js no
     // longer injects a Gemini quota probe, so neither the pre-check nor the
     // post-error handoff below can run (no `agy usage` subprocess, no
-    // waiting_handoff downgrade). A test/legacy caller that explicitly injects
-    // a quota probe keeps the old path for compatibility.
-    const handoffEligible = run.origin !== 'auto-handoff' && !!quotaProbe && memberMeta.provider === 'gemini' && channel !== 'intranet' && group.geminiAppFallback !== false
-    if (handoffEligible && quotaProbe) {
-      let quota = null
-      try { quota = await quotaProbe.getQuota() } catch { quota = null }
-      if (signal.aborted) {
-        updateMemberState(group.id, run.id, memberId, { status: 'cancelled', error: '已取消。', waitReason: undefined, finishedAt: now() })
-        return { memberId, displayName: memberMeta.displayName, channel, status: 'cancelled' }
-      }
-      if (isGeminiQuotaExhausted(quota)) {
-        return enterHandoff({ groupId: group.id, runId: run.id, memberMeta, channel, prompt, quota, effortRecord: initialEffort })
-      }
-    }
     updateMemberState(group.id, run.id, memberId, { status: 'running', startedAt, attempts: 1, ...initialEffort })
     const sessionId = roomSessionIdOf(group)
     const callerKey = sessionId
@@ -1420,13 +1262,6 @@ export function createGroupRunner({
       clearCode(run.id, memberId)
       const finishedAt = now()
       const isCancelled = signal.aborted || err?.name === 'AbortError'
-      if (!isCancelled && handoffEligible && (err?.quotaExhausted === true || isGeminiQuotaError(err))) {
-        // v5 fallback: an explicit quota/usage-limit failure during the call
-        // turns the member into a manual handoff (never failed/timeout, and any
-        // partial output is dropped). Busy/timeout/generic errors keep the old
-        // failed/timeout semantics unchanged.
-        return enterHandoff({ groupId: group.id, runId: run.id, memberMeta, channel, prompt, quotaError: true, effortRecord: initialEffort })
-      }
       const isTimeout = !isCancelled && err?.name === 'TimeoutError'
       const status = isCancelled ? 'cancelled' : (isTimeout ? 'timeout' : 'failed')
       const errMsg = isCancelled
@@ -1580,7 +1415,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
 
     const timeoutMs = resolveMemberTimeoutMs(group)
 
-    let waitForHandoff = false
     let candidates = []
     let eligible = false
     try {
@@ -1599,8 +1433,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       const toneGroup = { ...group, toneMode: runToneMode }
       // G4.2: effort comes from the enqueue-time snapshot only. A missing plan
       // (old queued run) means no automatic effort is applied.
-      const plan = run.effortPlan && typeof run.effortPlan === 'object' ? run.effortPlan : null
-      const autoEffortOn = !!(plan && plan.autoEffort === true)
       const allMemories = store.allMemoriesRaw()
       const memSel = selectMemories(allMemories, groupId, taskText)
       // P0 intranet exposure: the 出差 DS channel only gets this group's own
@@ -1659,7 +1491,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
           selfEmployee,
           group,
           groupId,
-          dmProgress,
         })
         const prompt = buildSlimMemberPrompt({ group, member: memberMeta, includeConfig, memoryLines, toneBrief, deltaLines, userText: taskText })
         // Per-member context snapshot for the run card (metadata only; no
@@ -1678,13 +1509,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
         })
         // Intranet (出差 DS) effort is uncontrolled remotely; other members
         // get the snapshot's DeepSeek low/high or Gemini medium/high value.
-        let memberEffort = null
-        if (channel !== 'intranet' && autoEffortOn) {
-          if (plan.byMember?.[memberMeta.id]) memberEffort = plan.byMember[memberMeta.id].effort
-          else if (memberMeta.provider === 'deepseek') memberEffort = plan.deepseek || null
-          else if (memberMeta.provider === 'gemini') memberEffort = plan.gemini || null
-          else if (memberMeta.provider === 'codex') memberEffort = plan.codex || null
-        }
+        const memberEffort = channel === 'intranet' ? null : (run.explicitEffortOverride || memberMeta.defaultEffort || null)
         if (controller.signal.aborted || stopped || !autoRunAllowed(groupId, run)) {
           controller.abort()
           if (run.origin === 'auto-handoff') markQueuedRunCancelled(groupId, runId)
@@ -1718,28 +1543,9 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       // v5: a Gemini member waiting for the Gemini App manual handoff pauses
       // this run. Keep activeRunId / pendingQueue, preserve every other member's
       // result, and do NOT synthesize, finalize or write auto memory yet.
-      const handoffResult = results.find(r => r && r.status === 'needs_handoff')
-      if (handoffResult) {
-        const at = now()
-        store.updateRun(groupId, runId, (r) => {
-          r.status = HANDOFF_WAITING_STATUS
-          r.handoff = {
-            ...(r.handoff && typeof r.handoff === 'object' ? r.handoff : {}),
-            state: 'waiting',
-            memberId: handoffResult.memberId,
-            reason: 'quota_exhausted',
-            createdAt: at,
-          }
-          return r
-        })
-        refreshGroupStatus(groupId)
-        waitForHandoff = true
-        return
-      }
-
       const finished = await finishRun({
         group, groupId, runId, run, controller, ctxRun, taskText, toneGroup, memSel, profileText,
-        autoEffortOn, plan, calledMembers, results, timeoutMs, personaSnapshot: personas,
+        calledMembers, results, timeoutMs, personaSnapshot: personas,
       })
       candidates = results.filter(r => r?.handoff && r.messageId)
       eligible = finished.finalStatus === 'done' && run.called.length === 1 && calledMembers.length === 1 &&
@@ -1749,7 +1555,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       clearRunCodes(runId)
       if (activeContexts.get(runCtxKey(groupId, runId)) === ctxRun) activeContexts.delete(runCtxKey(groupId, runId))
       try { store.syncTurnCards?.(groupId) } catch { /* local card derivation must never break a run */ }
-      if (!waitForHandoff) {
         const q = store.getGroupQueueState(groupId)
         const ids = activeIdsOfQueue(q)
         if (ids.includes(runId)) {
@@ -1757,9 +1562,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
           // keep executing/waiting.
           store.setGroupQueueState(groupId, { activeRunIds: ids.filter(id => id !== runId), pendingQueue: q.pendingQueue })
         }
-      }
-      // waiting_handoff keeps its run in activeRunIds (it still owns its slots);
-      // non-conflicting queued runs may still start.
       refreshGroupStatus(groupId)
       await store.flushAll().catch(() => {})
       pumpQueues()
@@ -1781,15 +1583,10 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
    * `finalAnswerText` on the run.
    */
   function synthesisEffort(groupId, executor, policy) {
-    if (!policy?.autoEffort) return null
-    if (policy.effortMode !== 'sticky' || !executor.member) return 'high'
-    const existingLock = store.getGroupMeta(groupId)?.effortLocks?.[executor.memberId]
-    const decision = resolveStickyMemberEffort({ provider: executor.provider, existingLock, level: 'high', synthesis: true })
-    if (!decision.sticky) store.setMemberEffortLock(groupId, executor.memberId, decision.lock)
-    return decision.effort
+    return executor.member?.defaultEffort || null
   }
 
-  async function finishRun({ group, groupId, runId, run, controller, ctxRun, taskText, toneGroup, memSel, profileText, autoEffortOn, plan, calledMembers, results, timeoutMs, allowSkipSynthesis = false, personaSnapshot = null }) {
+  async function finishRun({ group, groupId, runId, run, controller, ctxRun, taskText, toneGroup, memSel, profileText, calledMembers, results, timeoutMs, allowSkipSynthesis = false, personaSnapshot = null }) {
     const isRunCancelled = () => controller.signal.aborted || stopped || store.getRun(groupId, runId)?.status === 'cancelled'
     if (isRunCancelled()) return { finalStatus: 'cancelled', finalAnswerText: '' }
     const personas = Array.isArray(personaSnapshot) ? personaSnapshot : (typeof store.listPersonas === 'function' ? store.listPersonas() : [])
@@ -1821,7 +1618,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
 
     if (shouldSynthesize) {
       const synthStartedAt = now()
-      const synthEffort = synthesisEffort(groupId, executor, plan)
+      const synthEffort = synthesisEffort(groupId, executor, group)
       store.updateRun(groupId, runId, (r) => {
         r.synthesis = { status: 'running', startedAt: synthStartedAt, effort: synthEffort, effortRequested: synthEffort, effortApplied: null, ...synthMeta }
         return r
@@ -2001,163 +1798,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     }
   }
 
-  // -------------------------------------------------------------------------
-  // v22 peak/off-peak automatic coding route (no-mention fallback path only).
-  // Explicit @ / manual override / handoff / explicit cross-review never reach
-  // here: resolveRoute already marks those callMode 'mention'/'channel'/'all'.
-  // -------------------------------------------------------------------------
-  let defaultPeakRouterPromise = null
-  async function loadDefaultPeakRouter() {
-    if (!defaultPeakRouterPromise) {
-      defaultPeakRouterPromise = import('./group-peak-router.js').then(m => m || null, () => null)
-    }
-    return await defaultPeakRouterPromise
-  }
-
-  async function resolvePeakRouter() {
-    const fallback = await loadDefaultPeakRouter()
-    const injected = peakRouter && typeof peakRouter === 'object' ? peakRouter : null
-    const getPeak = injected && typeof injected.getDeepSeekPeakState === 'function'
-      ? injected.getDeepSeekPeakState
-      : (fallback && typeof fallback.getDeepSeekPeakState === 'function' ? fallback.getDeepSeekPeakState : null)
-    const decide = injected && typeof injected.decidePeakCodingRoute === 'function'
-      ? injected.decidePeakCodingRoute
-      : (fallback && typeof fallback.decidePeakCodingRoute === 'function' ? fallback.decidePeakCodingRoute : null)
-    const classify = injected && typeof injected.classifyTaskDomain === 'function'
-      ? injected.classifyTaskDomain
-      : (fallback && typeof fallback.classifyTaskDomain === 'function' ? fallback.classifyTaskDomain : null)
-    if (typeof getPeak !== 'function' || typeof decide !== 'function') return null
-    return { getPeak, decide, classify }
-  }
-
-  function textHitsIntranetKeywords(group, text) {
-    const kws = Array.isArray(group && group.intranetKeywords) ? group.intranetKeywords : DEFAULT_INTRANET_KEYWORDS
-    const lower = String(text ?? '').toLowerCase()
-    for (const kw of kws) {
-      if (typeof kw !== 'string') continue
-      const k = kw.trim()
-      if (k && lower.includes(k.toLowerCase())) return true
-    }
-    return false
-  }
-
-  /** Channel for one peak-routed target, mirroring resolveRoute's buildChannels. */
-  function channelsForPeakTarget(group, target, text) {
-    const id = target.id
-    if (target.provider === 'deepseek') {
-      const channel = (textHitsIntranetKeywords(group, text) || target.defaultChannel === 'intranet')
-        ? 'intranet'
-        : (target.defaultChannel || 'local')
-      return { channels: { [id]: channel }, intranetNeeded: channel === 'intranet' }
-    }
-    if (target.provider === 'codex') {
-      return { channels: { [id]: target.defaultChannel || 'codex' }, intranetNeeded: false }
-    }
-    return { channels: { [id]: target.defaultChannel || 'agy' }, intranetNeeded: false }
-  }
-
-  /**
-   * v22: only the no-explicit-mention fallback route can be rewritten by the
-   * peak/off-peak coding router, only when the room has an enabled text-capable
-   * codex member and `peakCodingRouting !== false`. Unknown quota/peak/router
-   * errors silently keep the original fallback route (never blocks a send).
-   * If the decided target is missing/disabled (or not text-capable), the
-   * original fallback is kept untouched.
-   */
-  async function applyPeakCodingRoute({ group, route, text, override }) {
-    if (!group || group.peakCodingRouting === false) return route
-    if (override && isPlainObject(override)) return route
-    if (!route || route.error || route.callMode !== 'fallback') return route
-    const members = Array.isArray(group.members) ? group.members : []
-    const enabledCodex = members.find(m => m && m.enabled !== false && m.provider === 'codex' && TEXT_PROVIDER_KINDS.has(m.provider))
-    if (!enabledCodex) return route
-    const router = await resolvePeakRouter()
-    if (!router) return route
-    let peak = null
-    try { peak = await router.getPeak(peakNowFn()) } catch { peak = null }
-    let quota = null
-    if (codexQuotaProbe) {
-      try { quota = await codexQuotaProbe.getQuota() } catch { quota = null }
-    }
-    let decision = null
-    try {
-      decision = await router.decide({ text: String(text ?? ''), peak, quota, routingEnabled: true })
-    } catch { decision = null }
-    if (!decision || decision.handled !== true) return route
-    const targetId = typeof decision.targetId === 'string' ? decision.targetId : ''
-    const target = targetId
-      ? members.find(m => m && m.id === targetId && m.enabled !== false && TEXT_PROVIDER_KINDS.has(m.provider))
-      : null
-    if (!target) return route
-    const built = channelsForPeakTarget(group, target, text)
-    const reason = typeof decision.reason === 'string' ? decision.reason.replace(/\s+/g, ' ').trim() : ''
-    const routeReason = Array.isArray(route.routeReason) ? route.routeReason.slice() : []
-    if (reason) routeReason.push(reason)
-    return {
-      ...route,
-      called: [targetId],
-      channels: built.channels,
-      intranetNeeded: built.intranetNeeded,
-      routeReason,
-    }
-  }
-
-  // Conservative fallback when the router module cannot be loaded. Mirrors
-  // group-peak-router.js CROSS_REVIEW_KEYWORDS_ZH/EN.
-  const EXPLICIT_CROSS_REVIEW_RE = /复核|二次排查|交叉验证|两家都看|交叉评审|相互评审|独立评审|交叉复核|互相评审|相互复核|二次核查|交叉检查|cross[- ]review|independent review|second review|second opinion|both review/i
-
-  /**
-   * v22 design §2.2 step 4: an explicit review phrase ("复核/二次排查/
-   * 交叉验证/两家都看") in a no-mention, no-override fallback request calls
-   * the two coding mains together (DeepSeek + ChatGPT; falls back to pairing
-   * whichever coding main exists with Gemini). Never applied to explicit
-   * @ / manual override / handoff routes, and never peak-overridden to one.
-   */
-  async function applyExplicitCrossReviewRoute({ group, route, text, override }) {
-    if (!group || !route || route.error) return route
-    if (override && isPlainObject(override)) return route
-    if (route.callMode !== 'fallback') return route
-    let crossReview = false
-    try {
-      const router = await resolvePeakRouter()
-      if (router && typeof router.classify === 'function') {
-        crossReview = router.classify(String(text ?? '')).crossReview === true
-      }
-    } catch { crossReview = false }
-    if (!crossReview) crossReview = EXPLICIT_CROSS_REVIEW_RE.test(String(text ?? ''))
-    if (!crossReview) return route
-    const members = Array.isArray(group.members) ? group.members : []
-    const usable = members.filter(m => m && m.enabled !== false && TEXT_PROVIDER_KINDS.has(m.provider))
-    const byProvider = (p) => usable.find(m => m.provider === p) || null
-    const ds = byProvider('deepseek')
-    const codex = byProvider('codex')
-    const gem = byProvider('gemini')
-    let pair = []
-    if (ds && codex) pair = [ds, codex]
-    else if (ds && gem) pair = [ds, gem]
-    else if (codex && gem) pair = [codex, gem]
-    if (pair.length < 2) return route
-    // Preserve the room's member order (same as resolveRoute/@all output).
-    const chosen = usable.filter(m => pair.includes(m))
-    const called = chosen.map(m => m.id)
-    const channels = {}
-    let intranetNeeded = false
-    for (const m of chosen) {
-      const built = channelsForPeakTarget(group, m, text)
-      Object.assign(channels, built.channels)
-      if (built.intranetNeeded) intranetNeeded = true
-    }
-    const names = chosen.map(m => m.displayName || (m.provider === 'codex' ? 'ChatGPT' : (m.provider === 'gemini' ? 'Gemini' : 'DeepSeek')))
-    return {
-      ...route,
-      called,
-      channels,
-      intranetNeeded,
-      routeReason: [`显式要求复核/交叉验证：${names.join(' + ')} 共同参与`],
-    }
-  }
-
-  async function enqueueMessageSerialized({ groupId, manualLock, text, handoffJob: job, originEpoch, requestId = null, override = null, quotedMessageIds = [], useRawText = false }) {
+  async function enqueueMessageSerialized({ groupId, text, handoffJob: job, originEpoch, requestId = null, override = null, quotedMessageIds = [] }) {
     const group = store.getGroupMeta(groupId)
     if (!group) throw Object.assign(new Error('找不到该群聊。'), { status: 404, code: 'GROUP_NOT_FOUND' })
     if (typeof text !== 'string' || !text.trim()) {
@@ -2177,27 +1818,11 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     // v17 Phase A: derive cleaned model-facing text; user original `text` is
     // kept verbatim for the chat record and display. `useRawText` flips only
     // this message; the room setting is group.voiceCleanup (default ON).
-    const cleanupResult = cleanVoiceText(text, { enabled: group.voiceCleanup !== false && useRawText !== true })
-    const modelText = cleanupResult.modelText
-    const cleanupMeta = {
-      enabled: group.voiceCleanup !== false && useRawText !== true,
-      changed: cleanupResult.changed === true,
-      removedChars: cleanupResult.removedChars,
-      originalChars: cleanupResult.originalChars,
-      cleanedChars: cleanupResult.cleanedChars,
-      version: cleanupResult.version,
-    }
     const cleanQuotedIds = sanitizeQuotedMessageIds(quotedMessageIds)
 
     // Route with the cleaned model text; an explicit manual override still
     // wins inside resolveRoute.
-    const routed = resolveRoute(group, text, override)
-    // v22: peak/off-peak auto coding route (only a no-mention, no-override
-    // fallback route in a room with an enabled codex member is eligible).
-    const peakRouted = routed.error ? routed : await applyPeakCodingRoute({ group, route: routed, text, override })
-    // v22 step 4: explicit review phrases call both coding mains; peak routing
-    // (handled:false for cross-review) never collapses them back to one.
-    const route = peakRouted.error ? peakRouted : await applyExplicitCrossReviewRoute({ group, route: peakRouted, text, override })
+    const route = resolveRoute(group, text, override)
     if (route.error) {
       const msg = route.error === 'INVALID_OVERRIDE'
         ? '手动指定的成员或通道不合法。'
@@ -2222,21 +1847,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     if (!current || route.called.some(id => !current.members.some(m => m.id === id))) {
       throw Object.assign(new Error('房间成员已变更，请刷新后重试。'), { status: 409, code: 'MEMBERS_CHANGED' })
     }
-    // G4.2 effort plan snapshot: computed once at enqueue time from the
-    // augmented task (clarification answers/assumptions included) and the
-    // routed members; executeRun never re-reads group.autoEffort.
-    const explicitEffort = override && isPlainObject(override) ? normalizeEffortChoice(override.effort) : null
-    const effortPlan = buildEffortPlan({
-      autoEffort: current.autoEffort !== false,
-      effortMode: current.effortMode, memberLocks: current.effortLocks,
-      members: current.members, channels: route.channels,
-      manualLock: job ? undefined : manualLock ?? override?.manualLock,
-      taskText: text,
-      called: route.called,
-      synthesisExpected: current.synthesis === true && route.called.length >= 2,
-      explicitEffort,
-    })
-
+    const explicitEffortOverride = normalizeEffortOverride(override?.effort ?? override?.effortOverride)
     const nowTs = now()
     const runId = makeId('r')
     const inputMsg = store.appendMessage(groupId, {
@@ -2246,8 +1857,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
         hop: job.next.hop, maxHops: job.next.maxHops, auto: job.auto,
       } } : {}),
       text,
-      modelText,
-      cleanup: cleanupMeta,
       mentions: route.called,
       createdAt: nowTs,
     })
@@ -2269,15 +1878,13 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       },
       ...(job ? { handoffMessageId: inputMsg.id } : { userMessageId: inputMsg.id }),
       text,
-      modelText,
-      cleanup: cleanupMeta,
       ...(cleanQuotedIds.length ? { quotedMessageIds: cleanQuotedIds } : {}),
       // Snapshot of the group's toneMode at enqueue time; executeRun uses this
       // value, so later group switches never change an already queued run.
       toneMode: normalizeToneMode(group.toneMode),
       // Enqueue-time effort policy snapshot (G4.2); null values inside mean
       // "leave the channel/session default untouched".
-      effortPlan,
+      explicitEffortOverride,
       createdAt: nowTs,
       status: 'queued',
       callMode: route.callMode,
@@ -2288,8 +1895,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       injectedMemoryIds: [],
       members: route.called.map(memberId => ({
         memberId,
-        effortSticky: effortPlan.byMember[memberId].sticky,
-        effortChanged: effortPlan.byMember[memberId].changed,
         channel: route.channels[memberId] || 'local',
         status: 'queued',
         attempts: 0,
@@ -2297,9 +1902,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       synthesis: { status: 'none' },
     }
     store.addRun(groupId, run, cleanReqId)
-    for (const [id, decision] of Object.entries(effortPlan.byMember)) {
-      if (decision.lock && !decision.sticky) store.setMemberEffortLock(groupId, id, decision.lock)
-    }
     if (job) handoffs.settle(job, { state: 'dispatched', childRunId: runId, auto: job.auto })
 
     const q = store.getGroupQueueState(groupId)
@@ -2328,28 +1930,12 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
   }
 
   /** Cancel one still-waiting handoff member without touching done/imported/output. */
-  function markHandoffMemberCancelled(m, at) {
-    if (!m || typeof m !== 'object') return
-    m.status = 'cancelled'
-    m.error = '已取消。'
-    m.waitReason = undefined
-    m.finishedAt = at
-    if (m.handoff && typeof m.handoff === 'object') {
-      m.handoff = { ...m.handoff, cancelledAt: at }
-      // The pending handoff prompt is no longer needed after cancellation.
-      delete m.handoff.prompt
-    }
-  }
 
   function cancelRunMembers(run, at, cancelNotice = null) {
     run.status = 'cancelled'
     run.finishedAt = at
     for (const m of Array.isArray(run.members) ? run.members : []) {
       if (!m || typeof m !== 'object') continue
-      if (m.status === 'needs_handoff') {
-        markHandoffMemberCancelled(m, at)
-        continue
-      }
       if (m.status === 'queued' || m.status === 'running' || m.status === 'needs_user' || m.status === 'pending_approval') {
         m.status = 'cancelled'
         m.error = (cancelNotice && cancelNotice.memberId === m.memberId)
@@ -2410,20 +1996,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     return store.updateRun(groupId, runId, (r) => cancelRunMembers(r, now(), cancelNotice))
   }
 
-  async function cancelWaitingHandoffRun(groupId, runId) {
-    const retryCtx = retryingByGroup.get(groupId)
-    if (retryCtx && retryCtx.runId === runId) {
-      try { retryCtx.controller.abort() } catch { /* ignore */ }
-      if (retryCtx.callerKey) {
-        try { await currentAdapters.gemini?.cancel?.(retryCtx.callerKey, { sinceMs: retryCtx.sinceMs || 0 }) } catch { /* ignore */ }
-      }
-      if (retryCtx.settled) {
-        await Promise.race([retryCtx.settled, new Promise((r) => setTimeout(r, 2500))]).catch(() => {})
-      }
-    }
-    const at = now()
-    return store.updateRun(groupId, runId, (r) => cancelRunMembers(r, at))
-  }
 
   function markQueuedRunCancelled(groupId, runId, at = now()) {
     const run = store.getRun(groupId, runId)
@@ -2487,14 +2059,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       }
       const q = store.getGroupQueueState(groupId)
       const activeIds = activeIdsOfQueue(q)
-      if (activeIds.includes(targetRunId) && target.status === 'waiting_handoff') {
-        const updated = await cancelWaitingHandoffRun(groupId, targetRunId)
-        store.setGroupQueueState(groupId, { activeRunIds: activeIds.filter(id => id !== targetRunId), pendingQueue: q.pendingQueue })
-        refreshGroupStatus(groupId)
-        await store.flushAll().catch(() => {})
-        pumpQueues()
-        return { run: updated }
-      }
       if (Array.isArray(q.pendingQueue) && q.pendingQueue.includes(targetRunId)) {
         const updated = markQueuedRunCancelled(groupId, targetRunId)
         store.setGroupQueueState(groupId, { activeRunIds: activeIds, pendingQueue: q.pendingQueue.filter(id => id !== targetRunId) })
@@ -2519,7 +2083,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     const qPre = store.getGroupQueueState(groupId)
     const hasStoredActiveRun = activeIdsOfQueue(qPre).some((id) => {
       const r = store.getRun(groupId, id)
-      return !!(r && (r.status === 'running' || r.status === 'waiting_handoff'))
+      return !!(r && (r.status === 'running'))
     })
     if (runCtxs.length === 0 && !hasStoredActiveRun && synthCtxs.length > 0) {
       // Legacy manual-synthesis-only cancel: abort only the synthesis (the
@@ -2549,10 +2113,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     for (const id of activeIds) {
       let run = null
       try { run = store.getRun(groupId, id) } catch { run = null }
-      if (run && run.status === 'waiting_handoff') {
-        const updated = await cancelWaitingHandoffRun(groupId, id)
-        if (updated) { cancelledRuns.push(updated); if (!fallbackUpdated) fallbackUpdated = updated }
-      } else if (run && run.status === 'queued') {
+      if (run && run.status === 'queued') {
         const updated = markQueuedRunCancelled(groupId, id)
         if (updated) cancelledRuns.push(updated)
       }
@@ -2580,463 +2141,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     return Object.assign(new Error(message), { status, code })
   }
 
-  function loadHandoffContext({ groupId, runId, memberId } = {}) {
-    if (typeof groupId !== 'string' || !groupId || typeof runId !== 'string' || !runId || typeof memberId !== 'string' || !memberId) {
-      throw handoffError(400, 'INVALID_HANDOFF_REQUEST', '缺少接续所需参数。')
-    }
-    const group = store.getGroupMeta(groupId)
-    if (!group) throw handoffError(404, 'GROUP_NOT_FOUND', '找不到该群聊。')
-    const run = store.getRun(groupId, runId)
-    if (!run) throw handoffError(404, 'RUN_NOT_FOUND', '找不到该轮任务。')
-    const member = Array.isArray(run.members) ? run.members.find(m => m && m.memberId === memberId) : null
-    if (!member) throw handoffError(404, 'HANDOFF_MEMBER_NOT_FOUND', '该轮任务里没有这个成员。')
-    return { group, run, member }
-  }
-
-  /**
-   * Shared state guard for import/skip/retry: only the CURRENT active run in
-   * `waiting_handoff` with this member still `needs_handoff` may be resolved.
-   * Terminal/old runs and already-resolved members fail with controlled codes
-   * (never duplicate a message, synthesis or queue advance).
-   */
-  function assertHandoffWaiting({ groupId, run, member }) {
-    const handoff = member && member.handoff && typeof member.handoff === 'object' ? member.handoff : null
-    if ((handoff && (handoff.importedAt || handoff.channel === 'gemini-app')) || (member.status === 'done' && member.channel === 'gemini-app')) {
-      throw handoffError(409, 'HANDOFF_ALREADY_IMPORTED', 'Gemini App 回复已经导入过，不会重复整合。')
-    }
-    if ((handoff && handoff.skippedAt) || member.status === 'skipped') {
-      throw handoffError(409, 'HANDOFF_ALREADY_SKIPPED', '本轮已跳过 Gemini，不会再次处理。')
-    }
-    const q = store.getGroupQueueState(groupId)
-    if (!run || !activeIdsOfQueue(q).includes(run.id) || run.status !== 'waiting_handoff') {
-      throw handoffError(409, 'HANDOFF_NOT_WAITING', '该任务当前不在等待 Gemini App 接续，可能已处理、已取消或已开始下一轮。')
-    }
-    if (member.status !== 'needs_handoff') {
-      throw handoffError(409, 'HANDOFF_NOT_WAITING', '该成员当前不在等待 Gemini App 接续。')
-    }
-    if (retryingByGroup.has(groupId)) {
-      throw handoffError(409, 'HANDOFF_RETRY_IN_PROGRESS', '正在重试 Antigravity，请稍候再试。')
-    }
-  }
-
-  function resultsFromRunMembers(group, run) {
-    const byId = new Map((Array.isArray(group.members) ? group.members : []).map(m => [m.id, m]))
-    return (Array.isArray(run.members) ? run.members : []).map(m => {
-      const meta = byId.get(m.memberId) || {}
-      return {
-        memberId: m.memberId,
-        displayName: meta.displayName || m.displayName || m.memberId,
-        channel: m.channel || 'local',
-        status: m.status,
-        text: typeof m.text === 'string' ? m.text : '',
-        error: typeof m.error === 'string' ? m.error : '',
-      }
-    })
-  }
-
-  /**
-   * Resume a run after its handoff was resolved (import / skip / retry):
-   * run the same synthesis rules and finalize. Registers a synthetic ctx only
-   * while synthesis is actually running so cancel can abort it and a crash is
-   * recovered by recoverInterruptedRuns; afterwards the queue is advanced.
-   */
-  async function resumeAfterHandoff({ groupId, runId, allowSkipSynthesis = false }) {
-    const group = store.getGroupMeta(groupId)
-    const run = store.getRun(groupId, runId)
-    if (!group || !run) return
-    const taskText = modelTaskTextOf(run)
-    const runToneMode = normalizeToneMode(run.toneMode)
-    const toneGroup = { ...group, toneMode: runToneMode }
-    const plan = run.effortPlan && typeof run.effortPlan === 'object' ? run.effortPlan : null
-    const autoEffortOn = !!(plan && plan.autoEffort === true)
-    const allMemories = store.allMemoriesRaw()
-    const memSel = selectMemories(allMemories, groupId, taskText)
-    const profileText = buildConfirmedProfileLines(allMemories, groupId).join('\n')
-    const timeoutMs = resolveMemberTimeoutMs(group)
-    const memberById = new Map((Array.isArray(group.members) ? group.members : []).map(m => [m.id, m]))
-    const calledMembers = (Array.isArray(run.called) ? run.called : []).map(id => memberById.get(id)).filter(Boolean)
-    const results = resultsFromRunMembers(group, run)
-    // P1-13: if another Gemini member in the same run is still waiting for
-    // handoff, keep the run in waiting_handoff and point run.handoff at it.
-    const remainingHandoff = results.find(r => r && r.status === 'needs_handoff')
-    if (remainingHandoff) {
-      const at = now()
-      store.updateRun(groupId, runId, (r) => {
-        r.status = HANDOFF_WAITING_STATUS
-        r.handoff = {
-          ...(r.handoff && typeof r.handoff === 'object' ? r.handoff : {}),
-          state: 'waiting',
-          memberId: remainingHandoff.memberId,
-          reason: 'quota_exhausted',
-          updatedAt: at,
-        }
-        return r
-      })
-      refreshGroupStatus(groupId)
-      await store.flushAll().catch(() => {})
-      return
-    }
-    const succeeded = results.filter(r => r.status === 'done' && r.text)
-    const skipped = results.filter(r => r.status === 'skipped')
-    const willSynthesize = group.synthesis === true && calledMembers.length >= 2 &&
-      (succeeded.length >= 2 || (allowSkipSynthesis && skipped.length > 0 && succeeded.length >= 1))
-
-    const controller = new AbortController()
-    const ctxRun = {
-      groupId,
-      runId,
-      controller,
-      slots: memberSlotsOfRun(run),
-      activeRemoteIds: new Set(),
-      activeGemini: null,
-      activeDeepseek: null,
-      activeCodex: null,
-      promise: null,
-    }
-    if (willSynthesize) {
-      // While synthesis runs the run behaves like a normal running run (cancel
-      // can abort it; restart recovery fails it instead of leaving a stuck wait).
-      activeContexts.set(runCtxKey(groupId, runId), ctxRun)
-      store.updateRun(groupId, runId, (r) => { r.status = 'running'; return r })
-      refreshGroupStatus(groupId)
-    }
-    let resolveRunDone
-    if (willSynthesize) ctxRun.promise = new Promise((resolve) => { resolveRunDone = resolve })
-    try {
-      await finishRun({
-        group, groupId, runId, run, controller, ctxRun, taskText, toneGroup, memSel, profileText,
-        autoEffortOn, plan, calledMembers, results, timeoutMs, allowSkipSynthesis,
-      })
-    } finally {
-      clearRunCodes(runId)
-      try { store.syncTurnCards?.(groupId) } catch { /* ignore */ }
-      if (activeContexts.get(runCtxKey(groupId, runId)) === ctxRun) activeContexts.delete(runCtxKey(groupId, runId))
-      const q = store.getGroupQueueState(groupId)
-      const ids = activeIdsOfQueue(q)
-      if (ids.includes(runId)) {
-        store.setGroupQueueState(groupId, { activeRunIds: ids.filter(id => id !== runId), pendingQueue: q.pendingQueue })
-      }
-      refreshGroupStatus(groupId)
-      if (typeof resolveRunDone === 'function') resolveRunDone()
-      await store.flushAll().catch(() => {})
-      pumpQueues()
-    }
-  }
-
-  /**
-   * POST /api/group/handoff/import: accept the user's pasted Gemini App reply
-   * as this round's Gemini member output (channel gemini-app), then continue
-   * with the normal synthesis/finalize path. Never spawns agy.
-   */
-  async function importGeminiAppReply({ groupId, runId, memberId, text } = {}) {
-    const loaded = loadHandoffContext({ groupId, runId, memberId })
-    const group = loaded.group
-    assertHandoffWaiting({ groupId, run: loaded.run, member: loaded.member })
-    const memberMeta = (Array.isArray(group.members) ? group.members : []).find(m => m && m.id === memberId) || {}
-    if (memberMeta.provider && memberMeta.provider !== 'gemini') {
-      throw handoffError(409, 'HANDOFF_NOT_GEMINI', '只有 Gemini 成员的额度接续可以导入 Gemini App 回复。')
-    }
-    if (typeof text !== 'string' || !text.trim()) {
-      throw handoffError(400, 'EMPTY_HANDOFF_TEXT', '请先粘贴 Gemini App 里的回复。')
-    }
-    const raw = text.trim()
-    if (raw.length > MAX_USER_TEXT_CHARS) {
-      throw handoffError(400, 'HANDOFF_TEXT_TOO_LONG', `回复过长（最多 ${MAX_USER_TEXT_CHARS} 字），请精简后再导入。`)
-    }
-    const activeCodes = getActiveCodes()
-    const parsedHandoff = parseGroupHandoffTail(raw, { group: loaded.group || store.getGroupMeta(groupId), memberId, activeCodes })
-    if (detectSensitiveContent(parsedHandoff.text, activeCodes).sensitive) {
-      throw handoffError(400, 'HANDOFF_TEXT_SENSITIVE', '回复里疑似包含验证码、密钥或其他敏感内容，未导入；请删除相关片段后重试。')
-    }
-    const cleanText = redactSensitiveText(parsedHandoff.text, activeCodes).trim()
-    const messageHandoff = parsedHandoff.handoff
-    if (!cleanText) throw handoffError(400, 'EMPTY_HANDOFF_TEXT', '请先粘贴 Gemini App 里的回复。')
-    const at = now()
-    const displayName = memberMeta.displayName || loaded.member.displayName || (memberId === 'gemini' ? 'Gemini' : memberId)
-    updateMemberState(groupId, runId, memberId, {
-      status: 'done',
-      channel: 'gemini-app',
-      text: cleanText,
-      error: undefined,
-      waitReason: undefined,
-      finishedAt: at,
-      handoff: {
-        ...(loaded.member.handoff && typeof loaded.member.handoff === 'object' ? loaded.member.handoff : {}),
-        importedAt: at,
-        channel: 'gemini-app',
-      },
-    })
-    store.appendMessage(groupId, {
-      role: 'member',
-      memberId,
-      displayName,
-      roleName: memberMeta.roleName || '',
-      channel: 'gemini-app',
-      text: cleanText,
-      ...(messageHandoff ? { handoff: messageHandoff } : {}),
-      runId,
-      status: 'done',
-    })
-    store.updateRun(groupId, runId, (r) => {
-      r.handoff = {
-        ...(r.handoff && typeof r.handoff === 'object' ? r.handoff : {}),
-        state: 'imported',
-        memberId,
-        importedAt: at,
-      }
-      return r
-    })
-    await resumeAfterHandoff({ groupId, runId })
-    return { outcome: 'imported', run: store.getRun(groupId, runId) }
-  }
-
-  /**
-   * POST /api/group/handoff/skip: the user explicitly skips Gemini. No member
-   * message is faked; the member becomes `skipped` with the explicit note. If
-   * other members succeeded and synthesis is on, one DeepSeek synthesis over
-   * the remaining results is allowed (and must state Gemini was skipped).
-   */
-  async function skipGeminiHandoff({ groupId, runId, memberId } = {}) {
-    const loaded = loadHandoffContext({ groupId, runId, memberId })
-    const group = loaded.group
-    assertHandoffWaiting({ groupId, run: loaded.run, member: loaded.member })
-    const memberMeta = (Array.isArray(group.members) ? group.members : []).find(m => m && m.id === memberId) || {}
-    if (memberMeta.provider && memberMeta.provider !== 'gemini') {
-      throw handoffError(409, 'HANDOFF_NOT_GEMINI', '只有 Gemini 成员的额度接续可以跳过。')
-    }
-    const at = now()
-    updateMemberState(groupId, runId, memberId, {
-      status: 'skipped',
-      error: HANDOFF_SKIP_ERROR,
-      text: undefined,
-      waitReason: undefined,
-      finishedAt: at,
-      handoff: {
-        ...(loaded.member.handoff && typeof loaded.member.handoff === 'object' ? loaded.member.handoff : {}),
-        skippedAt: at,
-      },
-    })
-    store.updateRun(groupId, runId, (r) => {
-      r.handoff = {
-        ...(r.handoff && typeof r.handoff === 'object' ? r.handoff : {}),
-        state: 'skipped',
-        memberId,
-        skippedAt: at,
-      }
-      return r
-    })
-    await resumeAfterHandoff({ groupId, runId, allowSkipSynthesis: true })
-    return { outcome: 'skipped', run: store.getRun(groupId, runId) }
-  }
-
-  /**
-   * POST /api/group/handoff/retry: only from `needs_handoff`; re-check quota
-   * (explicit user click => forced fresh read). Explicitly still-exhausted =>
-   * no agy call, stays waiting. Otherwise call agy with the SAME prompt and
-   * the member's planned effort. Quota error => stays waiting; generic error
-   * => stays waiting with a controlled lastError (the round is not failed).
-   * Success => agy output becomes the Gemini reply (channel agy) and the run
-   * continues through the same synthesis/finalize path. One retry per group at
-   * a time (409 HANDOFF_RETRY_IN_PROGRESS).
-   */
-  async function retryGeminiHandoff({ groupId, runId, memberId } = {}) {
-    const loaded = loadHandoffContext({ groupId, runId, memberId })
-    const group = loaded.group
-    let run = loaded.run
-    let member = loaded.member
-    assertHandoffWaiting({ groupId, run, member })
-    const memberMeta = (Array.isArray(group.members) ? group.members : []).find(m => m && m.id === memberId) || null
-    if (!memberMeta || memberMeta.provider !== 'gemini') {
-      throw handoffError(409, 'HANDOFF_NOT_GEMINI', '只有 Gemini 成员的额度接续可以重试 Antigravity。')
-    }
-    const handoff = member.handoff && typeof member.handoff === 'object' ? member.handoff : null
-    if (!handoff || typeof handoff.prompt !== 'string' || !handoff.prompt) {
-      throw handoffError(409, 'HANDOFF_PROMPT_UNAVAILABLE', '本轮提示词不可用，无法重试 Antigravity；仍可粘贴 Gemini App 回复或跳过。')
-    }
-    let resolveRetrySettled
-    const retrySettled = new Promise((r) => { resolveRetrySettled = r })
-    const retryCallerKey = roomSessionIdOf(group) || await ensureRoomAnchor(groupId)
-    const retryCtx = { runId, memberId, callerKey: retryCallerKey, sinceMs: now(), controller: new AbortController(), settled: retrySettled }
-    retryingByGroup.set(groupId, retryCtx)
-    const releaseRetry = () => {
-      if (retryingByGroup.get(groupId) === retryCtx) retryingByGroup.delete(groupId)
-      resolveRetrySettled()
-    }
-    try {
-      // 1) explicit quota re-check (fresh read on a user click).
-      let quota = null
-      if (quotaProbe) {
-        try { quota = await quotaProbe.getQuota({ force: true }) } catch { quota = null }
-      }
-      run = store.getRun(groupId, runId)
-      const afterQuota = run && Array.isArray(run.members) ? run.members.find(m => m && m.memberId === memberId) : null
-      if (retryCtx.controller.signal.aborted || !run || run.status !== 'waiting_handoff' || !afterQuota || afterQuota.status !== 'needs_handoff') {
-        throw handoffError(409, 'HANDOFF_NOT_WAITING', '该任务当前不在等待 Gemini App 接续，可能已处理、已取消或已开始下一轮。')
-      }
-      if (isGeminiQuotaExhausted(quota)) {
-        const at = now()
-        const prev = afterQuota.handoff && typeof afterQuota.handoff === 'object' ? afterQuota.handoff : handoff
-        const summary = quotaSummaryForHandoff(quota)
-        updateMemberState(groupId, runId, memberId, {
-          handoff: {
-            ...prev,
-            ...(summary ? { quota: summary } : {}),
-            retryCount: (Number(prev.retryCount) || 0) + 1,
-            lastRetryAt: at,
-            lastError: { code: 'quota_exhausted', message: 'Antigravity 额度仍已用完，暂时无法重试。', at },
-          },
-        })
-        await store.flushAll().catch(() => {})
-        throw handoffError(409, 'HANDOFF_STILL_EXHAUSTED', 'Antigravity 额度仍已用完，暂时无法重试。可继续用 Gemini App 接续，或跳过 Gemini。')
-      }
-
-      // 2) call agy with the SAME stored prompt + the member's planned effort.
-      const plan = run.effortPlan && typeof run.effortPlan === 'object' ? run.effortPlan : null
-      const autoEffortOn = !!(plan && plan.autoEffort === true)
-      const retryEffort = autoEffortOn ? (plan.byMember?.[memberMeta.id]?.effort ?? plan.gemini ?? null) : null
-      const timeoutMs = resolveMemberTimeoutMs(group)
-      let res
-      try {
-        res = await runGeminiWithBusyRetry({
-          callerKey: retryCallerKey,
-          cwd: group.cwd,
-          prompt: handoff.prompt,
-          model: memberMeta.modelId,
-          effort: retryEffort,
-          signal: retryCtx.controller.signal,
-          timeoutMs,
-          groupId,
-          runId,
-          memberId,
-          updateState: false,
-        })
-      } catch (err) {
-        const aborted = retryCtx.controller.signal.aborted || err?.name === 'AbortError'
-        const latestRun = store.getRun(groupId, runId)
-        if (aborted || !latestRun || latestRun.status !== 'waiting_handoff') {
-          throw handoffError(409, 'HANDOFF_NOT_WAITING', '该任务当前不在等待 Gemini App 接续，可能已处理、已取消或已开始下一轮。')
-        }
-        const cur = (latestRun.members || []).find(m => m && m.memberId === memberId)
-        if (!cur || cur.status !== 'needs_handoff') {
-          throw handoffError(409, 'HANDOFF_NOT_WAITING', '该任务当前不在等待 Gemini App 接续，可能已处理、已取消或已开始下一轮。')
-        }
-        const at = now()
-        const prev = cur.handoff && typeof cur.handoff === 'object' ? cur.handoff : handoff
-        const quotaErr = err?.quotaExhausted === true || isGeminiQuotaError(err)
-        const message = quotaErr ? 'Antigravity 仍返回额度已用完，暂时无法重试。' : safeErrorMessage(err, '重试 Antigravity 失败，请稍后重试。', getActiveCodes())
-        updateMemberState(groupId, runId, memberId, {
-          handoff: {
-            ...prev,
-            retryCount: (Number(prev.retryCount) || 0) + 1,
-            lastRetryAt: at,
-            lastError: { code: quotaErr ? 'quota_exhausted' : 'retry_failed', message, at },
-          },
-        })
-        await store.flushAll().catch(() => {})
-        if (quotaErr) throw handoffError(409, 'HANDOFF_STILL_EXHAUSTED', 'Antigravity 仍返回额度已用完，暂时无法重试。可继续用 Gemini App 接续，或跳过 Gemini。')
-        throw handoffError(502, 'HANDOFF_RETRY_FAILED', `重试 Antigravity 失败：${message} 仍可粘贴 Gemini App 回复，或跳过 Gemini。`)
-      }
-
-      // 3) success becomes this round's Gemini reply (channel agy, not manual).
-      const at = now()
-      const latestRun = store.getRun(groupId, runId)
-      const cur = latestRun && Array.isArray(latestRun.members) ? latestRun.members.find(m => m && m.memberId === memberId) : null
-      if (retryCtx.controller.signal.aborted || !latestRun || latestRun.status !== 'waiting_handoff' || !cur || cur.status !== 'needs_handoff') {
-        throw handoffError(409, 'HANDOFF_NOT_WAITING', '该任务当前不在等待 Gemini App 接续，可能已处理、已取消或已开始下一轮。')
-      }
-      const activeCodes = getActiveCodes()
-      const rawText = res && typeof res.text === 'string' ? res.text : ''
-      const parsedHandoff = parseGroupHandoffTail(rawText, { group: store.getGroupMeta(groupId), memberId, activeCodes })
-      const cleanText = redactSensitiveText(parsedHandoff.text, activeCodes).trim()
-      const messageHandoff = parsedHandoff.handoff
-      if (!cleanText) {
-        const prev = cur.handoff && typeof cur.handoff === 'object' ? cur.handoff : handoff
-        updateMemberState(groupId, runId, memberId, {
-          handoff: { ...prev, retryCount: (Number(prev.retryCount) || 0) + 1, lastRetryAt: at, lastError: { code: 'empty_response', message: 'Gemini 未返回文字答复。', at } },
-        })
-        await store.flushAll().catch(() => {})
-        throw handoffError(502, 'HANDOFF_RETRY_FAILED', '重试 Antigravity 失败：Gemini 未返回文字答复。仍可粘贴 Gemini App 回复，或跳过 Gemini。')
-      }
-      const prev = cur.handoff && typeof cur.handoff === 'object' ? cur.handoff : handoff
-      const displayName = memberMeta.displayName || cur.displayName || (memberId === 'gemini' ? 'Gemini' : memberId)
-      const retryEffortRec = buildEffortRecord({ requested: retryEffort, resEffort: res?.effort, provider: 'gemini' })
-      updateMemberState(groupId, runId, memberId, {
-        status: 'done',
-        channel: 'agy',
-        text: cleanText,
-        error: undefined,
-        waitReason: undefined,
-        finishedAt: at,
-        ...retryEffortRec,
-        ...(typeof res?.turnId === 'string' && res.turnId ? { turnId: res.turnId } : {}),
-        handoff: { ...prev, retryCount: (Number(prev.retryCount) || 0) + 1, retriedAt: at, lastError: undefined },
-      })
-      store.appendMessage(groupId, {
-        role: 'member',
-        memberId,
-        displayName,
-        roleName: memberMeta.roleName || '',
-        channel: 'agy',
-        text: cleanText,
-        ...(messageHandoff ? { handoff: messageHandoff } : {}),
-        runId,
-        status: 'done',
-      })
-      store.updateRun(groupId, runId, (r) => {
-        r.handoff = { ...(r.handoff && typeof r.handoff === 'object' ? r.handoff : {}), state: 'retried', memberId, resolvedAt: at }
-        return r
-      })
-      releaseRetry()
-      await resumeAfterHandoff({ groupId, runId })
-      return { outcome: 'retried', run: store.getRun(groupId, runId) }
-    } finally {
-      releaseRetry()
-    }
-  }
-
-  // -------------------------------------------------------------------------
-  // Independent auxiliary session (clarifySessionId): used by assignment
-    // draft generation so it never touches or pollutes any employee session S.
-  // -------------------------------------------------------------------------
-  const auxSessionPending = new Map()
-
-  function auxSessionUnavailable() {
-    return Object.assign(new Error('辅助会话暂不可用，请稍后重试。'), { status: 503, code: 'AUX_SESSION_UNAVAILABLE' })
-  }
-
-  async function ensureAuxSession(groupId, group) {
-    if (typeof group?.clarifySessionId === 'string' && group.clarifySessionId) return group.clarifySessionId
-    if (typeof createHub !== 'function') throw auxSessionUnavailable()
-    let pending = auxSessionPending.get(groupId)
-    if (!pending) {
-      pending = (async () => {
-        let created
-        try {
-          created = await createHub(group.cwd)
-        } catch {
-          throw auxSessionUnavailable()
-        }
-        const sid = typeof created === 'string' ? created : created?.sessionId
-        if (typeof sid !== 'string' || !sid) throw auxSessionUnavailable()
-        try {
-          store.setClarifySessionId(groupId, sid)
-          await store.flushAll()
-        } catch {
-          throw auxSessionUnavailable()
-        }
-        return sid
-      })()
-      auxSessionPending.set(groupId, pending)
-      const clear = () => { if (auxSessionPending.get(groupId) === pending) auxSessionPending.delete(groupId) }
-      pending.then(clear, clear)
-    }
-    try {
-      return await pending
-    } catch (err) {
-      if (err && err.status && err.code) throw err
-      throw auxSessionUnavailable()
-    }
-  }
 
   async function waitIdle() {
     while (activeContexts.size > 0) {
@@ -3254,14 +2358,14 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
         // Use the room's auxiliary clarify session (independent from the
     // employee session S) so assignment generation never queues
         // behind or pollutes the normal group chat context.
-        const clarifySessionId = await ensureAuxSession(groupId, group)
+        const anchor = roomSessionIdOf(group) || await ensureRoomAnchor(groupId)
         res = await ds.callLocal({
-          sessionId: clarifySessionId,
+          sessionId: anchor,
           prompt: promptText,
           signal: controller.signal,
           timeoutMs,
           requestId: makeId('assign'),
-          effort: group.autoEffort !== false ? 'low' : null,
+          effort: employee.defaultEffort || null,
         })
       } else if (provider === 'gemini') {
         const gem = currentAdapters.gemini
@@ -3273,7 +2377,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
           cwd: group.cwd,
           prompt: promptText,
           model: employee.modelId || defaultMember.modelId || undefined,
-          effort: group.autoEffort !== false ? 'medium' : null,
+          effort: employee.defaultEffort || null,
           signal: controller.signal,
           timeoutMs,
           groupId,
@@ -3288,7 +2392,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
           group,
           prompt: promptText,
           model: employee.modelId || defaultMember.modelId || null,
-          effort: group.autoEffort !== false ? 'low' : null,
+          effort: employee.defaultEffort || null,
           signal: controller.signal,
           timeoutMs,
           callerKey: `group:${groupId}:codex:assignment`,
@@ -3363,9 +2467,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     cancelAutoHandoff: handoffs.cancel,
     synthesizeRun,
     cancelGroupRun,
-    importGeminiAppReply,
-    skipGeminiHandoff,
-    retryGeminiHandoff,
     claimCode,
     getActiveCodes,
     hasCode,

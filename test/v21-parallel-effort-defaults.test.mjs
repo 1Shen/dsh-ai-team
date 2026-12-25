@@ -18,7 +18,6 @@ import {
 import { createGroupRunner, memberSlotsOfRun, parseGroupHandoffTail } from '../group-runner.js'
 import { createGroupResource } from '../group-routes.js'
 import { buildInboxItems } from '../group-inbox.js'
-import { buildEffortPlan, classifyEffort, normalizeEffortChoice } from '../group-effort.js'
 
 function makeTempDir(prefix = 'dsh-v21-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -50,176 +49,6 @@ function defaultDeepseekMember(overrides = {}) {
 
 // ---------------------------------------------------------------------------
 // 1. Effort enhancements
-// ---------------------------------------------------------------------------
-
-test('v21 effort: explicit override/handoff locks level; report/design references auto-high; handoff effort validation & persistence', async (t) => {
-  // normalizeEffortChoice
-  assert.equal(normalizeEffortChoice('normal'), 'normal')
-  assert.equal(normalizeEffortChoice(' HIGH '), 'high')
-  assert.equal(normalizeEffortChoice('Normal'), 'normal')
-  assert.equal(normalizeEffortChoice('max'), null)
-  assert.equal(normalizeEffortChoice('xhigh'), null)
-  assert.equal(normalizeEffortChoice(''), null)
-  assert.equal(normalizeEffortChoice(null), null)
-  assert.equal(normalizeEffortChoice(123), null)
-
-  // Report/design references and hand-off phrases raise to high with the dedicated reason.
-  const refTexts = [
-    '按 docs/reports/2026-spec.md 实现功能',
-    '看看 docs/reports/ 里的记录',
-    '参考 README.md 完成',
-    'docs\\reports\\a.md 里的约定',
-    '按报告继续',
-    '按方案执行',
-    '参考报告',
-    '接手实现',
-  ]
-  for (const text of refTexts) {
-    const r = classifyEffort(text)
-    assert.equal(r.level, 'high', 'should be high: ' + text)
-    assert.ok(r.reasons.includes('引用设计/报告文件'), 'reason for: ' + text + ' -> ' + JSON.stringify(r.reasons))
-  }
-  // Quoted literal segments are stripped before the scan -> stay low.
-  for (const text of ['只回复「docs/reports/a.md 参考报告」', '只回复 "README.md 按报告"', "只回复 '接手实现'"]) {
-    const r = classifyEffort(text)
-    assert.equal(r.level, 'low', 'quoted refs must not raise effort: ' + text)
-    assert.deepEqual(r.reasons, [])
-  }
-  assert.equal(classifyEffort('随便聊聊今天的安排').level, 'low')
-
-  // buildEffortPlan explicitEffort locks the level even for an otherwise normal task.
-  const ph = buildEffortPlan({ autoEffort: true, taskText: '随便聊聊', called: ['deepseek'], explicitEffort: ' HIGH ' })
-  assert.deepEqual(Object.keys(ph.byMember), ['deepseek'])
-  assert.deepEqual(ph, { effortMode: 'sticky', byMember: ph.byMember,
-    autoEffort: true, level: 'high', reasons: ['交接/显式指定高档位'],
-    deepseek: 'high', gemini: 'high', codex: 'high', synthesis: 'high', intranet: 'uncontrolled',
-  })
-  const pn = buildEffortPlan({ autoEffort: true, taskText: '请做详细设计并迁移多文件架构', called: ['deepseek', 'gemini'], synthesisExpected: true, explicitEffort: 'Normal' })
-  assert.deepEqual(Object.keys(pn.byMember), ['deepseek', 'gemini'])
-  assert.deepEqual(pn, { effortMode: 'sticky', byMember: pn.byMember,
-    autoEffort: true, level: 'low', reasons: ['交接/显式指定常规档位'],
-    deepseek: 'low', gemini: 'medium', codex: 'low', synthesis: 'high', intranet: 'uncontrolled',
-  })
-  // Invalid explicit value is ignored -> normal classification.
-  const pinvalid = buildEffortPlan({ autoEffort: true, taskText: '随便聊聊', called: ['deepseek'], explicitEffort: 'max' })
-  assert.equal(pinvalid.level, 'low')
-  assert.deepEqual(pinvalid.reasons, [])
-  // autoEffort=false keeps every channel null even with explicit high.
-  const poff = buildEffortPlan({ autoEffort: false, taskText: '随便聊聊', called: ['deepseek'], explicitEffort: 'high' })
-  assert.equal(poff.autoEffort, false)
-  assert.equal(poff.deepseek, null)
-  assert.equal(poff.gemini, null)
-  assert.equal(poff.synthesis, null)
-
-  // resolveRoute override.effort validation/normalization.
-  const group = { autoCall: true, members: defaultMembersTemplate(), intranetKeywords: [] }
-  assert.equal(resolveRoute(group, 'x', { members: ['deepseek'], effort: 'high' }).explicitEffort, 'high')
-  assert.equal(resolveRoute(group, 'x', { members: ['deepseek'], effort: ' Normal ' }).explicitEffort, 'normal')
-  for (const ignored of ['', null, undefined]) {
-    const r = resolveRoute(group, 'x', { members: ['deepseek'], effort: ignored })
-    assert.equal(r.error, undefined)
-    assert.equal('explicitEffort' in r, false)
-  }
-  for (const bad of ['max', 'xhigh', 'turbo', 123, {}, []]) {
-    assert.equal(resolveRoute(group, 'x', { members: ['deepseek'], effort: bad }).error, 'INVALID_OVERRIDE', 'bad effort: ' + JSON.stringify(bad))
-  }
-
-  // parseGroupHandoffTail optional effort: case/whitespace tolerant, invalid ignored, never invalidates handoff.
-  const hg = { members: [{ id: 'deepseek', enabled: true }, { id: 'gemini', enabled: true }] }
-  const tail = (obj) => '\n<!-- GROUP_HANDOFF ' + JSON.stringify(obj) + ' -->'
-  let r = parseGroupHandoffTail('正文' + tail({ to: 'gemini', task: '复核', report: 'docs/reports/r.md', effort: ' High ' }), { group: hg, memberId: 'deepseek' })
-  assert.equal(r.text, '正文')
-  assert.deepEqual(r.handoff, { to: 'gemini', task: '复核', report: 'docs/reports/r.md', effort: 'high' })
-  r = parseGroupHandoffTail('正文' + tail({ to: 'gemini', task: '复核', effort: 'normal' }), { group: hg, memberId: 'deepseek' })
-  assert.deepEqual(r.handoff, { to: 'gemini', task: '复核', effort: 'normal' })
-  for (const bad of ['max', 'xhigh', 123, {}, 'turbo']) {
-    r = parseGroupHandoffTail('正文' + tail({ to: 'gemini', task: '复核', effort: bad }), { group: hg, memberId: 'deepseek' })
-    assert.equal(r.matched, true)
-    assert.deepEqual(r.handoff, { to: 'gemini', task: '复核' }, 'invalid effort ignored: ' + JSON.stringify(bad))
-  }
-  r = parseGroupHandoffTail('正文' + tail({ to: 'gemini', task: '复核' }), { group: hg, memberId: 'deepseek' })
-  assert.deepEqual(r.handoff, { to: 'gemini', task: '复核' })
-  r = parseGroupHandoffTail('正文' + tail({ to: 'ghost', task: '复核', effort: 'high' }), { group: hg, memberId: 'deepseek' })
-  assert.equal(r.handoff, null, 'invalid target still invalidates the whole handoff')
-  assert.equal(r.text, '正文')
-
-  // Persisted message.handoff keeps a valid effort and drops invalid ones.
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '交接档位群', anchorSessionId: 'S-eff', cwd: dir })
-  const m1 = store.appendMessage(g.id, { role: 'member', memberId: 'deepseek', text: 'x', handoff: { to: 'gemini', task: '复核', report: 'docs/reports/r.md', effort: 'HIGH' } })
-  assert.deepEqual(m1.handoff, { to: 'gemini', task: '复核', report: 'docs/reports/r.md', effort: 'high' })
-  const m2 = store.appendMessage(g.id, { role: 'member', memberId: 'deepseek', text: 'y', handoff: { to: 'gemini', task: '复核', effort: 'max' } })
-  assert.deepEqual(m2.handoff, { to: 'gemini', task: '复核' })
-})
-
-test('v21 effort: runner enqueue apply override.effort (high/normal/invalid), autoEffort=false keeps nulls, route passes override through', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '显式档位群', anchorSessionId: 'S-explicit', cwd: dir })
-  const dsCalls = []
-  const gemCalls = []
-  const runner = createGroupRunner({
-    store, autoSeed: false,
-    adapters: {
-      deepseek: { isAvailable: () => true, async callLocal(args) { dsCalls.push(args); return { text: 'DS 回复', effort: args.effort ? { requested: args.effort, applied: true, level: args.effort } : null } }, cancelLocal() {} },
-      gemini: { isAvailable: () => true, async call(args) { gemCalls.push(args); return { text: 'Gemini 回复', effort: args.effort ? { requested: args.effort, applied: true, level: args.effort } : null } }, cancel() {} },
-      relay: { isAvailable: () => false },
-    },
-  })
-  t.after(() => runner.stop())
-
-  const rHigh = (await runner.enqueueMessage({ groupId: g.id, text: '简单任务', override: { members: ['deepseek'], effort: 'high' } })).run
-  assert.equal(rHigh.effortPlan.level, 'high')
-  assert.deepEqual(rHigh.effortPlan.reasons, ['交接/显式指定高档位'])
-  assert.equal(rHigh.effortPlan.deepseek, 'high')
-  await runner.waitIdle()
-  assert.equal(dsCalls[0].effort, 'high')
-
-  // Complex task text is overridden down to normal via explicitEffort.
-  const rNormal = (await runner.enqueueMessage({ groupId: g.id, text: '请做详细设计并迁移多文件架构', override: { members: ['deepseek', 'gemini'], effort: 'normal' } })).run
-  assert.equal(rNormal.effortPlan.level, 'low')
-  assert.deepEqual(rNormal.effortPlan.reasons, ['交接/显式指定常规档位'])
-  await runner.waitIdle()
-  assert.equal(dsCalls[dsCalls.length - 1].effort, 'high')
-  assert.equal(rNormal.effortPlan.byMember.deepseek.sticky, true)
-  assert.equal(gemCalls[gemCalls.length - 1].effort, 'medium')
-
-  // Invalid override effort -> 400 INVALID_OVERRIDE.
-  await assert.rejects(
-    () => runner.enqueueMessage({ groupId: g.id, text: 'x', override: { members: ['deepseek'], effort: 'max' } }),
-    e => e.status === 400 && e.code === 'INVALID_OVERRIDE',
-  )
-
-  // autoEffort=false: explicit high is ignored and every channel stays null.
-  store.updateGroup(g.id, { autoEffort: false })
-  const rOff = (await runner.enqueueMessage({ groupId: g.id, text: '简单任务', override: { members: ['deepseek'], effort: 'high' } })).run
-  assert.equal(rOff.effortPlan.autoEffort, false)
-  assert.equal(rOff.effortPlan.deepseek, null)
-  assert.equal(rOff.effortPlan.gemini, null)
-  assert.equal(rOff.effortPlan.synthesis, null)
-  await runner.waitIdle()
-  assert.equal(dsCalls[dsCalls.length - 1].effort, null)
-  store.updateGroup(g.id, { autoEffort: true })
-
-  // Route POST /api/group/send forwards override.effort and validates invalid values.
-  const resource = createGroupResource({ store, runner, server: { getPort: () => 18080, getProtocol: () => 'http:' } })
-  const headers = { origin: 'http://127.0.0.1:18080', 'x-dsh-employee-center': '1' }
-  const res = await resource(makeReq('POST', '/agy-panel/api/group/send', { headers, body: { group_id: g.id, text: '路由显式档位', override: { members: ['deepseek'], effort: 'high' } } }))
-  assert.equal(res.status, 200)
-  const sent = (await res.json()).run
-  assert.equal(sent.effortPlan.level, 'high')
-  assert.deepEqual(sent.effortPlan.reasons, ['交接/显式指定高档位'])
-  await runner.waitIdle()
-  const bad = await resource(makeReq('POST', '/agy-panel/api/group/send', { headers, body: { group_id: g.id, text: 'x', override: { members: ['deepseek'], effort: 'xhigh' } } }))
-  assert.equal(bad.status, 400)
-  assert.equal((await bad.json()).code, 'INVALID_OVERRIDE')
-})
-
-// ---------------------------------------------------------------------------
-// 2. Parallel scheduling by member slot
 // ---------------------------------------------------------------------------
 
 test('v21 memberSlotsOfRun: local/intranet DeepSeek, Gemini agy/gemini-app, called+channels fallback', () => {
@@ -664,19 +493,16 @@ test('v21 store compatibility: legacy activeRunId normalizes to activeRunIds[]; 
   store2.setGroupQueueState(gs.id, { activeRunIds: [], pendingQueue: [] })
   assert.equal(store2.getGroupMeta(gs.id).activeRunStatus, null)
 
-  // recoverInterruptedRuns: waiting_handoff run survives, sibling running run fails, pending queue kept.
   const gr = store2.createGroup({ name: '重启多活跃群', anchorSessionId: 'S-recover', cwd: dir })
   store2.addRun(gr.id, { id: 'r-wait', status: 'waiting_handoff', createdAt: 1, members: [{ memberId: 'gemini', channel: 'agy', status: 'needs_handoff' }] })
   store2.addRun(gr.id, { id: 'r-running', status: 'running', createdAt: 2, members: [{ memberId: 'deepseek', channel: 'local', status: 'running' }] })
   store2.addRun(gr.id, { id: 'r-q', status: 'queued', createdAt: 3, members: [{ memberId: 'deepseek', channel: 'local', status: 'queued' }] })
   store2.setGroupQueueState(gr.id, { activeRunIds: ['r-wait', 'r-running'], pendingQueue: ['r-q'] })
   assert.equal(store2.getGroupMeta(gr.id).activeRunStatus, 'running')
-  assert.equal(store2.recoverInterruptedRuns(), 1)
-  assert.equal(store2.getRun(gr.id, 'r-wait').status, 'waiting_handoff')
-  assert.equal(store2.getRun(gr.id, 'r-running').status, 'failed')
-  assert.equal(store2.getRun(gr.id, 'r-q').status, 'queued')
-  assert.deepEqual(store2.getGroupQueueState(gr.id), { activeRunId: 'r-wait', activeRunIds: ['r-wait'], pendingQueue: ['r-q'] })
-  assert.equal(store2.getGroupMeta(gr.id).activeRunStatus, 'waiting_handoff')
+  store2.recoverInterruptedRuns()
+  for (const id of ['r-wait', 'r-running', 'r-q']) assert.equal(store2.getRun(gr.id, id).status, 'failed')
+  assert.deepEqual(store2.getGroupQueueState(gr.id), { activeRunId: null, activeRunIds: [], pendingQueue: [] })
+  assert.equal(store2.getGroupMeta(gr.id).activeRunStatus, null)
 
   // Group with only interrupted running/queued runs: all fail, active ids + pending queue cleared, status null.
   const gr2 = store2.createGroup({ name: '重启全中断群', anchorSessionId: 'S-recover-2', cwd: dir })

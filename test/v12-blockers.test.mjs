@@ -19,76 +19,6 @@ async function waitUntil(fn, ms = 3000) {
   throw new Error('waitUntil timed out')
 }
 
-test('B2: pumpQueues from group B must NOT hijack group A waiting_handoff run or start its queued follow-up', async (t) => {
-  const dir = makeTmpDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const wd = path.join(dir, 'ws')
-  fs.mkdirSync(wd, { recursive: true })
-  const store = createGroupStore(path.join(dir, 'ec'), { layout: 'rooms' })
-  const gA = store.createGroup({ name: '群A', hubSessionId: 'hub-a', cwd: wd })
-  const gB = store.createGroup({ name: '群B', hubSessionId: 'hub-b', cwd: wd })
-
-  const quotaProbe = {
-    async getQuota() {
-      return { available: true, exhausted: true, weeklyRemaining: 0, fiveHourRemaining: 0 }
-    },
-  }
-  let gemCalls = 0
-  let dsBCalls = 0
-  const runner = createGroupRunner({
-    store,
-    autoSeed: false,
-    geminiQuota: quotaProbe,
-    adapters: {
-      deepseek: {
-        isAvailable: () => true,
-        async callLocal({ sessionId }) {
-          if (sessionId === 'hub-b') dsBCalls++
-          return { text: 'DS reply' }
-        },
-        cancelLocal() {},
-      },
-      gemini: {
-        isAvailable: () => true,
-        async call() { gemCalls++; return { text: 'Gem reply' } },
-        cancel() {},
-      },
-      relay: { isAvailable: () => false },
-    },
-  })
-  t.after(() => runner.stop())
-
-  // Group A triggers waiting_handoff on R1 (holds gemini:agy).
-  const r1 = await runner.enqueueMessage({ groupId: gA.id, text: '@Gemini 第一轮等待接续' })
-  await waitUntil(() => store.getRun(gA.id, r1.run.id)?.status === 'waiting_handoff')
-  // v21: R2 is DeepSeek-only (deepseek:local), disjoint from R1's gemini:agy
-  // slot, so R2 runs in parallel instead of queueing behind the waiting run.
-  const r2 = await runner.enqueueMessage({ groupId: gA.id, text: '@DeepSeek 并行中的第二轮' })
-  assert.equal(store.getGroupQueueState(gA.id).activeRunId, r1.run.id)
-  assert.deepEqual(store.getGroupQueueState(gA.id).pendingQueue, [])
-  await waitUntil(() => store.getRun(gA.id, r2.run.id)?.status === 'done')
-  assert.equal(store.getRun(gA.id, r1.run.id).status, 'waiting_handoff', 'R1 stays waiting for manual handoff')
-
-  // Group B finishes a task and triggers pumpQueues().
-  await runner.enqueueMessage({ groupId: gB.id, text: '@DeepSeek 群B任务' })
-  await waitUntil(() => dsBCalls === 1)
-  await runner.waitIdle()
-
-  // Group A's waiting_handoff R1 MUST still be active and untouched by group B's pump.
-  assert.equal(store.getGroupQueueState(gA.id).activeRunId, r1.run.id)
-  assert.deepEqual(store.getGroupQueueState(gA.id).pendingQueue, [])
-  assert.equal(store.getRun(gA.id, r1.run.id).status, 'waiting_handoff')
-  assert.equal(store.getRun(gA.id, r2.run.id).status, 'done')
-  assert.equal(gemCalls, 0)
-
-  // Importing R1 still succeeds cleanly; R2 already finished in parallel.
-  const imp = await runner.importGeminiAppReply({ groupId: gA.id, runId: r1.run.id, memberId: 'gemini', text: '手动导入的回复' })
-  assert.equal(imp.outcome, 'imported')
-  await runner.waitIdle()
-  assert.equal(store.getRun(gA.id, r1.run.id).status, 'done')
-  assert.equal(store.getRun(gA.id, r2.run.id).status, 'done')
-})
-
 test('B3: concurrent first enqueueMessage with same request_id on native room deduplicates; existing anchor is reused (no hidden hub created)', async (t) => {
   const dir = makeTmpDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
@@ -140,7 +70,7 @@ test('B4: cancelGroupRun is not overwritten to done by a late-resolving adapter'
   const wd = path.join(dir, 'ws')
   fs.mkdirSync(wd, { recursive: true })
   const store = createGroupStore(path.join(dir, 'ec'), { layout: 'rooms' })
-  const g = store.createGroup({ name: '取消竞态群', hubSessionId: 'hub-b4', cwd: wd })
+  const g = store.createGroup({ name: '取消竞态群', anchorSessionId: 'hub-b4', cwd: wd })
 
   let resolveAdapter
   const runner = createGroupRunner({

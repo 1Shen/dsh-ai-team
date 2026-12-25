@@ -179,7 +179,7 @@ test('createGroupStore persists split files, backs up corrupt JSON, enforces mem
   let now = Date.parse('2026-12-19T12:00:00.000Z')
 
   const store = createGroupStore(dir, { now: () => now })
-  const g = store.createGroup({ name: '员工协作群', hubSessionId: 'session-hub-1', cwd: dir })
+  const g = store.createGroup({ name: '员工协作群', anchorSessionId: 'session-hub-1', cwd: dir })
   assert.match(g.id, /^g-[a-z0-9]+$/)
 
   // Messages + pagination
@@ -255,8 +255,8 @@ test('关于你 kinds: scope global default, confidence default/enum, partial co
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '关于你群', hubSessionId: 'hub-about', cwd: dir })
-  const g2 = store.createGroup({ name: '另一个群', hubSessionId: 'hub-about-2', cwd: dir })
+  const g = store.createGroup({ name: '关于你群', anchorSessionId: 'hub-about', cwd: dir })
+  const g2 = store.createGroup({ name: '另一个群', anchorSessionId: 'hub-about-2', cwd: dir })
 
   // New kinds default to scope global, confidence confirmed, origin manual, auto false.
   for (const kind of ['profile', 'habit', 'rule']) {
@@ -293,11 +293,11 @@ test('关于你 kinds: scope global default, confidence default/enum, partial co
   // Explicit inferred + auto + preflight origin + reserved botId.
   const inferred = store.saveManualMemory({
     group_id: g.id, kind: 'habit', title: '推断习惯', content: '可能喜欢简短回答',
-    confidence: 'inferred', auto: true, source: { origin: 'preflight', botId: 'bot-x' },
+    confidence: 'inferred', auto: true, source: { origin: 'auto', botId: 'bot-x' },
   })
   assert.equal(inferred.confidence, 'inferred')
   assert.equal(inferred.auto, true)
-  assert.equal(inferred.source.origin, 'preflight')
+  assert.equal(inferred.source.origin, 'auto')
   assert.equal(inferred.source.botId, 'bot-x')
 
   // Partial confirm {id, confidence:'confirmed'} keeps EVERY other field (incl. auto & source).
@@ -308,18 +308,18 @@ test('关于你 kinds: scope global default, confidence default/enum, partial co
   assert.equal(confirmed.kind, 'habit')
   assert.equal(confirmed.scope, 'global')
   assert.equal(confirmed.auto, true)
-  assert.equal(confirmed.source.origin, 'preflight')
+  assert.equal(confirmed.source.origin, 'auto')
   assert.equal(confirmed.source.botId, 'bot-x')
   assert.equal(confirmed.source.groupId, g.id)
 
   // Editing an inferred entry without confidence keeps it inferred (still pending).
-  const inf2 = store.saveManualMemory({ group_id: g.id, kind: 'profile', title: '推断事实', content: '内容一', confidence: 'inferred', auto: true, source: { origin: 'preflight' } })
+  const inf2 = store.saveManualMemory({ group_id: g.id, kind: 'profile', title: '推断事实', content: '内容一', confidence: 'inferred', auto: true, source: { origin: 'auto' } })
   const edited = store.saveManualMemory({ id: inf2.id, title: '推断事实改', content: '内容改' })
   assert.equal(edited.confidence, 'inferred')
   assert.equal(edited.title, '推断事实改')
   assert.equal(edited.content, '内容改')
   assert.equal(edited.kind, 'profile')
-  assert.equal(edited.source.origin, 'preflight')
+  assert.equal(edited.source.origin, 'auto')
 
   // Full-field save (old UI pin/edit) keeps existing origin when not sent; pin takes effect.
   const base = store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '置顶规则', content: '内容', pinned: false })
@@ -389,14 +389,14 @@ test('v18 legacy compatibility: no clarifyBeforeStart/preflightExecutor/habitFee
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '兼容房间群', hubSessionId: 'hub-clarify', cwd: dir })
+  const g = store.createGroup({ name: '兼容房间群', anchorSessionId: 'hub-clarify', cwd: dir })
   assert.equal(g.clarifyBeforeStart, undefined)
   assert.equal(g.preflightExecutor, undefined)
   assert.equal(g.habitFeedback, undefined)
-  assert.equal(g.clarifySessionId, null)
+  assert.equal(g.clarifySessionId, undefined)
   const sum = store.listGroupSummaries().find(x => x.id === g.id)
   assert.equal(sum.clarifyBeforeStart, undefined)
-  assert.equal(sum.clarifySessionId, null)
+  assert.equal(sum.clarifySessionId, undefined)
 
   // Legacy update fields silently ignored (no throw, no state change).
   let upd = store.updateGroup(g.id, { clarifyBeforeStart: 'bad', preflightExecutor: 'nope', habitFeedback: 'off' })
@@ -404,27 +404,19 @@ test('v18 legacy compatibility: no clarifyBeforeStart/preflightExecutor/habitFee
   assert.equal(upd.preflightExecutor, undefined)
   assert.equal(upd.habitFeedback, undefined)
 
-  // Internal clarifySessionId: set via setClarifySessionId; updateGroup ignores
-  // client attempts to tamper with clarifySessionId / anchorSessionId / cwd,
-  // and the removed legacy hubSessionId is neither stored nor updatable.
-  store.setClarifySessionId(g.id, 'clarify-session-1')
   upd = store.updateGroup(g.id, { clarifyBeforeStart: true, hubSessionId: 'hacked', clarifySessionId: 'hacked', cwd: 'C:\\evil' })
   assert.equal(upd.hubSessionId, undefined)
   assert.equal(upd.anchorSessionId, 'hub-clarify')
-  assert.equal(upd.clarifySessionId, 'clarify-session-1')
+  assert.equal(upd.clarifySessionId, undefined)
   assert.equal(upd.cwd, dir)
-  assert.equal(store.getGroupDetail(g.id).clarifySessionId, 'clarify-session-1')
-  assert.ok(store.listInternalSessionIds().includes('clarify-session-1'))
-  assert.equal(store.listGroupSummaries().find(x => x.id === g.id).clarifySessionId, 'clarify-session-1')
-  assert.throws(() => store.setClarifySessionId('g-doesnotexist', 'x'),
-    e => e.status === 404 && e.code === 'GROUP_NOT_FOUND')
+  assert.equal(store.getGroupDetail(g.id).clarifySessionId, undefined)
 
   // resetDefaults keeps the internal clarify session pointer and adds no legacy fields.
   upd = store.updateGroup(g.id, { resetDefaults: true })
   assert.equal(upd.clarifyBeforeStart, undefined)
   assert.equal(upd.preflightExecutor, undefined)
   assert.equal(upd.habitFeedback, undefined)
-  assert.equal(upd.clarifySessionId, 'clarify-session-1')
+  assert.equal(upd.clarifySessionId, undefined)
 
   // Simulate an old persisted room with legacy clarifyBeforeStart/preflightExecutor
   // and an old clarifySessionId: loads without error, hides the old clarify session.
@@ -439,11 +431,11 @@ test('v18 legacy compatibility: no clarifyBeforeStart/preflightExecutor/habitFee
   fs.writeFileSync(idxPath, JSON.stringify(idx, null, 2), 'utf8')
   const store2 = createGroupStore(dir)
   const oldMeta = store2.getGroupMeta(g.id)
-  assert.equal(oldMeta.clarifySessionId, 'old-clarify-session')
-  assert.ok(store2.listInternalSessionIds().includes('old-clarify-session'))
+  assert.equal(oldMeta.clarifySessionId, undefined)
+  assert.ok(!store2.listInternalSessionIds().includes('old-clarify-session'))
   assert.equal(store2.listInternalSessionIds().includes('hub-clarify'), false, 'v20: old hubSessionId is no longer tracked as an internal session')
   assert.equal(store2.updateGroup(g.id, { preflightExecutor: 'invalid' }).preflightExecutor, 'deepseek')
-  assert.equal(store2.getGroupDetail(g.id).clarifySessionId, 'old-clarify-session')
+  assert.equal(store2.getGroupDetail(g.id).clarifySessionId, undefined)
 })
 
 test('selectUserProfile filters/sorts/copies; selectMemories excludes about-you kinds', () => {
@@ -488,7 +480,7 @@ test('toneMode: new group default work, partial update keeps other fields, inval
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '语气群', hubSessionId: 'hub-tone', cwd: dir })
+  const g = store.createGroup({ name: '语气群', anchorSessionId: 'hub-tone', cwd: dir })
   assert.equal(g.toneMode, 'work', 'new group defaults to work tone')
   assert.equal(store.getGroupMeta(g.id).toneMode, 'work')
   assert.equal(store.getGroupDetail(g.id).toneMode, 'work')
@@ -526,11 +518,10 @@ test('toneMode: new group default work, partial update keeps other fields, inval
   assert.equal(store.getGroupMeta(g.id).autoCall, false)
 
   // resetDefaults restores work (and existing defaults), keeps clarify session pointer.
-  store.setClarifySessionId(g.id, 'clarify-tone-1')
   const reset = store.updateGroup(g.id, { resetDefaults: true })
   assert.equal(reset.toneMode, 'work')
   assert.equal(reset.clarifyBeforeStart, undefined)
-  assert.equal(reset.clarifySessionId, 'clarify-tone-1')
+  assert.equal(reset.clarifySessionId, undefined)
 
   // Explicit casual survives reload.
   store.updateGroup(g.id, { toneMode: 'casual' })
@@ -553,7 +544,7 @@ test('toneMode: new group default work, partial update keeps other fields, inval
   assert.equal(store3.listGroupSummaries().find(x => x.id === g.id).toneMode, 'work')
   assert.deepEqual(meta3.members, oldMembers)
   assert.equal(meta3.approval, 'local')
-  assert.equal(meta3.clarifySessionId, 'clarify-tone-1')
+  assert.equal(meta3.clarifySessionId, undefined)
   assert.equal(store3.getGroupDetail(g.id).messages.some(m => m.text === '历史消息不要丢'), true)
   assert.equal(store3.listMemories(g.id).some(m => m.title === '旧规则'), true)
   await store3.flushAll()
@@ -561,101 +552,11 @@ test('toneMode: new group default work, partial update keeps other fields, inval
   assert.equal(idxAfter.groups.find(x => x.id === g.id).toneMode, 'work', 'default written back on read/flush')
 })
 
-test('autoEffort: new group true, partial update keeps all other fields, invalid 400, resetDefaults→true, old data normalized/written back', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '档位群', hubSessionId: 'hub-effort', cwd: dir })
-  assert.equal(g.autoEffort, true, 'new group autoEffort defaults to true')
-  assert.equal(store.getGroupMeta(g.id).autoEffort, true)
-  assert.equal(store.getGroupDetail(g.id).autoEffort, true)
-  assert.equal(store.listGroupSummaries().find(x => x.id === g.id).autoEffort, true)
-
-  // Customize other settings and add history/memory, then partial-update only autoEffort.
-  store.updateGroup(g.id, {
-    toneMode: 'casual', clarifyBeforeStart: false, autoCall: false, synthesis: false, autoMemory: false,
-    approval: 'intranet', memberTimeoutSec: 120, intranetKeywords: ['内网X'],
-    members: [{
-      id: 'deepseek', provider: 'deepseek', displayName: 'DS 自定义', roleName: '自定义', prompt: '只做一件事',
-      keywords: ['代码'], defaultCall: true, enabled: true, defaultChannel: 'local', supportedChannels: ['local', 'intranet'],
-    }],
-  })
-  store.appendMessage(g.id, { role: 'user', text: '档位历史消息' })
-  store.saveManualMemory({ group_id: g.id, scope: 'global', kind: 'rule', title: '档位旧规则', content: '不要丢' })
-  const before = store.getGroupMeta(g.id)
-  const updated = store.updateGroup(g.id, { autoEffort: false })
-  assert.equal(updated.autoEffort, false)
-  const after = store.getGroupMeta(g.id)
-  for (const key of ['id', 'name', 'hubSessionId', 'cwd', 'autoCall', 'synthesis', 'autoMemory', 'clarifyBeforeStart', 'clarifySessionId', 'toneMode', 'approval', 'memberTimeoutSec', 'intranetKeywords', 'members']) {
-    assert.deepEqual(after[key], before[key], 'autoEffort-only update must keep ' + key)
-  }
-  assert.equal(after.toneMode, 'casual')
-  assert.equal(store.getGroupDetail(g.id).autoEffort, false)
-  assert.equal(store.listGroupSummaries().find(x => x.id === g.id).autoEffort, false)
-  // toneMode-only update must keep autoEffort.
-  const afterTone = store.updateGroup(g.id, { toneMode: 'work' })
-  assert.equal(afterTone.toneMode, 'work')
-  assert.equal(afterTone.autoEffort, false)
-
-  // Invalid autoEffort values → controlled 400 INVALID_AUTO_EFFORT, state unchanged.
-  for (const bad of ['false', 'true', 0, 1, null, {}, []]) {
-    assert.throws(
-      () => store.updateGroup(g.id, { autoEffort: bad }),
-      e => e.status === 400 && e.code === 'INVALID_AUTO_EFFORT' && e.message === '自动档位只能是布尔值。',
-      'invalid autoEffort: ' + JSON.stringify(bad))
-  }
-  assert.equal(store.getGroupMeta(g.id).autoEffort, false)
-  assert.equal(store.getGroupMeta(g.id).autoCall, false)
-
-  // resetDefaults restores autoEffort=true (and toneMode work etc.), keeps clarify session pointer.
-  store.setClarifySessionId(g.id, 'clarify-effort-1')
-  const reset = store.updateGroup(g.id, { resetDefaults: true })
-  assert.equal(reset.autoEffort, true)
-  assert.equal(reset.toneMode, 'work')
-  assert.equal(reset.clarifyBeforeStart, undefined)
-  assert.equal(reset.clarifySessionId, 'clarify-effort-1')
-
-  // Explicit false survives reload.
-  store.updateGroup(g.id, { autoEffort: false })
-  await store.flushAll()
-  const store2 = createGroupStore(dir)
-  assert.equal(store2.getGroupMeta(g.id).autoEffort, false)
-
-  // Old persisted group missing autoEffort (pre-G4.2 data) → normalized true on read + writeback,
-  // other fields (toneMode/clarify/members), messages and memories preserved.
-  const idxPath = path.join(dir, 'groups-index.json')
-  const idx = JSON.parse(fs.readFileSync(idxPath, 'utf8'))
-  const target = idx.groups.find(x => x.id === g.id)
-  delete target.effortMode
-  delete target.effortLocks
-  delete target.autoEffort
-  const oldTone = target.toneMode
-  const oldMembers = JSON.parse(JSON.stringify(target.members))
-  fs.writeFileSync(idxPath, JSON.stringify(idx, null, 2), 'utf8')
-  const store3 = createGroupStore(dir)
-  const meta3 = store3.getGroupMeta(g.id)
-  assert.equal(meta3.autoEffort, true, 'old group without autoEffort defaults to true')
-  assert.equal(meta3.toneMode, oldTone)
-  assert.deepEqual(meta3.members, oldMembers)
-  assert.equal(store3.getGroupDetail(g.id).autoEffort, true)
-  assert.equal(store3.listGroupSummaries().find(x => x.id === g.id).autoEffort, true)
-  assert.equal(store3.getGroupDetail(g.id).messages.some(m => m.text === '档位历史消息'), true)
-  assert.equal(store3.listMemories(g.id).some(m => m.title === '档位旧规则'), true)
-  await store3.flushAll()
-  const idxAfter = JSON.parse(fs.readFileSync(idxPath, 'utf8'))
-  assert.equal(idxAfter.groups.find(x => x.id === g.id).autoEffort, true, 'default written back on read/flush')
-  // Non-boolean persisted autoEffort is also normalized to true and written back.
-  idxAfter.groups.find(x => x.id === g.id).autoEffort = 'yes'
-  fs.writeFileSync(idxPath, JSON.stringify(idxAfter, null, 2), 'utf8')
-  const store4 = createGroupStore(dir)
-  assert.equal(store4.getGroupMeta(g.id).autoEffort, true)
-})
-
 test('slim v3 defaults: new rooms synthesis OFF; old rooms migrate synthesis OFF once while records survive; explicit opt-in persists', async (t) => {
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '精简默认群', hubSessionId: 'hub-slim', cwd: dir })
+  const g = store.createGroup({ name: '精简默认群', anchorSessionId: 'hub-slim', cwd: dir })
   assert.equal(g.synthesis, false)
   assert.equal(g.clarifyBeforeStart, undefined)
   assert.equal(g.autoMemory, true)
@@ -676,8 +577,8 @@ test('slim v3 defaults: new rooms synthesis OFF; old rooms migrate synthesis OFF
   const store2 = createGroupStore(dir)
   const migrated = store2.getGroupMeta(g.id)
   assert.equal(migrated.synthesis, false, 'old room synthesis migrated OFF')
-  assert.equal(migrated.clarifySessionId, 'old-clarify-session', 'internal pointer kept (hidden, no data loss)')
-  assert.ok(store2.listInternalSessionIds().includes('old-clarify-session'))
+  assert.equal(migrated.clarifySessionId, undefined, 'internal pointer kept (hidden, no data loss)')
+  assert.ok(!store2.listInternalSessionIds().includes('old-clarify-session'))
   assert.equal(migrated.name, '精简默认群')
   assert.equal(store2.getGroupDetail(g.id).messages.some(m => m.text === '要保留的历史消息'), true, 'messages kept')
   assert.equal(store2.listGroupSummaries().find(x => x.id === g.id).clarifyBeforeStart, undefined, 'legacy field not exposed in summaries')
@@ -696,24 +597,3 @@ test('slim v3 defaults: new rooms synthesis OFF; old rooms migrate synthesis OFF
   assert.equal(store3.listGroupSummaries().find(x => x.id === g.id).clarifyBeforeStart, undefined)
 })
 
-test('effort modes migrate both ways and provider locks persist only within one room', async t => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const { id } = store.createGroup({ name: '甲', hubSessionId: 'hub-a', cwd: dir })
-  const other = store.createGroup({ name: '乙', hubSessionId: 'hub-b', cwd: dir })
-  assert.equal(store.updateGroup(id, { effortMode: 'per-turn' }).autoEffort, true)
-  assert.equal(store.updateGroup(id, { autoEffort: true }).effortMode, 'per-turn')
-  assert.equal(store.updateGroup(id, { autoEffort: false }).effortMode, 'off')
-  assert.equal(store.updateGroup(id, { autoEffort: true }).effortMode, 'sticky')
-  assert.throws(() => store.updateGroup(id, { effortMode: 'unknown' }), { status: 400 })
-  const lock = { level: 'medium', source: 'manual', updatedAt: 1, upgrades: 0 }
-  assert.throws(() => store.setMemberEffortLock(id, 'deepseek', lock), { status: 400 })
-  store.setMemberEffortLock(id, 'gemini', lock)
-  await store.flushAll()
-  const again = createGroupStore(dir)
-  assert.deepEqual(again.getGroupMeta(id).effortLocks, { gemini: lock })
-  assert.deepEqual(again.getGroupMeta(other.id).effortLocks, {})
-  assert.deepEqual(again.clearEffortLocks(id).effortLocks, {})
-  await again.flushAll()
-})

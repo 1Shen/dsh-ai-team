@@ -262,7 +262,7 @@ test('v18: preflight routes are removed; new rooms omit legacy preflight/habit d
   assert.equal(snap.group.clarifyBeforeStart, undefined)
   assert.equal(snap.group.preflightExecutor, undefined)
   assert.equal(snap.group.habitFeedback, undefined)
-  assert.equal(snap.group.clarifySessionId, null)
+  assert.equal(snap.group.clarifySessionId, undefined)
   assert.equal('pendingPreflight' in snap, false)
   assert.equal((await groupResource(makeReq('GET', '/agy-panel/api/group/preflight'))).status, 404)
   const postPf = await groupResource(makeReq('POST', '/agy-panel/api/group/preflight', { headers: postHeaders, body: { group_id: gid, text: 'hi' } }))
@@ -345,10 +345,9 @@ test('group routes G4: legacy clarifyBeforeStart ignored, send clarification ign
   upd = (await (await groupResource(makeReq('POST', '/agy-panel/api/group/update', { headers: postHeaders, body: { group_id: gid, resetDefaults: true } }))).json()).group
   assert.equal(upd.clarifyBeforeStart, undefined)
   // Client cannot tamper with hubSessionId / clarifySessionId / cwd via update.
-  store.setClarifySessionId(gid, 'internal-clarify')
   upd = (await (await groupResource(makeReq('POST', '/agy-panel/api/group/update', { headers: postHeaders, body: { group_id: gid, hubSessionId: 'hacked', clarifySessionId: 'hacked', cwd: 'C:\\evil' } }))).json()).group
   assert.equal(upd.hubSessionId, created.hubSessionId)
-  assert.equal(upd.clarifySessionId, 'internal-clarify')
+  assert.equal(upd.clarifySessionId, undefined)
   assert.equal(upd.cwd, created.cwd)
 
   // memory/save: new kind defaults (global / confirmed / manual).
@@ -361,12 +360,12 @@ test('group routes G4: legacy clarifyBeforeStart ignored, send clarification ign
   assert.equal(mem.source.origin, 'manual')
   assert.equal(mem.auto, false)
   // explicit inferred + auto + origin preflight.
-  r = await groupResource(makeReq('POST', '/agy-panel/api/group/memory/save', { headers: postHeaders, body: { group_id: gid, kind: 'habit', title: '待确认习惯', content: '喜欢先结论', confidence: 'inferred', auto: true, source: { origin: 'preflight' } } }))
+  r = await groupResource(makeReq('POST', '/agy-panel/api/group/memory/save', { headers: postHeaders, body: { group_id: gid, kind: 'habit', title: '待确认习惯', content: '喜欢先结论', confidence: 'inferred', auto: true, source: { origin: 'auto' } } }))
   assert.equal(r.status, 200)
   const infer = (await r.json()).memory
   assert.equal(infer.confidence, 'inferred')
   assert.equal(infer.auto, true)
-  assert.equal(infer.source.origin, 'preflight')
+  assert.equal(infer.source.origin, 'auto')
   // invalid confidence / origin enum → 400.
   r = await groupResource(makeReq('POST', '/agy-panel/api/group/memory/save', { headers: postHeaders, body: { group_id: gid, kind: 'rule', title: '非法置信度', content: 'x', confidence: 'maybe' } }))
   assert.equal(r.status, 400)
@@ -387,7 +386,7 @@ test('group routes G4: legacy clarifyBeforeStart ignored, send clarification ign
   assert.equal(confirmedMem.content, '喜欢先结论')
   assert.equal(confirmedMem.kind, 'habit')
   assert.equal(confirmedMem.auto, true)
-  assert.equal(confirmedMem.source.origin, 'preflight')
+  assert.equal(confirmedMem.source.origin, 'auto')
   // editing an inferred entry without confidence keeps it inferred.
   r = await groupResource(makeReq('POST', '/agy-panel/api/group/memory/save', { headers: postHeaders, body: { group_id: gid, kind: 'profile', title: '待确认事实', content: '内容一', confidence: 'inferred' } }))
   const inf2 = (await r.json()).memory
@@ -550,118 +549,6 @@ test('group routes G4.1: toneMode partial update/validation/reset/snapshot; pers
   }
 })
 
-test('group routes G4.2: autoEffort partial update/validation/reset/snapshot; run effortPlan visible in snapshot', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  let hubSeq = 0
-  const store = createGroupStore(path.join(dir, 'ec'))
-  const runner = createGroupRunner({
-    store,
-    autoSeed: false,
-    resolveDefaultCwd: async () => dir,
-    createHub: async () => { hubSeq += 1; return { sessionId: `sess-effort-${hubSeq}` } },
-    adapters: {
-      deepseek: {
-        isAvailable: () => true,
-        async callLocal({ effort }) {
-          const eff = effort ?? null
-          return { text: 'DeepSeek 回复。', effort: eff ? { requested: eff, applied: true, level: eff } : null }
-        },
-        cancelLocal() {},
-      },
-      gemini: { isAvailable: () => false },
-      relay: { isAvailable: () => false },
-    },
-  })
-  t.after(() => runner.stop())
-  const groupResource = createGroupResource({ store, runner, server: { getPort: () => 18080, getProtocol: () => 'http:' } })
-  const postHeaders = { 'content-type': 'application/json', 'x-dsh-employee-center': '1' }
-  const snapshot = async (gid) => (await (await groupResource(makeReq('GET', `/agy-panel/api/group/snapshot?group_id=${gid}`))).json())
-
-  // New group: autoEffort defaults to true in detail + summary + snapshot.
-  const created = (await (await groupResource(makeReq('POST', '/agy-panel/api/group/create', { headers: postHeaders, body: { name: '档位路由群' } }))).json()).group
-  const gid = created.id
-  let snap = await snapshot(gid)
-  assert.equal(snap.group.autoEffort, true)
-  assert.equal(snap.groups.find(x => x.id === gid).autoEffort, true)
-
-  // Customize other settings; the autoEffort-only partial update must keep them.
-  const preUpdate = (await (await groupResource(makeReq('POST', '/agy-panel/api/group/update', {
-    headers: postHeaders,
-    body: { group_id: gid, toneMode: 'casual', autoCall: false, synthesis: false, autoMemory: false, approval: 'intranet', memberTimeoutSec: 120, intranetKeywords: ['内网X'] },
-  }))).json()).group
-  assert.equal(preUpdate.autoEffort, true)
-  assert.equal(preUpdate.toneMode, 'casual')
-  const upRes = await groupResource(makeReq('POST', '/agy-panel/api/group/update', { headers: postHeaders, body: { group_id: gid, autoEffort: false } }))
-  assert.equal(upRes.status, 200)
-  const upJson = await upRes.json()
-  assert.equal(upJson.ok, true)
-  assert.equal(upJson.group.autoEffort, false)
-  for (const key of ['id', 'name', 'hubSessionId', 'cwd', 'toneMode', 'clarifySessionId', 'autoCall', 'synthesis', 'autoMemory', 'approval', 'memberTimeoutSec', 'intranetKeywords']) {
-    assert.deepEqual(upJson.group[key], preUpdate[key], 'autoEffort-only update keeps ' + key)
-  }
-  assert.deepEqual(upJson.group.members, preUpdate.members)
-  snap = await snapshot(gid)
-  assert.equal(snap.group.autoEffort, false)
-  assert.equal(snap.groups.find(x => x.id === gid).autoEffort, false)
-  assert.equal(snap.group.toneMode, 'casual')
-
-  // Invalid autoEffort values → controlled 400 INVALID_AUTO_EFFORT; state unchanged.
-  for (const bad of ['false', 'true', 0, 1, null, {}, []]) {
-    const r = await groupResource(makeReq('POST', '/agy-panel/api/group/update', { headers: postHeaders, body: { group_id: gid, autoEffort: bad } }))
-    assert.equal(r.status, 400, 'invalid autoEffort ' + JSON.stringify(bad))
-    const body = await r.json()
-    assert.equal(body.ok, false)
-    assert.equal(body.code, 'INVALID_AUTO_EFFORT')
-    assert.equal(body.message, '自动档位只能是布尔值。')
-  }
-  assert.equal(store.getGroupMeta(gid).autoEffort, false)
-  assert.equal(store.getGroupMeta(gid).toneMode, 'casual')
-  assert.equal(store.getGroupMeta(gid).autoCall, false)
-
-  // resetDefaults → autoEffort true (toneMode back to work).
-  const reset = (await (await groupResource(makeReq('POST', '/agy-panel/api/group/update', { headers: postHeaders, body: { group_id: gid, resetDefaults: true } }))).json()).group
-  assert.equal(reset.autoEffort, true)
-  assert.equal(reset.toneMode, 'work')
-  assert.equal(reset.clarifyBeforeStart, undefined)
-  snap = await snapshot(gid)
-  assert.equal(snap.group.autoEffort, true)
-
-  // Turn autoEffort back on and send a normal task: snapshot exposes the run's effortPlan.
-  await groupResource(makeReq('POST', '/agy-panel/api/group/update', { headers: postHeaders, body: { group_id: gid, autoEffort: true } }))
-  const sendRes = await groupResource(makeReq('POST', '/agy-panel/api/group/send', { headers: postHeaders, body: { group_id: gid, text: '只回复「档位 low 测试 OK」，不要调用工具', override: { members: ['deepseek'] } } }))
-  assert.equal(sendRes.status, 200)
-  const sent = await sendRes.json()
-  assert.deepEqual(Object.keys(sent.run.effortPlan.byMember), ['deepseek'])
-  assert.deepEqual(sent.run.effortPlan, { effortMode: 'sticky', byMember: sent.run.effortPlan.byMember,
-    autoEffort: true, level: 'low', reasons: [],
-    deepseek: 'low', gemini: 'medium', codex: 'low', synthesis: 'high', intranet: 'uncontrolled',
-  })
-  await runner.waitIdle()
-  snap = await snapshot(gid)
-  const storedRun = snap.group.runs.find(r => r.id === sent.run.id)
-  assert.ok(storedRun, 'sent run visible in snapshot')
-  assert.deepEqual(storedRun.effortPlan, sent.run.effortPlan)
-  assert.equal(storedRun.members[0].effort, 'low')
-  assert.equal(snap.group.effortMode, 'sticky')
-  assert.equal(snap.group.effortLocks.deepseek.source, 'auto')
-  const lock = (memberId, level) => groupResource(makeReq('POST', '/agy-panel/api/group/effort-lock', {
-    headers: postHeaders, body: { groupId: gid, memberId, level },
-  }))
-  assert.equal((await lock('gemini', 'low')).status, 400)
-  assert.equal((await lock('deepseek', 'max')).status, 400)
-  assert.equal((await lock('gemini', 'medium')).status, 200)
-  assert.equal((await snapshot(gid)).group.effortLocks.gemini.source, 'manual')
-  assert.equal((await lock('gemini', null)).status, 200)
-  assert.deepEqual(Object.keys((await snapshot(gid)).group.effortLocks), ['deepseek'])
-  assert.equal((await lock('*', null)).status, 200)
-  assert.deepEqual((await snapshot(gid)).group.effortLocks, {})
-  assert.equal(storedRun.members[0].effortApplied, true)
-  const snapRaw = JSON.stringify(snap)
-  assert.equal(snapRaw.includes('xhigh'), false)
-  assert.equal(snapRaw.includes('"max"'), false)
-})
-
 test('group route POST /api/group/synthesize: on-demand only, CSRF-protected, returns saved synthesis, idempotent, validates', async (t) => {
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
@@ -687,7 +574,7 @@ test('group route POST /api/group/synthesize: on-demand only, CSRF-protected, re
   const groupResource = createGroupResource({ store, runner, server: { getPort: () => 18080, getProtocol: () => 'http:' } })
   const postHeaders = { 'content-type': 'application/json', 'x-dsh-employee-center': '1' }
   assert.ok(GROUP_WRITE_PATHS.includes('/agy-panel/api/group/synthesize'))
-  const g = store.createGroup({ name: '按需整合路由群', hubSessionId: 'hub-synth-route', cwd: dir })
+  const g = store.createGroup({ name: '按需整合路由群', anchorSessionId: 'hub-synth-route', cwd: dir })
   store.updateGroup(g.id, { synthesisExecutor: 'deepseek' })
   const { run } = await runner.enqueueMessage({ groupId: g.id, text: '给我一些建议', override: { members: ['deepseek', 'gemini'] } })
   await runner.waitIdle()
@@ -723,7 +610,7 @@ test('group route update: synthesisExecutor (deepseek/gemini) and memberTimeoutS
   const runner = { capabilities: () => ({}) }
   const groupResource = createGroupResource({ store, runner, server: { getPort: () => 18080, getProtocol: () => 'http:' } })
   const postHeaders = { 'content-type': 'application/json', 'x-dsh-employee-center': '1' }
-  const g = store.createGroup({ name: '路由整合者设置群', hubSessionId: 'hub-exec-route', cwd: dir })
+  const g = store.createGroup({ name: '路由整合者设置群', anchorSessionId: 'hub-exec-route', cwd: dir })
   assert.equal(g.synthesisExecutor, 'gemini')
   const res = await groupResource(makeReq('POST', '/agy-panel/api/group/update', { headers: postHeaders, body: { group_id: g.id, synthesis: true, synthesisExecutor: 'gemini', memberTimeoutSec: null, voiceCleanup: false } }))
   assert.equal(res.status, 200)
@@ -731,7 +618,6 @@ test('group route update: synthesisExecutor (deepseek/gemini) and memberTimeoutS
   assert.equal(updated.synthesisExecutor, 'gemini')
   assert.equal(updated.memberTimeoutSec, null)
   assert.equal(updated.synthesis, true)
-  assert.equal(updated.voiceCleanup, false)
   const bad = await groupResource(makeReq('POST', '/agy-panel/api/group/update', { headers: postHeaders, body: { group_id: g.id, synthesisExecutor: 'openai' } }))
   assert.equal(bad.status, 400)
   assert.equal((await bad.json()).code, 'INVALID_SYNTHESIS_EXECUTOR')
@@ -742,7 +628,6 @@ test('group route update: synthesisExecutor (deepseek/gemini) and memberTimeoutS
   assert.equal(resetGroup.synthesisExecutor, 'gemini')
   assert.equal(resetGroup.synthesis, false)
   assert.equal(resetGroup.memberTimeoutSec, null)
-  assert.equal(resetGroup.voiceCleanup, true)
 })
 
 test('v22 group routes: codex write paths registered; dm:codex room mode; ephemeral preview includes ChatGPT member and peakCodingRouting', async (t) => {
@@ -779,7 +664,6 @@ test('v22 group routes: codex write paths registered; dm:codex room mode; epheme
   assert.equal(previewRes.status, 200)
   const preview = (await previewRes.json()).group
   assert.equal(preview.ephemeral, true)
-  assert.equal(preview.peakCodingRouting, true)
   const codexMember = preview.members.find((m) => m.id === 'codex')
   assert.ok(codexMember, 'ephemeral preview includes the built-in codex member')
   assert.equal(codexMember.provider, 'codex')
@@ -795,7 +679,7 @@ test('v22 group routes: codex write paths registered; dm:codex room mode; epheme
     body: { group_id: newId, anchor_session_id: 'S-role-new', title: 'First save', autoEffort: false },
   }))
   assert.equal(update.status, 200)
-  assert.equal(store.getGroupMeta(newId).autoEffort, false)
+  assert.equal(store.getGroupMeta(newId).autoEffort, undefined)
 
   // POST /api/rooms/mode accepts dm:codex (new) and still rejects unknown modes.
   const modeRoomId = deriveRoomId('S-codex-room')
@@ -808,7 +692,6 @@ test('v22 group routes: codex write paths registered; dm:codex room mode; epheme
   assert.equal(modeBody.ok, true)
   assert.equal(modeBody.room.id, modeRoomId)
   assert.equal(modeBody.room.lastMode, 'dm:codex')
-  assert.equal(modeBody.room.peakCodingRouting, true, 'native rooms default peakCodingRouting on')
   assert.equal(modeBody.room.members.some((m) => m.id === 'codex'), true)
   const badMode = await groupResource(makeReq('POST', '/agy-panel/api/rooms/mode', {
     headers: postHeaders,

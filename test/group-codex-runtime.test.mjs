@@ -18,7 +18,6 @@ import {
 } from '../group-store.js'
 import { createCodexAdapter } from '../group-adapters.js'
 import { createGroupRunner, memberSlotsOfRun, parseGroupHandoffTail } from '../group-runner.js'
-import { getDeepSeekPeakState, decidePeakCodingRoute } from '../group-peak-router.js'
 
 function makeTempDir(prefix = 'dsh-grp-codex-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -390,7 +389,7 @@ test('runner: codex member runs via @gpt / @ChatGPT / ChatGPT，/ @codex; sessio
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: 'Codex 运行时群', hubSessionId: 'hub-codex-runtime', cwd: dir })
+  const g = store.createGroup({ name: 'Codex 运行时群', anchorSessionId: 'hub-codex-runtime', cwd: dir })
   const { runner, calls } = makeRunner(store, dir)
   t.after(() => runner.stop())
 
@@ -414,15 +413,15 @@ test('runner: codex member runs via @gpt / @ChatGPT / ChatGPT，/ @codex; sessio
   assert.equal(firstMember.text, 'ChatGPT 完成')
   assert.equal(firstMember.channel, 'codex')
   assert.deepEqual(firstMember.usage, { input_tokens: 11, cached_input_tokens: 2, output_tokens: 7, reasoning_output_tokens: 3 })
-  assert.equal(firstMember.effort, 'low')
-  assert.equal(firstMember.effortRequested, 'low')
+  assert.equal(firstMember.effort, 'medium')
+  assert.equal(firstMember.effortRequested, 'medium')
   assert.equal(firstMember.effortApplied, true)
   assert.equal(calls.codex.length, 1)
   const call1 = calls.codex[0]
   assert.equal(call1.callerKey, `group:${g.id}:codex`)
   assert.equal(call1.cwd, dir)
   assert.equal(call1.model, 'gpt-6.3-astra')
-  assert.equal(call1.effort, 'low', 'auto effort plan.codex low for a normal task')
+  assert.equal(call1.effort, 'medium', 'auto effort plan.codex low for a normal task')
   assert.equal(call1.sandbox, 'workspace-write')
   assert.equal(call1.sessionId, null, 'first codex turn starts a new thread')
   assert.ok(call1.prompt.includes('帮我实现一个排序函数'))
@@ -456,23 +455,22 @@ test('runner: codex member runs via @gpt / @ChatGPT / ChatGPT，/ @codex; sessio
   const complex = (await runner.enqueueMessage({ groupId: g.id, text: '让 codex 请详细分析并设计一个多步迁移方案，给出完整实现代码' })).run
   assert.equal(complex.callMode, 'mention')
   assert.deepEqual(complex.called, ['codex'])
-  assert.equal(complex.effortPlan.codex, 'high')
   await runner.waitIdle()
   const call4 = calls.codex[calls.codex.length - 1]
   assert.equal(call4.model, 'gpt-5-codex')
-  assert.equal(call4.effort, 'high', 'explicit modelId must not suppress codex effort')
+  assert.equal(call4.effort, 'medium', 'explicit modelId must not suppress codex effort')
   stored = store.getRun(g.id, complex.id)
   const m4 = stored.members.find(m => m.memberId === 'codex')
-  assert.equal(m4.effort, 'high')
+  assert.equal(m4.effort, 'medium')
   assert.equal(m4.effortApplied, true)
-  assert.equal(m4.effortRequested, 'high')
+  assert.equal(m4.effortRequested, 'medium')
 })
 
 test('runner: codex adapter failure is reported through the normal failed-member structure (never waiting_handoff / never raw stderr)', async (t) => {
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: 'Codex 失败群', hubSessionId: 'hub-codex-fail', cwd: dir })
+  const g = store.createGroup({ name: 'Codex 失败群', anchorSessionId: 'hub-codex-fail', cwd: dir })
   const { runner } = makeRunner(store, dir, {
     codexReply: () => { throw Object.assign(new Error('ChatGPT（Codex）尚未登录，请用户在本机终端运行 codex login 完成授权。'), { code: 'CODEX_NOT_LOGGED_IN' }) },
   })
@@ -492,7 +490,7 @@ test('runner: codex can be the synthesis executor', async (t) => {
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: 'Codex 整合群', hubSessionId: 'hub-codex-synth', cwd: dir })
+  const g = store.createGroup({ name: 'Codex 整合群', anchorSessionId: 'hub-codex-synth', cwd: dir })
   store.updateGroup(g.id, { synthesis: true, synthesisExecutor: 'codex' })
   const { runner, calls } = makeRunner(store, dir, {
     codexReply: (args) => (String(args.prompt).includes('[群聊整合]') ? 'ChatGPT 整合结果' : 'ChatGPT 成员回复'),
@@ -520,7 +518,7 @@ test('runner: GROUP_HANDOFF works to and from codex (three-way exchange), marker
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '三方交接群', hubSessionId: 'hub-codex-handoff', cwd: dir })
+  const g = store.createGroup({ name: '三方交接群', anchorSessionId: 'hub-codex-handoff', cwd: dir })
   const { runner } = makeRunner(store, dir, {
     codexReply: () => '已实现排序函数。\n<!-- GROUP_HANDOFF {"to":"deepseek","task":"请复核排序函数边界","report":"docs/reports/sort.md","effort":"high"} -->',
     dsReply: () => '收到复核。\n<!-- GROUP_HANDOFF {"to":"codex","task":"请修复空数组边界"} -->',
@@ -567,276 +565,6 @@ test('runner: memberSlotsOfRun knows the codex slot (codex runs in its own lane)
 
 // ---------------------------------------------------------------------------
 // Peak / valley automatic coding route
-// ---------------------------------------------------------------------------
-
-test('peak routing: peak + ChatGPT quota available → codex on the fallback path (callMode stays fallback, channels/reason persisted on the run)', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '峰谷群A', hubSessionId: 'hub-peak-a', cwd: dir })
-  const { runner, calls } = makeRunner(store, dir, {
-    peakNow: () => BEIJING_PEAK,
-    codexQuota: { getQuota: async () => QUOTA_OK },
-  })
-  t.after(() => runner.stop())
-
-  const { run } = await runner.enqueueMessage({ groupId: g.id, text: CODING_TEXT })
-  assert.equal(run.callMode, 'fallback', 'no new callMode is introduced')
-  assert.deepEqual(run.called, ['codex'])
-  assert.deepEqual(run.channels, { codex: 'codex' })
-  assert.equal(run.intranetNeeded, false)
-  assert.ok(run.routeReason.some(x => x.includes('自动路由：DeepSeek 峰期') && x.includes('→ ChatGPT')), 'peak reason recorded: ' + JSON.stringify(run.routeReason))
-  assert.ok(run.routeReason.some(x => x.includes('未点名')), 'original fallback reason is kept and the auto reason appended')
-  assert.equal(run.effortPlan.codex, 'low')
-  await runner.waitIdle()
-  const stored = store.getRun(g.id, run.id)
-  assert.equal(stored.status, 'done')
-  assert.deepEqual(stored.called, ['codex'])
-  assert.deepEqual(stored.channels, { codex: 'codex' })
-  assert.equal(stored.callMode, 'fallback')
-  assert.ok(stored.routeReason.some(x => x.includes('自动路由')))
-  assert.equal(calls.codex.length, 1)
-  assert.equal(calls.codex[0].model, 'gpt-6.3-astra')
-  assert.equal(calls.codex[0].effort, 'low')
-  assert.equal(calls.ds.length, 0)
-  assert.equal(calls.gem.length, 0)
-  const msg = store.getGroupDetail(g.id).messages.find(m => m.role === 'member' && m.memberId === 'codex')
-  assert.ok(msg && msg.channel === 'codex')
-})
-
-test('peak routing: valley → DeepSeek (local/intranet keyword rule), peak + quota unknown → DeepSeek conservative fallback', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '峰谷群B', hubSessionId: 'hub-peak-b', cwd: dir })
-  let now = BEIJING_VALLEY
-  let quotaImpl = async () => QUOTA_OK
-  const { runner, calls } = makeRunner(store, dir, {
-    peakNow: () => now,
-    codexQuota: { getQuota: async () => quotaImpl() },
-  })
-  t.after(() => runner.stop())
-
-  // Valley → deepseek local.
-  let res = await runner.enqueueMessage({ groupId: g.id, text: CODING_TEXT })
-  assert.equal(res.run.callMode, 'fallback')
-  assert.deepEqual(res.run.called, ['deepseek'])
-  assert.deepEqual(res.run.channels, { deepseek: 'local' })
-  assert.equal(res.run.intranetNeeded, false)
-  assert.ok(res.run.routeReason.some(x => x.includes('自动路由：DeepSeek 谷期 → DeepSeek')))
-  await runner.waitIdle()
-  assert.equal(store.getRun(g.id, res.run.id).status, 'done')
-  assert.equal(calls.ds.length, 1)
-  assert.equal(calls.ds[0].effort, 'low')
-  assert.equal(calls.codex.length, 0)
-
-  // Valley + intranet keyword → deepseek intranet channel (same keyword rule as buildChannels).
-  res = await runner.enqueueMessage({ groupId: g.id, text: '请帮我在内网测试服实现这个排序函数并修复报错' })
-  assert.deepEqual(res.run.called, ['deepseek'])
-  assert.deepEqual(res.run.channels, { deepseek: 'intranet' })
-  assert.equal(res.run.intranetNeeded, true)
-  await runner.waitIdle()
-
-  // Peak + quota probe errors → treated as unknown → conservative DeepSeek fallback.
-  now = BEIJING_PEAK
-  quotaImpl = async () => { throw new Error('probe timeout at C:\\secret') }
-  res = await runner.enqueueMessage({ groupId: g.id, text: CODING_TEXT })
-  assert.equal(res.run.callMode, 'fallback')
-  assert.deepEqual(res.run.called, ['deepseek'])
-  assert.deepEqual(res.run.channels, { deepseek: 'local' })
-  assert.ok(res.run.routeReason.some(x => x.includes('自动路由：DeepSeek 峰期') && x.includes('回退 DeepSeek')))
-  await runner.waitIdle()
-  assert.equal(calls.codex.length, 0)
-  assert.equal(store.getRun(g.id, res.run.id).status, 'done')
-
-  // Peak + explicit quota exhausted → DeepSeek as well.
-  quotaImpl = async () => ({ ok: true, ordinaryUsageAllowed: false, fiveH: { remainingPct: 0 }, weekly: { remainingPct: 10 } })
-  res = await runner.enqueueMessage({ groupId: g.id, text: CODING_TEXT })
-  assert.deepEqual(res.run.called, ['deepseek'])
-  assert.ok(res.run.routeReason.some(x => x.includes('回退 DeepSeek')))
-  await runner.waitIdle()
-  assert.equal(calls.codex.length, 0)
-})
-
-test('peak routing is never applied to explicit @ / manual override / cross-review / disabled switch / rooms without an enabled codex member', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '峰谷群C', hubSessionId: 'hub-peak-c', cwd: dir })
-  const { runner, calls } = makeRunner(store, dir, {
-    peakNow: () => BEIJING_PEAK,
-    codexQuota: { getQuota: async () => QUOTA_OK },
-  })
-  t.after(() => runner.stop())
-
-  // Explicit @DeepSeek at peak + quota → still DeepSeek, no auto reason.
-  let res = await runner.enqueueMessage({ groupId: g.id, text: '@DeepSeek 请帮我实现这个排序函数并修复报错' })
-  assert.equal(res.run.callMode, 'mention')
-  assert.deepEqual(res.run.called, ['deepseek'])
-  assert.equal(res.run.routeReason.some(x => x.includes('自动路由')), false)
-  await runner.waitIdle()
-  assert.equal(calls.codex.length, 0)
-
-  // Explicit @ChatGPT at valley → still codex, no auto reason.
-  let valleyNow = BEIJING_VALLEY
-  const valley = makeRunner(store, dir, { peakNow: () => valleyNow, codexQuota: { getQuota: async () => QUOTA_OK } })
-  t.after(() => valley.runner.stop())
-  res = await valley.runner.enqueueMessage({ groupId: g.id, text: '@ChatGPT 请帮我实现这个排序函数并修复报错' })
-  assert.equal(res.run.callMode, 'mention')
-  assert.deepEqual(res.run.called, ['codex'])
-  assert.equal(res.run.routeReason.some(x => x.includes('自动路由')), false)
-  await valley.runner.waitIdle()
-  assert.equal(valley.calls.codex.length, 1)
-  assert.equal(valley.calls.codex[0].sessionId, null, 'fresh thread for the valley runner (separate store state not needed for this assertion)')
-
-  // Manual override → untouched.
-  res = await runner.enqueueMessage({ groupId: g.id, text: CODING_TEXT, override: { members: ['gemini'] } })
-  assert.equal(res.run.callMode, 'mention')
-  assert.deepEqual(res.run.called, ['gemini'])
-  assert.deepEqual(res.run.channels, { gemini: 'agy' })
-  assert.equal(res.run.routeReason.some(x => x.includes('自动路由')), false)
-  await runner.waitIdle()
-
-  // Explicit cross-review request → DeepSeek + ChatGPT both take part (design
-  // §2.2 step 4); the peak router never collapses it back to a single member.
-  const dsBefore = calls.ds.length
-  const codexBefore = calls.codex.length
-  const gemBefore = calls.gem.length
-  res = await runner.enqueueMessage({ groupId: g.id, text: '请帮我实现这个排序函数，然后交叉验证一下' })
-  assert.equal(res.run.callMode, 'fallback')
-  assert.deepEqual(res.run.called, ['deepseek', 'codex'])
-  assert.deepEqual(res.run.channels, { deepseek: 'local', codex: 'codex' })
-  assert.ok(res.run.routeReason.some(x => x.includes('复核/交叉验证') && x.includes('DeepSeek + ChatGPT')))
-  assert.equal(res.run.routeReason.some(x => x.includes('自动路由')), false)
-  await runner.waitIdle()
-  assert.equal(calls.ds.length, dsBefore + 1)
-  assert.equal(calls.codex.length, codexBefore + 1)
-  assert.equal(calls.gem.length, gemBefore)
-
-  // Switch off → original Gemini fallback (no auto reason).
-  store.updateGroup(g.id, { peakCodingRouting: false })
-  res = await runner.enqueueMessage({ groupId: g.id, text: CODING_TEXT })
-  assert.equal(res.run.callMode, 'fallback')
-  assert.deepEqual(res.run.called, ['gemini'])
-  assert.deepEqual(res.run.channels, { gemini: 'agy' })
-  assert.equal(res.run.routeReason.some(x => x.includes('自动路由')), false)
-  await runner.waitIdle()
-  store.updateGroup(g.id, { peakCodingRouting: true })
-
-  // Room without a codex member → unchanged fallback even at peak + quota.
-  store.updateGroup(g.id, { members: store.getGroupMeta(g.id).members.filter(m => m.id !== 'codex') })
-  res = await runner.enqueueMessage({ groupId: g.id, text: CODING_TEXT })
-  assert.equal(res.run.callMode, 'fallback')
-  assert.deepEqual(res.run.called, ['gemini'])
-  assert.equal(res.run.routeReason.some(x => x.includes('自动路由')), false)
-  await runner.waitIdle()
-})
-
-test('peak routing: missing/disabled decided target falls back to the original route (no error, no NO_AVAILABLE_MEMBER)', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '峰谷群D', hubSessionId: 'hub-peak-d', cwd: dir })
-  const make = (now) => makeRunner(store, dir, { peakNow: () => now, codexQuota: { getQuota: async () => QUOTA_OK } })
-  const peak = make(BEIJING_PEAK)
-  t.after(() => peak.runner.stop())
-  const valley = make(BEIJING_VALLEY)
-  t.after(() => valley.runner.stop())
-
-  // Peak + quota would pick codex, but codex is disabled → original fallback (gemini), no error.
-  store.updateGroup(g.id, { members: store.getGroupMeta(g.id).members.map(m => m.id === 'codex' ? { ...m, enabled: false } : m) })
-  let res = await peak.runner.enqueueMessage({ groupId: g.id, text: CODING_TEXT })
-  assert.equal(res.run.callMode, 'fallback')
-  assert.deepEqual(res.run.called, ['gemini'])
-  assert.equal(res.run.routeReason.some(x => x.includes('自动路由')), false)
-  await peak.runner.waitIdle()
-  assert.equal(peak.calls.codex.length, 0)
-  assert.equal(peak.calls.gem.length, 1)
-
-  // Valley would pick deepseek, but deepseek is disabled → original fallback (gemini).
-  store.updateGroup(g.id, { members: store.getGroupMeta(g.id).members.map(m => m.id === 'deepseek' ? { ...m, enabled: false } : { ...m, enabled: true }) })
-  res = await valley.runner.enqueueMessage({ groupId: g.id, text: CODING_TEXT })
-  assert.equal(res.run.callMode, 'fallback')
-  assert.deepEqual(res.run.called, ['gemini'])
-  assert.equal(res.run.routeReason.some(x => x.includes('自动路由')), false)
-  await valley.runner.waitIdle()
-  assert.equal(valley.calls.codex.length, 0)
-})
-
-test('peak routing: injected peakRouter override is honoured (handled/targetId/reason) and receives the injected peakNow clock', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '峰谷群E', hubSessionId: 'hub-peak-e', cwd: dir })
-  const seen = []
-  const fixed = new Date('2026-01-02T03:04:05.000Z')
-  const fakeRouter = {
-    getDeepSeekPeakState: (date) => {
-      seen.push(date)
-      return { isPeak: false, period: 'valley', label: 'fake', reason: 'fake', nextChangeAt: null }
-    },
-    decidePeakCodingRoute: (input) => {
-      seen.push(input)
-      return { handled: true, targetId: 'deepseek', reason: '自动路由：注入测试 → DeepSeek' }
-    },
-  }
-  const { runner, calls } = makeRunner(store, dir, { peakRouter: fakeRouter, peakNow: () => fixed, codexQuota: { getQuota: async () => QUOTA_OK } })
-  t.after(() => runner.stop())
-  const { run } = await runner.enqueueMessage({ groupId: g.id, text: '今天天气怎么样' })
-  assert.equal(seen[0] instanceof Date, true)
-  assert.equal(seen[0].getTime(), fixed.getTime(), 'peakNow clock reaches getDeepSeekPeakState')
-  assert.equal(seen[1].text, '今天天气怎么样')
-  assert.deepEqual(seen[1].peak, { isPeak: false, period: 'valley', label: 'fake', reason: 'fake', nextChangeAt: null })
-  assert.deepEqual(seen[1].quota, QUOTA_OK)
-  assert.equal(seen[1].routingEnabled, true)
-  assert.equal(run.callMode, 'fallback')
-  assert.deepEqual(run.called, ['deepseek'])
-  assert.deepEqual(run.channels, { deepseek: 'local' })
-  assert.ok(run.routeReason.includes('自动路由：注入测试 → DeepSeek'))
-  await runner.waitIdle()
-  assert.equal(calls.ds.length, 1)
-  assert.equal(calls.codex.length, 0)
-})
-
-// ---------------------------------------------------------------------------
-// DM progress bridge: codex source participates in [群聊同步]
-// ---------------------------------------------------------------------------
-
-test('runner: codex DM progress source is injected into other members\' [群聊同步] and skipped for the codex member itself', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const g = store.createGroup({ name: 'Codex 私聊同步群', hubSessionId: 'hub-codex-dm', cwd: dir })
-  const dmProgress = {
-    async project() {
-      return {
-        items: [{
-          employee: 'codex',
-          displayName: 'ChatGPT',
-          turnCount: 2,
-          latestAt: Date.now() + 5_000,
-          latestSummary: '私聊里的最新结论XYZ',
-        }],
-      }
-    },
-  }
-  const { runner, calls } = makeRunner(store, dir, { dmProgress })
-  t.after(() => runner.stop())
-  // DeepSeek member receives the codex DM conclusion.
-  await runner.enqueueMessage({ groupId: g.id, text: '@DeepSeek 看一下' })
-  await runner.waitIdle()
-  assert.equal(calls.ds.length, 1)
-  assert.ok(calls.ds[0].prompt.includes('[群聊同步]'))
-  assert.ok(calls.ds[0].prompt.includes('ChatGPT（私聊最新结论）：私聊里的最新结论XYZ'))
-  // The codex member itself never gets its own DM conclusion injected.
-  await runner.enqueueMessage({ groupId: g.id, text: '@codex 看一下' })
-  await runner.waitIdle()
-  assert.equal(calls.codex.length, 1)
-  assert.equal(calls.codex[0].prompt.includes('私聊里的最新结论XYZ'), false)
-})
-
-// ---------------------------------------------------------------------------
-// Store: provider/codex, triggers, migration, peakCodingRouting, codexSessionId
 // ---------------------------------------------------------------------------
 
 test('store: codex provider accepted; dm:codex room mode accepted; provider-level aliases & explicit-name triggers route to codex only', () => {
@@ -958,7 +686,6 @@ test('store migration: pre-codex room gains the built-in codex member + peakCodi
   const store = createGroupStore(dir)
   const meta = store.getGroupMeta(roomId)
   assert.ok(meta)
-  assert.equal(meta.peakCodingRouting, true, 'missing peakCodingRouting defaults to true')
   assert.equal(meta.codexSessionId, null, 'missing codexSessionId normalizes to null')
   // Old members preserved verbatim (apart from inferred assignment flags), codex appended once.
   assert.deepEqual(meta.members.slice(0, 2).map(m => [m.id, m.provider, m.displayName, m.roleName, m.prompt, m.defaultCall, m.enabled, m.defaultChannel]),
@@ -980,10 +707,8 @@ test('store migration: pre-codex room gains the built-in codex member + peakCodi
   assert.equal(detail.messages.some(m => m.id === 'msg-old-1' && m.text === '旧消息保留'), true)
   assert.equal(detail.runs.some(r => r.id === 'r-old-1' && r.members[0].text === '旧回答'), true)
   assert.equal(detail.codexSessionId, null)
-  assert.equal(detail.peakCodingRouting, true)
   assert.equal(detail.members.filter(m => m.id === 'codex').length, 1)
   const summary = store.listGroupSummaries().find(x => x.id === roomId)
-  assert.equal(summary.peakCodingRouting, true)
   assert.equal(summary.codexSessionId, null)
   assert.ok(summary.members.some(m => m.id === 'codex' && m.provider === 'codex'))
 
@@ -991,7 +716,6 @@ test('store migration: pre-codex room gains the built-in codex member + peakCodi
   await store.flushAll()
   const idxAfter = JSON.parse(fs.readFileSync(path.join(dir, 'groups-index.json'), 'utf8'))
   const rawAfter = idxAfter.groups.find(x => x.id === roomId)
-  assert.equal(rawAfter.peakCodingRouting, true)
   assert.equal(rawAfter.members.filter(m => m.id === 'codex').length, 1)
   const store2 = createGroupStore(dir)
   const meta2 = store2.getGroupMeta(roomId)
@@ -1001,21 +725,12 @@ test('store migration: pre-codex room gains the built-in codex member + peakCodi
   // updateGroup accepts codex members through validate/normalize (channel whitelist).
   const updatedMembers = store2.getGroupMeta(roomId).members.map(m => m.id === 'gemini' ? { ...m, defaultCall: false } : m)
   const upd = store2.updateGroup(roomId, { members: updatedMembers, peakCodingRouting: false })
-  assert.equal(upd.peakCodingRouting, false)
   assert.ok(upd.members.some(m => m.id === 'codex' && m.defaultChannel === 'codex' && Array.isArray(m.supportedChannels) && m.supportedChannels.includes('codex')))
   assert.equal(upd.members.find(m => m.id === 'gemini').defaultCall, false)
-  // Invalid peakCodingRouting values → controlled 400; state unchanged.
-  for (const bad of ['no', 1, null, {}, []]) {
-    assert.throws(() => store2.updateGroup(roomId, { peakCodingRouting: bad }),
-      e => e.status === 400 && e.code === 'INVALID_PEAK_CODING_ROUTING')
-  }
-  assert.equal(store2.getGroupMeta(roomId).peakCodingRouting, false)
   await store2.flushAll()
   const store3 = createGroupStore(dir)
-  assert.equal(store3.getGroupMeta(roomId).peakCodingRouting, false, 'explicit false survives reload')
   // resetDefaults restores the peak routing switch to true.
   const reset = store3.updateGroup(roomId, { resetDefaults: true })
-  assert.equal(reset.peakCodingRouting, true)
   assert.ok(reset.members.some(m => m.id === 'codex'), 'resetDefaults restores the default member template including codex')
 
   // setRoomLastMode accepts dm:codex.

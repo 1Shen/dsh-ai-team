@@ -111,7 +111,7 @@ test('v18 legacy send: preflightId/clarification silently ignored; request_id id
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const { store, runner } = makeHarness(dir)
-  const g = store.createGroup({ name: '幂等群', hubSessionId: 'hub-consume', cwd: dir })
+  const g = store.createGroup({ name: '幂等群', anchorSessionId: 'hub-consume', cwd: dir })
   const ok = await runner.enqueueMessage({
     groupId: g.id,
     text: '请帮我做一份方案',
@@ -138,7 +138,7 @@ test('P0 injection matrix: intranet gets only allow rules + this-group shared me
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const { store, runner, state } = makeHarness(dir)
-  const g = store.createGroup({ name: '注入矩阵群', hubSessionId: 'hub-inject', cwd: dir })
+  const g = store.createGroup({ name: '注入矩阵群', anchorSessionId: 'hub-inject', cwd: dir })
   store.updateGroup(g.id, { synthesis: true, synthesisExecutor: 'deepseek' }) // explicit opt-in: this matrix covers the DeepSeek synthesis prompt too
   const save = (p) => store.saveManualMemory({ group_id: g.id, ...p })
 
@@ -152,8 +152,8 @@ test('P0 injection matrix: intranet gets only allow rules + this-group shared me
   const sharedBlocked = save({ scope: `group:${g.id}`, kind: 'fact', title: '健康记录', content: '群内同事最近住院手术' })
   assert.equal(sharedBlocked.groupExposure, 'block')
   const globalShared = save({ scope: 'global', kind: 'fact', title: '全局技术事实', content: '全局项目统一 ESM 零依赖', pinned: true })
-  const inferredAllow = save({ kind: 'habit', title: '推断习惯', content: '推断：用户喜欢表格呈现', confidence: 'inferred', auto: true, source: { origin: 'preflight' } })
-  const inferredBlocked = save({ kind: 'habit', title: '推断睡眠', content: '推断：最近失眠严重', confidence: 'inferred', auto: true, source: { origin: 'preflight' } })
+  const inferredAllow = save({ kind: 'habit', title: '推断习惯', content: '推断：用户喜欢表格呈现', confidence: 'inferred', auto: true, source: { origin: 'auto' } })
+  const inferredBlocked = save({ kind: 'habit', title: '推断睡眠', content: '推断：最近失眠严重', confidence: 'inferred', auto: true, source: { origin: 'auto' } })
   assert.equal(inferredAllow.groupExposure, 'allow')
   assert.equal(inferredBlocked.groupExposure, 'block')
 
@@ -232,9 +232,9 @@ test('P0 inbox aggregation: three types, dedupe by remoteRequestId, ec-group orp
   try {
     const now = Date.parse('2026-12-20T10:00:00.000Z')
     const store = createGroupStore(dir, { now: () => now })
-    const g1 = store.createGroup({ name: '群一', hubSessionId: 'hub-1', cwd: dir })
-    const g2 = store.createGroup({ name: '群二', hubSessionId: 'hub-2', cwd: dir })
-    const g3 = store.createGroup({ name: '过期群', hubSessionId: 'hub-3', cwd: dir })
+    const g1 = store.createGroup({ name: '群一', anchorSessionId: 'hub-1', cwd: dir })
+    const g2 = store.createGroup({ name: '群二', anchorSessionId: 'hub-2', cwd: dir })
+    const g3 = store.createGroup({ name: '过期群', anchorSessionId: 'hub-3', cwd: dir })
 
     const iso = (ms) => new Date(ms).toISOString()
     store.addRun(g1.id, {
