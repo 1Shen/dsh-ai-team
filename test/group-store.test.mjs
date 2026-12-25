@@ -29,22 +29,22 @@ function makeTempDir(prefix = 'dsh-grp-store-') {
 
 test('defaultMembersTemplate has deepseek, gemini and codex model members (no intranet member)', () => {
   const members = defaultMembersTemplate()
-  assert.deepEqual(members.map(m => m.id), ['deepseek', 'gemini', 'codex'])
-  assert.deepEqual(members.map(m => m.provider), ['deepseek', 'gemini', 'codex'])
-  assert.deepEqual(members[0].supportedChannels, ['local', 'intranet'])
+  assert.deepEqual(members.map(m => m.id), ['deepseek', 'ds_intranet', 'gemini', 'codex'])
+  assert.deepEqual(members.map(m => m.provider), ['deepseek', 'deepseek', 'gemini', 'codex'])
+  assert.deepEqual(members[0].supportedChannels, ['local'])
   assert.equal(members[0].defaultCall, false)
-  assert.deepEqual(members[1].supportedChannels, ['agy'])
-  assert.equal(members[1].defaultCall, true)
+  assert.deepEqual(members[2].supportedChannels, ['agy'])
+  assert.equal(members[2].defaultCall, true)
   assert.equal(members[0].roleName, '架构/编码/调试/评审')
-  assert.equal(members[1].roleName, '规划/调研/设计/整合')
+  assert.equal(members[2].roleName, '规划/调研/设计/整合')
   // v22: built-in ChatGPT (codex) member — enabled but never a default call.
-  assert.equal(members[2].displayName, 'ChatGPT')
-  assert.equal(members[2].roleName, '编码/实现/调试（峰期主力）')
-  assert.deepEqual(members[2].supportedChannels, ['codex'])
-  assert.equal(members[2].defaultChannel, 'codex')
-  assert.equal(members[2].defaultCall, false)
-  assert.equal(members[2].enabled, true)
-  assert.equal(members[2].assignmentCustom, false)
+  assert.equal(members[3].displayName, 'ChatGPT')
+  assert.equal(members[3].roleName, '编码/实现/调试（峰期主力）')
+  assert.deepEqual(members[3].supportedChannels, ['codex'])
+  assert.equal(members[3].defaultChannel, 'codex')
+  assert.equal(members[3].defaultCall, false)
+  assert.equal(members[3].enabled, true)
+  assert.equal(members[3].assignmentCustom, false)
 })
 
 test('validateAndNormalizeMembers enforces provider/channel/id whitelist', () => {
@@ -58,7 +58,7 @@ test('validateAndNormalizeMembers enforces provider/channel/id whitelist', () =>
   assert.equal(validateAndNormalizeMembers([{ id: 'Bad_ID', provider: 'deepseek' }]).ok, false)
   const ok = validateAndNormalizeMembers(defaultMembersTemplate())
   assert.equal(ok.ok, true)
-  assert.equal(ok.members.length, 3)
+  assert.equal(ok.members.length, 4)
 })
 
 test('resolveRoute covers @mentions, @出差DS, @all, no keyword auto-call, intranet channel, default Gemini (v21) and override', () => {
@@ -85,8 +85,8 @@ test('resolveRoute covers @mentions, @出差DS, @all, no keyword auto-call, intr
   // 3) Explicit @出差 DS / @内网 -> DeepSeek channel='intranet', callMode='channel'
   const rChan = resolveRoute(group, '@出差 DS 帮我看下服务进程')
   assert.equal(rChan.callMode, 'channel')
-  assert.deepEqual(rChan.called, ['deepseek'])
-  assert.equal(rChan.channels.deepseek, 'intranet')
+  assert.deepEqual(rChan.called, ['ds_intranet'])
+  assert.equal(rChan.channels.ds_intranet, 'intranet')
   assert.equal(rChan.intranetNeeded, true)
 
   // 4) Explicit @Gemini with intranet keyword does NOT sneak DeepSeek in
@@ -98,8 +98,8 @@ test('resolveRoute covers @mentions, @出差DS, @all, no keyword auto-call, intr
   // 5) @all calls all enabled; intranet keyword sets DeepSeek channel to intranet
   const rAll = resolveRoute(group, '@all 一起评估测试服发版风险')
   assert.equal(rAll.callMode, 'all')
-  assert.deepEqual(rAll.called, ['deepseek', 'gemini', 'codex'])
-  assert.equal(rAll.channels.deepseek, 'intranet')
+  assert.deepEqual(rAll.called, ['deepseek', 'ds_intranet', 'gemini', 'codex'])
+  assert.equal(rAll.channels.ds_intranet, 'intranet')
   assert.equal(rAll.channels.codex, 'codex')
   assert.equal(rAll.intranetNeeded, true)
 
@@ -135,8 +135,8 @@ test('resolveRoute covers @mentions, @出差DS, @all, no keyword auto-call, intr
 
   // 9) Manual override valid & invalid
   const rOv = resolveRoute(group, '任何内容', { members: ['deepseek'], deepseekChannel: 'intranet' })
-  assert.deepEqual(rOv.called, ['deepseek'])
-  assert.equal(rOv.channels.deepseek, 'intranet')
+  assert.deepEqual(rOv.called, ['ds_intranet'])
+  assert.equal(rOv.channels.ds_intranet, 'intranet')
   assert.equal(resolveRoute(group, '任何内容', { members: [] }).error, 'INVALID_OVERRIDE')
   assert.equal(resolveRoute(disGroup, '任何内容', { members: ['gemini'] }).error, 'INVALID_OVERRIDE')
 })
@@ -597,3 +597,28 @@ test('slim v3 defaults: new rooms synthesis OFF; old rooms migrate synthesis OFF
   assert.equal(store3.listGroupSummaries().find(x => x.id === g.id).clarifyBeforeStart, undefined)
 })
 
+
+test('legacy intranet split preserves room data and seeds once', async t => {
+  const dir = makeTempDir()
+  t.after(() => fs.rmSync(dir, { recursive:true, force:true }))
+  const store = createGroupStore(dir)
+  const { id } = store.createGroup({ name:'legacy', anchorSessionId:'old', cwd:dir })
+  store.appendMessage(id, { role:'user', text:'keep' })
+  await store.flushAll()
+  const file = path.join(dir,'groups-index.json')
+  const data = JSON.parse(fs.readFileSync(file,'utf8'))
+  const g = data.groups[0]
+  delete g.intranetMemberSeeded
+  g.members = g.members.filter(m => m.id !== 'ds_intranet')
+  g.members[0].defaultChannel = 'intranet'
+  fs.writeFileSync(file, JSON.stringify(data))
+  const next = createGroupStore(dir)
+  const room = next.getGroupDetail(id)
+  assert.equal(room.messages[0].text,'keep')
+  assert.deepEqual(room.members[0].supportedChannels,['local'])
+  assert.equal(room.members.filter(m => m.id === 'ds_intranet').length,1)
+  for (const alias of ['出差DS','内网DS','内网','ds_intranet','出差大肥鱼']) {
+    assert.deepEqual(resolveRoute(room,'@'+alias).called,['ds_intranet'])
+  }
+  await next.flushAll()
+})

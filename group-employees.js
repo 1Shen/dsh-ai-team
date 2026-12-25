@@ -8,12 +8,12 @@ import { defaultPersonaIdsForProvider } from './group-personas.js'
 
 export const EMPLOYEES_VERSION = 1
 export const EMPLOYEE_PROVIDERS = new Set(['deepseek', 'gemini', 'codex'])
-export const EMPLOYEE_ID_RE = /^[a-z][a-z0-9-]{1,30}$/
+export const EMPLOYEE_ID_RE = /^(?:ds_intranet|[a-z][a-z0-9-]{1,30})$/
 export const MAX_EMPLOYEE_NAME_CHARS = 40
 export const MAX_EMPLOYEE_MODEL_CHARS = 80
 export const MAX_EMPLOYEE_ROLE_CHARS = 60
 export const MAX_EMPLOYEE_PROMPT_CHARS = 4000
-export const BUILTIN_EMPLOYEE_IDS = Object.freeze(['deepseek', 'gemini', 'codex'])
+export const BUILTIN_EMPLOYEE_IDS = Object.freeze(['deepseek', 'ds_intranet', 'gemini', 'codex'])
 
 export function providerDefaultChannel(provider) {
   if (provider === 'deepseek') return 'local'
@@ -44,7 +44,7 @@ export function defaultEmployeeSeed() {
       provider: 'deepseek',
       modelId: '',
       defaultChannel: 'local', defaultEffort: 'auto',
-      supportedChannels: ['local', 'intranet'],
+      supportedChannels: ['local'], capabilities: ['chat','code','public_analysis'], allowPersonalMemory: true, allowHandoffAuto: false,
       enabled: true,
       builtin: true,
       defaultRoleName: '架构/编码/调试/评审',
@@ -52,12 +52,19 @@ export function defaultEmployeeSeed() {
       personaIds: { work: 'deepseek-work', casual: 'deepseek-casual' },
     },
     {
+      id: 'ds_intranet', displayName: '出差DS', provider: 'deepseek', modelId: '',
+      defaultChannel: 'intranet', supportedChannels: ['intranet'], defaultEffort: 'auto',
+      capabilities: ['intranet_code','intranet_env','intranet_docs'], allowPersonalMemory: false, allowHandoffAuto: false,
+      builtin: true, enabled: true, defaultRoleName: '内网开发', defaultPrompt: '',
+      personaIds: { work: 'deepseek-work', casual: 'deepseek-work' },
+    },
+    {
       id: 'gemini',
       displayName: 'Gemini',
       provider: 'gemini',
       modelId: '',
       defaultChannel: 'agy', defaultEffort: 'high',
-      supportedChannels: ['agy'],
+      supportedChannels: ['agy'], defaultModel: 'gemini-4-neon-high', capabilities: ['chat','planning','research','code_review'], allowPersonalMemory: true, allowHandoffAuto: false,
       enabled: true,
       builtin: true,
       defaultRoleName: '规划/调研/设计/整合',
@@ -70,7 +77,7 @@ export function defaultEmployeeSeed() {
       provider: 'codex',
       modelId: 'gpt-6.3-astra',
       defaultChannel: 'codex', defaultEffort: 'medium',
-      supportedChannels: ['codex'],
+      supportedChannels: ['codex'], capabilities: ['chat','coding','debugging','refactor'], allowPersonalMemory: true, allowHandoffAuto: false,
       enabled: true,
       builtin: true,
       defaultRoleName: '编码/实现/调试（峰期主力）',
@@ -136,7 +143,10 @@ export function validateAndNormalizeEmployee(raw, { existing = null } = {}) {
     if (!supportedChannels.length) supportedChannels = allowed.slice()
     defaultChannel = typeof raw.defaultChannel === 'string' && supportedChannels.includes(raw.defaultChannel) ? raw.defaultChannel : supportedChannels[0]
   }
-  if (provider === 'deepseek') defaultChannel = supportedChannels.includes(defaultChannel) ? defaultChannel : 'local'
+  if (provider === 'deepseek') {
+    defaultChannel = idRaw === 'ds_intranet' ? 'intranet' : 'local'
+    supportedChannels = [defaultChannel]
+  }
 
   const enabledRaw = raw.enabled !== undefined ? raw.enabled : (existing ? existing.enabled !== false : true)
   if (typeof enabledRaw !== 'boolean') return fail('INVALID_EMPLOYEE_ENABLED', '启用状态只能是 true 或 false。')
@@ -152,6 +162,7 @@ export function validateAndNormalizeEmployee(raw, { existing = null } = {}) {
     personaIds[mode] = trimmed
   }
   const employee = {
+    ...defaultEmployeeSeed().find(e => e.id === idRaw),
     id: idRaw, defaultEffort: existing?.defaultEffort || ({ deepseek: 'auto', gemini: 'high', codex: 'medium' })[provider],
     displayName,
     provider,

@@ -58,7 +58,7 @@ export const MAX_SOURCE_BOT_ID_CHARS = 80
 
 // v8 rooms: legacy groups keep g- ids; native rooms use a stable r-<hash12>.
 export const GROUP_ID_RE = /^(?:g|r)-[a-z0-9]{4,32}$/
-export const ROOM_MODE_RE = /^(?:group|dm:(?:deepseek|gemini|intranet|codex))$/
+export const ROOM_MODE_RE = /^(?:group|dm:(?:deepseek|gemini|intranet|ds_intranet|codex))$/
 
 /** Stable room id for a native DSH session anchor (never exposes the UUID in filenames). */
 export function deriveRoomId(anchorSessionId) {
@@ -66,7 +66,7 @@ export function deriveRoomId(anchorSessionId) {
   if (!s) return ''
   return 'r-' + createHash('sha256').update(s, 'utf8').digest('hex').slice(0, 12)
 }
-export const MEMBER_ID_RE = /^[a-z][a-z0-9-]{1,30}$/
+export const MEMBER_ID_RE = /^(?:ds_intranet|[a-z][a-z0-9-]{1,30})$/
 export const ALLOWED_PROVIDERS = new Set(['deepseek', 'gemini', 'codex'])
 export const ALLOWED_APPROVALS = new Set(['local', 'intranet'])
 export const ALLOWED_MEMORY_KINDS = new Set(['task', 'fact', 'decision', 'preference', 'note', 'profile', 'habit', 'rule'])
@@ -171,9 +171,10 @@ export function defaultMembersTemplate() {
       defaultCall: false,
       enabled: true,
         defaultChannel: 'local',
-        supportedChannels: ['local', 'intranet'],
+      supportedChannels: ['local'], defaultEffort: 'auto',
         assignmentCustom: false,
     },
+    { ...roomMemberFromEmployee(defaultEmployeeSeed().find(e => e.id === 'ds_intranet')), assignmentCustom: false },
     {
       id: 'gemini',
       provider: 'gemini',
@@ -582,7 +583,7 @@ function memberMentionAliases(m) {
   if (!m) return out
   push(m.id)
   push(m.displayName)
-  const extra = PROVIDER_MENTION_ALIASES[m.provider]
+  const extra = m.id === 'ds_intranet' ? ['出差DS','出差 DS','内网DS','内网 DS','内网','出差大肥鱼'] : PROVIDER_MENTION_ALIASES[m.provider]
   if (Array.isArray(extra)) for (const alias of extra) push(alias)
   return out
 }
@@ -617,7 +618,7 @@ export function resolveRoute(group, text, override = null) {
   const enabled = members.filter(m => m && m.enabled !== false)
   const byId = new Map(members.map(m => [m.id, m]))
   const enabledById = new Map(enabled.map(m => [m.id, m]))
-  const deepseekMember = enabled.find(m => m.provider === 'deepseek') || null
+  const deepseekMember = enabledById.get('deepseek')
   const textStr = String(text ?? '')
   const textLower = textStr.toLowerCase()
   const intranetHits = findKeywordHits(textLower, group?.intranetKeywords ?? DEFAULT_INTRANET_KEYWORDS)
@@ -627,11 +628,7 @@ export function resolveRoute(group, text, override = null) {
     for (const id of calledIds) {
       const m = enabledById.get(id)
       if (!m) continue
-        if (m.provider === 'deepseek') {
-          channels[id] = forceDsChannel || m.defaultChannel || 'local'
-        } else {
-          channels[id] = m.defaultChannel || defaultChannelForProvider(m.provider)
-        }
+      channels[id] = id === 'ds_intranet' ? 'intranet' : m.provider === 'deepseek' ? 'local' : m.defaultChannel || defaultChannelForProvider(m.provider)
     }
     return channels
   }
@@ -670,7 +667,8 @@ export function resolveRoute(group, text, override = null) {
       }
     }
     const unique = []
-    for (const id of reqMembers) {
+    for (let id of reqMembers) {
+      if (id === 'deepseek' && override.deepseekChannel === 'intranet') id = 'ds_intranet'
       if (typeof id !== 'string' || !enabledById.has(id)) {
         return {
           callMode: 'mention',
@@ -700,7 +698,7 @@ export function resolveRoute(group, text, override = null) {
       dsChan = override.deepseekChannel
     }
     const channels = buildChannels(unique, dsChan)
-    const intranetNeeded = !!(deepseekMember && channels[deepseekMember.id] === 'intranet')
+    const intranetNeeded = unique.includes('ds_intranet')
     return {
       callMode: intranetNeeded && unique.length === 1 ? 'channel' : 'mention',
       called: unique,
@@ -756,7 +754,7 @@ export function resolveRoute(group, text, override = null) {
 
   if (hasAllMention) {
     const called = enabled.map(m => m.id)
-    const intranetNeeded = !!(deepseekMember && (hasIntranetMention || intranetHits.length > 0))
+    const intranetNeeded = called.includes('ds_intranet')
     const channels = buildChannels(called, intranetNeeded ? 'intranet' : 'local')
     routeReason.push('显式 @all / @全员')
     if (intranetNeeded) {
@@ -767,10 +765,10 @@ export function resolveRoute(group, text, override = null) {
 
   if (mentionedEnabled.length > 0 || hasIntranetMention || ignoredMentions.length > 0) {
     const called = mentionedEnabled.slice()
-    let intranetNeeded = false
+    let intranetNeeded = called.includes('ds_intranet')
     if (hasIntranetMention) {
-      if (deepseekMember) {
-        if (!called.includes(deepseekMember.id)) called.unshift(deepseekMember.id)
+      if (enabledById.has('ds_intranet')) {
+        if (!intranetNeeded) called.unshift('ds_intranet')
         intranetNeeded = true
         routeReason.push('显式 @出差DS / @内网，使用 DeepSeek 内网通道')
       } else {
@@ -808,7 +806,7 @@ export function resolveRoute(group, text, override = null) {
     if (!called.some(id => byId.get(id)?.provider === 'deepseek') && intranetHits.length > 0) {
       routeReason.push('检测到内网关键词但未指定 DeepSeek（如需内网执行请 @DeepSeek 或 @出差 DS）')
     }
-    const callMode = hasIntranetMention && mentionedEnabled.length === 0 ? 'channel' : 'mention'
+    const callMode = intranetNeeded && called.length === 1 ? 'channel' : 'mention'
     const channels = buildChannels(called, intranetNeeded ? 'intranet' : 'local')
     return { callMode, called, channels, intranetNeeded, routeReason, keywords: keywordsMap, ignoredMentions }
   }
@@ -819,8 +817,10 @@ export function resolveRoute(group, text, override = null) {
   // composer's manual model selector/chips.
   const defaults = enabled.filter(m => m.defaultCall === true).map(m => m.id)
   const fallback = defaults.length > 0 ? defaults : [enabled[0].id]
-  let intranetNeeded = false
+  let intranetNeeded = fallback.includes('ds_intranet')
   if (intranetHits.length > 0 && deepseekMember && fallback.includes(deepseekMember.id)) {
+    if (!enabledById.has('ds_intranet')) return { error: 'NO_AVAILABLE_MEMBER', called: [], channels: {} }
+    fallback[fallback.indexOf('deepseek')] = 'ds_intranet'
     intranetNeeded = true
     routeReason.push(`命中内网关键词（${intranetHits.slice(0, 4).join('、')}），DeepSeek 走内网通道`)
   }
@@ -1289,6 +1289,11 @@ export function createGroupStore(baseDir, options = {}) {
     if (Number(data.version) !== EMPLOYEES_VERSION) { data.version = EMPLOYEES_VERSION; changed = true }
     for (const seed of defaultEmployeeSeed()) {
       const existing = data.employees.find(e => e && e.id === seed.id)
+      if (existing) {
+        for (const key of ['defaultChannel','supportedChannels','capabilities','allowPersonalMemory','allowHandoffAuto','defaultModel','defaultEffort']) {
+          if (JSON.stringify(existing[key]) !== JSON.stringify(seed[key])) { existing[key] = seed[key]; changed = true }
+        }
+      }
       if (!existing) {
         data.employees.push(seed)
         changed = true
@@ -1658,9 +1663,21 @@ export function createGroupStore(baseDir, options = {}) {
       g.codexSessionId = null
       changed = true
     }
-    if (typeof g.autoHandoff !== 'boolean') { g.autoHandoff = false; changed = true }
+    if (g.autoHandoff !== false) { g.autoHandoff = false; changed = true }
+    if (g.lastMode === 'dm:intranet') { g.lastMode = 'dm:ds_intranet'; changed = true }
+    if (Array.isArray(g.members) && !g.intranetMemberSeeded) {
+      if (!g.members.some(m => m.id === 'ds_intranet')) g.members.push(defaultMembersTemplate().find(m => m.id === 'ds_intranet'))
+      g.intranetMemberSeeded = true
+      changed = true
+    }
+    for (const m of g.members || []) {
+      if (m.provider !== 'deepseek') continue
+      const ch = m.id === 'ds_intranet' ? 'intranet' : 'local'
+      if (m.defaultChannel !== ch || m.supportedChannels?.join() !== ch) {
+        m.defaultChannel = ch; m.supportedChannels = [ch]; changed = true
+      }
+    }
     if (![2, 3, 4, 5, 6].includes(g.autoHandoffMaxHops)) { g.autoHandoffMaxHops = 5; changed = true }
-    if (!Number.isSafeInteger(g.autoHandoffEpoch)) { g.autoHandoffEpoch = 0; changed = true }
     // v22: one-time smooth migration for pre-codex rooms: add the built-in
     // ChatGPT (codex) member. `codexMemberSeeded` keeps an explicit later
     // removal from being undone on every read; historical messages/runs/
@@ -1859,10 +1876,10 @@ export function createGroupStore(baseDir, options = {}) {
       synthesis: DEFAULT_SYNTHESIS,
       synthesisExecutor: DEFAULT_SYNTHESIS_EXECUTOR,
       autoMemory: true,
-      autoHandoff: false, autoHandoffMaxHops: 5, autoHandoffEpoch: 0,
+      autoHandoff: false, autoHandoffMaxHops: 5,
       toneMode: DEFAULT_TONE_MODE,
       codexSessionId: null,
-      codexMemberSeeded: true,
+      intranetMemberSeeded: true, codexMemberSeeded: true,
       approval: 'local',
       memberTimeoutSec: DEFAULT_MEMBER_TIMEOUT_SEC,
       intranetKeywords: DEFAULT_INTRANET_KEYWORDS.slice(),
@@ -1877,6 +1894,8 @@ export function createGroupStore(baseDir, options = {}) {
   }
 
   function setRoomLastMode(roomId, mode) {
+    if (mode === 'dm:intranet') mode = 'dm:ds_intranet'
+    if (mode === 'dm:intranet') mode = 'dm:ds_intranet'
     if (!ROOM_MODE_RE.test(String(mode || ''))) throw Object.assign(new Error('房间模式不合法。'), { status: 400, code: 'INVALID_ROOM_MODE' })
     const idx = findGroupIndex(roomId)
     if (idx < 0) throw Object.assign(new Error('找不到该房间。'), { status: 404, code: 'GROUP_NOT_FOUND' })
@@ -1958,10 +1977,10 @@ export function createGroupStore(baseDir, options = {}) {
       synthesis: DEFAULT_SYNTHESIS,
       synthesisExecutor: DEFAULT_SYNTHESIS_EXECUTOR,
       autoMemory: true,
-      autoHandoff: false, autoHandoffMaxHops: 5, autoHandoffEpoch: 0,
+      autoHandoff: false, autoHandoffMaxHops: 5,
       toneMode: DEFAULT_TONE_MODE,
       codexSessionId: null,
-      codexMemberSeeded: true,
+      intranetMemberSeeded: true, codexMemberSeeded: true,
       approval: 'local',
       memberTimeoutSec: DEFAULT_MEMBER_TIMEOUT_SEC,
       intranetKeywords: DEFAULT_INTRANET_KEYWORDS.slice(),
@@ -1977,19 +1996,10 @@ export function createGroupStore(baseDir, options = {}) {
     return deepClone(meta)
   }
 
-  let onHandoffDisabled = null
-  function bumpHandoffEpoch(groupId) {
-    const g = indexFile.get().groups[findGroupIndex(groupId)]
-    if (!g) return
-    g.autoHandoffEpoch = (g.autoHandoffEpoch || 0) + 1
-    indexFile.touch()
-    return g.autoHandoffEpoch
-  }
 
 
   function updateGroup(groupId, patch = {}) {
-    if ((patch.autoHandoff !== undefined && typeof patch.autoHandoff !== 'boolean') ||
-        (patch.autoHandoffMaxHops !== undefined && !Number.isInteger(patch.autoHandoffMaxHops))) {
+    if (patch.autoHandoffMaxHops !== undefined && !Number.isInteger(patch.autoHandoffMaxHops)) {
       throw Object.assign(new Error('自动交接设置无效。'), { status: 400, code: 'INVALID_AUTO_HANDOFF' })
     }
     const idx = findGroupIndex(groupId)
@@ -2061,14 +2071,8 @@ export function createGroupStore(baseDir, options = {}) {
       }
       g.synthesisExecutor = id
     }
-    const wasEnabled = g.autoHandoff
     if (patch.resetDefaults === true) { g.autoHandoff = false; g.autoHandoffMaxHops = 5 }
-    if (patch.autoHandoff !== undefined) g.autoHandoff = patch.autoHandoff
     if (patch.autoHandoffMaxHops !== undefined) g.autoHandoffMaxHops = Math.max(2, Math.min(6, patch.autoHandoffMaxHops))
-    if (wasEnabled && !g.autoHandoff) {
-      bumpHandoffEpoch(groupId)
-      onHandoffDisabled?.(groupId)
-    }
     // cwd is immutable via update
     g.updatedAt = nowFn()
     indexFile.touch()
@@ -3010,8 +3014,6 @@ export function createGroupStore(baseDir, options = {}) {
         pendingApproval: members.some(m => m.status === 'pending_approval'),
       }
     },
-    bumpHandoffEpoch,
-    onHandoffDisabled(fn) { onHandoffDisabled = fn },
     getMessage(groupId, id) {
       const msg = getGroupDataFile(groupId)?.get().messages.find(m => m.id === id)
       return msg ? deepClone(msg) : null

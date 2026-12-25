@@ -24,7 +24,6 @@ export const GROUP_WRITE_PATHS = [
   ROUTE_PREFIX + '/api/group/update',
   ROUTE_PREFIX + '/api/group/send',
   ROUTE_PREFIX + '/api/group/handoff/trigger',
-  ROUTE_PREFIX + '/api/group/handoff/cancel-auto',
   ROUTE_PREFIX + '/api/group/synthesize',
   ROUTE_PREFIX + '/api/group/claim-code',
   ROUTE_PREFIX + '/api/group/cancel',
@@ -106,6 +105,7 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
       cwd: cwd || '',
       members: [
         { id: 'deepseek', provider: 'deepseek', displayName: 'DeepSeek', roleName: '架构/编码/调试/评审', defaultChannel: 'local', enabled: true, defaultCall: false },
+        { id: 'ds_intranet', provider: 'deepseek', displayName: '出差DS', defaultChannel: 'intranet', supportedChannels: ['intranet'], enabled: true, defaultCall: false },
         { id: 'gemini', provider: 'gemini', displayName: 'Gemini', roleName: '规划/调研/设计/整合', defaultChannel: 'agy', enabled: true, defaultCall: true },
         {
           id: 'codex',
@@ -167,7 +167,7 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
         const merge = (id, cached = {}) => ({ ...cached, running: !!cached.running || group.activeMembers.includes(id) })
         return jsonResponse({ ok: true, group, gemini: merge('gemini', peekGemini?.(anchor)),
           codex: merge('codex', peekCodex?.(anchor)),
-          intranet: merge('intranet', { available: !!bridge, pendingApproval: pending || group.pendingApproval }) }, 200)
+          intranet: merge('ds_intranet', { running: group.activeMembers.includes('intranet'), available: !!bridge, pendingApproval: pending || group.pendingApproval }) }, 200)
       }
       if (sub === '/api/employees') {
         try {
@@ -331,7 +331,7 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
         const anchor = typeof body.anchor_session_id === 'string' ? body.anchor_session_id.trim() : ''
         if (!roomId) return fail(400, 'INVALID_GROUP', '房间标识不合法。')
         const mode = typeof body.mode === 'string' ? body.mode.trim() : ''
-        if (!/^(?:group|dm:(?:deepseek|gemini|intranet|codex))$/.test(mode)) {
+        if (!/^(?:group|dm:(?:deepseek|gemini|intranet|ds_intranet|codex))$/.test(mode)) {
           return fail(400, 'INVALID_ROOM_MODE', '房间模式不合法。')
         }
         const existing = await ensureRoomForRequest(roomId, anchor, typeof body.title === 'string' ? body.title : undefined)
@@ -492,7 +492,6 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
           synthesis: body.synthesis,
           synthesisExecutor: body.synthesisExecutor,
           autoMemory: body.autoMemory,
-          autoHandoff: body.autoHandoff,
           autoHandoffMaxHops: body.autoHandoffMaxHops,
           toneMode: body.toneMode,
           approval: body.approval,
@@ -505,13 +504,11 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
         return jsonResponse({ ok: true, group: updated }, 200)
       }
 
-      if (sub === '/api/group/handoff/trigger' || sub === '/api/group/handoff/cancel-auto') {
+      if (sub === '/api/group/handoff/trigger') {
         const groupId = typeof body.group_id === 'string' ? body.group_id.trim() : ''
         const source = typeof body.sourceMessageId === 'string' ? body.sourceMessageId.trim() : ''
         if (!groupId || !source) return fail(400, 'INVALID_HANDOFF_REQUEST', '缺少交接来源。')
-        const result = sub.endsWith('/trigger')
-          ? await runner.triggerHandoff(groupId, source, body.immediate === true)
-          : runner.cancelAutoHandoff(groupId, source)
+        const result = await runner.triggerHandoff(groupId, source)
         await store.flushAll()
         return jsonResponse({ ok: true, ...result }, 200)
       }

@@ -71,7 +71,7 @@ test('per-member contextTrace is channel-accurate for mixed intranet/normal memb
   await runner.waitIdle()
   const run = store.getRun(g.id, result.run.id)
   assert.equal(run.status, 'done')
-  const dsTrace = run.contextTraces.deepseek
+  const dsTrace = run.contextTraces.ds_intranet
   const gmTrace = run.contextTraces.gemini
   assert.ok(dsTrace && gmTrace)
   const dsTitles = dsTrace.memory.snapshots.map(s => s.title)

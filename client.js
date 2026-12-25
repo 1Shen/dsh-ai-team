@@ -129,7 +129,7 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       { id: 'gemini', name: 'Gemini', initial: 'G', avatar: '/agy-panel/avatar/gemini.png', accent: 'var(--ec-gemini-accent)' },
       { id: 'deepseek', name: 'DeepSeek', initial: 'D', avatar: '/agy-panel/avatar/deepseek.png', accent: 'var(--dsw-alias-brand-primary)' },
       { id: 'codex', name: 'ChatGPT', initial: 'C', avatar: '/agy-panel/avatar/codex.png', accent: 'var(--dsw-alias-brand-primary)' },
-      { id: 'intranet', name: '出差 DS', title: '出差 DS（内网 DS）', initial: '内', avatar: '/agy-panel/avatar/intranet.png', accent: 'var(--dsw-alias-brand-primary)', badge: 'globe' },
+      { id: 'ds_intranet', name: '出差 DS', title: '出差 DS（内网 DS）', initial: '内', avatar: '/agy-panel/avatar/intranet.png', accent: 'var(--dsw-alias-brand-primary)', badge: 'globe' },
     ]
     const STARTERS = ['starter1', 'starter2']
 
@@ -2100,15 +2100,15 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
     }
 
     function normalizeRoomMode(mode) {
-      const s = String(mode || '')
-      return /^(?:group|dm:(?:deepseek|gemini|intranet|codex))$/.test(s) ? s : ''
+      const s = mode === 'dm:intranet' ? 'dm:ds_intranet' : String(mode || '')
+      return /^(?:group|dm:(?:deepseek|gemini|ds_intranet|codex))$/.test(s) ? s : ''
     }
     function roomModeToEmployee(mode) {
       const m = normalizeRoomMode(mode)
       return m.indexOf('dm:') === 0 ? m.slice(3) : ''
     }
     function roomModeFromState(groupMode, employee) {
-      return groupMode ? 'group' : ('dm:' + (employee === 'gemini' || employee === 'intranet' || employee === 'codex' ? employee : 'deepseek'))
+      return groupMode ? 'group' : ('dm:' + (employee === 'gemini' || employee === 'ds_intranet' || employee === 'codex' ? employee : 'deepseek'))
     }
     function readRoomModes() {
       try {
@@ -2142,6 +2142,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
     }
 
     function employeeById(id) {
+      if (id === 'intranet') id = 'ds_intranet'
       for (let i = 0; i < EMPLOYEES.length; i++) if (EMPLOYEES[i].id === id) return EMPLOYEES[i]
       return null
     }
@@ -2211,7 +2212,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 
     function readStoredEmployee() {
       const v = readLocal(LS_LAST_EMPLOYEE)
-      return v === 'gemini' || v === 'deepseek' || v === 'intranet' || v === 'codex' ? v : 'deepseek'
+      return v === 'gemini' || v === 'deepseek' || v === 'ds_intranet' || v === 'codex' ? v : 'deepseek'
     }
 
     // Exact copy of the native workspace tree rule (dsh-client-ui-workspace
@@ -2534,7 +2535,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
     function remotePollDelay(employee, activeCount, available) {
       if (!available) return null
       const active = (Number(activeCount) || 0) > 0
-      if (employee === 'intranet') return active ? REMOTE_POLL_ACTIVE_MS : REMOTE_POLL_IDLE_MS
+      if (employee === 'ds_intranet') return active ? REMOTE_POLL_ACTIVE_MS : REMOTE_POLL_IDLE_MS
       return active ? REMOTE_POLL_BACKGROUND_MS : null
     }
 
@@ -2926,6 +2927,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       if (!member) return out
       push(member.id)
       push(member.displayName)
+      if (member.id === 'ds_intranet') ['出差DS','出差 DS','内网DS','内网 DS','内网','出差大肥鱼'].forEach(push)
       if (member.provider === 'codex') { push('gpt'); push('codex'); push('ChatGPT') }
       return out
     }
@@ -2985,7 +2987,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const members = group && Array.isArray(group.members) ? group.members : []
       const enabled = members.filter(function (m) { return m && m.enabled !== false })
       const enabledById = new Map(enabled.map(function (m) { return [m.id, m] }))
-      const deepseekMember = enabled.find(function (m) { return m.provider === 'deepseek' }) || null
+      const deepseekMember = enabledById.get('deepseek')
       const textStr = text === null || text === undefined ? '' : String(text)
       const textLower = textStr.toLowerCase()
       const intranetHits = groupKeywordHits(textLower, group && Array.isArray(group.intranetKeywords) ? group.intranetKeywords : GROUP_DEFAULT_INTRANET_KEYWORDS)
@@ -2995,7 +2997,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           const id = calledIds[i]
         const m = enabledById.get(id)
         if (!m) continue
-        if (m.provider === 'deepseek') channels[id] = forceDsChannel || m.defaultChannel || 'local'
+          if (m.provider === 'deepseek') channels[id] = id === 'ds_intranet' ? 'intranet' : 'local'
         else channels[id] = m.defaultChannel || groupProviderDefaultChannel(m.provider)
         }
         return channels
@@ -3007,7 +3009,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         }
         const unique = []
         for (let i = 0; i < reqMembers.length; i++) {
-          const id = reqMembers[i]
+          const id = reqMembers[i] === 'deepseek' && override.deepseekChannel === 'intranet' ? 'ds_intranet' : reqMembers[i]
           if (typeof id !== 'string' || !enabledById.has(id)) {
             return { callMode: 'mention', called: [], channels: {}, intranetNeeded: false, routeReason: [], keywords: {}, error: 'INVALID_OVERRIDE' }
           }
@@ -3021,7 +3023,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           dsChan = override.deepseekChannel
         }
         const channels = buildChannels(unique, dsChan)
-        const intranetNeeded = !!(deepseekMember && channels[deepseekMember.id] === 'intranet')
+        const intranetNeeded = unique.includes('ds_intranet')
         return {
           callMode: intranetNeeded && unique.length === 1 ? 'channel' : 'mention',
           called: unique,
@@ -3063,17 +3065,17 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const keywordsMap = {}
       if (hasAllMention) {
         const called = enabled.map(function (m) { return m.id })
-        const intranetNeeded = !!(deepseekMember && (hasIntranetMention || intranetHits.length > 0))
+        const intranetNeeded = called.includes('ds_intranet')
         routeReason.push('显式 @all / @全员')
         if (intranetNeeded) routeReason.push(hasIntranetMention ? '显式指定出差 DS 内网通道' : '命中内网关键词：' + intranetHits.join('、'))
         return { callMode: 'all', called: called, channels: buildChannels(called, intranetNeeded ? 'intranet' : 'local'), intranetNeeded: intranetNeeded, routeReason: routeReason, keywords: keywordsMap, ignoredMentions: ignoredMentions }
       }
       if (mentionedEnabled.length > 0 || hasIntranetMention || ignoredMentions.length > 0) {
         const called = mentionedEnabled.slice()
-        let intranetNeeded = false
+        let intranetNeeded = called.includes('ds_intranet')
         if (hasIntranetMention) {
-          if (deepseekMember) {
-            if (called.indexOf(deepseekMember.id) === -1) called.unshift(deepseekMember.id)
+          if (enabledById.has('ds_intranet')) {
+            if (!intranetNeeded) called.unshift('ds_intranet')
             intranetNeeded = true
             routeReason.push('显式 @出差DS / @内网，使用 DeepSeek 内网通道')
           } else {
@@ -3091,7 +3093,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         if (!called.some(function (id) { const m = enabledById.get(id); return m && m.provider === 'deepseek' }) && intranetHits.length > 0) {
           routeReason.push('检测到内网关键词但未指定 DeepSeek（如需内网执行请 @DeepSeek 或 @出差 DS）')
         }
-        const callMode = hasIntranetMention && mentionedEnabled.length === 0 ? 'channel' : 'mention'
+        const callMode = intranetNeeded && called.length === 1 ? 'channel' : 'mention'
         return { callMode: callMode, called: called, channels: buildChannels(called, intranetNeeded ? 'intranet' : 'local'), intranetNeeded: intranetNeeded, routeReason: routeReason, keywords: keywordsMap, ignoredMentions: ignoredMentions }
       }
       // Slim routing: no keyword auto-call. Without @ only the default
@@ -3101,6 +3103,8 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const fallback = defaults.length > 0 ? defaults : [enabled[0].id]
       let intranetNeeded = false
       if (intranetHits.length > 0 && deepseekMember && fallback.indexOf(deepseekMember.id) !== -1) {
+        if (!enabledById.has('ds_intranet')) return { error: 'NO_AVAILABLE_MEMBER', called: [], channels: {} }
+        fallback[fallback.indexOf('deepseek')] = 'ds_intranet'
         intranetNeeded = true
         routeReason.push('命中内网关键词（' + intranetHits.slice(0, 4).join('、') + '），DeepSeek 走内网通道')
       }
@@ -3153,6 +3157,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
     }
 
     function groupMemberAvatarKind(member) {
+      if (member?.id === 'ds_intranet') return 'intranet'
       if (member && member.provider === 'gemini') return 'gemini'
       if (member && (member.provider === 'codex' || member.id === 'codex')) return 'codex'
       if (member && (member.provider === 'deepseek' || member.id === 'deepseek')) return 'deepseek'
@@ -3160,7 +3165,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
     }
 
     function groupMemberDmEmployee(member, meta) {
-      if (member && member.channel === 'intranet') return 'intranet'
+      if (member?.channel === 'intranet' || member?.memberId === 'ds_intranet' || meta?.id === 'ds_intranet') return 'ds_intranet'
       if ((meta && meta.provider === 'gemini') || (member && member.memberId === 'gemini')) return 'gemini'
       if ((meta && meta.provider === 'codex') || (member && (member.memberId === 'codex' || member.channel === 'codex'))) return 'codex'
       return 'deepseek'
@@ -4047,12 +4052,12 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           // whose active_count is still >0, may resume polling on visible.
           // Merely having a selected session / no local snapshot is NOT reason
           // enough (it would keep the backend viewer window alive for nobody).
-          if (employee === 'intranet' || lastActiveCount() > 0) tick()
+          if (employee === 'ds_intranet' || lastActiveCount() > 0) tick()
         }
         const nonceChanged = prevNonceRef.current !== nonce
         prevNonceRef.current = nonce
         if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
-        const immediate = nonceChanged || employee === 'intranet'
+        const immediate = nonceChanged || employee === 'ds_intranet'
         // Show "loading" only when a fetch is actually going to happen (or a
         // previously active background poll is scheduled). Switching sessions
         // while the third employee is NOT selected and last active_count===0
@@ -8420,7 +8425,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         }, t('openOriginal')))
       }
       const topbar = h(WorkspaceTopBar, {
-        t: t, employee: 'intranet', title: title, cwd: (selected && selected.cwd) || '',
+        t: t, employee: 'ds_intranet', title: title, cwd: (selected && selected.cwd) || '',
         statusPill: h(RemoteStatePill, { t: t, health: health, connectivity: connectivity }),
         subExtra: subKids,
         actions: actions,
@@ -8925,26 +8930,13 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       if (!info) return null
       const name = info.target.displayName || info.to
       const card = props.card || {}
-      const countdown = card.state === 'countdown'
-      const checking = card.state === 'checking_quota'
       const dispatched = card.state === 'dispatched'
-      const canCancel = countdown || checking || props.queued
-      const running = props.running === true && !canCancel && !dispatched
-      const remaining = Math.max(0, Math.ceil((card.dueAt - (props.now || Date.now())) / 1000))
-      const status = countdown && remaining ? t('groupRelayCountdown', Object.assign({}, card, { n: remaining }))
-        : checking || countdown ? t('groupRelayChecking')
-        : props.queued ? t('groupRelayQueue')
-        : dispatched ? t(card.auto ? 'groupRelaySent' : 'groupRelayManual')
-        : card.state === 'cancelled' ? t('groupRelayCancelled')
-        : card.reason ? t({
-          disabled: 'groupRelayDisabled', single: 'groupRelaySingle', obsolete: 'groupRelayObsolete', limit: 'groupRelayLimit', visited: 'groupRelayVisited',
-          intranet: 'groupRelayIntranet', restart: 'groupRelayRestart', unknown: 'groupRelayUnknown', exhausted: 'groupRelayExhausted',
-          target: 'groupRelayTarget',
-        }[card.reason] || 'groupRelayFailed', card) : ''
+      const running = props.running === true || card.state === 'limit'
+      const status = card.state === 'limit' ? '已达交接跳数上限' : dispatched ? '已交接' : ''
       const doSend = function () {
         if (busy || running) return
         setBusy(true); setError('')
-        Promise.resolve().then(function () { return props.onHandoffSend(props.sourceMessageId, countdown) }).then(function () {
+        Promise.resolve().then(function () { return props.onHandoffSend(props.sourceMessageId) }).then(function () {
           setBusy(false)
         }, function () {
           setBusy(false); setError(t('groupHandoffFailed'))
@@ -8958,16 +8950,12 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         info.report ? h('div', { className: 'ec-group-handoff-report' }, t('groupHandoffReport', { path: info.report })) : null,
         status ? h('div', { className: 'ec-group-handoff-hint', role: 'status' }, status) : null,
         h('div', { className: 'ec-group-handoff-actions' },
-          canCancel ? h('button', { type: 'button', className: 'ec-btn', onClick: function () {
-            Promise.resolve().then(function () { return props.onHandoffCancel(props.sourceMessageId) })
-              .catch(function () { setError(t('groupHandoffFailed')) })
-          } }, t('cancel')) : null,
-          checking || dispatched ? null : h('button', {
+          dispatched ? null : h('button', {
             type: 'button', className: 'ec-btn ec-btn--primary ec-group-handoff-go',
             disabled: busy || running, title: running ? t('groupHandoffRunningHint') : undefined,
             onClick: doSend,
-          }, busy ? t('groupHandoffSending') : countdown ? t('groupRelayNow') : t('groupHandoffGo', { name: name })),
-          canCancel || dispatched ? null : h('button', {
+          }, busy ? t('groupHandoffSending') : '确认交接给 ' + name),
+          dispatched ? null : h('button', {
             type: 'button', className: 'ec-btn ec-group-handoff-fill',
             disabled: busy, onClick: function () { if (typeof props.onHandoffFill === 'function') props.onHandoffFill(info, name) },
           }, t('groupHandoffFill'))),
@@ -9118,9 +9106,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const mmPair = useState([])
       const manualMembers = mmPair[0]
       const setManualMembers = mmPair[1]
-      const chanPair = useState('local')
-      const manualDsChannel = chanPair[0]
-      const setManualDsChannel = chanPair[1]
       const sendPair = useState(false)
       const sending = sendPair[0]
       const setSending = sendPair[1]
@@ -9154,7 +9139,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         setMention(null)
         setManual(false)
         setManualMembers([])
-        setManualDsChannel('local')
         setSending(false)
         setError('')
       }, [groupId])
@@ -9187,11 +9171,11 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 
       const allModelMembers = groupModelMembers(group)
       const enabledMembers = allModelMembers.filter(function (m) { return m && m.enabled !== false })
-      const dsMember = enabledMembers.find(function (m) { return m.provider === 'deepseek' }) || null
+      const dsMember = enabledMembers.find(m => m.id === 'deepseek')
       const autoRoute = groupPreviewRoute(group, draft)
       const validManualMembers = manualMembers.filter(function (id) { return enabledMembers.some(function (m) { return m.id === id }) })
       const manualRoute = manual && validManualMembers.length
-        ? groupPreviewRoute(group, draft, { members: validManualMembers, deepseekChannel: manualDsChannel })
+        ? groupPreviewRoute(group, draft, { members: validManualMembers })
         : null
       const route = manual ? manualRoute : autoRoute
       const checked = manual ? (manualRoute || { called: [], channels: {} }) : autoRoute
@@ -9210,7 +9194,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         if (removeId) ids = ids.filter(function (id) { return id !== removeId })
         setManual(true)
         setManualMembers(ids)
-        setManualDsChannel(autoDsChan)
       }
       const removeChip = function (id) {
         if (!manual) initManualFromAuto(id)
@@ -9221,20 +9204,15 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         if (!enabledMembers.some(function (m) { return m.id === id })) return
         if (validManualMembers.indexOf(id) === -1) setManualMembers(validManualMembers.concat([id]))
       }
-      const toggleDsChannel = function () {
-        if (!dsMember) return
-        const cur = manual ? manualDsChannel : autoDsChan
-        const next = cur === 'intranet' ? 'local' : 'intranet'
-        if (!manual) {
-          setManual(true)
-          setManualMembers(Array.isArray(autoRoute.called) ? autoRoute.called.slice() : [])
-        }
-        setManualDsChannel(next)
+      const toggleDsChannel = function (id) {
+        const other = id === 'deepseek' ? 'ds_intranet' : 'deepseek'
+        if (!enabledMembers.some(m => m.id === other)) return
+        setManual(true)
+        setManualMembers([...new Set(calledIds.map(m => m === id ? other : m))])
       }
       const restoreAuto = function () {
         setManual(false)
         setManualMembers([])
-        setManualDsChannel('local')
         setError('')
       }
       // v17 Phase B: model seat options come from all enabled text-capable
@@ -9242,26 +9220,16 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       let groupSeatValue = 'auto'
       if (manual && validManualMembers.length === 1) {
         const only = validManualMembers[0]
-        if (dsMember && only === dsMember.id) groupSeatValue = manualDsChannel === 'intranet' ? 'intranet' : 'deepseek'
-        else groupSeatValue = only
+        groupSeatValue = only
       } else if (manual && validManualMembers.length > 1) {
         groupSeatValue = 'multi'
       }
       const selectGroupModel = function (value) {
         if (value === 'auto') { restoreAuto(); return }
-        if (value === 'deepseek' || value === 'intranet') {
-          if (!dsMember) return
-          setManual(true)
-          setManualMembers([dsMember.id])
-          setManualDsChannel(value === 'intranet' ? 'intranet' : 'local')
-          setError('')
-          return
-        }
         const picked = enabledMembers.find(function (m) { return m && m.id === value }) || null
         if (picked) {
           setManual(true)
           setManualMembers([picked.id])
-          setManualDsChannel('local')
           setError('')
         }
       }
@@ -9283,11 +9251,11 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       }
       const manualOverrideOf = function () {
         if (!manual || validManualMembers.length === 0) return null
-        return { members: validManualMembers.slice(), deepseekChannel: manualDsChannel }
+        return { members: validManualMembers.slice() }
       }
       const buildSendPayload = function (text, gid, override) {
         const payload = { group_id: gid, text: text, request_id: groupMakeRequestId() }
-        if (override) payload.override = { members: override.members.slice(), deepseekChannel: override.deepseekChannel }
+        if (override) payload.override = { members: override.members.slice() }
         const cited = Array.isArray(props.citedMessages) ? props.citedMessages.filter(function (x) { return x && typeof x.id === 'string' && x.id }) : []
         if (cited.length) payload.quotedMessageIds = cited.map(function (x) { return x.id })
         return payload
@@ -9386,10 +9354,10 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           h('span', { className: 'ec-group-chip-name' }, label),
           h('button', { type: 'button', className: 'ec-group-chip-x', title: t('groupRemoveChipTitle', { name: m.displayName || id }), 'aria-label': t('groupRemoveChipTitle', { name: m.displayName || id }), onClick: function () { removeChip(id) } }, '×'),
           isDs ? h('button', {
-            type: 'button', className: 'ec-group-ds-toggle' + ((manual ? manualDsChannel : autoDsChan) === 'intranet' ? ' ec-group-ds-toggle--intranet' : ''),
+            type: 'button', className: 'ec-group-ds-toggle' + (chan === 'intranet' ? ' ec-group-ds-toggle--intranet' : ''),
             title: t('groupToggleDsChannel'),
-            onClick: toggleDsChannel,
-          }, t((manual ? manualDsChannel : autoDsChan) === 'intranet' ? 'groupDsIntranet' : 'groupDsLocal')) : null)
+              onClick: () => toggleDsChannel(id),
+          }, t(chan === 'intranet' ? 'groupDsIntranet' : 'groupDsLocal')) : null)
       })
       const addButtons = manual ? enabledMembers.filter(function (m) { return validManualMembers.indexOf(m.id) === -1 }).map(function (m) {
         return h('button', { key: 'add-' + m.id, type: 'button', className: 'ec-group-chip-add', onClick: function () { addMember(m.id) } }, '+ ' + (m.displayName || m.id))
@@ -9404,11 +9372,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       else if (draft.length > 17000) hint = h('span', null, t('charCount', { n: draft.length }))
       else hint = null
       const groupSeatOptions = [h('option', { key: 'auto', value: 'auto' }, t('groupModelAuto'))]
-      if (dsMember) {
-        groupSeatOptions.push(h('option', { key: 'deepseek', value: 'deepseek' }, 'DeepSeek'))
-        groupSeatOptions.push(h('option', { key: 'intranet', value: 'intranet' }, t('groupModelIntranet')))
-      }
-      enabledMembers.filter(function (m) { return m && m.id !== (dsMember && dsMember.id) }).forEach(function (m) {
+      enabledMembers.forEach(function (m) {
         groupSeatOptions.push(h('option', { key: m.id, value: m.id }, m.displayName || m.id))
       })
       if (groupSeatValue === 'multi') groupSeatOptions.push(h('option', { key: 'multi', value: 'multi' }, t('groupModelMulti')))
@@ -9520,7 +9484,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         synthesis: g.synthesis === true,
         synthesisExecutor: executorValue(g.synthesisExecutor, 'gemini'),
         autoMemory: g.autoMemory !== false,
-        autoHandoff: g.autoHandoff === true,
         autoHandoffMaxHops: g.autoHandoffMaxHops || 5,
     approval: g.approval === 'intranet' ? 'intranet' : 'local',
         memberTimeoutSec: String(g.memberTimeoutSec !== null && g.memberTimeoutSec !== undefined && Number.isFinite(Number(g.memberTimeoutSec)) ? Number(g.memberTimeoutSec) : 600),
@@ -9639,7 +9602,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           group_id: group.id, autoCall: !!src.autoCall, synthesis: !!src.synthesis, synthesisExecutor: src.synthesisExecutor || 'gemini', autoMemory: !!src.autoMemory,
           approval: src.approval === 'intranet' ? 'intranet' : 'local', memberTimeoutSec: timeoutUnlimited ? null : Math.round(timeout),
           intranetKeywords: intranetKeywords, members: members,
-          autoHandoff: src.autoHandoff === true,
           autoHandoffMaxHops: src.autoHandoffMaxHops || 5,
         } }
       }
@@ -9662,7 +9624,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         Promise.resolve().then(function () { return props.onSave({ group_id: group.id, resetDefaults: true }) }).then(function (updated) {
           setBusy(false)
           setForm(groupDistributionForm(updated && Array.isArray(updated.members) ? updated : Object.assign({}, group, {
-            autoCall: true, synthesis: false, synthesisExecutor: 'gemini', autoHandoff: false, autoHandoffMaxHops: 5, autoMemory: true, approval: 'local', memberTimeoutSec: null, memberTimeoutUnlimited: true, 
+            autoCall: true, synthesis: false, synthesisExecutor: 'gemini', autoHandoffMaxHops: 5, autoMemory: true, approval: 'local', memberTimeoutSec: null, memberTimeoutUnlimited: true, 
             intranetKeywords: GROUP_DEFAULT_INTRANET_KEYWORDS.slice(),
           })))
           setNotice(t('groupDistResetDone'))
@@ -9782,12 +9744,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
               h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistSynthesisExecutor')),
                 h('select', { className: 'ec-group-select', value: form.synthesisExecutor, disabled: busy, onChange: function (e) { patchForm({ synthesisExecutor: e && e.target ? e.target.value : 'deepseek' }) } }, synthExecutorOptions)),
               h('div', { className: 'ec-note' }, t('groupDistSynthesisExecutorHint')),
-              h('label', { className: 'ec-group-check' },
-                h('input', { type: 'checkbox', checked: form.autoHandoff, 'data-auto-handoff': '1', disabled: busy, onChange: function (e) { patchForm({ autoHandoff: e.target.checked }) } }),
-                h('span', null, t('groupRelayAuto'))),
-              form.autoHandoff ? h('label', { className: 'ec-group-field' }, h('span', null, t('groupRelayHops')),
-                h('select', { className: 'ec-group-select', 'data-handoff-limit': '1', value: form.autoHandoffMaxHops, disabled: busy, onChange: function (e) { patchForm({ autoHandoffMaxHops: Number(e.target.value) }) } },
-                  [2, 3, 5].map(function (n) { return h('option', { value: n, key: n }, String(n)) }))) : null,
               h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: form.autoMemory, disabled: busy, onChange: function (e) { patchForm({ autoMemory: !!(e && e.target && e.target.checked) }) } }), h('span', null, t('groupDistAutoMemory'))),
               h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistApproval')),
                 h('select', { className: 'ec-group-select', value: form.approval, disabled: busy, onChange: function (e) { patchForm({ approval: e && e.target && e.target.value === 'intranet' ? 'intranet' : 'local' }) } },
@@ -10533,7 +10489,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const modelMembers = groupModelMembers(group)
       const groupCodes = props.groupCodes && typeof props.groupCodes.get === 'function' ? props.groupCodes : new Map()
       const claimErrors = props.groupClaimErrors && typeof props.groupClaimErrors.get === 'function' ? props.groupClaimErrors : new Map()
-      const needsTick = !!activeRun || groupCodes.size > 0 || messages.some(function (m) { return m && m.autoHandoff && m.autoHandoff.state === 'countdown' })
+      const needsTick = !!activeRun || groupCodes.size > 0
       const tickNow = useNow(!!needsTick)
       const now = needsTick ? tickNow : Date.now()
       const distPair = useState(false)
@@ -10801,9 +10757,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const sendHandoff = function (sourceMessageId, immediate) {
         return props.onCardAction('trigger', { group_id: groupId, sourceMessageId: sourceMessageId, immediate: immediate === true })
       }
-      const cancelHandoff = function (sourceMessageId) {
-        return props.onCardAction('cancel-auto', { group_id: groupId, sourceMessageId: sourceMessageId })
-      }
       if (!group) {
         const top = h('div', { className: 'ec-chat-head ec-shell-bar ec-group-bar' },
           h('div', { className: 'ec-chat-id' },
@@ -10824,9 +10777,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
             h('div', { className: 'ec-chat-line' },
               h('span', { className: 'ec-chat-name' }, group.name || t('groupUnnamed')),
               h(WebBridge, { key: groupId, t, roomId: groupId, messages, anchor: group.anchorSessionId || props.anchorId, title: props.sessionTitle || group.name }),
-              h('button', { type: 'button', className: 'ec-btn', 'aria-pressed': !!group.autoHandoff,
-                onClick: () => props.onUpdateGroup({ group_id: groupId, autoHandoff: !group.autoHandoff }).catch(() => props.onRetry?.()) },
-                t('groupRelayToggle') + (group.autoHandoff ? ' ✓' : ' ○')),
               activeRun ? h(GroupRunPill, { t: t, status: activeRun.status || 'running', reason: groupRouteReasonArray(activeRun.routeReason).join('；') || undefined })
                 : terminalRun ? h(GroupRunPill, { t: t, status: terminalRun.status || 'failed', reason: groupRouteReasonArray(terminalRun.routeReason).join('；') || undefined })
                   : h('span', { className: 'ec-pill ec-pill--idle' }, h('span', { className: 'ec-pill-dot', style: { background: 'var(--dsw-alias-state-success-primary)' } }), h('span', null, t('groupIdle')))),
@@ -10882,7 +10832,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           t: t, msg: msg, group: group, onRemember: openRemember, onReload: props.onRetry,
           groupRunning: activeRuns.length > 0,
           busyMemberIds: activeBusyMembers,
-          onHandoffSend: sendHandoff, onHandoffCancel: cancelHandoff, now: now,
+          onHandoffSend: sendHandoff, now: now,
           onHandoffFill: fillHandoff,
           cited: !!(msg && msg.id && citedIds.indexOf(msg.id) !== -1), onCite: toggleCitation,
         })))
@@ -11086,7 +11036,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         let remoteBusy = false
         if (employee === 'gemini') {
           summary = bound ? (kb.excerpt || t('boundGemini')) : t('noGeminiYet')
-        } else if (employee === 'intranet') {
+        } else if (employee === 'ds_intranet') {
           const entry = remoteKnown && typeof remoteKnown.get === 'function' ? remoteKnown.get(s.id) : null
           const remoteSnap = entry && entry.snapshot ? entry.snapshot : entry
           summary = remoteRowSummary(remoteSnap, s.id, t)
@@ -11097,7 +11047,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         }
         const running = (!!activeSessionId && activeSessionId === s.id) || !!(kb && (kb.running || kb.activeTurnId))
         const employeeRunning = employee === 'deepseek' ? !!(st && (st.running || pendingKindOf(st)))
-          : (employee === 'intranet' ? remoteBusy : running)
+          : (employee === 'ds_intranet' ? remoteBusy : running)
         return {
           session: s,
           bound: bound,
@@ -11172,7 +11122,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const mode = normalizeRoomMode(props.mode) || 'group'
       const items = [{ key: 'group', label: t('roomModeGroup'), title: t('roomModeGroupTitle') }]
       const ids = ['deepseek', 'gemini', 'codex']
-      if (props.healthAvailable) ids.push('intranet')
+      if (props.healthAvailable) ids.push('ds_intranet')
       const codexStatus = props.codexStatus || codexTabStatus(props.codexQuota, props.codexSnapshot)
       const codexStatusLabel = t(codexStatus.key || 'codexStatusUnknown')
       const deepseekStatus = props.deepseekStatus || null
@@ -11200,7 +11150,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
             }, it.key === 'group' && props.groupRunning ? h(Spinner, { small: true }) : null,
               h('span', null, it.label),
               it.codexStatus ? h(PanelStatusDot, { t: t, codex: true, level: it.codexStatus.level, label: codexStatusLabel }) : null,
-              it.panelStatus ? h(PanelStatusDot, { t: t, level: it.panelStatus.level === 'idle' && it.key !== 'dm:intranet' ? 'ok' : it.panelStatus.level, label: it.panelStatus.label }) : null)
+              it.panelStatus ? h(PanelStatusDot, { t: t, level: it.panelStatus.level === 'idle' && it.key !== 'dm:ds_intranet' ? 'ok' : it.panelStatus.level, label: it.panelStatus.label }) : null)
           })),
         props.sharedMemoryAction || null)
     }
@@ -11274,7 +11224,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       // --- v2.1 出差 DS page state (all local; verification codes are ONLY in a ref) ---
       const remoteDraftTickPair = useState(0)
       const setRemoteDraftTick = remoteDraftTickPair[1]
-      const remoteDraftsRef = useRef(EcDraftStore('dm:intranet'))
+      const remoteDraftsRef = useRef(EcDraftStore('dm:ds_intranet'))
       const [remoteApprovalIntranet, setRemoteApprovalIntranet] = useState(false)
       const [remoteSendingFor, setRemoteSendingFor] = useState('')
       const [remoteNewingFor, setRemoteNewingFor] = useState('')
@@ -11294,8 +11244,8 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const healthAvailable = remoteHealth.available === true
       const remoteConfigured = remoteHealth.configured !== false
       // Never leave the panel without an employee: while health is unknown or
-      // failed, an explicitly stored 'intranet' renders the default employee.
-      const effectiveEmployee = (employee === 'intranet' && !healthAvailable) ? 'deepseek' : employee
+      // failed, an explicitly stored 'ds_intranet' renders the default employee.
+      const effectiveEmployee = (employee === 'ds_intranet' && !healthAvailable) ? 'deepseek' : employee
       const draftsRef = useRef(EcDraftStore('dm:gemini'))
       const lastAutoExpandRef = useRef('')
       // --- v22 ChatGPT (Codex) private chat state (scoped by session id) ---
@@ -11860,11 +11810,11 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         return function () { abortHandoff() }
       }, [])
 
-      // If the saved employee was 'intranet' but health failed, fall back to
+      // If the saved employee was 'ds_intranet' but health failed, fall back to
       // DeepSeek once the probe has actually completed (never before: a slow
       // probe must not overwrite a valid stored choice).
       useEffect(function () {
-        if (employee === 'intranet' && healthChecked && !healthAvailable) {
+        if (employee === 'ds_intranet' && healthChecked && !healthAvailable) {
           setEmployee('deepseek')
           writeLocal(LS_LAST_EMPLOYEE, 'deepseek')
           setProcessOpen(false)
@@ -11970,7 +11920,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           return Promise.resolve(true)
         }
         let emp = roomModeToEmployee(normalized)
-        if (emp === 'intranet' && !healthAvailable) emp = 'deepseek'
+        if (emp === 'ds_intranet' && !healthAvailable) emp = 'deepseek'
         if (emp === 'deepseek' && normalized !== 'dm:deepseek') writeRoomMode(roomId, 'dm:deepseek')
         if (emp !== 'deepseek') abortHandoff()
         setGroupMode(false)
@@ -11997,14 +11947,14 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         if (!item || typeof item !== 'object') return
         const gid = typeof item.groupId === 'string' ? item.groupId : ''
         const token = (inboxFocusSeqRef.current += 1)
-        // Private out-of-office DS pending: switch that room to dm:intranet and
+        // Private out-of-office DS pending: switch that room to dm:ds_intranet and
         // keep the same local anchor session so its task card is located.
         if (item.type === 'remote_approval' && item.source === 'remote' && !gid) {
           const sid = typeof item.callerSessionId === 'string' ? item.callerSessionId : ''
           if (!sid) { setInboxNotice(t('groupInboxRemoteNoSession')); return }
           if (!healthAvailable) { setInboxNotice(t('groupInboxRemoteOffline')); return }
           const rid = roomIdForAnchor(sid)
-          applyRoomMode(rid, 'dm:intranet', sid, false)
+          applyRoomMode(rid, 'dm:ds_intranet', sid, false)
           return
         }
         if (!gid) { setInboxNotice(t('groupInboxJumpMissing')); return }
@@ -12021,8 +11971,8 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         })
       }
       const switchEmployee = function (id) {
-        if (id !== 'gemini' && id !== 'deepseek' && id !== 'intranet' && id !== 'codex') return
-        if (id === 'intranet' && !healthAvailable) return
+        if (id !== 'gemini' && id !== 'deepseek' && id !== 'ds_intranet' && id !== 'codex') return
+        if (id === 'ds_intranet' && !healthAvailable) return
         const rid = currentRoomId()
         const meta = rid ? roomMetaById.get(rid) : null
         if (meta && meta.kind === 'legacy-group' && !meta.anchorSessionId) {
@@ -12625,7 +12575,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         } catch (e) { /* ignore */ }
       }
       const openGroupMemberDm = function (employeeId) {
-        if (employeeId === 'gemini' || employeeId === 'deepseek' || employeeId === 'intranet' || employeeId === 'codex') {
+        if (employeeId === 'gemini' || employeeId === 'deepseek' || employeeId === 'ds_intranet' || employeeId === 'codex') {
           switchEmployee(employeeId)
         }
       }
@@ -12724,7 +12674,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         const dot = (level, key) => ({ level, key, label: t(key), spinning: level === 'busy' })
         if (state?.running || activity?.group?.activeMembers?.includes(id) ||
             (id === 'codex' && codexSendingHere) || (id === 'gemini' && sendingHere) ||
-            (id === 'intranet' && remoteSendingHere)) return dot('busy', 'dsWorking')
+            (id === 'ds_intranet' && remoteSendingHere)) return dot('busy', 'dsWorking')
         if (state?.lastError) return dot('error', 'groupStatusFailed')
         if (id === 'deepseek') {
           const ds = aggregateDeepSeek([selectedId], statuses)
@@ -12746,7 +12696,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         if (localTasks.some(row => row.state !== 'pending' && REMOTE_ACTIVE_STATES.includes(row.state))) return dot('busy', 'remoteStatusActive')
         return state?.pendingApproval ? dot('warn', 'remoteStatusPending') : dot(ra.level, ra.key)
       }
-      const visibleEmployees = EMPLOYEES.filter(function (emp) { return emp.id !== 'intranet' || healthAvailable })
+      const visibleEmployees = EMPLOYEES.filter(function (emp) { return emp.id !== 'ds_intranet' || healthAvailable })
       const schemeClass = scheme === 'dark' ? ' ec-dark' : (scheme === 'light' ? ' ec-light' : '')
       const activeRoomId = currentRoomId()
       useEffect(() => {
@@ -12867,14 +12817,14 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
             renderFactorySlot: props.renderFactorySlot, onSelectedSession: adoptNativeSession,
             notice: noticeText,
           })))
-      } else if (effectiveEmployee === 'intranet') {
+      } else if (effectiveEmployee === 'ds_intranet') {
         if (selectedId) {
           const rfTitle = (selected && selected.cwd ? baseName(selected.cwd) : '') || sessionTitle || t('remoteWorkspaceFallbackTitle')
           const remoteFallback = function (err, retry) {
             return h(WorkspaceShell, {
               t: t, className: 'ec-remote',
               topbar: h(WorkspaceTopBar, {
-                t: t, employee: 'intranet', title: rfTitle, cwd: selected && selected.cwd ? selected.cwd : '',
+                t: t, employee: 'ds_intranet', title: rfTitle, cwd: selected && selected.cwd ? selected.cwd : '',
                 statusPill: h(RemoteStatePill, { t: t, health: remoteHealth, connectivity: remoteConn }),
               }),
             },
@@ -12975,7 +12925,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         healthAvailable: healthAvailable,
         codexQuota: codexQuotaState.error ? null : codexQuotaState.data,
         codexSnapshot: codexSnap.data,
-        codexStatus: statusFor('codex'), intranetStatus: statusFor('intranet'),
+        codexStatus: statusFor('codex'), intranetStatus: statusFor('ds_intranet'),
         deepseekStatus: statusFor('deepseek'),
         geminiStatus: statusFor('gemini'),
         groupRunning: !!(activity?.group?.running || activity?.group?.queued || activity?.group?.pendingAutoHandoff) || groupRunning || !!(activeRoomMeta && (activeRoomMeta.activeRunStatus === 'running' || activeRoomMeta.activeRunStatus === 'queued')),
@@ -13006,7 +12956,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
             loading: groupState.loading, error: groupState.error, onRetry: reloadGroups,
             groupCodes: groupCodesRef.current, groupClaimErrors: groupClaimErrorsRef.current,
             onCardAction: function (action, payload) {
-              const url = action === 'trigger' ? '/agy-panel/api/group/handoff/trigger' : '/agy-panel/api/group/handoff/cancel-auto'
+        const url = '/agy-panel/api/group/handoff/trigger'
               return postJsonRemote(url, payload).finally(function () { reloadGroups(); reloadRooms() })
             },
             onOpenHub: openGroupHub, onOpenMemberDm: openGroupMemberDm, onSendGroup: sendGroupMessage, onCancelGroup: cancelGroupRun,

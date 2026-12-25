@@ -190,10 +190,10 @@ test('pure intranet task calls ONLY DeepSeek(intranet), burn-on-read claimCode n
   )
 
   // Burn-on-read claimCode: first succeeds, second returns 410 CODE_UNAVAILABLE!
-  const first = runner.claimCode(g.id, run.id, 'deepseek')
+  const first = runner.claimCode(g.id, run.id, 'ds_intranet')
   assert.equal(first.ok, true)
   assert.equal(first.code, CODE_SENTINEL)
-  const second = runner.claimCode(g.id, run.id, 'deepseek')
+  const second = runner.claimCode(g.id, run.id, 'ds_intranet')
   assert.equal(second.ok, false)
   assert.equal(second.status, 410)
   assert.equal(second.code, 'CODE_UNAVAILABLE')
@@ -207,7 +207,7 @@ test('pure intranet task calls ONLY DeepSeek(intranet), burn-on-read claimCode n
   assert.equal(done.synthesis.status, 'none', 'single intranet DeepSeek run must not trigger extra local synthesis')
   assert.equal(localDsCalls, 0)
   const msg = store.getGroupDetail(g.id).messages.find(m => m.role === 'member')
-  assert.equal(msg.memberId, 'deepseek')
+  assert.equal(msg.memberId, 'ds_intranet')
   assert.equal(msg.channel, 'intranet')
 })
 
@@ -831,8 +831,8 @@ test('autoEffort=false, intranet uncontrolled, applied:false record never fakes 
   const complexIntranet = '内网测试服架构重构、多文件迁移、并发性能排查部署评审'
   let r = await runner.enqueueMessage({ groupId: g.id, text: complexIntranet, override: { members: ['deepseek'], deepseekChannel: 'intranet' } })
   assert.equal(r.run.intranetNeeded, true)
-  assert.deepEqual(r.run.called, ['deepseek'])
-  assert.equal(r.run.channels.deepseek, 'intranet')
+  assert.deepEqual(r.run.called, ['ds_intranet'])
+  assert.equal(r.run.channels.ds_intranet, 'intranet')
   await runner.waitIdle()
   assert.equal(relayCalls.length, 1)
   assert.equal('effort' in relayCalls[0], false, 'intranet relay must not receive any effort parameter')

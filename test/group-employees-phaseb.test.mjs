@@ -32,12 +32,12 @@ test('global employees: builtin seeds, builtin save/persist/public shape; remove
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const initial = store.listEmployees()
-  assert.deepEqual(initial.map(e => e.id), ['deepseek', 'gemini', 'codex'])
+  assert.deepEqual(initial.map(e => e.id), ['deepseek', 'ds_intranet', 'gemini', 'codex'])
   assert.equal(initial[0].builtin, true)
   assert.equal(initial[0].defaultRoleName, '架构/编码/调试/评审')
-  assert.equal(initial[1].defaultRoleName, '规划/调研/设计/整合')
+  assert.equal(initial[2].defaultRoleName, '规划/调研/设计/整合')
   // New built-in ChatGPT (codex) employee seed.
-  const codexSeed = initial[2]
+  const codexSeed = initial[3]
   assert.equal(codexSeed.displayName, 'ChatGPT')
   assert.equal(codexSeed.provider, 'codex')
   assert.equal(codexSeed.modelId, 'gpt-6.3-astra')
@@ -82,7 +82,7 @@ test('global employees: builtin seeds, builtin save/persist/public shape; remove
   raw2.employees.push({ id: 'http-legacy', displayName: 'HTTP Legacy', provider: 'openai-compatible', modelId: 'm', http: { baseUrl: 'http://127.0.0.1:11434/v1', apiKeyEnv: 'MY_HTTP_KEY' } })
   fs.writeFileSync(path.join(dir, 'employees.json'), JSON.stringify(raw2, null, 2), 'utf8')
   const store3 = createGroupStore(dir)
-  assert.deepEqual(store3.listEmployees().map(e => e.id).sort(), ['codex', 'deepseek', 'gemini'])
+  assert.deepEqual(store3.listEmployees().map(e => e.id).sort(), ['codex', 'deepseek', 'ds_intranet', 'gemini'])
   assert.equal(store3.getEmployee('http-legacy'), null)
   await store3.flushAll()
 })
@@ -112,7 +112,7 @@ test('global employees validation: invalid ids/provider, model, name/role/prompt
   // DeepSeek channel defaults.
   const extra = store.saveEmployee({ id: 'deepseek-2', displayName: 'DeepSeek 2', provider: 'deepseek' })
   assert.equal(extra.defaultChannel, 'local')
-  assert.deepEqual(extra.supportedChannels, ['local', 'intranet'])
+  assert.deepEqual(extra.supportedChannels, ['local'])
   assert.equal(extra.builtin, false)
   // roomMemberFromEmployee returns null for removed providers (callers skip them).
   assert.equal(roomMemberFromEmployee({ id: 'http-x', provider: 'openai-compatible', displayName: 'HTTP X' }), null)
@@ -246,7 +246,7 @@ test('v20 legacy fallback: unsupported HTTP members are rejected on room update;
 test('codex employee: provider topology helpers, exact seed, validation/public/room snapshot, builtin protection and persistence', async (t) => {
   // Provider topology helpers.
   assert.ok(EMPLOYEE_PROVIDERS.has('codex'))
-  assert.deepEqual([...BUILTIN_EMPLOYEE_IDS], ['deepseek', 'gemini', 'codex'])
+  assert.deepEqual([...BUILTIN_EMPLOYEE_IDS], ['deepseek', 'ds_intranet', 'gemini', 'codex'])
   assert.equal(providerDefaultChannel('codex'), 'codex')
   assert.deepEqual(providerAllowedChannels('codex'), ['codex'])
   assert.equal(providerDefaultDisplayName('codex'), 'ChatGPT')
@@ -261,7 +261,7 @@ test('codex employee: provider topology helpers, exact seed, validation/public/r
   // Exact built-in seed object.
   const seed = defaultEmployeeSeed().find(e => e.id === 'codex')
   assert.deepEqual(seed, {
-    id: 'codex', defaultEffort: 'medium',
+    id: 'codex', capabilities: ['chat','coding','debugging','refactor'], allowPersonalMemory: true, allowHandoffAuto: false, defaultEffort: 'medium',
     displayName: 'ChatGPT',
     provider: 'codex',
     modelId: 'gpt-6.3-astra',
@@ -341,7 +341,7 @@ test('codex employee: provider topology helpers, exact seed, validation/public/r
   raw.employees = raw.employees.filter(e => e.id !== 'codex')
   fs.writeFileSync(rawPath, JSON.stringify(raw, null, 2), 'utf8')
   const store3 = createGroupStore(dir)
-  assert.deepEqual(store3.listEmployees().map(e => e.id), ['deepseek', 'gemini', 'codex'])
+  assert.deepEqual(store3.listEmployees().map(e => e.id), ['deepseek', 'ds_intranet', 'gemini', 'codex'])
   assert.equal(store3.getEmployee('codex').provider, 'codex')
   await store3.flushAll()
 })

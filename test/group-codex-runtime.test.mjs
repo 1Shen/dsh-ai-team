@@ -589,9 +589,9 @@ test('store: codex provider accepted; dm:codex room mode accepted; provider-leve
   assert.equal(noName.members[0].defaultChannel, 'codex')
   const full = validateAndNormalizeMembers(defaultMembersTemplate())
   assert.equal(full.ok, true)
-  assert.equal(full.members.length, 3)
-  assert.equal(full.members[2].id, 'codex')
-  assert.equal(full.members[2].provider, 'codex')
+  assert.equal(full.members.length, 4)
+  assert.equal(full.members[3].id, 'codex')
+  assert.equal(full.members[3].provider, 'codex')
 
   const group = { autoCall: true, members: defaultMembersTemplate(), intranetKeywords: ['内网'] }
   for (const text of ['@ChatGPT 帮我看看', '@gpt 帮我看看', '@codex 帮我看看', '@Codex 帮我看看']) {
@@ -622,7 +622,7 @@ test('store: codex provider accepted; dm:codex room mode accepted; provider-leve
   assert.deepEqual(rDis.called, [])
   // @all still includes codex with its codex channel.
   const rAll = resolveRoute(group, '@all 一起看看')
-  assert.deepEqual(rAll.called, ['deepseek', 'gemini', 'codex'])
+  assert.deepEqual(rAll.called, ['deepseek', 'ds_intranet', 'gemini', 'codex'])
   assert.equal(rAll.channels.codex, 'codex')
 })
 
@@ -693,7 +693,7 @@ test('store migration: pre-codex room gains the built-in codex member + peakCodi
       ['deepseek', 'deepseek', 'DeepSeek', '旧角色', '旧职责', false, true, 'local'],
       ['gemini', 'gemini', 'Gemini', '旧角色G', '旧职责G', true, true, 'agy'],
     ])
-  assert.equal(meta.members.length, 3)
+  assert.equal(meta.members.length, 4)
   const codex = meta.members.find(m => m.id === 'codex')
   assert.ok(codex, 'missing built-in codex member is added on load')
   assert.equal(codex.provider, 'codex')
@@ -720,7 +720,7 @@ test('store migration: pre-codex room gains the built-in codex member + peakCodi
   const store2 = createGroupStore(dir)
   const meta2 = store2.getGroupMeta(roomId)
   assert.equal(meta2.members.filter(m => m.id === 'codex').length, 1)
-  assert.equal(meta2.members.length, 3)
+  assert.equal(meta2.members.length, 4)
 
   // updateGroup accepts codex members through validate/normalize (channel whitelist).
   const updatedMembers = store2.getGroupMeta(roomId).members.map(m => m.id === 'gemini' ? { ...m, defaultCall: false } : m)

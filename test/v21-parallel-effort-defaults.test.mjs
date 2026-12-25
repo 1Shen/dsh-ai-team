@@ -53,11 +53,11 @@ function defaultDeepseekMember(overrides = {}) {
 
 test('v21 memberSlotsOfRun: local/intranet DeepSeek, Gemini agy/gemini-app, called+channels fallback', () => {
   assert.deepEqual([...memberSlotsOfRun({ members: [{ memberId: 'deepseek', channel: 'local' }] })], ['deepseek:local'])
-  assert.deepEqual([...memberSlotsOfRun({ members: [{ memberId: 'deepseek', channel: 'intranet' }] })], ['deepseek:intranet'])
+  assert.deepEqual([...memberSlotsOfRun({ members: [{ memberId: 'deepseek', channel: 'intranet' }] })], ['ds_intranet:intranet'])
   assert.deepEqual([...memberSlotsOfRun({ members: [{ memberId: 'gemini', channel: 'agy' }] })], ['gemini:agy'])
   assert.deepEqual([...memberSlotsOfRun({ members: [{ memberId: 'gemini', channel: 'gemini-app' }] })], ['gemini:agy'])
   assert.deepEqual([...memberSlotsOfRun({ members: [{ memberId: 'deepseek', channel: 'local' }, { memberId: 'gemini', channel: 'agy' }] })].sort(), ['deepseek:local', 'gemini:agy'])
-  assert.deepEqual([...memberSlotsOfRun({ called: ['deepseek'], channels: { deepseek: 'intranet' } })], ['deepseek:intranet'])
+  assert.deepEqual([...memberSlotsOfRun({ called: ['deepseek'], channels: { deepseek: 'intranet' } })], ['ds_intranet:intranet'])
   assert.deepEqual([...memberSlotsOfRun({ called: ['ds-2'], channels: { 'ds-2': 'local' } })], ['deepseek:local'])
   assert.deepEqual([...memberSlotsOfRun({ called: ['gem-2'], channels: { 'gem-2': 'agy' } })], ['gemini:agy'])
   assert.equal(memberSlotsOfRun({ members: [] }).size, 0)

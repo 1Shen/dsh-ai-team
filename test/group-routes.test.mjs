@@ -166,14 +166,14 @@ test('group HTTP routes: snapshot auto-seed, create/update/send/claim-code/cance
 
   const claim1 = await combined(makeReq('POST', '/agy-panel/api/group/claim-code', {
     headers: postHeaders,
-    body: { group_id: created.id, run_id: sendJson.run.id, member_id: 'deepseek' },
+    body: { group_id: created.id, run_id: sendJson.run.id, member_id: 'ds_intranet' },
   }))
   assert.equal(claim1.status, 200)
   assert.equal((await claim1.json()).code, CODE_SENTINEL)
 
   const claim2 = await combined(makeReq('POST', '/agy-panel/api/group/claim-code', {
     headers: postHeaders,
-    body: { group_id: created.id, run_id: sendJson.run.id, member_id: 'deepseek' },
+    body: { group_id: created.id, run_id: sendJson.run.id, member_id: 'ds_intranet' },
   }))
   assert.equal(claim2.status, 410)
   assert.equal((await claim2.json()).code, 'CODE_UNAVAILABLE')

@@ -1043,13 +1043,13 @@ async function mountPageHarness(opts) {
   // explicitly passes groupDefault:true to assert the new default.
   if (!options.groupDefault) {
     let bar = findOne(host.output, function (el) { return el.type === T.RoomModeBar })
-    if (options.employee === 'intranet') {
-      // Wait for the remote health probe to settle so dm:intranet is allowed
+    if (options.employee === 'ds_intranet') {
+      // Wait for the remote health probe to settle so dm:ds_intranet is allowed
       // when available; otherwise fall back to dm:deepseek as before.
       for (let i = 0; i < 8; i++) { await Promise.resolve(); host.flush(); bar = findOne(host.output, function (el) { return el.type === T.RoomModeBar }); if (bar && bar.props && bar.props.healthAvailable === true) break }
     }
     if (bar && bar.props && bar.props.mode === 'group' && typeof bar.props.onMode === 'function') {
-      const target = options.employee === 'gemini' ? 'dm:gemini' : (options.employee === 'intranet' ? (bar.props.healthAvailable === true ? 'dm:intranet' : 'dm:deepseek') : (options.employee === 'codex' ? 'dm:codex' : 'dm:deepseek'))
+      const target = options.employee === 'gemini' ? 'dm:gemini' : (options.employee === 'ds_intranet' ? (bar.props.healthAvailable === true ? 'dm:ds_intranet' : 'dm:deepseek') : (options.employee === 'codex' ? 'dm:codex' : 'dm:deepseek'))
       bar.props.onMode(target)
       host.flush()
     }
@@ -1206,7 +1206,7 @@ function treeText(node) {
 }
 
 // --- pure helpers -----------------------------------------------------------
-expect('v21 remotePollDelay: selected intranet active 2000ms / idle 4500ms', T.remotePollDelay('intranet', 2, true) === 2000 && T.remotePollDelay('intranet', 0, true) === 4500 && T.remotePollDelay('intranet', 2, false) === null)
+expect('v21 remotePollDelay: selected intranet active 2000ms / idle 4500ms', T.remotePollDelay('ds_intranet', 2, true) === 2000 && T.remotePollDelay('ds_intranet', 0, true) === 4500 && T.remotePollDelay('ds_intranet', 2, false) === null)
 expect('v21 remotePollDelay: unselected active 8000ms / idle null / unavailable null', T.remotePollDelay('deepseek', 1, true) === 8000 && T.remotePollDelay('gemini', 5, true) === 8000 && T.remotePollDelay('deepseek', 0, true) === null && T.remotePollDelay('gemini', 0, true) === null && T.remotePollDelay('deepseek', 1, false) === null)
 expect('v21 remoteRemainingMinutes: seconds / expires_at / expired / missing', T.remoteRemainingMinutes({ expires_in_seconds: 300 }, vmNow) === 5 && T.remoteRemainingMinutes({ expires_at: vmSoon }, vmNow) === 2 && T.remoteRemainingMinutes({ expires_in_seconds: 0 }, vmNow) === 0 && T.remoteRemainingMinutes({}, vmNow) === null)
 expect('v21 countdown: 5:00, 0:00 clamp, null when no expiry', T.formatRemoteCountdown(300000) === '5:00' && T.formatRemoteCountdown(-500) === '0:00' && T.remoteCodeRemainingMs({ expires_at: vmFuture }, vmNow) === 300000 && T.remoteCodeRemainingMs({}, vmNow) === null)
@@ -1235,7 +1235,7 @@ const vmIntranetVisible = [{ id: 'sess-1', displayTitle: '会话一', cwd: 'C:\\
 const vmRemoteKnown = new Map([
   ['sess-1', { snapshot: vmRunSnap, busy: true }],
 ])
-const vmIntranetRows = T.buildRows(vmIntranetVisible, new Map(), new Map(), 'intranet', t, '', vmRemoteKnown)
+const vmIntranetRows = T.buildRows(vmIntranetVisible, new Map(), new Map(), 'ds_intranet', t, '', vmRemoteKnown)
 const vmRow1 = vmIntranetRows.filter(function (r) { return r.session.id === 'sess-1' })[0]
 const vmRow2 = vmIntranetRows.filter(function (r) { return r.session.id === 'sess-2' })[0]
 expect('v21 buildRows intranet: cached row summary/employeeRunning, unvisited row empty/idle, no Gemini bound mark', vmRow1.summary === '运行中 · 步骤 2/3 正在同步文件' && vmRow1.employeeRunning === true && vmRow1.showBind === false && vmRow2.summary === '尚未外派任务' && vmRow2.employeeRunning === false)
@@ -1438,7 +1438,7 @@ check2('v21 RemoteComposer error is inline role=alert and dismissible; draft pro
 
 // --- v2.1 roster, avatar badge, status dot, rail/strip ----------------------
 storageMap.clear()
-storageMap.set('ec.last.employee.v1', 'intranet')
+storageMap.set('ec.last.employee.v1', 'ds_intranet')
 const vmStoredIntranet = T.readStoredEmployee()
 storageMap.set('ec.last.employee.v1', 'gemini')
 const vmStoredGemini = T.readStoredEmployee()
@@ -1448,8 +1448,8 @@ storageMap.clear()
 storageMap.set('ec.last.employee.v1', 'codex')
 const vmStoredCodex = T.readStoredEmployee()
 storageMap.clear()
-expect('v21/v22 readStoredEmployee allows intranet/gemini/deepseek/codex and defaults deepseek for unknown', vmStoredIntranet === 'intranet' && vmStoredGemini === 'gemini' && vmStoredCodex === 'codex' && T.readStoredEmployee() === 'deepseek' && vmStoredBogus === 'deepseek')
-expect('v21/v22 EMPLOYEES order + ChatGPT(codex) + third(intranet) employee definition', T.EMPLOYEES.length === 4 && T.EMPLOYEES[0].id === 'gemini' && T.EMPLOYEES[1].id === 'deepseek' && T.EMPLOYEES[2].id === 'codex' && T.EMPLOYEES[2].name === 'ChatGPT' && T.EMPLOYEES[2].initial === 'C' && T.EMPLOYEES[2].avatar === '/agy-panel/avatar/codex.png' && T.employeeById('codex').name === 'ChatGPT' && T.EMPLOYEES[3].id === 'intranet' && T.EMPLOYEES[3].name === '出差 DS' && T.EMPLOYEES[3].initial === '内' && T.EMPLOYEES[3].avatar === '/agy-panel/avatar/intranet.png' && T.EMPLOYEES[3].accent === 'var(--dsw-alias-brand-primary)' && T.EMPLOYEES[3].badge === 'globe' && T.employeeById('intranet').id === 'intranet')
+expect('v21/v22 readStoredEmployee allows intranet/gemini/deepseek/codex and defaults deepseek for unknown', vmStoredIntranet === 'ds_intranet' && vmStoredGemini === 'gemini' && vmStoredCodex === 'codex' && T.readStoredEmployee() === 'deepseek' && vmStoredBogus === 'deepseek')
+expect('v21/v22 EMPLOYEES order + ChatGPT(codex) + third(intranet) employee definition', T.EMPLOYEES.length === 4 && T.EMPLOYEES[0].id === 'gemini' && T.EMPLOYEES[1].id === 'deepseek' && T.EMPLOYEES[2].id === 'codex' && T.EMPLOYEES[2].name === 'ChatGPT' && T.EMPLOYEES[2].initial === 'C' && T.EMPLOYEES[2].avatar === '/agy-panel/avatar/codex.png' && T.employeeById('codex').name === 'ChatGPT' && T.EMPLOYEES[3].id === 'ds_intranet' && T.EMPLOYEES[3].name === '出差 DS' && T.EMPLOYEES[3].initial === '内' && T.EMPLOYEES[3].avatar === '/agy-panel/avatar/intranet.png' && T.EMPLOYEES[3].accent === 'var(--dsw-alias-brand-primary)' && T.EMPLOYEES[3].badge === 'globe' && T.employeeById('ds_intranet').id === 'ds_intranet')
 const vmAvatarSizes = [28, 34, 40]
 const vmBadgeWidths = vmAvatarSizes.map(function (sz) {
   const c = capture(h(T.Avatar, { kind: 'intranet', size: sz, alt: '出差 DS' }))
@@ -1462,9 +1462,9 @@ const vmDotClasses = ['ok', 'offline', 'busy', 'error', 'warn', 'idle'].map(func
 check2('v21 StatusDot supports ok/offline/busy/error/warn/idle classes', vmDotClasses[0].indexOf('ec-statusdot--ok') >= 0 && vmDotClasses[1].indexOf('ec-statusdot--offline') >= 0 && vmDotClasses[2].indexOf('ec-statusdot--busy') >= 0 && vmDotClasses[3].indexOf('ec-statusdot--error') >= 0 && vmDotClasses[4].indexOf('ec-statusdot--warn') >= 0 && vmDotClasses[5].indexOf('ec-statusdot--idle') >= 0)
 const vmSpinDot = capture(h(T.StatusDot, { level: 'warn', spinning: true, label: '运行中' })).hosts[0].props.className
 check2('v21 StatusDot spinning prop overrides to busy spinner', vmSpinDot.indexOf('ec-statusdot--busy') >= 0)
-const vmRailCap = capture(h(T.EmployeeRail, { t: t, employees: T.EMPLOYEES, employee: 'intranet', onChange: function () {}, statusFor: function (id) { return id === 'intranet' ? { level: 'busy', label: '运行中', spinning: true } : { level: 'idle', label: '在线' } } }))
+const vmRailCap = capture(h(T.EmployeeRail, { t: t, employees: T.EMPLOYEES, employee: 'ds_intranet', onChange: function () {}, statusFor: function (id) { return id === 'ds_intranet' ? { level: 'busy', label: '运行中', spinning: true } : { level: 'idle', label: '在线' } } }))
 check2('v21 EmployeeRail lists 3 employees, third with title hint + spinning dot', vmRailCap.hosts.filter(function (el) { return el.type === 'button' }).length >= 3 && vmRailCap.hosts.some(function (el) { return typeof el.props.title === 'string' && el.props.title === '出差 DS（内网 DS） · 运行中' }) && vmRailCap.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-statusdot--busy') !== -1 }))
-const vmStripCap = capture(h(T.MobileStrip, { t: t, employees: T.EMPLOYEES, employee: 'intranet', onChange: function () {}, statusFor: function (id) { return id === 'intranet' ? { level: 'busy', label: '运行中', spinning: true } : { level: 'idle', label: '在线' } } }))
+const vmStripCap = capture(h(T.MobileStrip, { t: t, employees: T.EMPLOYEES, employee: 'ds_intranet', onChange: function () {}, statusFor: function (id) { return id === 'ds_intranet' ? { level: 'busy', label: '运行中', spinning: true } : { level: 'idle', label: '在线' } } }))
 check2('v21/v22 MobileStrip shows 出差 DS + ChatGPT + spinning busy dot in narrow mode', vmStripCap.text.indexOf('出差 DS') >= 0 && vmStripCap.text.indexOf('ChatGPT') >= 0 && vmStripCap.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-statusdot--busy') !== -1 }) && vmStripCap.hosts.filter(function (el) { return el.type === 'button' }).length === 4)
 
 // --- CollapsibleText real state: fold / expand / collapse -------------------
@@ -1544,12 +1544,12 @@ async function vmDrain(host, rounds) {
   for (let i = 0; i < (rounds || 6); i++) { await settle(0); host.flush() }
 }
 const vmMock = vmRemotePageMock()
-const vpH = await mountPageHarness({ width: 1200, employee: 'intranet', fetch: vmMock.fetch })
+const vpH = await mountPageHarness({ width: 1200, employee: 'ds_intranet', fetch: vmMock.fetch })
 await vmDrain(vpH.host, 8)
 const vpRail = findOne(vpH.host.output, function (el) { return el.type === T.RoomModeBar })
 const vpWs = function () { return findOne(vpH.host.output, function (el) { return el.type === T.RemoteWorkspace }) }
 const vpPane = function () { return findOne(vpH.host.output, function (el) { return el.type === T.SessionsPane && el.props && el.props.variant === 'inline' }) }
-check2('v21 page: health 200 true shows intranet mode in room bar and intranet workspace', !!vpRail && vpRail.props.mode === 'dm:intranet' && vpRail.props.healthAvailable === true && !!vpWs() && vpWs().props.sessionId === 'sess-1' && !!vpWs().props.health && vpWs().props.health.available === true)
+check2('v21 page: health 200 true shows intranet mode in room bar and intranet workspace', !!vpRail && vpRail.props.mode === 'dm:ds_intranet' && vpRail.props.healthAvailable === true && !!vpWs() && vpWs().props.sessionId === 'sess-1' && !!vpWs().props.health && vpWs().props.health.available === true)
 const vpHealthCall = vmMock.calls.filter(function (c) { return c.url.indexOf('/dsh-relay/api/health') === 0 })[0]
 const vpSnapCall = vmMock.calls.filter(function (c) { return c.url.indexOf('/dsh-relay/api/snapshot') === 0 })[0]
 check2('v21 page: health fetch uses GET same-origin/no-store/accept only', !!vpHealthCall && vpHealthCall.method === 'GET' && vpHealthCall.init.credentials === 'same-origin' && vpHealthCall.init.cache === 'no-store' && vpHealthCall.init.headers.accept === 'application/json')
@@ -1655,13 +1655,13 @@ vpH.unmount()
 // --- health failure hides third employee; stored intranet falls back ----------
 const vm404Mock = vmRemotePageMock()
 vm404Mock.state.health = vmJsonResponse(404, { ok: false })
-const vh404 = await mountPageHarness({ width: 1200, employee: 'intranet', fetch: vm404Mock.fetch })
+const vh404 = await mountPageHarness({ width: 1200, employee: 'ds_intranet', fetch: vm404Mock.fetch })
 await vmDrain(vh404.host, 8)
 const vh404Rail = findOne(vh404.host.output, function (el) { return el.type === T.RoomModeBar })
 check2('v21 health 404: intranet hidden from room bar, stored intranet falls back to deepseek and persists', !!vh404Rail && vh404Rail.props.healthAvailable === false && vh404Rail.props.mode === 'dm:deepseek' && vh404.storage.get('ec.last.employee.v1') === 'deepseek' && !findOne(vh404.host.output, function (el) { return el.type === T.RemoteWorkspace }) && vm404Mock.calls.every(function (c) { return c.url.indexOf('/dsh-relay/api/snapshot') !== 0 }))
 vh404.unmount()
 const vmRejectHealth = function (url, init) { const u = String(url); if (u.indexOf('/dsh-relay/api/health') === 0) return Promise.reject(new Error('offline')); return new Promise(function () {}) }
-const vhNet = await mountPageHarness({ width: 1200, employee: 'intranet', fetch: vmRejectHealth })
+const vhNet = await mountPageHarness({ width: 1200, employee: 'ds_intranet', fetch: vmRejectHealth })
 await vmDrain(vhNet.host, 6)
 const vhNetRail = findOne(vhNet.host.output, function (el) { return el.type === T.RoomModeBar })
 check2('v21 health network failure: intranet hidden from room bar and fallback deepseek', !!vhNetRail && vhNetRail.props.healthAvailable === false && vhNetRail.props.mode === 'dm:deepseek' && vhNet.storage.get('ec.last.employee.v1') === 'deepseek')
@@ -1670,11 +1670,11 @@ vhNet.unmount()
 // --- health 200 configured=false: visible third employee, unconfigured, read-only data still renders
 const vmUnconfMock = vmRemotePageMock()
 vmUnconfMock.state.health = vmJsonResponse(200, { ok: true, name: 'dsh-relay-client', version: '0.2.0', configured: false })
-const vhUnconf = await mountPageHarness({ width: 1200, employee: 'intranet', fetch: vmUnconfMock.fetch })
+const vhUnconf = await mountPageHarness({ width: 1200, employee: 'ds_intranet', fetch: vmUnconfMock.fetch })
 await vmDrain(vhUnconf.host, 8)
 const vhUnconfRail = findOne(vhUnconf.host.output, function (el) { return el.type === T.RoomModeBar })
 const vhUnconfWs = findOne(vhUnconf.host.output, function (el) { return el.type === T.RemoteWorkspace })
-check2('v21 health configured=false: intranet still available in room bar; remote workspace shown with health configured false', !!vhUnconfRail && vhUnconfRail.props.healthAvailable === true && vhUnconfRail.props.mode === 'dm:intranet' && !!vhUnconfWs && vhUnconfWs.props.health.configured === false && vhUnconfWs.props.health.available === true)
+check2('v21 health configured=false: intranet still available in room bar; remote workspace shown with health configured false', !!vhUnconfRail && vhUnconfRail.props.healthAvailable === true && vhUnconfRail.props.mode === 'dm:ds_intranet' && !!vhUnconfWs && vhUnconfWs.props.health.configured === false && vhUnconfWs.props.health.available === true)
 check2('v21 configured=false: send disabled with unconfigured hint + placeholder; history still readable', !!vhUnconfWs && vhUnconfWs.props.disabledReason === '出差 DS 尚未配置，暂时无法发送。' && vhUnconfWs.props.placeholder === '出差 DS 尚未配置，暂时无法发送…' && vhUnconfWs.props.data.tasks.length === 4)
 const vhUnconfCap = vhUnconfWs ? capture(h(T.RemoteWorkspace, vhUnconfWs.props)) : { text: '' }
 check2('v21 configured=false: RemoteWorkspace top pill 未配置 while tasks/pending/records remain visible', vhUnconfCap.text.indexOf('未配置') >= 0 && vhUnconfCap.text.indexOf('待审批 3 项') >= 0 && vhUnconfCap.text.indexOf('远端命令退出码 2') >= 0)
@@ -1688,20 +1688,20 @@ const vhRail0 = findOne(vhAvail.host.output, function (el) { return el.type === 
 const vhPane0 = findOne(vhAvail.host.output, function (el) { return el.type === T.SessionsPane && el.props && el.props.variant === 'inline' })
 const vhSelBefore = vhPane0 ? vhPane0.props.selectedId : ''
 check2('v21 health available: intranet offered in room bar while default mode remains dm:deepseek', !!vhRail0 && vhRail0.props.healthAvailable === true && vhRail0.props.mode === 'dm:deepseek' && vhSelBefore === 'sess-1' && !findOne(vhAvail.host.output, function (el) { return el.type === T.RemoteWorkspace }))
-if (vhRail0) vhRail0.props.onMode('dm:intranet')
+if (vhRail0) vhRail0.props.onMode('dm:ds_intranet')
 vhAvail.host.flush()
 await vmDrain(vhAvail.host, 8)
 const vhRail1 = findOne(vhAvail.host.output, function (el) { return el.type === T.RoomModeBar })
 const vhWs1 = findOne(vhAvail.host.output, function (el) { return el.type === T.RemoteWorkspace })
 const vhPane1 = findOne(vhAvail.host.output, function (el) { return el.type === T.SessionsPane && el.props && el.props.variant === 'inline' })
-check2('v21 room mode dm:intranet keeps selectedId and shows RemoteWorkspace for same S', !!vhRail1 && vhRail1.props.mode === 'dm:intranet' && !!vhWs1 && vhWs1.props.sessionId === 'sess-1' && !!vhPane1 && vhPane1.props.selectedId === vhSelBefore && vhAvail.storage.get('ec.last.employee.v1') === 'intranet')
+check2('v21 room mode dm:ds_intranet keeps selectedId and shows RemoteWorkspace for same S', !!vhRail1 && vhRail1.props.mode === 'dm:ds_intranet' && !!vhWs1 && vhWs1.props.sessionId === 'sess-1' && !!vhPane1 && vhPane1.props.selectedId === vhSelBefore && vhAvail.storage.get('ec.last.employee.v1') === 'ds_intranet')
 check2('v21 switching to intranet immediately fetches snapshot for selectedId', vmAvailMock.calls.some(function (c) { return c.url.indexOf('/dsh-relay/api/snapshot') === 0 && c.sessionId === 'sess-1' }))
 vhAvail.unmount()
 storageMap.clear()
 
 // --- task-8 fix6: send failures/offline guard refresh the snapshot without losing draft/error ---
 const t8Mock = vmRemotePageMock()
-const t8Page = await mountPageHarness({ width: 1200, employee: 'intranet', fetch: t8Mock.fetch })
+const t8Page = await mountPageHarness({ width: 1200, employee: 'ds_intranet', fetch: t8Mock.fetch })
 await vmDrain(t8Page.host, 8)
 const t8Rw = function () { return findOne(t8Page.host.output, function (el) { return el.type === T.RemoteWorkspace }) }
 const t8CountSend = function () { return t8Mock.calls.filter(function (c) { return c.url.indexOf('/dsh-relay/api/send') === 0 }).length }
@@ -1814,7 +1814,7 @@ const resolvePoll = async function (i, active) {
   pollCalls[i].resolve({ status: 200, ok: true, json: function () { return Promise.resolve(pollSnap(active)) } })
   await microDrain(20)
 }
-const p1 = mountManual(PollProbe, { sessionId: 'sess-1', employee: 'intranet', available: true })
+const p1 = mountManual(PollProbe, { sessionId: 'sess-1', employee: 'ds_intranet', available: true })
 check2('v21 useRemoteSnapshot mount selected intranet -> immediate GET snapshot (same-origin/no-store/accept)', pollCalls.length === 1 && pollCalls[0].url === '/dsh-relay/api/snapshot?dsh_session_id=sess-1' && pollCalls[0].init.credentials === 'same-origin' && pollCalls[0].init.cache === 'no-store' && pollCalls[0].init.headers.accept === 'application/json' && pollActiveTimers().length === 0)
 await resolvePoll(0, 1)
 p1.flush()
@@ -1834,7 +1834,7 @@ p1.flush()
 check2('v21 after visible immediate snapshot idle -> 4500ms again', pollActiveTimers().length === 1 && pollActiveTimers()[0].ms === 4500)
 p1.update({ sessionId: 'sess-1', employee: 'deepseek', available: true })
 check2('v21 leaving intranet with active_count===0 stops polling completely', pollCalls.length === 3 && pollActiveTimers().length === 0)
-p1.update({ sessionId: 'sess-1', employee: 'intranet', available: true })
+p1.update({ sessionId: 'sess-1', employee: 'ds_intranet', available: true })
 check2('v21 switching back to intranet fetches immediately', pollCalls.length === 4)
 await resolvePoll(3, 1)
 p1.flush()
@@ -1854,7 +1854,7 @@ pollFireVisibility('hidden')
 pollFireVisibility('visible')
 check2('v21 unselected idle visible restore does not resume polling', pollCalls.length === 6 && pollActiveTimers().length === 0)
 p1.unmount()
-const p2 = mountManual(PollProbe, { sessionId: 'sess-1', employee: 'intranet', available: true })
+const p2 = mountManual(PollProbe, { sessionId: 'sess-1', employee: 'ds_intranet', available: true })
 const p2Rec = pollCalls[6]
 check2('v21 hidden-inflight setup: new immediate fetch has an AbortSignal', !!p2Rec && !!p2Rec.init.signal && p2Rec.init.signal.aborted === false)
 pollFireVisibility('hidden')
@@ -1885,7 +1885,7 @@ await resolvePoll(8, 0)
 pDeep.flush()
 check2('task8 fix2 reloaded idle snapshot stops again (no timer)', pollCalls.length === 9 && pollActiveTimers().length === 0)
 pDeep.unmount()
-const pActive = mountManual(PollProbe, { sessionId: 'sess-1', employee: 'intranet', available: true })
+const pActive = mountManual(PollProbe, { sessionId: 'sess-1', employee: 'ds_intranet', available: true })
 check2('task8 fix2 selected intranet mount immediate fetch', pollCalls.length === 10)
 await resolvePoll(9, 1)
 pActive.flush()
@@ -1961,13 +1961,13 @@ const t8KnownIdle = new Map([
   ['sess-2', { snapshot: t8SnapIdleB, busy: T.remoteRowBusy(t8SnapIdleB, 'sess-2') }],
 ])
 expect('task8 fix1 other-session/global active does not make idle rows busy', t8KnownIdle.get('sess-1').busy === false && t8KnownIdle.get('sess-2').busy === false)
-const t8IdleRows = T.buildRows(t8Visible, new Map(), new Map(), 'intranet', t, '', t8KnownIdle)
+const t8IdleRows = T.buildRows(t8Visible, new Map(), new Map(), 'ds_intranet', t, '', t8KnownIdle)
 const t8FlatIdle = T.buildWorkspaceTree('flat', treeWorkspaces, t8IdleRows, [], {}, t)
 const t8WsIdleTree = T.buildWorkspaceTree('workspace', treeWorkspaces, t8IdleRows, [], {}, t)
 check2('task8 fix1 idle rows flat + workspace nodes do not spin; summary stays completed', t8IdleRows.every(function (r) { return r.employeeRunning === false }) && t8FlatIdle.flat.every(function (r) { return r.employeeRunning === false }) && !JSON.stringify(t8WsIdleTree).includes('"running":true') && t8IdleRows[0].summary === '已完成 · 结果一')
 const t8SnapEarlier = { active_count: 0, tasks: [{ id: 'a1', state: 'running', title: '早先任务', created_at: t8At(1) }, { id: 'a2', state: 'completed', title: '末条任务', result: '末条结果', created_at: t8At(2) }], pending: [] }
 const t8KnownEarlier = new Map([['sess-1', { snapshot: t8SnapEarlier, busy: T.remoteRowBusy(t8SnapEarlier, 'sess-1') }]])
-const t8EarlierRows = T.buildRows(t8Visible, new Map(), new Map(), 'intranet', t, '', t8KnownEarlier)
+const t8EarlierRows = T.buildRows(t8Visible, new Map(), new Map(), 'ds_intranet', t, '', t8KnownEarlier)
 const t8WsEarlierTree = T.buildWorkspaceTree('workspace', treeWorkspaces, t8EarlierRows, [], {}, t)
 check2('task8 fix1 earlier running task keeps row busy + workspace node spinning even when last task completed', t8EarlierRows[0].employeeRunning === true && JSON.stringify(t8WsEarlierTree).includes('"running":true'))
 const t8DsRows = T.buildRows(t8Visible, new Map(), new Map([['sess-1', { running: true }]]), 'deepseek', t, '', t8KnownIdle)
@@ -2008,7 +2008,7 @@ check2('task8 fix3 other session old cache is not overwritten by B full snapshot
 const t8RowsAfter = T.buildRows([
   { id: 'sess-A', displayTitle: 'A', updatedAt: t8NowMs }, { id: 'sess-B', displayTitle: 'B', updatedAt: t8NowMs },
   { id: 'sess-C', displayTitle: 'C', updatedAt: t8NowMs }, { id: 'sess-D', displayTitle: 'D', updatedAt: t8NowMs },
-], new Map(), new Map(), 'intranet', t, '', t8Known)
+], new Map(), new Map(), 'ds_intranet', t, '', t8Known)
 check2('task8 fix3 row layer: A completed+not spinning, B own completed+not spinning, C tool summary visible, D cached summary intact', t8RowsAfter[0].summary === '已完成 · A完成结果' && t8RowsAfter[0].employeeRunning === false && t8RowsAfter[1].summary === '已完成 · B结果' && t8RowsAfter[1].employeeRunning === false && t8RowsAfter[2].summary === '已完成 · C完成结果' && t8RowsAfter[2].employeeRunning === false && t8RowsAfter[3].summary === '已完成 · D旧结果' && t8RowsAfter[3].employeeRunning === false)
 const t8JsonP = {
   ok: true, generated_at: t8Iso, connectivity: { state: 'online' }, active_count: 1,
@@ -2176,7 +2176,7 @@ const gGroup = {
 const gSummary = { id: gGroup.id, name: gGroup.name, createdAt: gIso, updatedAt: gIso, members: gMembers.map(function (m) { return { id: m.id, displayName: m.displayName, provider: m.provider, enabled: m.enabled, defaultChannel: m.defaultChannel } }), lastMessagePreview: 'DeepSeek 的回复', lastMessageAt: gIso, activeRunStatus: null }
 const gCapabilities = { relayBridge: true, deepseek: true, gemini: true }
 
-// --- pure routing (mirror G1 resolveRoute) ---------------------------------
+const fourGroup = {...gGroup, members: [gMembers[0], {...gMembers[0], id:'ds_intranet', displayName:'出差DS', defaultCall:false, defaultChannel:'intranet', supportedChannels:['intranet']}, gMembers[1]]}
 expect('task9 groupPreviewRoute: no @ autoCall default deepseek local', (function () {
   const r = T.groupPreviewRoute(gGroup, '你好，帮我看下')
   return r.callMode === 'fallback' && r.called.join(',') === 'deepseek' && r.channels.deepseek === 'local' && r.intranetNeeded === false && !r.error
@@ -2194,28 +2194,28 @@ expect('task9 groupPreviewRoute: @DeepSeek mention local even with intranet keyw
   return r.called.join(',') === 'deepseek' && r.channels.deepseek === 'local' && r.intranetNeeded === false
 })())
 expect('task9 groupPreviewRoute: @出差DS / @出差 DS / @内网DS / @内网 -> only DeepSeek intranet channel', ['@出差DS 查一下', '@出差 DS 查一下', '@内网DS 查一下', '@内网 查一下'].every(function (txt) {
-  const r = T.groupPreviewRoute(gGroup, txt)
-  return r.called.join(',') === 'deepseek' && r.channels.deepseek === 'intranet' && r.intranetNeeded === true && r.callMode === 'channel'
+  const r = T.groupPreviewRoute(fourGroup, txt)
+  return r.called.join(',') === 'ds_intranet' && r.channels.ds_intranet === 'intranet' && r.intranetNeeded === true && r.callMode === 'channel'
 }))
 expect('task9 groupPreviewRoute: @出差DS + @Gemini calls both, DS intranet, Gemini agy, mention mode', (function () {
-  const r = T.groupPreviewRoute(gGroup, '@Gemini @出差DS 一起设计内网页面')
-  return r.called.join(',') === 'deepseek,gemini' && r.channels.deepseek === 'intranet' && r.channels.gemini === 'agy' && r.intranetNeeded === true && r.callMode === 'mention'
+  const r = T.groupPreviewRoute(fourGroup, '@Gemini @出差DS 一起设计内网页面')
+  return r.called.join(',') === 'ds_intranet,gemini' && r.channels.ds_intranet === 'intranet' && r.channels.gemini === 'agy' && r.intranetNeeded === true && r.callMode === 'mention'
 })())
 expect('task9 groupPreviewRoute: @all / @全员 calls all enabled, local unless intranet hits/mention', (function () {
-  const a = T.groupPreviewRoute(gGroup, '@all 一起看下')
-  const b = T.groupPreviewRoute(gGroup, '@全员 内网部署')
-  return a.called.join(',') === 'deepseek,gemini' && a.channels.deepseek === 'local' && a.intranetNeeded === false && a.callMode === 'all'
-    && b.called.join(',') === 'deepseek,gemini' && b.channels.deepseek === 'intranet' && b.intranetNeeded === true && b.callMode === 'all'
+  const a = T.groupPreviewRoute(fourGroup, '@all 一起看下')
+  const b = T.groupPreviewRoute(fourGroup, '@全员 内网部署')
+  return a.called.join(',') === 'deepseek,ds_intranet,gemini' && a.channels.deepseek === 'local' && a.intranetNeeded === true && a.callMode === 'all'
+    && b.called.join(',') === 'deepseek,ds_intranet,gemini' && b.channels.ds_intranet === 'intranet' && b.intranetNeeded === true && b.callMode === 'all'
 })())
 expect('task9 groupPreviewRoute: keyword text no @ -> ONLY default DeepSeek; intranet keyword switches only its channel', (function () {
-  const r1 = T.groupPreviewRoute(gGroup, '帮我设计并实现这个模块')
-  const r2 = T.groupPreviewRoute(gGroup, '设计一个内网页面')
+  const r1 = T.groupPreviewRoute(fourGroup, '帮我设计并实现这个模块')
+  const r2 = T.groupPreviewRoute(fourGroup, '设计一个内网页面')
   return r1.called.join(',') === 'deepseek' && r1.channels.deepseek === 'local' && r1.callMode === 'fallback'
-    && r2.called.join(',') === 'deepseek' && r2.channels.deepseek === 'intranet' && r2.intranetNeeded === true && r2.callMode === 'fallback'
+    && r2.called.join(',') === 'ds_intranet' && r2.channels.ds_intranet === 'intranet' && r2.intranetNeeded === true && r2.callMode === 'fallback'
 })())
 expect('task9 groupPreviewRoute: pure intranet text calls only DeepSeek intranet', (function () {
-  const r = T.groupPreviewRoute(gGroup, '去内网部署一下')
-  return r.called.join(',') === 'deepseek' && r.channels.deepseek === 'intranet' && r.intranetNeeded === true && r.callMode === 'fallback'
+  const r = T.groupPreviewRoute(fourGroup, '去内网部署一下')
+  return r.called.join(',') === 'ds_intranet' && r.channels.ds_intranet === 'intranet' && r.intranetNeeded === true && r.callMode === 'fallback'
 })())
 const gNoAuto = Object.assign({}, gGroup, { autoCall: false, members: gMembers.map(function (m) { return Object.assign({}, m, { defaultCall: false }) }) })
 expect('task9 groupPreviewRoute: no defaultCall -> falls back to first enabled member (DeepSeek); explicit @ still works', (function () {
@@ -2232,13 +2232,13 @@ expect('task9 groupPreviewRoute: all disabled -> NO_AVAILABLE_MEMBER', (function
   return r.error === 'NO_AVAILABLE_MEMBER' && r.called.length === 0
 })())
 expect('task9 groupPreviewRoute: override Gemini only local (no DS), override DS intranet channel mode, DS+Gemini mention, invalid empty', (function () {
-  const g1 = T.groupPreviewRoute(gGroup, 'x', { members: ['gemini'], deepseekChannel: 'local' })
-  const d1 = T.groupPreviewRoute(gGroup, 'x', { members: ['deepseek'], deepseekChannel: 'intranet' })
-  const both = T.groupPreviewRoute(gGroup, 'x', { members: ['gemini', 'deepseek'], deepseekChannel: 'intranet' })
-  const bad = T.groupPreviewRoute(gGroup, 'x', { members: [] })
+  const g1 = T.groupPreviewRoute(fourGroup, 'x', { members: ['gemini'], deepseekChannel: 'local' })
+  const d1 = T.groupPreviewRoute(fourGroup, 'x', { members: ['deepseek'], deepseekChannel: 'intranet' })
+  const both = T.groupPreviewRoute(fourGroup, 'x', { members: ['gemini', 'deepseek'], deepseekChannel: 'intranet' })
+  const bad = T.groupPreviewRoute(fourGroup, 'x', { members: [] })
   return g1.called.join(',') === 'gemini' && g1.channels.gemini === 'agy' && g1.intranetNeeded === false
-    && d1.called.join(',') === 'deepseek' && d1.channels.deepseek === 'intranet' && d1.callMode === 'channel' && d1.intranetNeeded === true
-    && both.called.join(',') === 'gemini,deepseek' && both.channels.deepseek === 'intranet' && both.callMode === 'mention'
+    && d1.called.join(',') === 'ds_intranet' && d1.channels.ds_intranet === 'intranet' && d1.callMode === 'channel' && d1.intranetNeeded === true
+    && both.called.join(',') === 'gemini,ds_intranet' && both.channels.ds_intranet === 'intranet' && both.callMode === 'mention'
     && bad.error === 'INVALID_OVERRIDE'
 })())
 expect('task9 group helpers: list parse/title/content/id/status keys/routeReason compatibility', (function () {
@@ -2450,7 +2450,7 @@ const gComposerHarness = function (grp, handler, opts) {
   }
 }
 const gCSent = []
-const gC = gComposerHarness(gGroup, function (p) { gCSent.push(p); return Promise.resolve({ ok: true, run: { id: 'r-c' } }) })
+const gC = gComposerHarness(fourGroup, function (p) { gCSent.push(p); return Promise.resolve({ ok: true, run: { id: 'r-c' } }) })
 check2('task9 Composer initial: slim single-line bar shows default DS chip with local channel toggle + label; tip/tone/effort rows removed; placeholder kept', gC.chipTexts().length === 1 && gC.chipTexts()[0].indexOf('DeepSeek') >= 0 && gC.chipTexts()[0].indexOf('本地') >= 0 && treeText(gC.host.output).indexOf('本轮呼叫：') >= 0 && gC.byClass('ec-group-composer-tip') === undefined && gC.byClass('ec-group-composer-top') === undefined && gC.byClass('ec-group-effort-preview') === undefined && gC.ta().props.placeholder.indexOf('@DeepSeek / @Gemini') >= 0 && gC.sendBtn().props.disabled === true)
 gC.setText('@Gemini 帮我设计一个页面')
 check2('task9 Composer @Gemini only: one Gemini chip, no DeepSeek chip, send enabled', gC.chipTexts().length === 1 && gC.chipTexts()[0].indexOf('Gemini') >= 0 && gC.chipTexts()[0].indexOf('DeepSeek') === -1 && gC.sendBtn().props.disabled === false)
@@ -2472,7 +2472,7 @@ gC.sendBtn().props.onClick()
 await settle(0)
 gC.host.flush()
 const gSend2 = gCSent[1] || {}
-check2('task9 Composer manual send: override {members:[gemini],deepseekChannel:local}; new request_id; manual selection retained after success', !!gSend2 && gSend2.override && gSend2.override.members.join(',') === 'gemini' && gSend2.override.deepseekChannel === 'local' && gSend2.request_id !== gReq1 && gC.chips().length === 1 && gC.byClass('ec-group-manual-tag') !== undefined)
+check2('task9 Composer manual send: override {members:[gemini],deepseekChannel:local}; new request_id; manual selection retained after success', !!gSend2 && gSend2.override && gSend2.override.members.join(',') === 'gemini' && gSend2.override.deepseekChannel === undefined && gSend2.request_id !== gReq1 && gC.chips().length === 1 && gC.byClass('ec-group-manual-tag') !== undefined)
 gC.setText('新的问题')
 check2('task9 Composer draft edit keeps manual selection', gC.chips().length === 1 && gC.chipTexts()[0].indexOf('Gemini') >= 0 && gC.byClass('ec-group-manual-tag') !== undefined)
 gC.byClass('ec-group-restore-auto').props.onClick()
@@ -2492,7 +2492,7 @@ gC.sendBtn().props.onClick()
 await settle(0)
 gC.host.flush()
 const gSend4 = gCSent[3] || {}
-check2('task9 Composer DS channel override {members:[deepseek],deepseekChannel:intranet}', !!gSend4.override && gSend4.override.members.join(',') === 'deepseek' && gSend4.override.deepseekChannel === 'intranet')
+check2('task9 Composer DS channel override {members:[deepseek],deepseekChannel:intranet}', !!gSend4.override && gSend4.override.members.join(',') === 'ds_intranet')
 gC.setText('失败消息')
 gC.setHandler(function (p) { gCSent.push(p); const e = new Error('fail'); e.serverMessage = '后端发送失败受控'; return Promise.reject(e) })
 gC.sendBtn().props.onClick()
@@ -2867,7 +2867,7 @@ function gPageMock(opts) {
     }
     if (u.indexOf('/agy-panel/api/group/claim-code') === 0) return reply(state.claim, rec.body)
     if (u.indexOf('/agy-panel/api/group/create') === 0) return reply(state.create, rec.body)
-    if (u === '/agy-panel/api/group/handoff/trigger' || u === '/agy-panel/api/group/handoff/cancel-auto') return Promise.resolve(vmJsonResponse(200, { ok: true }))
+    if (u === '/agy-panel/api/group/handoff/trigger') return Promise.resolve(vmJsonResponse(200, { ok: true }))
     if (u.indexOf('/agy-panel/api/group/send') === 0) return reply(state.send, rec.body)
     if (u.indexOf('/agy-panel/api/group/preflight') === 0) return reply(state.preflight, rec.body)
     if (u.indexOf('/agy-panel/api/group/cancel') === 0) return reply(state.cancel, rec.body)
@@ -2946,7 +2946,7 @@ if (gHandlerWs) {
   await vmDrain(gPh1.host, 5)
   const gSendCall = gPm1.calls.filter(function (c) { return c.url.indexOf('/group/send') !== -1 })[0]
   check2('task9 page onSendGroup: POST same-origin/no-store JSON + DSH header, exact payload (override preserved), reloads snapshot', !!gSendCall && gIsPost(gSendCall) && JSON.stringify(gSendCall.body) === JSON.stringify(gSendPayload) && gPh1.storage.get('ec.last.employee.v1') === 'gemini')
-  for (const action of ['trigger', 'cancel-auto']) {
+  for (const action of ['trigger']) {
     const payload = {group_id:gPh1RoomId, sourceMessageId:'reply-a'}
     await gHandlerWs.props.onCardAction(action, payload)
     await vmDrain(gPh1.host, 4)
@@ -4032,7 +4032,7 @@ await (async function () {
   await vmDrain(ph.host, 12)
   const railR = findOne(ph.host.output, function (el) { return el.type === T.RoomModeBar })
   const wsRemote = findOne(ph.host.output, function (el) { return el.type === T.RemoteWorkspace })
-  check2('v8 inbox jump private remote: switches that room to dm:intranet + selects callerSessionId, group mode off', !!railR && railR.props.mode === 'dm:intranet' && railR.props.roomId === T.roomIdForAnchor('sess-2') && ph.storage.get('ec.last.employee.v1') === 'intranet' && !!wsRemote && wsRemote.props.sessionId === 'sess-2')
+  check2('v8 inbox jump private remote: switches that room to dm:ds_intranet + selects callerSessionId, group mode off', !!railR && railR.props.mode === 'dm:ds_intranet' && railR.props.roomId === T.roomIdForAnchor('sess-2') && ph.storage.get('ec.last.employee.v1') === 'ds_intranet' && !!wsRemote && wsRemote.props.sessionId === 'sess-2')
   // Failure keeps the last successful items and surfaces stale/error state (never shows 0).
   inboxReply = vmJsonResponse(500, { ok: false, code: 'INBOX_FAILED', message: '收件箱暂时坏了' })
   getBar().props.onOpen()
@@ -4227,17 +4227,17 @@ if (v13MoreBtns[0]) v13MoreBtns[0].props.onClick({ stopPropagation: function () 
 if (v13RowDivs[0] && typeof v13RowDivs[0].props.onContextMenu === 'function') v13RowDivs[0].props.onContextMenu({ clientX: 88, clientY: 166, preventDefault: function () {} })
 check2('v13 SessionsPane archive + more (...) buttons + right-click native session context menu', v13ArcBtns.length > 0 && v13MoreBtns.length > 0 && v13ArchivedCalls.length === 1 && v13MenuCalls.length === 2 && v13MenuCalls[1].pt.x === 88 && v13MenuCalls[1].pt.y === 166)
 
-const v9GroupCapture = capture(h(T.GroupComposer, gToneCompWorkProps))
+const v9GroupCapture = capture(h(T.GroupComposer, {...gToneCompWorkProps,group:fourGroup}))
 const v9GroupSelHost = v9GroupCapture.hosts.filter(function (el) { return el.type === 'select' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-model-select') !== -1 })[0]
 const v9GroupDockHost = v9GroupCapture.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-native-composer-dock') !== -1 })[0]
 const v9GroupSendHost = v9GroupCapture.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-send-btn') !== -1 })[0]
 const v9GroupOptions = v9GroupSelHost && v9GroupSelHost.props.children ? v9GroupSelHost.props.children.filter(Boolean).map(function (o) { return o.props && o.props.value }) : []
-check2('v9 group composer: bottom-right model seat offers auto/DeepSeek/intranet/Gemini, has voice mic + icon send, and an empty reserved metrics dock', !!v9GroupSelHost && v9GroupSelHost.props.value === 'auto' && v9GroupOptions.indexOf('auto') >= 0 && v9GroupOptions.indexOf('deepseek') >= 0 && v9GroupOptions.indexOf('intranet') >= 0 && v9GroupOptions.indexOf('gemini') >= 0 && v9GroupCapture.hosts.some(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-composer-mic') !== -1 }) && !!v9GroupSendHost && v9GroupSendHost.props['aria-label'] === '发送' && !!v9GroupDockHost && v9GroupDockHost.props['aria-hidden'] === 'true' && v9GroupDockHost.props.children == null)
+check2('v9 group composer: bottom-right model seat offers auto/DeepSeek/intranet/Gemini, has voice mic + icon send, and an empty reserved metrics dock', !!v9GroupSelHost && v9GroupSelHost.props.value === 'auto' && v9GroupOptions.indexOf('auto') >= 0 && v9GroupOptions.indexOf('deepseek') >= 0 && v9GroupOptions.indexOf('ds_intranet') >= 0 && v9GroupOptions.indexOf('gemini') >= 0 && v9GroupCapture.hosts.some(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-composer-mic') !== -1 }) && !!v9GroupSendHost && v9GroupSendHost.props['aria-label'] === '发送' && !!v9GroupDockHost && v9GroupDockHost.props['aria-hidden'] === 'true' && v9GroupDockHost.props.children == null)
 
 await (async function () {
   const sends = []
   const host = mountManual(T.GroupComposer, {
-    t: t, group: Object.assign({}, gGroup, { clarifyBeforeStart: false }), toneMode: 'work',
+    t: t, group: Object.assign({}, fourGroup, { clarifyBeforeStart: false }), toneMode: 'work',
     onSend: function (payload) { sends.push(payload); return Promise.resolve({ ok: true }) },
     onPreflight: function () { return Promise.resolve({ ok: true, needsClarification: false, questions: [], assumptions: [] }) },
     onPreflightDone: function () {}, onDismissPreflight: function () { return Promise.resolve({ ok: true }) }, pendingPreflight: null, restoreTick: 0,
@@ -4251,12 +4251,12 @@ await (async function () {
   check2('v9 group model seat: choosing Gemini enters manual single-member mode (route preview no longer auto)', sel().props.value === 'gemini' && treeText(host.output).indexOf('手动指定') >= 0)
   send().props.onClick(); await settle(0); host.flush()
   const pGem = sends[sends.length - 1] || {}
-  check2('v9 group model seat: Gemini choice reaches /send as override {members:[gemini], deepseekChannel:local}', !!pGem.override && pGem.override.members.join(',') === 'gemini' && pGem.override.deepseekChannel === 'local' && pGem.group_id === gGroup.id)
+  check2('v9 group model seat: Gemini choice reaches /send as override {members:[gemini], deepseekChannel:local}', !!pGem.override && pGem.override.members.join(',') === 'gemini' && pGem.override.deepseekChannel === undefined && pGem.group_id === gGroup.id)
   ta().props.onChange({ target: { value: '只让出差 DS 查这个' } }); host.flush()
-  sel().props.onChange({ target: { value: 'intranet' } }); host.flush()
+  sel().props.onChange({ target: { value: 'ds_intranet' } }); host.flush()
   send().props.onClick(); await settle(0); host.flush()
   const pIntra = sends[sends.length - 1] || {}
-  check2('v9 group model seat: intranet choice reaches /send as DeepSeek override with deepseekChannel intranet', !!pIntra.override && pIntra.override.members.join(',') === 'deepseek' && pIntra.override.deepseekChannel === 'intranet')
+  check2('v9 group model seat: intranet choice reaches /send as DeepSeek override with deepseekChannel intranet', !!pIntra.override && pIntra.override.members.join(',') === 'ds_intranet')
   ta().props.onChange({ target: { value: '自动分工就好' } }); host.flush()
   sel().props.onChange({ target: { value: 'auto' } }); host.flush()
   send().props.onClick(); await settle(0); host.flush()
@@ -5042,7 +5042,7 @@ check2('v20 completed message ignores legacy process field and renders only body
 check2('v20 Phase 1b groupMemberDmEmployee maps local/gemini/intranet accurately',
   T.groupMemberDmEmployee({ memberId: 'deepseek', channel: 'local' }, { provider: 'deepseek' }) === 'deepseek'
   && T.groupMemberDmEmployee({ memberId: 'gemini', channel: 'agy' }, { provider: 'gemini' }) === 'gemini'
-  && T.groupMemberDmEmployee({ memberId: 'deepseek', channel: 'intranet' }, { provider: 'deepseek' }) === 'intranet')
+  && T.groupMemberDmEmployee({ memberId: 'deepseek', channel: 'intranet' }, { provider: 'deepseek' }) === 'ds_intranet')
 
 const dmJumps = []
 const v20RunJumpProps = function (member) {
@@ -5211,11 +5211,10 @@ v21SendHost.flush()
 const v21MsgEl = findOne(v21SendHost.output, function (el) { return el.type === T.GroupMessageItem })
 if (v21MsgEl && typeof v21MsgEl.props.onHandoffSend === 'function') {
   await v21MsgEl.props.onHandoffSend('m-h2', true)
-  await v21MsgEl.props.onHandoffCancel('m-h2')
 }
 check2('handoff sends only the source and intent, Host resolves effort',
-  v21SentPayloads.length === 2 && v21SentPayloads[0].action === 'trigger' && v21SentPayloads[0].payload.immediate &&
-  v21SentPayloads[0].payload.sourceMessageId === 'm-h2' && !v21SentPayloads[0].payload.override && v21SentPayloads[1].action === 'cancel-auto')
+  v21SentPayloads.length === 1 && v21SentPayloads[0].action === 'trigger' && v21SentPayloads[0].payload.immediate &&
+  v21SentPayloads[0].payload.sourceMessageId === 'm-h2' && !v21SentPayloads[0].payload.override)
 {
   const actions = []
   function renderCard(state, extra) {
@@ -5223,18 +5222,14 @@ check2('handoff sends only the source and intent, Host resolves effort',
       msg: { ...v18Msg, autoHandoff: { state, ...extra } }, now: 1000,
       onHandoffCancel: id => actions.push(id), onHandoffSend: (id, immediate) => actions.push([id, immediate]) }))
   }
-  const count = renderCard('countdown', {dueAt:4000, hop:1, maxHops:2})
-  const checking = renderCard('checking_quota')
-  const btn = (cap, label) => cap.hosts.find(el => el.type === 'button' && textOf(el) === label)
-  check2('completed parent keeps countdown and both actions', count.text.includes('3 秒后自动交接') && !!btn(count,'立即执行') && !!btn(count,'取消'))
-  check2('quota check can still be cancelled', checking.text.includes('正在检查额度') && !!btn(checking,'取消') && !btn(checking,'立即执行'))
-  btn(count,'立即执行')?.props.onClick()
-  btn(checking,'取消')?.props.onClick()
+  const card = renderCard('ready')
+  const button = card.hosts.find(el => el.type === 'button' && textOf(el).includes('确认交接给'))
+  check2('manual handoff only', !!button && !actions.length && !card.text.includes('秒后'))
+  button?.props.onClick()
   await settle(0)
-  check2('card passes correct source and countdown intent', JSON.stringify(actions) === JSON.stringify([[v18Msg.id,true],v18Msg.id]))
-  const sent = renderCard('dispatched', {auto:true})
-  check2('dispatched card has no repeat action', sent.text.includes('已自动交接') && !btn(sent, '立即执行') && !btn(sent, '交接给 Gemini'))
-  check2('manual fallback reason', renderCard('fallback_manual', {reason:'unknown'}).text.includes('额度未知'))
+  check2('manual source id', actions.length === 1 && actions[0][0] === v18Msg.id)
+  check2('dispatched no repeat', !renderCard('dispatched').text.includes('确认交接给'))
+  check2('hop limit', renderCard('limit').text.includes('上限'))
   const sys = capture(h(T.GroupMessageItem, {t, group:gGroup, msg:{role:'system',handoffRecord:{auto:true,from:'A',to:'B',hop:1,maxHops:2}}}))
   check2('system handoff record', sys.text.includes('由 A 自动交接给 B（第 1/2 跳）'))
 }
@@ -5306,7 +5301,7 @@ expect('v22 groupPreviewRoute: manual override with codex; disabled codex is ign
   const dis = T.groupPreviewRoute(Object.assign({}, gCodexGroup, { members: gCodexMembers.map(function (m) { return m.id === 'codex' ? Object.assign({}, m, { enabled: false }) : m }) }), '@gpt 帮我实现')
   return manual.called.join(',') === 'codex' && manual.channels.codex === 'codex' && manual.callMode === 'mention' && dis.error === 'NO_AVAILABLE_MEMBER' && dis.called.length === 0 && dis.ignoredMentions && dis.ignoredMentions.indexOf('ChatGPT') >= 0
 })())
-expect('v22 group helpers: codex provider channel/label/avatar/DM mapping + model-member filter includes codex', T.groupProviderDefaultChannel('codex') === 'codex' && T.groupProviderAllowedChannels('codex').join(',') === 'codex' && T.groupProviderLabel('codex') === 'ChatGPT' && T.groupMemberAvatarKind({ provider: 'codex' }) === 'codex' && T.groupMemberAvatarKind({ id: 'codex', provider: 'codex' }) === 'codex' && T.groupMemberDmEmployee({ memberId: 'codex', channel: 'codex' }, { provider: 'codex' }) === 'codex' && T.groupMemberDmEmployee({ channel: 'intranet' }, { provider: 'deepseek' }) === 'intranet' && T.groupModelMembers(gCodexGroup).map(function (m) { return m.id }).join(',') === 'deepseek,gemini,codex' && T.groupSynthesisExecutorOf({ executor: 'codex' }) === 'codex' && T.groupSynthesisRoleName('codex') === 'ChatGPT·整合')
+expect('v22 group helpers: codex provider channel/label/avatar/DM mapping + model-member filter includes codex', T.groupProviderDefaultChannel('codex') === 'codex' && T.groupProviderAllowedChannels('codex').join(',') === 'codex' && T.groupProviderLabel('codex') === 'ChatGPT' && T.groupMemberAvatarKind({ provider: 'codex' }) === 'codex' && T.groupMemberAvatarKind({ id: 'codex', provider: 'codex' }) === 'codex' && T.groupMemberDmEmployee({ memberId: 'codex', channel: 'codex' }, { provider: 'codex' }) === 'codex' && T.groupMemberDmEmployee({ channel: 'intranet' }, { provider: 'deepseek' }) === 'ds_intranet' && T.groupModelMembers(gCodexGroup).map(function (m) { return m.id }).join(',') === 'deepseek,gemini,codex' && T.groupSynthesisExecutorOf({ executor: 'codex' }) === 'codex' && T.groupSynthesisRoleName('codex') === 'ChatGPT·整合')
 const codexMentionSegs = T.groupMentionSegments('@ChatGPT 修一下 @gpt 和 @codex，@Gemini 也看下 mail@example.com @gpt2', gCodexMembers)
 expect('v22 groupMentionSegments: highlights @ChatGPT/@gpt/@codex/@Gemini at boundaries, ignores e-mail and prefix-adjacent tokens, lossless join', codexMentionSegs.filter(function (s) { return s.type === 'mention' }).map(function (s) { return s.text }).join('|') === '@ChatGPT|@gpt|@codex|@Gemini' && codexMentionSegs.map(function (s) { return s.text }).join('') === '@ChatGPT 修一下 @gpt 和 @codex，@Gemini 也看下 mail@example.com @gpt2' && T.groupMentionSegments('', gCodexMembers).length === 0)
 
@@ -5620,7 +5615,7 @@ await (async function () {
   check2('v22 GroupComposer model seat lists ChatGPT and selects it as one manual member', !!seatSel && seatText.indexOf('ChatGPT') >= 0 && gc.byClass('ec-group-manual-tag') !== undefined && gc.chips().length === 1 && gc.chipTexts()[0].indexOf('ChatGPT') >= 0)
   gc.sendBtn().props.onClick(); await settle(0); gc.host.flush()
   const sentManualCodex = gCodexSent[1] || {}
-  check2('v22 GroupComposer manual ChatGPT send: override {members:[codex],deepseekChannel:local} + fresh request_id', !!sentManualCodex.override && sentManualCodex.override.members.join(',') === 'codex' && sentManualCodex.override.deepseekChannel === 'local' && sentManualCodex.request_id !== sentAutoCodex.request_id)
+  check2('v22 GroupComposer manual ChatGPT send: override {members:[codex],deepseekChannel:local} + fresh request_id', !!sentManualCodex.override && sentManualCodex.override.members.join(',') === 'codex' && sentManualCodex.override.deepseekChannel === undefined && sentManualCodex.request_id !== sentAutoCodex.request_id)
   // manual add-member buttons include ChatGPT
   gc.byClass('ec-group-restore-auto').props.onClick(); gc.host.flush()
   gc.byClass('ec-group-chip-x').props.onClick(); gc.host.flush()

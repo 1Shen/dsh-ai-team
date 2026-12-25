@@ -250,14 +250,14 @@ function groupRequestId(runId, suffix) {
 
 // ---------------------------------------------------------------------------
 // v21 parallel scheduling: per-member channel slots inside one group.
-// Local DeepSeek -> deepseek:local, intranet DeepSeek -> deepseek:intranet,
+// Local DeepSeek -> deepseek:local, intranet DeepSeek -> ds_intranet:intranet,
 // Gemini (agy) -> gemini:agy. Runs sharing ANY slot in the same group are
 // mutually exclusive; unrelated slots may execute in parallel.
 // ---------------------------------------------------------------------------
 function memberSlotOfChannel(channel, memberId = '') {
   const ch = typeof channel === 'string' ? channel.trim().toLowerCase() : ''
   const id = typeof memberId === 'string' ? memberId : ''
-  if (ch === 'intranet') return 'deepseek:intranet'
+  if (ch === 'intranet') return 'ds_intranet:intranet'
   if (ch === 'agy' || ch === 'gemini' || ch === 'gemini-app') return 'gemini:agy'
   if (ch === 'codex') return 'codex:codex'
   if (id === 'codex' && !ch) return 'codex:codex'
@@ -300,7 +300,7 @@ function groupEmployeeOfMemberMessage(m) {
   if (!m || m.role !== 'member') return ''
   const channel = typeof m.channel === 'string' ? m.channel : ''
   const memberId = typeof m.memberId === 'string' ? m.memberId : ''
-  if (channel === 'intranet' || memberId === 'intranet') return 'intranet'
+  if (channel === 'intranet' || memberId === 'ds_intranet') return 'ds_intranet'
   if (memberId === 'gemini' || channel === 'agy' || channel === 'gemini-app') return 'gemini'
   if (memberId === 'codex' || channel === 'codex') return 'codex'
   if (memberId === 'deepseek') return 'deepseek'
@@ -399,7 +399,7 @@ function buildSlimMemberPrompt({ group, member, includeConfig = false, memoryLin
   const role = normInline(member && member.roleName) || '协作助手'
   const duty = normInline(member && member.prompt)
   const tone = normInline(toneBrief)
-  const configLine = `[群聊设定 · ${normInline(group && group.name)}] 分工：${role}${duty ? `（${duty}）` : ''}；语气：${tone}。规则：只答自己职责，不替他人发言，不泄密；长交付落盘 docs/reports/；需交接时末尾附单行 GROUP_HANDOFF。交接对象可为房间内任意启用成员（DeepSeek / Gemini / ChatGPT(codex)，三方可任意互交）。格式示例：<!-- GROUP_HANDOFF {"to":"<memberId>","task":"<一句话交接任务>","report":"<可选工作区报告路径>","effort":"high"} -->（report 与 effort 可省略，effort 仅限 normal/high；不需要交接时不要输出该标记）。会话锁定时系统会保留目标成员档位以保护缓存，自动档只升不降。仅当确实需要对方接手下一步时才输出 GROUP_HANDOFF，任务已闭环或需等待用户拍板时严禁输出。`
+  const configLine = `[群聊设定 · ${normInline(group && group.name)}] 分工：${role}${duty ? `（${duty}）` : ''}；语气：${tone}。规则：只答自己职责，不替他人发言，不泄密；长交付落盘 docs/reports/；需交接时末尾附单行 GROUP_HANDOFF。deepseek 负责公网本地，gemini 负责规划调研，codex 负责编码调试，ds_intranet 唯一具备内网代码库与内网环境访问权。凡涉及内网代码、内网服务或公司私有环境，必须将 GROUP_HANDOFF.to 设为 "ds_intranet"，严禁交给 "deepseek"。格式示例：<!-- GROUP_HANDOFF {"to":"<memberId>","task":"<一句话交接任务>","report":"<可选工作区报告路径>","effort":"high"} -->（report 与 effort 可省略，effort 仅限 normal/high；不需要交接时不要输出该标记）。仅当确实需要对方接手下一步时才输出 GROUP_HANDOFF，任务已闭环或需等待用户拍板时严禁输出。`
   let cfg = includeConfig ? configLine : ''
   let mem = includeConfig ? String(memoryLines || '') : ''
   let delta = String(deltaLines || '')
@@ -653,39 +653,9 @@ export function createGroupRunner({
   const pendingInputs = new Set()
   const handoffs = createAutoHandoff({
     store, now, clock: handoffClock, quotaCheck: autoHandoffQuotaCheck,
-    enqueue: enqueueMessage, cancelQueued: cancelQueuedHandoffs, error: handoffError,
+    enqueue: enqueueMessage, error: handoffError,
   })
 
-  function cancelQueuedHandoffs(groupId, chainId) {
-    const q = store.getGroupQueueState(groupId)
-    const pendingQueue = q.pendingQueue.filter(id => {
-      const run = store.getRun(groupId, id)
-      if (run?.origin !== 'auto-handoff' || run.status !== 'queued' ||
-          (chainId && run.handoffChain.chainId !== chainId)) return true
-      markQueuedRunCancelled(groupId, id)
-      return false
-    })
-    if (pendingQueue.length !== q.pendingQueue.length) {
-      store.setGroupQueueState(groupId, { activeRunIds: activeIdsOfQueue(q), pendingQueue })
-      refreshGroupStatus(groupId)
-    }
-    for (const ctx of activeCtxsOfGroup(groupId)) {
-      if (ctx.manualSynthesis) continue
-      const run = store.getRun(groupId, ctx.runId)
-      if (!run || (chainId && run.handoffChain?.chainId !== chainId)) continue
-      if (chainId) store.updateRun(groupId, run.id, { autoRevoked: true })
-      if (run.origin === 'auto-handoff' && !ctx.adapterStarted) ctx.controller.abort()
-    }
-  }
-
-  function autoRunAllowed(groupId, run) {
-    if (run.origin !== 'auto-handoff') return true
-    const group = store.getGroupMeta(groupId)
-    const member = group?.members.find(m => m.id === run.called[0] && m.enabled !== false)
-    return group?.autoHandoff && group.autoHandoffEpoch === run.originEpoch &&
-      member && member.defaultChannel !== 'intranet' && run.handoffChain.hop <= group.autoHandoffMaxHops &&
-      !store.getRun(groupId, run.id)?.autoRevoked
-  }
   let seedPromise = null
 
   /**
@@ -1096,7 +1066,7 @@ export function createGroupRunner({
       // anchor session; DeepSeek/Gemini still require it.
       if (!sessionId && memberMeta.provider !== 'codex') throw Object.assign(new Error('房间会话尚未就绪，请稍后重试。'), { code: 'ROOM_ANCHOR_MISSING' })
       let text = ''
-      if (memberMeta.provider === 'deepseek' && channel === 'intranet') {
+      if (memberMeta.id === 'ds_intranet' || channel === 'intranet') {
         const relay = currentAdapters.relay
         if (!relay || typeof relay.callIntranet !== 'function') {
           throw Object.assign(new Error('出差 DS 通道未就绪，请检查 dsh-relay-client 插件。'), { code: 'BRIDGE_UNAVAILABLE' })
@@ -1418,10 +1388,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     let candidates = []
     let eligible = false
     try {
-      if (!autoRunAllowed(groupId, run)) {
-        markQueuedRunCancelled(groupId, runId)
-        return
-      }
       // 1. Select shared memories & record injectedMemoryIds. Clarification
       // answers extend the task for routing/prompts (run.text stays original).
       const taskText = run.handoffChain?.fromMemberId
@@ -1465,7 +1431,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       // local DeepSeek members share the same session S and run sequentially
       // to avoid cross-talk and false timeout kills (P1-12).
   const runMember = async (memberMeta) => {
-    const channel = run.channels?.[memberMeta.id] || memberMeta.defaultChannel
+        const channel = memberMeta.id === 'ds_intranet' ? 'intranet' : run.channels?.[memberMeta.id] || memberMeta.defaultChannel
     const memberEmployee = typeof store.getEmployee === 'function' ? store.getEmployee(memberMeta.id) : null
     const tone = resolveToneMode({
           group: toneGroup,
@@ -1510,7 +1476,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
         // Intranet (出差 DS) effort is uncontrolled remotely; other members
         // get the snapshot's DeepSeek low/high or Gemini medium/high value.
         const memberEffort = channel === 'intranet' ? null : (run.explicitEffortOverride || memberMeta.defaultEffort || null)
-        if (controller.signal.aborted || stopped || !autoRunAllowed(groupId, run)) {
+        if (controller.signal.aborted || stopped) {
           controller.abort()
           if (run.origin === 'auto-handoff') markQueuedRunCancelled(groupId, runId)
           return { memberId: memberMeta.id, status: 'cancelled' }
@@ -1779,8 +1745,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
           (!id || (!pendingInputs.has(key) && !store.findRunByRequestId(groupId, id))) &&
           !resolveRoute(group, params.text, params.override).error) {
         if (key) { pendingInputs.add(key); pendingKey = key }
-        params = { ...params, originEpoch: store.bumpHandoffEpoch(groupId) }
-        handoffs.invalidate(groupId)
       }
     }
     const prev = enqueueChainByGroup.get(groupId) || Promise.resolve()
@@ -1872,7 +1836,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     const run = {
       id: runId,
       origin: job ? (job.auto ? 'auto-handoff' : 'manual-handoff') : 'user',
-      originEpoch: job?.epoch ?? originEpoch ?? group.autoHandoffEpoch,
       handoffChain: job?.next || {
         chainId: runId, hop: 0, maxHops: group.autoHandoffMaxHops, visited: route.called.slice(),
       },
@@ -2022,7 +1985,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       : (runIdArg && typeof runIdArg === 'object' && typeof runIdArg.runId === 'string' ? runIdArg.runId.trim() : '')
 
     if (!targetRunId) {
-      store.bumpHandoffEpoch(groupId)
       handoffs.invalidate(groupId)
     } else {
       const target = store.getRun(groupId, targetRunId)
