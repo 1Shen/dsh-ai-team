@@ -8,6 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 function buildTurnCardsFromData({ messages, runs }) {
+  messages = messages.filter(m => (m.channelId || 'group') === 'group')
   const byId = new Map(messages.map(m => [m.id, m]))
   return Object.values(runs).map(run => ({
     turnId: run.id, runId: run.id, modelSummary: null, userText: (byId.get(run.userMessageId)?.text || run.text || '').slice(0, 240),
@@ -2095,7 +2096,9 @@ export function createGroupStore(baseDir, options = {}) {
     if (idx < 0) return null
     const df = getGroupDataFile(groupId)
     const data = df.get()
+    const channelId = typeof msg.channelId === 'string' && /^(?:group|dm:[a-z][a-z0-9_-]{1,30})$/.test(msg.channelId) ? msg.channelId : 'group'
     const clean = {
+      channelId,
       id: msg.id || makeId('msg'),
       ...(msg.role === 'system' && msg.meta?.externalReport ? {
         authorName: 'Gemini Web', meta: { externalReport: deepClone(msg.meta.externalReport) },
@@ -2131,6 +2134,7 @@ export function createGroupStore(baseDir, options = {}) {
       data.messages = data.messages.slice(data.messages.length - MAX_MESSAGES_PER_GROUP)
     }
     df.touch()
+    if (channelId !== 'group') return deepClone(clean)
     const g = indexFile.get().groups[idx]
     g.lastMessagePreview = clean.text.replace(/\s+/g, ' ').trim().slice(0, 80)
     g.lastMessageAt = clean.createdAt
@@ -2291,10 +2295,10 @@ export function createGroupStore(baseDir, options = {}) {
     return recovered
   }
 
-  function getMessagesPage(groupId, { before = null, limit = 80 } = {}) {
+  function getMessagesPage(groupId, { before = null, limit = 80, channelId = 'group' } = {}) {
     const df = getGroupDataFile(groupId)
     if (!df) return null
-    const all = df.get().messages
+    const all = df.get().messages.filter(m => (m.channelId || 'group') === channelId)
     const cap = Math.max(1, Math.min(200, Number(limit) || 80))
     let endIdx = all.length
     if (typeof before === 'string' && before) {
@@ -2349,7 +2353,7 @@ export function createGroupStore(baseDir, options = {}) {
     const data = df.get()
     const turns = syncTurnCards(groupId)
     return {
-      messages: data.messages.slice(-240).map(deepClone),
+      messages: data.messages.filter(m => (m.channelId || 'group') === 'group').slice(-240).map(deepClone),
       runs: data.runs.slice(-30).map(deepClone),
       turns: turns.slice(-30),
     }
@@ -2363,7 +2367,7 @@ export function createGroupStore(baseDir, options = {}) {
     // GET snapshots stay read-only: derive display cards in memory when the
     // stored index is missing/stale; runner writes the persisted index.
     const allTurns = buildTurnCardsFromData({ messages: data.messages, runs: data.runs }).slice(-50)
-    const page = getMessagesPage(groupId, { before, limit })
+    const page = getMessagesPage(groupId, { before, limit, channelId: 'group' })
     const runs = data.runs.slice(-10).map(deepClone)
     // v21: all active runs (running / waiting_handoff), oldest first. activeRun
     // stays the first one for backward compatibility.

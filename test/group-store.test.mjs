@@ -622,3 +622,14 @@ test('legacy intranet split preserves room data and seeds once', async t => {
   }
   await next.flushAll()
 })
+
+test('DM channels are isolated from group messages', async t => {
+  const dir = makeTempDir()
+  t.after(() => fs.rmSync(dir, { recursive:true,force:true }))
+  const store = createGroupStore(dir)
+  const { id } = store.createGroup({ name:'channels', anchorSessionId:'channel', cwd:dir })
+  for (const channelId of ['dm:gemini','dm:codex',undefined]) store.appendMessage(id,{channelId,role:'user',text:channelId || 'visible'})
+  for (const channelId of ['dm:gemini','dm:codex','group']) assert.deepEqual(store.getMessagesPage(id,{channelId}).messages.map(m=>m.text),[channelId === 'group' ? 'visible' : channelId])
+  assert.deepEqual(store.getGroupDetail(id).messages.map(m=>m.text),['visible'])
+  await store.flushAll()
+})

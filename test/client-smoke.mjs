@@ -5094,43 +5094,12 @@ const v20ParsedD = T.parseGroupSyncPrompt(v20TplD)
 check2('v20 Phase 1b parseGroupSyncPrompt parses Template D (synthesis)',
   !!v20ParsedD && v20ParsedD.kind === 'synthesis' && v20ParsedD.deltaCount === 2 && v20ParsedD.body === '')
 
-// GeminiTurnBlock UI fold behavior + clean retry payload
-const v20Retries = []
-const v20SyncHost = mountManual(T.GeminiTurnBlock, {
-  t: t, now: gNow,
-  turn: { status: 'failed', user_text: v20TplA, error: '临时错误', timeline: [] },
-  onRetryTurn: function (txt) { v20Retries.push(txt) },
-})
-v20SyncHost.flush()
-let v20SyncText = treeText(v20SyncHost.output)
-const liveStart = Date.now()
-const liveProps = { t, turn: { status: 'running', user_text: v20TplA, source: 'group', created_at: new Date(liveStart).toISOString(), duration_seconds: 0 }, now: liveStart + 3000 }
-const liveHost = mountManual(T.CodexTurnBlock, liveProps)
-liveHost.flush()
-const liveToggle = findOne(liveHost.output, el => el.props?.className === 'ec-sync-fold-btn')
-check2('Codex uses Gemini sync label and live time', !!liveToggle && textOf(liveToggle).includes('来自群聊 · 含设定与 1 条同步') && treeText(liveHost.output).includes('3s'))
-liveToggle.props.onClick()
-liveHost.update({ ...liveProps, now: liveStart + 5000 })
-liveHost.flush()
-check2('Codex time advances without closing sync', treeText(liveHost.output).includes('5s') && treeText(liveHost.output).includes('[群聊设定'))
-let v20SyncBtn = findOne(v20SyncHost.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-sync-fold-btn') !== -1 })
-check2('v20 Phase 1b GeminiTurnBlock folds Template A header by default and shows clean user body',
-  !!v20SyncBtn && v20SyncBtn.props['aria-expanded'] === 'false' && textOf(v20SyncBtn).indexOf('来自群聊 · 含设定与 1 条同步') >= 0
-  && v20SyncText.indexOf('请复核一下接口') >= 0 && v20SyncText.indexOf('[群聊设定') === -1)
-if (v20SyncBtn) v20SyncBtn.props.onClick()
-v20SyncHost.flush()
-v20SyncText = treeText(v20SyncHost.output)
-v20SyncBtn = findOne(v20SyncHost.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-sync-fold-btn') !== -1 })
-check2('v20 Phase 1b GeminiTurnBlock expands sync header on click',
-  !!v20SyncBtn && v20SyncBtn.props['aria-expanded'] === 'true' && v20SyncText.indexOf('[群聊设定 · 闲聊]') >= 0 && v20SyncText.indexOf('完成了后端') >= 0)
-const v20RetryBtn = findOne(v20SyncHost.output, function (el) { return el.type === 'button' && textOf(el) === t('retrySend') })
-if (v20RetryBtn) v20RetryBtn.props.onClick()
-check2('v20 Phase 1b GeminiTurnBlock retry passes clean user body without sync header', v20Retries.length === 1 && v20Retries[0] === '请复核一下接口')
-v20SyncHost.unmount()
-
-const v20SynthTurnCap = capture(h(T.GeminiTurnBlock, { t: t, now: gNow, turn: { status: 'completed', user_text: v20TplD, response: '整合结论', timeline: [] } }))
-check2('v20 Phase 1b GeminiTurnBlock folds Template D synthesis prompt cleanly',
-  v20SynthTurnCap.text.indexOf('来自群聊 · 整合本轮（2 位成员）') >= 0 && v20SynthTurnCap.text.indexOf('[群聊整合]') === -1)
+for (const View of [T.MessageStream, T.CodexStream]) {
+  const turns = [{user_text:'private question', status:'completed',reply_text:'private answer'},
+    {user_text:'group hidden',source:'group'}, {user_text:v20TplB}, {user_text:'hidden meta',meta:{source:'group'}}]
+  const stream = capture(h(View, {t, turns, data:{turns}, now:gNow, sessionId:'room'}))
+  check2('private stream isolates group messages', stream.text.includes('private question') && !/hidden|群聊同步|继续优化/.test(stream.text))
+}
 
 // --- v21: effort enhancement, handoff effort passthrough, multi-run cards & single-run cancel ---
 check2('v21 groupNormalizeEffortChoice normalizes normal/high and ignores invalid values',

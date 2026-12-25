@@ -341,9 +341,9 @@ function buildMemberDeltaEntries(messages, memberId) {
   return [...latest.values()]
 }
 
-async function buildMemberDeltaSection({ messages, memberId, selfEmployee, group, groupId }) {
+export async function buildMemberDeltaSection({ messages, memberId, selfEmployee, group, groupId }) {
   const list = Array.isArray(messages) ? messages : []
-  const groupEntries = buildMemberDeltaEntries(list, memberId)
+  const groupEntries = buildMemberDeltaEntries(list.filter(m => m && (m.channelId || 'group') === 'group'), memberId)
   return groupEntries.slice(-6).map(e => e.line).join('\n')
 }
 
@@ -1209,7 +1209,7 @@ export function createGroupRunner({
           })
         } catch { /* prompt-state persistence must never break a member reply */ }
       }
-      const savedReply = store.appendMessage(group.id, {
+      const savedReply = store.appendMessage(group.id, { channelId: 'group',
         role: 'member',
         memberId: memberMeta.id,
         displayName: memberMeta.displayName,
@@ -1615,7 +1615,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
           }
           return r
         })
-        const synthMsg = store.appendMessage(groupId, {
+        const synthMsg = store.appendMessage(groupId, { channelId: 'group',
           role: 'member',
           memberId: executor.memberId,
           displayName: executor.displayName,
@@ -1814,7 +1814,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     const explicitEffortOverride = normalizeEffortOverride(override?.effort ?? override?.effortOverride)
     const nowTs = now()
     const runId = makeId('r')
-    const inputMsg = store.appendMessage(groupId, {
+    const inputMsg = store.appendMessage(groupId, { channelId: 'group',
       role: job ? 'system' : 'user',
       ...(job ? { runId, handoffRecord: {
         from: job.msg.displayName || job.msg.memberId, to: job.target.displayName || job.target.id,
@@ -1826,7 +1826,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     })
 
     if (Array.isArray(route.ignoredMentions) && route.ignoredMentions.length > 0) {
-      store.appendMessage(groupId, {
+      store.appendMessage(groupId, { channelId: 'group',
         role: 'system',
         text: `已忽略未启用的成员：${route.ignoredMentions.join('、')}`,
         createdAt: nowTs,
@@ -2226,7 +2226,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       if (!cleanSynth) throw new Error('整合结果为空。')
       const record = buildEffortRecord({ requested: effort, resEffort: res && res.effort, provider: executor.provider })
       const finishedAt = now()
-      store.appendMessage(gid, {
+      store.appendMessage(gid, { channelId: 'group',
         role: 'member',
         memberId: executor.memberId,
         displayName: executor.displayName,

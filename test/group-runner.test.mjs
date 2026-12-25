@@ -1007,3 +1007,9 @@ test('manual synthesis holds the per-group lock, rejects concurrent synthesis, c
   assert.equal(runner.activeGroupCount(), 0)
 })
 
+
+test('DM channels are isolated from group messages', async t => {
+  const { buildMemberDeltaSection } = await import('../group-runner.js')
+  const messages = ['dm:gemini','dm:codex',undefined].map(channelId => ({channelId, role:'member', memberId:channelId || 'gemini', text:channelId || 'visible'}))
+  assert.equal(await buildMemberDeltaSection({messages,memberId:'deepseek'}), '- gemini：visible')
+})

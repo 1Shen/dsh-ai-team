@@ -5433,34 +5433,9 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       return h('div', { className: 'ec-toolgroup' }, nodes)
     }
 
-    function useGroupSyncBubble(t, parsedSync, rawUserText) {
-      const syncOpenPair = useState(false)
-      const syncOpen = syncOpenPair[0]
-      const setSyncOpen = syncOpenPair[1]
-      let syncLabel = ''
-      if (parsedSync) {
-        if (parsedSync.kind === 'synthesis') {
-          syncLabel = parsedSync.deltaCount > 0 ? t('groupSyncFoldSynth', { n: parsedSync.deltaCount }) : t('groupSyncFoldSynthPlain')
-        } else if (parsedSync.hasConfig && parsedSync.deltaCount > 0) {
-          syncLabel = t('groupSyncFoldBoth', { n: parsedSync.deltaCount })
-        } else if (parsedSync.hasConfig) {
-          syncLabel = t('groupSyncFoldConfig')
-        } else if (parsedSync.deltaCount > 0) {
-          syncLabel = t('groupSyncFoldDelta', { n: parsedSync.deltaCount })
-        } else {
-          syncLabel = t('groupSyncFoldPlain')
-        }
-      }
-      if (!parsedSync) return rawUserText
-      return [
-        h('div', { key: 'sync-fold', className: 'ec-sync-fold' },
-          h('button', {
-            type: 'button', className: 'ec-sync-fold-btn', 'aria-expanded': syncOpen ? 'true' : 'false',
-            onClick: function () { setSyncOpen(!syncOpen) },
-          }, syncLabel + ' ' + (syncOpen ? '▾' : '▸')),
-          syncOpen ? h('pre', { key: 'sync-body', className: 'ec-sync-fold-body' }, parsedSync.header) : null),
-        parsedSync.body ? h('div', { key: 'sync-text', className: 'ec-sync-body' }, parsedSync.body) : null,
-      ]
+    function privateTurns(turns) {
+      return (Array.isArray(turns) ? turns : []).filter(turn =>
+        turn && turn.source !== 'group' && turn.meta?.source !== 'group' && !parseGroupSyncPrompt(turn.user_text))
     }
 
     function GeminiTurnBlock(props) {
@@ -5469,8 +5444,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const now = props.now
 
       const rawUserText = String(turn.user_text || '')
-      const parsedSync = parseGroupSyncPrompt(rawUserText)
-      const retryUserText = parsedSync && parsedSync.body ? parsedSync.body : rawUserText
+      const retryUserText = rawUserText
       const timeline = Array.isArray(turn.timeline) ? turn.timeline : []
       const tools = []
       const errors = []
@@ -5537,7 +5511,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
             onClick: function () { props.onHandoffToDeepSeek(finalText) },
           }, t('handoffToDeepSeek'))))
       }
-      const userBubble = useGroupSyncBubble(t, parsedSync, rawUserText)
+      const userBubble = rawUserText
       return h(React.Fragment, null,
         h('div', { key: 'user', className: 'ec-user-row' },
           h('div', { className: 'ec-user-bubble' },
@@ -5576,7 +5550,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
     function MessageStream(props) {
       const t = props.t
       const data = props.data
-      const turns = Array.isArray(props.turns) ? props.turns : []
+      const turns = privateTurns(props.turns)
       const sessionId = props.sessionId
       const awaitingHere = !!props.awaitingHere
       const scrollRef = useRef(null)
@@ -7435,7 +7409,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const failed = status === 'failed'
       const cancelled = status === 'cancelled'
       const userText = String(turn.user_text === null || turn.user_text === undefined ? '' : turn.user_text)
-      const sync = parseGroupSyncPrompt(userText)
       const replyText = String(turn.reply_text === null || turn.reply_text === undefined ? '' : turn.reply_text)
       const body = []
       if (replyText) body.push(h('div', { key: 'text', className: 'ec-reply-text' }, replyText))
@@ -7468,7 +7441,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       if (foot.length) body.push(h('div', { key: 'foot', className: 'ec-foot' }, foot.join(' · ')))
       return h(React.Fragment, null,
         h('div', { key: 'user', className: 'ec-user-row' },
-          h('div', { className: 'ec-user-bubble' }, useGroupSyncBubble(t, sync, userText))),
+          h('div', { className: 'ec-user-bubble' }, userText)),
         h('div', { key: 'assistant', className: 'ec-assistant ec-codex-assistant', 'data-turn-status': status || undefined },
           h('div', { className: 'ec-assistant-av' }, h(Avatar, { kind: 'codex', size: 28, alt: 'ChatGPT' })),
           h('div', { className: 'ec-assistant-body ec-codex-turn-body' }, body)))
@@ -7687,7 +7660,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
     function CodexStream(props) {
       const t = props.t
       const data = props.data
-      const turns = Array.isArray(props.turns) ? props.turns : []
+      const turns = privateTurns(props.turns)
       const awaiting = props.awaiting || null
       const scrollRef = useRef(null)
       useEffect(function () {
@@ -8095,10 +8068,8 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const finished = task.finished_at ? fmtTime(task.finished_at) : ''
       if (created) metaParts.push(created)
       if (finished && finished !== created) metaParts.push('→ ' + finished)
-      const headKids = [h(RemoteTaskPill, { key: 'pill', t: t, state: state })]
-      if (task.title && task.user_text) headKids.push(h('span', { key: 'title', className: 'ec-remote-card-title' }, String(task.title)))
-      const card = h('div', { className: 'ec-remote-card' },
-        h('div', { className: 'ec-remote-card-head' }, headKids),
+      if (REMOTE_ACTIVE_STATES.includes(state)) metaParts.unshift(t(remoteStateKey(state)))
+      const card = h('div', { className: 'ec-group-msg-card' },
         cardKids.length ? cardKids : null,
         metaParts.length ? h('div', { className: 'ec-remote-meta-row' }, metaParts.join(' · ')) : null)
       const assistant = h('div', { key: 'assistant', className: 'ec-assistant ec-remote-assistant' },
