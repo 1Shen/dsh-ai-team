@@ -5314,6 +5314,11 @@ addCase('CodexWorkspace loading', h(T.CodexWorkspace, {
   models: codexModelsNorm, voiceAvailable: false, scrollReset: 0,
 }))
 addCase('RoomModeBar ChatGPT ok quota', h(T.RoomModeBar, { t: t, mode: 'dm:codex', roomId: 'r-codex', healthAvailable: false, codexQuota: codexQuotaOk, onMode: function () {}, sharedMemoryAction: null }))
+const resting = {gemini:{status:'resting',resetAt:new Date().toISOString()}}
+const restBar = capture(h(T.RoomModeBar,{t,mode:'group',cooldowns:resting}))
+check2('resting badge on room bar',restBar.text.includes('休假中'))
+const noticeBubble = capture(h(T.GroupMessageItem,{t,msg:{role:'member',memberId:'gemini',text:'休息一下',meta:{kind:'quota_notice'}}}))
+check2('quota notice bubble without actions',noticeBubble.text.includes('休假通知') && noticeBubble.text.includes('休息一下') && !noticeBubble.hosts.some(el=>el.type==='button'))
 addCase('RoomModeBar ChatGPT probe failed neutral', h(T.RoomModeBar, { t: t, mode: 'dm:codex', roomId: 'r-codex', healthAvailable: false, codexQuota: codexQuotaProbeFailed, onMode: function () {}, sharedMemoryAction: null }))
 
 // --- v22 CodexComposer: model / effort / sandbox selects, sandbox hint, send/stop ---

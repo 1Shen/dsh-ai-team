@@ -8,9 +8,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 import { pythonCandidates, resolveRelayPath, sanitizeTurnError } from './host.js'
-function isQuotaErrorText(err) {
-  return /429|quota|rate_limit|resource_exhausted|额度.*耗尽/i.test([err?.code, err?.message, err?.stderr, err].join(' '))
-}
+import { isQuotaExhaustedError } from './member-cooldown.js'
 import {
   startCodexJob as realStartCodexJob,
   waitCodexJob as realWaitCodexJob,
@@ -1155,8 +1153,8 @@ export function createGeminiAdapter(options = {}) {
           message: [pErr, payload?.message, payload?.detail, res.stderr].filter(x => typeof x === 'string' && x).join('\n'),
           quotaExhausted: payload?.quota_exhausted === true || payload?.quotaExhausted === true,
         }
-        if (pCode !== 'busy' && pCode !== 'timeout' && pCode !== 'cancelled' && isQuotaErrorText(quotaClassifyInput)) {
-          const quotaErr = makeError('GEMINI_QUOTA_EXHAUSTED', 'Antigravity 额度已用完，可改用 Gemini App 手动接续。')
+        if (pCode !== 'busy' && pCode !== 'timeout' && pCode !== 'cancelled' && isQuotaExhaustedError(quotaClassifyInput)) {
+          const quotaErr = makeError('GEMINI_QUOTA_EXHAUSTED', 'Antigravity 额度已用完。')
           quotaErr.quotaExhausted = true
           throw quotaErr
         }
@@ -1354,7 +1352,7 @@ export function createCodexAdapter(options = {}) {
       if (signal?.aborted) throw codexAbortError()
       const rawError = res && typeof res.error === 'string' ? res.error : ''
       const finalText = res && typeof res.final_text === 'string' ? res.final_text : ''
-      // Classify ONLY from res.error (regex) — never echo stderr/path/account.
+      if (res?.status !== 'completed' && res?.status !== 'cancelled' && isQuotaExhaustedError(rawError)) throw Object.assign(makeError('CODEX_QUOTA', 'ChatGPT 额度耗尽'), { quotaExhausted: true })
       if (CODEX_NOT_LOGGED_IN_RE.test(rawError)) {
         throw makeError('CODEX_NOT_LOGGED_IN', CODEX_NOT_LOGGED_IN_MESSAGE)
       }
@@ -1379,6 +1377,7 @@ export function createCodexAdapter(options = {}) {
       }
       if (isAbort) throw codexAbortError()
       if (isTimeout) throw codexTimeoutError()
+      if (isQuotaExhaustedError(err)) throw Object.assign(makeError('CODEX_QUOTA', 'ChatGPT 额度耗尽'), { quotaExhausted: true })
       if (err && err.name === 'AdapterError' && typeof err.code === 'string') throw err
       // Map unexpected runner errors safely: classify login failures by text,
       // but NEVER surface the raw error text in message/code.

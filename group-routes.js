@@ -64,7 +64,7 @@ function errorToResponse(err, fallbackCode = 'INTERNAL_ERROR', fallbackMessage =
   return fail(500, fallbackCode, fallbackMessage)
 }
 
-export function createGroupResource({ geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex }) {
+export function createGroupResource({ memberCooldown = null, geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex }) {
   // v20 Phase 2 read-only DM progress projection. The Host injects the real
   // multi-source service (DeepSeek / Gemini / intranet / ChatGPT); without it every source degrades to partial:true
   // (still HTTP 200, never a 500).
@@ -165,7 +165,7 @@ export function createGroupResource({ geminiWebBridge, store, runner, server, no
         let pending = false
         try { pending = !!anchor && !!bridge?.listPending?.().some(x => x.caller_session_id === anchor) } catch {}
         const merge = (id, cached = {}) => ({ ...cached, running: !!cached.running || group.activeMembers.includes(id) })
-        return jsonResponse({ ok: true, group, gemini: merge('gemini', peekGemini?.(anchor)),
+        return jsonResponse({ ok: true, group, cooldowns: memberCooldown?.getAllStates() || {}, gemini: merge('gemini', peekGemini?.(anchor)),
           codex: merge('codex', peekCodex?.(anchor)),
           intranet: merge('ds_intranet', { running: group.activeMembers.includes('intranet'), available: !!bridge, pendingApproval: pending || group.pendingApproval }) }, 200)
       }

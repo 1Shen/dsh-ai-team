@@ -20,36 +20,9 @@ import { createGeminiWebBridge } from './gemini-web-bridge.js'
 import { createGroupResource, GROUP_WRITE_PATHS } from './group-routes.js'
 import { createDiagResource, createDiagStore, DIAG_WRITE_PATH } from './diag-store.js'
 import { createCodexPanelHost, createCodexPanelResource, defaultCodexBridgeDir } from './codex-panel-host.js'
-import { createCodexQuotaProbe, isCodexQuotaAvailable } from './bridge/codex-quota.mjs'
+import { createCodexQuotaProbe } from './bridge/codex-quota.mjs'
 
-export function widgetQuotaStatus(data) {
-  if (data?.ok !== true || data.stale === true) return 'unknown'
-  const windows = [data.fiveH, data.weekly].filter(w => w != null)
-  if (windows.some(w => Number.isFinite(w.remainingPct) && w.remainingPct <= 0)) return 'exhausted'
-  return windows.length && windows.every(w => Number.isFinite(w.remainingPct) && w.remainingPct > 0) ? 'available' : 'unknown'
-}
-
-export function createHandoffQuotaCheck(getOrigin, codexQuota, request = fetch) {
-  return async ({ member, signal }) => {
-    try {
-      if (member.provider === 'deepseek') return 'available'
-      if (member.provider === 'codex') {
-        const quota = await codexQuota.getQuota()
-        const status = widgetQuotaStatus(quota)
-        if (status !== 'available') return status
-        return isCodexQuotaAvailable(quota).available ? 'available' : 'exhausted'
-      }
-      if (member.provider !== 'gemini') return 'unknown'
-      const origin = getOrigin()
-      if (!/^https?:\/\/127\.0\.0\.1:\d+$/.test(origin)) return 'unknown'
-      const deadline = AbortSignal.timeout(5000)
-      const response = await request(origin + '/dsh-gemini/quota.json', {
-        method: 'GET', redirect: 'error', signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-      })
-      return response.ok ? widgetQuotaStatus(await response.json()) : 'unknown'
-    } catch { return 'unknown' }
-  }
-}
+import { createMemberCooldown } from './member-cooldown.js'
 
 export const inject = ['webServer']
 
@@ -238,7 +211,18 @@ export function apply(ctx, config = {}) {
       } catch { return null }
     },
   })
+  const memberCooldown = createMemberCooldown({
+    probeCodexQuota: () => codexQuota.getQuota({ force: true, forceRefresh: true }),
+    onEmitNotice({ type, memberId, resetAt, groupId, messageText }) {
+      const member = groupStore.getGroupMeta(groupId)?.members.find(m => m.id === memberId)
+      if (!member) return
+      groupStore.appendMessage(groupId, { role:'member', memberId, displayName:member.displayName,
+        text:messageText, channelId:'group', meta:{ kind:'quota_notice', event:type, resetAt } })
+      return groupStore.flushAll()
+    },
+  })
   const groupRunner = createGroupRunner({
+    cooldown: memberCooldown,
     codexPanel: codexHost,
     store: groupStore,
     adapters: {
@@ -264,8 +248,6 @@ export function apply(ctx, config = {}) {
     },
     createHub: createGroupHub,
     resolveDefaultCwd: resolveDefaultGroupCwd,
-    codexQuota,
-    autoHandoffQuotaCheck: createHandoffQuotaCheck(getLoopbackOrigin, codexQuota),
     // v8: no automatic standalone group seeding; legacy group is migrated to
     // a room and native sessions are projected by the client.
     autoSeed: false,
@@ -289,6 +271,7 @@ export function apply(ctx, config = {}) {
     store: groupStore, dir: resolveGroupDir(config), pluginVersion: readPluginVersion(), port: config?.geminiWebBridgePort,
   })
   const groupResource = createGroupResource({
+    memberCooldown,
     geminiWebBridge,
     store: groupStore,
     runner: groupRunner,
@@ -403,6 +386,7 @@ export function apply(ctx, config = {}) {
     void geminiWebBridge.start()
     return () => {
       geminiWebBridge.close()
+      memberCooldown.dispose()
       groupRunner.stop()
       try {
         const p = codexHost.dispose()

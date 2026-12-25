@@ -103,6 +103,7 @@ for (const m of src.matchAll(/\b(?:t|translate)\('([A-Za-z][A-Za-z0-9_]*)'/g)) u
 for (const k of ['starter1', 'starter2', 'dsIdle', 'dsWorking', 'dsApproval', 'dsAnswer', 'gsIdle', 'gsThinking', 'gsTool', 'gsFailed', 'gsBusy', 'dsState', 'dsCwd', 'dsWorkspace', 'dsModel', 'dsLastActive']) usedKeys.add(k)
 const missingKeys = [...usedKeys].filter(k => !dictKeys.has(k)).sort()
 check('zh dictionary covers all statically used keys', missingKeys.length === 0, missingKeys.join(', ') || usedKeys.size + ' keys checked')
+check('cooldown badges and local notices', src.includes('restingBadge(props.cooldowns?.[m.id])') && src.includes("msg.meta?.kind === 'quota_notice'"))
 check('single zh dictionary and retired components absent', zhStart >= 0 && zhEnd > zhStart && !/function (?:LegacyPanel|GroupListPane|GroupCreateDialog|DeepSeekComposer|CodexStatusDot|GroupDmProgressSection|useGroupDmProgress|groupEffortPreview)\(/.test(src))
 
 // --- 7. required contract markers ------------------------------------------

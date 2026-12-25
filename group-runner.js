@@ -24,6 +24,7 @@ import { resolveToneMode, resolvePersonaCard } from './group-personas.js'
 function normalizeEffortOverride(v) {
   return ['normal','low','medium','high'].includes(v) ? v : null
 }
+import { isQuotaExhaustedError } from './member-cooldown.js'
 import { createAutoHandoff } from './group-auto-handoff.js'
 import { EMPLOYEE_BUSY_MESSAGES } from './group-adapters.js'
 
@@ -343,7 +344,7 @@ function buildMemberDeltaEntries(messages, memberId) {
 
 export async function buildMemberDeltaSection({ messages, memberId, selfEmployee, group, groupId }) {
   const list = Array.isArray(messages) ? messages : []
-  const groupEntries = buildMemberDeltaEntries(list.filter(m => m && (m.channelId || 'group') === 'group'), memberId)
+  const groupEntries = buildMemberDeltaEntries(list.filter(m => m && m.meta?.kind !== 'quota_notice' && (m.channelId || 'group') === 'group'), memberId)
   return groupEntries.slice(-6).map(e => e.line).join('\n')
 }
 
@@ -635,9 +636,7 @@ export function createGroupRunner({
   // delta is built from group messages only (pre-Phase-2 behavior).
   // v22: ChatGPT (Codex) realtime quota probe ({ getQuota }). Optional: when
   // absent/erroring the quota is "unknown" and peak routing falls back to DeepSeek.
-  codexQuota = null,
-  autoHandoffQuotaCheck = null,
-  handoffClock = globalThis,
+  cooldown = null,
 }) {
   const currentAdapters = {
     deepseek: adapters.deepseek || null,
@@ -652,7 +651,7 @@ export function createGroupRunner({
   let stopped = false
   const pendingInputs = new Set()
   const handoffs = createAutoHandoff({
-    store, now, clock: handoffClock, quotaCheck: autoHandoffQuotaCheck,
+    store,
     enqueue: enqueueMessage, error: handoffError,
   })
 
@@ -972,7 +971,7 @@ export function createGroupRunner({
         if (signal.aborted || err?.name === 'AbortError') throw err
         // v5: an explicit quota error is never retried as "busy"; handoff
         // classification happens in the member's catch / precheck path.
-        if (err?.quotaExhausted === true) throw err
+        if (isQuotaExhaustedError(err)) throw err
         if (err?.code === 'RELAY_BUSY' || err?.retryable === true) {
           if (store.getRun(groupId, runId)?.origin === 'auto-handoff') throw err
           const left = busyDeadline - now()
@@ -1040,6 +1039,12 @@ export function createGroupRunner({
     const memberId = memberMeta.id
     const signal = ctxRun.controller.signal
     const startedAt = now()
+    const unavailable = state => {
+      const error = '休假中，预计 ' + new Date(state.resetAt).toLocaleString('zh-CN') + ' 恢复。'
+      updateMemberState(group.id, run.id, memberId, { status:'failed', error, finishedAt:now() })
+      return { memberId, displayName:memberMeta.displayName, channel, status:'failed', error, quota:true }
+    }
+    if (cooldown?.isResting(memberId)) return unavailable(cooldown.getState(memberId))
     // Planned effort is visible while running; final applied/warning fields
     // overwrite it on success. Failures keep effortApplied:null (never faked).
     const initialEffort = channel === 'intranet'
@@ -1232,6 +1237,9 @@ export function createGroupRunner({
       clearCode(run.id, memberId)
       const finishedAt = now()
       const isCancelled = signal.aborted || err?.name === 'AbortError'
+      if (!isCancelled && cooldown && isQuotaExhaustedError(err)) {
+        return unavailable(await cooldown.reportQuotaError({memberId, provider:memberMeta.provider, err, groupId:group.id}))
+      }
       const isTimeout = !isCancelled && err?.name === 'TimeoutError'
       const status = isCancelled ? 'cancelled' : (isTimeout ? 'timeout' : 'failed')
       const errMsg = isCancelled
@@ -1308,6 +1316,7 @@ function resolveSynthesisExecutor(group) {
 
 /** One synthesis model call routed to the selected executor's adapter. */
 async function callSynthesisModel({ group, executor, runId, prompt, effort, signal, timeoutMs, requestId, ctxRun }) {
+    if (cooldown?.isResting(executor.memberId)) throw new Error('整合成员休假中。')
   const sessionId = roomSessionIdOf(group)
   if (!sessionId) {
     throw Object.assign(new Error('房间会话尚未就绪，请稍后重试。'), { status: 503, code: 'ROOM_ANCHOR_MISSING' })
@@ -1553,6 +1562,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
   }
 
   async function finishRun({ group, groupId, runId, run, controller, ctxRun, taskText, toneGroup, memSel, profileText, calledMembers, results, timeoutMs, allowSkipSynthesis = false, personaSnapshot = null }) {
+    if (results.length && results.every(r => r.quota)) store.updateRun(groupId, runId, { quotaOnly:true })
     const isRunCancelled = () => controller.signal.aborted || stopped || store.getRun(groupId, runId)?.status === 'cancelled'
     if (isRunCancelled()) return { finalStatus: 'cancelled', finalAnswerText: '' }
     const personas = Array.isArray(personaSnapshot) ? personaSnapshot : (typeof store.listPersonas === 'function' ? store.listPersonas() : [])
@@ -2301,6 +2311,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     if (!defaultMember) throw Object.assign(new Error('当前房间没有已启用的默认文本成员，无法生成分工建议。'), { status: 400, code: 'NO_DEFAULT_MEMBER' })
     const employee = (typeof store.getEmployee === 'function' ? store.getEmployee(defaultMember.id) : null) || defaultMember
     const provider = defaultMember.provider
+    if (cooldown?.isResting(defaultMember.id)) throw Object.assign(new Error('成员休假中。'), {status:503})
     const promptText = buildAssignmentGenerationPrompt({ group, prompt: targetPrompt })
     const timeoutMs = resolveMemberTimeoutMs(group)
     const controller = new AbortController()

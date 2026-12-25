@@ -8,9 +8,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 function buildTurnCardsFromData({ messages, runs }) {
-  messages = messages.filter(m => (m.channelId || 'group') === 'group')
+  messages = messages.filter(m => m.meta?.kind !== 'quota_notice' && (m.channelId || 'group') === 'group')
   const byId = new Map(messages.map(m => [m.id, m]))
-  return Object.values(runs).map(run => ({
+  return Object.values(runs).filter(run => !run.quotaOnly).map(run => ({
     turnId: run.id, runId: run.id, modelSummary: null, userText: (byId.get(run.userMessageId)?.text || run.text || '').slice(0, 240),
     members: (run.members || []).map(m => ({ memberId: m.memberId, messageId: messages.find(x => x.runId === run.id && x.memberId === m.memberId)?.id, localSummary: (m.text || '').slice(0, 180) })),
   }))
@@ -1048,6 +1048,7 @@ export function selectUserProfile(memories, { confirmedOnly = true, groupId = nu
 const TRIVIAL_REPLY_RE = /^(收到|好的|ok|OK|测试通过|验证码测试通过)[。.!！\s]*$/
 
 export function buildAutoTaskMemoryPayload({ groupId, run, finalText, activeCodes = [] }) {
+  if (run?.quotaOnly || run?.meta?.kind === 'quota_notice') return null
   const safeFinal = redactSensitiveText(String(finalText || ''), activeCodes).trim()
   const safeTask = redactSensitiveText(String(run?.text || ''), activeCodes).trim()
   if (!safeFinal) return null
@@ -2099,6 +2100,8 @@ export function createGroupStore(baseDir, options = {}) {
     const channelId = typeof msg.channelId === 'string' && /^(?:group|dm:[a-z][a-z0-9_-]{1,30})$/.test(msg.channelId) ? msg.channelId : 'group'
     const clean = {
       channelId,
+      ...(msg.meta?.kind === 'quota_notice' && ['member_resting','member_back'].includes(msg.meta.event)
+        ? { meta: { kind:'quota_notice', event:msg.meta.event, resetAt:msg.meta.resetAt || null } } : {}),
       id: msg.id || makeId('msg'),
       ...(msg.role === 'system' && msg.meta?.externalReport ? {
         authorName: 'Gemini Web', meta: { externalReport: deepClone(msg.meta.externalReport) },

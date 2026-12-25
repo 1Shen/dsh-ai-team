@@ -8939,6 +8939,10 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const msg = props.msg || {}
       const role = msg.role === 'user' ? 'user' : msg.role === 'system' ? 'system' : 'member'
       const text = typeof msg.text === 'string' ? msg.text : ''
+      if (msg.meta?.kind === 'quota_notice') return h('div', { className:'ec-assistant' },
+        h(Avatar, { kind:groupMemberAvatarKind({id:msg.memberId}), size:28 }),
+        h('div', { className:'ec-group-msg-card' }, h('strong', null, msg.displayName || msg.memberId),
+          h('small', { className:'ec-group-tag' }, '休假通知'), h('div', null, text)))
       if (role === 'system') {
         const report = msg.meta?.externalReport
         if (report) return h('div', { className: 'ec-web-box' },
@@ -9595,7 +9599,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         Promise.resolve().then(function () { return props.onSave({ group_id: group.id, resetDefaults: true }) }).then(function (updated) {
           setBusy(false)
           setForm(groupDistributionForm(updated && Array.isArray(updated.members) ? updated : Object.assign({}, group, {
-            autoCall: true, synthesis: false, synthesisExecutor: 'gemini', autoHandoffMaxHops: 5, autoMemory: true, approval: 'local', memberTimeoutSec: null, memberTimeoutUnlimited: true, 
+            autoCall: true, synthesis: false, synthesisExecutor: 'gemini', autoHandoffMaxHops: 5, autoMemory: true, approval: 'local', memberTimeoutSec: null, memberTimeoutUnlimited: true,
             intranetKeywords: GROUP_DEFAULT_INTRANET_KEYWORDS.slice(),
           })))
           setNotice(t('groupDistResetDone'))
@@ -10757,6 +10761,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
                 return h('span', { key: 'hm-' + m.id, className: 'ec-group-head-member' + (dis ? ' ec-group-head-member--off' : ''), title: (m.displayName || m.id) + (dis ? ' · ' + t('groupMemberDisabled') : '') },
                   h(Avatar, { kind: groupMemberAvatarKind(m), size: 20, alt: m.displayName || m.id }),
                   h('span', { className: 'ec-group-head-member-name' }, m.displayName || m.id),
+                  restingBadge(props.cooldowns?.[m.id]),
                   m.provider === 'deepseek' ? h('span', { className: 'ec-group-head-channel' }, t('groupDeepSeekChannelHint')) : null)
               }),
               h('span', { className: 'ec-group-queue' }, t('groupQueueCount', { n: Math.max(0, Number(group.pendingQueueCount) || 0) }))))),
@@ -11088,6 +11093,12 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
             button(t('webClose'), () => show('')))) : null)
     }
 
+    function restingBadge(state) {
+      if (state?.status !== 'resting') return null
+      const hint = '休假中 · ' + new Date(state.resetAt).toLocaleString('zh-CN') + ' 后再查'
+      return h('span', { className:'ec-group-tag', title:hint, 'aria-label':hint },
+        h('span', { style:{color:'#d97706'} }, '●'), ' 休假中')
+    }
     function RoomModeBar(props) {
       const t = props.t
       const mode = normalizeRoomMode(props.mode) || 'group'
@@ -11110,7 +11121,8 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         h('div', { className: 'ec-room-modes' },
           h(WebBridge, { t }),
           items.map(function (it) {
-            const active = mode === it.key
+        const active = mode === it.key
+        const badge = restingBadge(props.cooldowns?.[it.key.slice(3)])
             return h('button', {
               key: it.key,
               type: 'button',
@@ -11119,9 +11131,9 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
               title: it.title,
               onClick: function () { if (!active && typeof props.onMode === 'function') props.onMode(it.key) },
             }, it.key === 'group' && props.groupRunning ? h(Spinner, { small: true }) : null,
-              h('span', null, it.label),
-              it.codexStatus ? h(PanelStatusDot, { t: t, codex: true, level: it.codexStatus.level, label: codexStatusLabel }) : null,
-              it.panelStatus ? h(PanelStatusDot, { t: t, level: it.panelStatus.level === 'idle' && it.key !== 'dm:ds_intranet' ? 'ok' : it.panelStatus.level, label: it.panelStatus.label }) : null)
+              h('span', null, it.label), badge,
+              !badge && it.codexStatus ? h(PanelStatusDot, { t: t, codex: true, level: it.codexStatus.level, label: codexStatusLabel }) : null,
+              !badge && it.panelStatus ? h(PanelStatusDot, { t: t, level: it.panelStatus.level === 'idle' && it.key !== 'dm:ds_intranet' ? 'ok' : it.panelStatus.level, label: it.panelStatus.label }) : null)
           })),
         props.sharedMemoryAction || null)
     }
@@ -12890,6 +12902,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const groupTitle = groupSelectedGroup ? (groupSelectedGroup.name || t('groupUnnamed')) : t('groupEntry')
       const roomDisplayTitle = (activeRoomMeta && (activeRoomMeta.title || activeRoomMeta.name)) || sessionTitle || (groupSelectedGroup && (groupSelectedGroup.name || t('groupUnnamed'))) || groupTitle || t('noSessionSelected')
       const roomModeBar = (selectedId || activeRoomId) ? h(RoomModeBar, {
+        cooldowns: activity?.cooldowns,
         t: t,
         mode: roomModeFromState(groupMode, effectiveEmployee),
         roomId: activeRoomId,
@@ -12921,6 +12934,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         }
         groupRoom = h(EcErrorBoundary, { key: 'group-workspace', resetKey: selectedGroupId, renderFallback: groupFallback },
           h(GroupWorkspace, {
+            cooldowns: activity?.cooldowns,
             key: 'group-room', t: t, groupId: selectedGroupId, group: groupSelectedGroup,
             anchorId: selectedId, sessionTitle: sessionTitle,
             groups: groupState.groups, capabilities: groupState.capabilities,
