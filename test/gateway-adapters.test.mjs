@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {openDb} from '../gateway/db.mjs'
+import {groupGemini} from '../gateway/server.mjs'
+import {geminiDm} from '../gateway/gemini-dm.mjs'
+import {openDb,session,saveDocument} from '../gateway/db.mjs'
 import {EventEmitter} from 'node:events'
 import {PassThrough} from 'node:stream'
 import {normalize,types} from '../gateway/normalize.mjs'
@@ -27,6 +29,7 @@ test('ACP reuse and cancel, handshake fallback and codex binding',async t=>{
         return
       }
       const {method,id,params}=JSON.parse(buf)
+      if(method==='session/load')return send({id,error:{code:-1}})
       if(fail)return send({id,error:{code:-32601}})
       if(method==='session/prompt'){
         inputs.push(params.prompt[0].text)
@@ -47,9 +50,61 @@ test('ACP reuse and cancel, handshake fallback and codex binding',async t=>{
   const pending=agy.call(data)
   agy.cancel('test')
   await assert.rejects(pending,{name:'AbortError'})
+  session(db,'group:r:gemini','gemini','r','expired')
+  const group=groupGemini(agy,{peek:()=>({running:false})})
+  await group.call({...data,roomId:'r',prefix:'',reloadPrefix:()=>'[个人人设]'})
+  assert.equal(inputs.at(-1),'question')
   fail=true
   assert.equal((await agy.call({...data,callerKey:'fallback'})).text,'fallback')
   assert.ok(calls.at(-1).includes('stream-json'))
   const codex=createCodexAdapter({startCodexJob:async args=>({status:'completed',final_text:'ok',session_id:args.session_id})})
   assert.equal((await codex.call({...data,sessionId:'resume'})).sessionId,'resume')
+})
+
+test('CLI override and missing conversation id keep prefix pending',async t=>{
+  const db=openDb(':memory:')
+  const old=process.env.DSH_AGY_CLI
+  process.env.DSH_AGY_CLI='custom.exe'
+  t.after(()=>{db.close();if(old===undefined)delete process.env.DSH_AGY_CLI;else process.env.DSH_AGY_CLI=old})
+  const agy=createGeminiAdapter({db,transport:'stream-json',spawn(bin){
+    assert.equal(bin,'custom.exe')
+    const p=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough()})
+    setImmediate(()=>{
+      p.stdout.end(JSON.stringify({event:'result',result:{response:'ok'}})+'\n')
+      p.emit('close',0)
+    })
+    return p
+  }})
+  await agy.call({callerKey:'test',cwd:process.cwd(),prompt:'hello'})
+  assert.equal(db.prepare('select prefix_injected from sessions').get().prefix_injected,0)
+})
+
+test('rooms projection preserves adapter session metadata',t=>{
+  const db=openDb(':memory:')
+  t.after(()=>db.close())
+  session(db,'group:r:gemini','gemini','r','external',{model:'m',effort:'high',sandbox:'s',usage:{n:2}})
+  const row=()=>db.prepare('select model,effort,sandbox,usage_json,prefix_injected,external_session_id from sessions').get()
+  const before=row()
+  saveDocument(db,'rooms-index',{groups:[{id:'r',promptStates:{gemini:{injected:false}}}]})
+  assert.deepEqual(row(),before)
+})
+
+test('Gemini DM rejects malformed JSON and reports quota',async t=>{
+  const db=openDb(':memory:')
+  t.after(()=>db.close())
+  let notice
+  const agy=createGeminiAdapter({db,transport:'stream-json',spawn(){
+    const p=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough()})
+    setImmediate(()=>{p.stderr.end('429');p.emit('close',1)})
+    return p
+  }})
+  const dm=geminiDm({db,resolve:async()=>({cwd:process.cwd()}),prefix:()=>'',
+    agy,cooldown:{async reportQuotaError(data){notice=data}}})
+  const post=body=>dm.route(new Request('http://localhost/send',{method:'POST',body}))
+  const bad=await post('{')
+  assert.equal(bad.status,400)
+  assert.equal((await bad.json()).code,'BAD_REQUEST')
+  assert.equal((await post(JSON.stringify({text:'test',dsh_session_id:'sid'}))).status,200)
+  await new Promise(setImmediate)
+  assert.equal(notice.memberId,'gemini')
 })

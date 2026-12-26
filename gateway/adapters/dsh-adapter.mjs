@@ -25,8 +25,12 @@ export function hostAdapter(config,emit) {
     return result || {text}
   }
   const isAvailable=()=>!!config.url
-  return {host,deepseek:{isAvailable,callLocal:data=>host('/deepseek/turn',data)},
-    relay:{isAvailable,callIntranet(data){
+  return {host,deepseek:{isAvailable,
+    cancelLocal:(sessionId,{requestId,stillActive}={})=>stillActive && !stillActive()?{accepted:false}:host('/deepseek/cancel',{sessionId,requestId}),
+    callLocal:data=>host('/deepseek/turn',data)},
+    relay:{isAvailable,
+    cancelIntranet:requestId=>host('/intranet/cancel',{requestId}).catch(()=>({localCancelled:false,remoteMayContinue:true})),
+    callIntranet(data){
       if(data.prompt.includes('[关于你的私下了解]'))throw Error('private prefix blocked')
       return host('/intranet/turn',data)
     },listPending:()=>host('/inbox/remote')}}

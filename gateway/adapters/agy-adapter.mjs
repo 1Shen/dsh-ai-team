@@ -3,7 +3,8 @@ import { createInterface } from 'node:readline'
 import { normalize } from '../normalize.mjs'
 import { session } from '../db.mjs'
 
-export function createGeminiAdapter({ db, spawn=start, bin='agy', transport=process.env.TEAM_GATEWAY_AGY_TRANSPORT, emit=()=>{}, handshakeMs=5000 }={}) {
+import {agyProbeOptions,isQuotaExhaustedError} from '../cooldown.mjs'
+export function createGeminiAdapter({ db, spawn=start, bin=agyProbeOptions().bin, transport=process.env.TEAM_GATEWAY_AGY_TRANSPORT, emit=()=>{}, handshakeMs=5000 }={}) {
   const pool = new Map(), active = new Map()
   let fallback = transport === 'stream-json'
   function launch(args,cwd) {
@@ -23,7 +24,7 @@ export function createGeminiAdapter({ db, spawn=start, bin='agy', transport=proc
         const timer=timeout && setTimeout(()=>{pending.delete(id);reject(Error('ACP timeout'))},timeout)
         pending.set(id, msg=>{
           clearTimeout(timer)
-          if (msg.error) reject(Object.assign(Error('ACP request failed'),{code:msg.error.code}))
+          if (msg.error) reject(Object.assign(Error('ACP request failed'),{code:msg.error.code,quotaExhausted:isQuotaExhaustedError(msg.error)}))
           else resolve(msg.result)
         })
         send({id,method,params})
@@ -96,14 +97,15 @@ export function createGeminiAdapter({ db, spawn=start, bin='agy', transport=proc
             await client.rpc('initialize',{protocolVersion:1,clientCapabilities:{}})
             const options={cwd,model,effort,mcpServers:[]}
             if(id) try {await client.rpc('session/load',{...options,sessionId:id})}
-            catch {id=null;if(injected && reloadPrefix)prefix=reloadPrefix();injected=false;db?.prepare('UPDATE sessions SET prefix_injected=0,external_session_id=? WHERE key=?').run('',callerKey)}
+            catch(err){if(err.quotaExhausted)throw err;id=null;if(injected && reloadPrefix)prefix=reloadPrefix();injected=false;db?.prepare('UPDATE sessions SET prefix_injected=0,external_session_id=? WHERE key=?').run('',callerKey)}
             if(!id) id=(await client.rpc('session/new',options)).sessionId
             if(!id) throw Error('missing ACP session')
             client.id=id
           }
           id=client.id
-        } catch {
+        } catch(err) {
           client?.proc.kill()
+          if(err.quotaExhausted)throw err
           fallback=true
           console.warn('ACP unavailable; using stream-json')
         }
@@ -115,7 +117,7 @@ export function createGeminiAdapter({ db, spawn=start, bin='agy', transport=proc
             client.idle=setTimeout(()=>client.proc.kill(),900000)
             client.idle.unref()
           } catch(err) {
-            if(text || ![-32601,-32602].includes(err.code)) throw err
+            if(err.quotaExhausted || text || ![-32601,-32602].includes(err.code)) throw err
             client.proc.kill()
             fallback=true
             console.warn('ACP incompatible; using stream-json')
@@ -127,16 +129,22 @@ export function createGeminiAdapter({ db, spawn=start, bin='agy', transport=proc
         proc=launch(['-p','--output-format','stream-json','--dangerously-skip-permissions',...(id?['--conversation',id]:[]),...(model?['--model',model]:[])],cwd)
         await new Promise((resolve,reject)=>{
           proc.once('error',reject)
-          proc.once('close',code=>code===0?resolve():reject(Error('agy exit '+code)))
+          let exhausted=false
+          proc.stderr?.on('data',chunk=>{exhausted ||= isQuotaExhaustedError(String(chunk))})
+          proc.once('close',code=>{
+            if(exhausted && (code!==0 || !text))reject(Object.assign(Error('Gemini quota'),{status:429}))
+            else if(code===0)resolve()
+            else reject(Error('agy exit '+code))
+          })
           createInterface({input:proc.stdout}).on('line',line=>{
-            try {update(JSON.parse(line))} catch {}
+            try {const msg=JSON.parse(line);exhausted ||= isQuotaExhaustedError(msg.error || msg.result?.error);update(msg)} catch {}
           })
           proc.stdin.end(input())
         })
       }
       abort.signal.throwIfAborted()
       if(!text.trim()) throw Error('Gemini returned no text')
-      if(db) session(db,callerKey,'gemini',callerKey,id,{model,effort,usage,cwd})
+      if(db) session(db,callerKey,'gemini',callerKey,id,{model,effort,usage,cwd},Boolean(id))
       emit({type:'done',memberId:'gemini',roomId,channelId:callerKey,usage})
       return {text,sessionId:id,usage,thinkingText,toolEvents:tools}
     } finally {

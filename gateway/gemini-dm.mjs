@@ -1,8 +1,9 @@
+import {isQuotaExhaustedError} from './cooldown.mjs'
 import {meta,saveDm} from './db.mjs'
 import {randomUUID} from 'node:crypto'
 import {SESSION_ID_RE,MODEL_ID_RE} from './http.mjs'
 
-export function geminiDm({db,agy,resolve,prefix,complete,assets}) {
+export function geminiDm({db,agy,resolve,prefix,cooldown,complete,assets}) {
   const state=meta(db,'dm:gemini') || {bindings:{},turns:{}}
   const active=new Map()
   const persist=()=>saveDm(db,'gemini',state)
@@ -19,7 +20,8 @@ export function geminiDm({db,agy,resolve,prefix,complete,assets}) {
       return Response.json({ok:true,bindings,generated_at:new Date().toISOString(),active_session_id:active.keys().next().value?.slice(3)||null})
     }
     const post=req.method==='POST'
-    const body=post?await req.json():{}
+    const body=post?await req.json().catch(()=>null):{}
+    if(!body || typeof body!=='object' || Array.isArray(body))return fail(400,'BAD_REQUEST','请求格式错误')
     const sid=post?body.dsh_session_id:url.searchParams.get('dsh_session_id')
     if(!sid || !SESSION_ID_RE.test(sid))return fail(400,'INVALID_SESSION','会话标识不合法')
     const key='dm:'+sid,callerKey=key+':gemini'
@@ -68,7 +70,9 @@ export function geminiDm({db,agy,resolve,prefix,complete,assets}) {
         state.bindings[key]={conversation_id:result.sessionId,last_turn_id:t.turn_id,model:body.model || binding?.model,
           turn_ids:turns.map(x=>x.turn_id),updated_at:new Date().toISOString()}
         complete({memberId:'gemini',sourceKey:'dm:gemini:'+sid,turnId:t.turn_id,userText:t.user_text,assistantText:t.response})
-      }).catch(err=>{t.status=err.name==='AbortError'?'cancelled':'failed';t.error='Gemini 调用未完成'})
+      }).catch(err=>{
+        if(isQuotaExhaustedError(err))void cooldown?.reportQuotaError({memberId:'gemini',provider:'gemini',err}).catch(()=>{})
+        t.status=err.name==='AbortError'?'cancelled':'failed';t.error='Gemini 调用未完成'})
         .finally(()=>{active.delete(key);t.finished_at=new Date().toISOString();persist()})
     return Response.json({ok:true,accepted:true})
   }

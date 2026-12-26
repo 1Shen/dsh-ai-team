@@ -1,3 +1,4 @@
+import {hostAdapter} from '../gateway/adapters/dsh-adapter.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -433,6 +434,14 @@ test('gateway proxy: isolated callback auth, no token forwarding, body cap and S
   assert.equal((await send('POST','/api/group/update',{},'x'.repeat(1048577))).status,413)
   const employees=await send('GET','/api/employees')
   assert.equal(employees.status,200)
+  const attach=data=>fetch('http://127.0.0.1:'+app.port+'/attach',{method:'POST',
+    headers:{authorization:'Bearer '+app.token},body:JSON.stringify(data)})
+  for(const data of [{...callback,url:'http://example.org'},{...callback,url:callback.url+'?bad'},{...callback,token:' '}])
+    assert.equal((await attach(data)).status,400)
+  assert.equal((await attach(callback)).status,200)
+  const {deepseek,relay}=hostAdapter(callback)
+  assert.equal((await deepseek.cancelLocal('sid',{requestId:'job'})).accepted,false)
+  assert.equal((await relay.cancelIntranet('job')).localCancelled,true)
   const raw=await employees.text()
   assert.ok(!raw.includes(callback.token)&&!raw.includes(app.token))
   assert.equal((await fetch(callback.url+'/session/default-cwd',{method:'POST'})).status,403)

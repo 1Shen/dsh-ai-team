@@ -4,7 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {pathToFileURL,fileURLToPath} from 'node:url'
-import {randomBytes} from 'node:crypto'
+import {execFileSync} from 'node:child_process'
+import {timingSafeEqual,randomBytes} from 'node:crypto'
 import {openDb} from './db.mjs'
 import {migrate} from './migrate.mjs'
 import {createBus} from './event-bus.mjs'
@@ -21,6 +22,31 @@ import {createGeminiWebBridge} from './ingest-report.mjs'
 import {createUserMemoryDistiller,resolveMemoryRepoDir,buildPersonalMemoryPrefix} from './memory-distiller.mjs'
 import {createMemberCooldown} from './cooldown.mjs'
 import {createMcp} from './mcp-server.mjs'
+
+function publishRuntime(file,info){
+  const tmp=file+'.'+randomBytes(12).toString('hex')
+  fs.writeFileSync(tmp,'',{flag:'wx',mode:0o600})
+  try {
+    if(process.platform==='win32'){
+      const run=(name,args)=>execFileSync(path.join(process.env.SystemRoot,'System32',name+'.exe'),args,{windowsHide:true,encoding:'utf8'})
+      const sid=run('whoami',['/user','/fo','csv','/nh']).match(/S-1-[\d-]+/)?.[0]
+      if(!sid)throw Error('Missing user SID')
+      run('icacls',[tmp,'/inheritance:r','/grant:r','*'+sid+':F'])
+    }
+    fs.writeFileSync(tmp,JSON.stringify(info))
+    fs.renameSync(tmp,file)
+  } finally {fs.rmSync(tmp,{force:true})}
+}
+
+export function groupGemini(agy,dm){
+  const key=id=>'group:'+id+':gemini'
+  return {...agy,call(data){
+    if(dm.peek(data.callerKey).running)throw Object.assign(Error(EMPLOYEE_BUSY_MESSAGES.gemini),{code:'EMPLOYEE_BUSY_IN_DM'})
+    return agy.call({...data,callerKey:key(data.roomId),reloadPrefix:undefined})
+  },cancel(anchor,opts){
+    return agy.cancel(key(opts.groupId),opts)
+  }}
+}
 
 export async function startGateway({root=path.join(os.homedir(),'.dsh'),dir=process.env.TEAM_GATEWAY_DIR || path.join(root,'team-gateway'),
   groupDir=process.env.TEAM_GROUP_DIR || path.join(root,'employee-center'),port=47820,chrome=true,agyOptions={},
@@ -59,20 +85,18 @@ export async function startGateway({root=path.join(os.homedir(),'.dsh'),dir=proc
   const codexRoutes=createCodexPanelResource({host:panel,server})
   const agy=createGeminiAdapter({db,emit,...agyOptions})
   const codex=createCodexAdapter({onEvent})
-  const dm=geminiDm({db,agy,resolve,prefix,complete:distiller.recordTurn,
-    assets:createResource(createBridgeStore(path.join(root,'agy-bridge')),server,{assetsDir:fileURLToPath(new URL('../assets',import.meta.url))})})
   const cooldown=createMemberCooldown({db,probeCodexQuota:()=>quota.getQuota({force:true,forceRefresh:true}),
     onEmitNotice(event){
       emit({...event,roomId:event.groupId})
+      if(!event.groupId)return
       const member=store.getGroupMeta(event.groupId)?.members.find(m=>m.id===event.memberId)
       if(member)store.appendMessage(event.groupId,{role:'member',memberId:event.memberId,displayName:member.displayName,
         text:event.messageText,channelId:'group',meta:{kind:'quota_notice',event:event.type,resetAt:event.resetAt}})
     }})
+  const dm=geminiDm({db,agy,resolve,prefix,cooldown,complete:distiller.recordTurn,
+    assets:createResource(createBridgeStore(path.join(root,'agy-bridge')),server,{assetsDir:fileURLToPath(new URL('../assets',import.meta.url))})})
   const runner=createGroupRunner({store,distiller,memoryRepoDir,cooldown,codexPanel:panel,autoSeed:false,
-    adapters:{deepseek,relay,codex,gemini:{...agy,call:data=>{
-      if(dm.peek(data.callerKey).running)throw Object.assign(Error(EMPLOYEE_BUSY_MESSAGES.gemini),{code:'EMPLOYEE_BUSY_IN_DM'})
-      return agy.call({...data,callerKey:'group:'+data.roomId+':gemini',reloadPrefix:()=>prefix('gemini')})
-    }}},
+    adapters:{deepseek,relay,codex,gemini:groupGemini(agy,dm)},
     createHub:async cwd=>host('/session/create',{cwd:cwd?.cwd || cwd}),
     resolveDefaultCwd:async()=>(await host('/session/default-cwd',{})).cwd})
   const web=createGeminiWebBridge({store,dir:groupDir,pluginVersion:'0.26.0'})
@@ -93,7 +117,8 @@ export async function startGateway({root=path.join(os.homedir(),'.dsh'),dir=proc
     })
   const listener=http.createServer(async(req,res)=>{
     const reply=(status,data)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(data))}
-    if(req.headers.authorization!=='Bearer '+token)return reply(403,{error:'Forbidden'})
+    const auth=Buffer.from(req.headers.authorization || ''), expected=Buffer.from('Bearer '+token)
+    if(auth.length!==expected.length || !timingSafeEqual(auth,expected))return reply(403,{error:'Forbidden'})
     try {
       const url=new URL(req.url,'http://127.0.0.1:'+port)
       if(url.pathname==='/health')return reply(200,{ok:true,rooms_count:store.listGroupSummaries().length,...panel.getDiagFlags({probe:false})})
@@ -107,6 +132,10 @@ export async function startGateway({root=path.join(os.homedir(),'.dsh'),dir=proc
       }
       if(url.pathname==='/attach'){
         const next=JSON.parse(body)
+        if(req.method!=='POST' || typeof next?.url!=='string' ||
+          !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/agy-panel\/internal\/host$/.test(next.url) ||
+          new URL(next.url).href!==next.url || typeof next.token!=='string' || !next.token.trim())
+          return reply(400,{error:'Invalid callback'})
         callback.url=next.url
         callback.token=next.token
         return reply(200,{ok:true})
@@ -135,7 +164,7 @@ export async function startGateway({root=path.join(os.homedir(),'.dsh'),dir=proc
   await new Promise((resolve,reject)=>listener.once('error',reject).listen(port,'127.0.0.1',resolve)).catch(async err=>{await close();throw err})
   port=listener.address().port
   const info={pid:process.pid,port,token}
-  fs.writeFileSync(runtime,JSON.stringify(info),{mode:0o600})
+  try {publishRuntime(runtime,info)} catch(err){await close();throw err}
   if(chrome)void web.start().catch(()=>{})
   return {...info,close,db}
 }

@@ -214,7 +214,7 @@ export function createRunnerQueue({ lifecycle, store, currentAdapters, now, maxG
         try { await currentAdapters.deepseek?.cancelLocal?.(ctx.activeDeepseek.sessionId, { requestId: ctx.activeDeepseek.requestId, stillActive: () => activeContexts.get(runCtxKey(groupId, ctx.runId)) === ctx }) } catch { /* ignore */ }
       }
       if (ctx.activeGemini) {
-        try { await currentAdapters.gemini?.cancel?.(ctx.activeGemini.callerKey, { sinceMs: ctx.activeGemini.sinceMs }) } catch { /* ignore */ }
+        try { await currentAdapters.gemini?.cancel?.(ctx.activeGemini.callerKey, { groupId, sinceMs: ctx.activeGemini.sinceMs }) } catch { /* ignore */ }
       }
       if (ctx.activeCodex) {
         try { await currentAdapters.codex?.cancel?.(ctx.activeCodex.callerKey) } catch { /* ignore */ }
@@ -237,7 +237,7 @@ export function createRunnerQueue({ lifecycle, store, currentAdapters, now, maxG
     }
     if (ctx.activeGemini) {
       try {
-        const r = await currentAdapters.gemini?.cancel?.(ctx.activeGemini.callerKey, { sinceMs: ctx.activeGemini.sinceMs })
+        const r = await currentAdapters.gemini?.cancel?.(ctx.activeGemini.callerKey, { groupId, sinceMs: ctx.activeGemini.sinceMs })
         if (r && r.foreign && r.message) cancelNotice = { memberId: ctx.activeGemini.memberId, message: r.message }
       } catch { /* ignore */ }
     }

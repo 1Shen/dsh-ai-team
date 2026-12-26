@@ -1,3 +1,4 @@
+import {groupGemini} from '../gateway/server.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {openDb} from '../gateway/db.mjs'
@@ -37,4 +38,24 @@ test('four members, stable SQLite prefixes, intranet isolation and cooldown reco
   assert.ok(await next.checkRecovery('gemini'))
   next.dispose()
   assert.equal(db.prepare('select count(*) n from cooldowns').get().n,0)
+})
+
+test('cancelGroupRun targets the running gateway Gemini key',{timeout:5000},async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cancel-'))
+  const db=openDb(':memory:')
+  const store=createGroupStore(dir,{db,layout:'rooms'})
+  const g=store.createGroup({name:'test',anchorSessionId:'hub-a',cwd:dir})
+  const started=Promise.withResolvers(), pending=Promise.withResolvers()
+  let cancelled
+  const gemini=groupGemini({isAvailable:()=>true,call(data){
+    started.resolve(data.callerKey)
+    return pending.promise
+  },cancel(key){cancelled=key;pending.resolve({text:'cancelled'})}}, {peek:()=>({running:false})})
+  const runner=createGroupRunner({store,autoSeed:false,adapters:{gemini}})
+  t.after(()=>{runner.stop();db.close();fs.rmSync(dir,{recursive:true,force:true})})
+  await runner.enqueueMessage({groupId:g.id,text:'@Gemini hello'})
+  assert.equal(await started.promise,'group:'+g.id+':gemini')
+  await runner.cancelGroupRun(g.id)
+  await runner.waitIdle()
+  assert.equal(cancelled,await started.promise)
 })

@@ -220,10 +220,11 @@ export function saveDocument(db,key,data) {
         channel(db,id,g.id,'group',null,g.anchorSessionId)
         for (const member of new Set([...Object.keys(g.memberSessions || {}),...Object.keys(g.promptStates || {})])) {
           const k = 'group:'+g.id+':'+member
-          const old = db.prepare('SELECT external_session_id FROM sessions WHERE key=?').get(k)
+          const old = db.prepare('SELECT * FROM sessions WHERE key=?').get(k)
           const value = g.memberSessions?.[member]
           session(db,k,member,id,typeof value==='string'?value:value?.sessionId || old?.external_session_id,
-            g,g.promptStates?.[member]?.injected || value?.prefix_injected)
+            old ? {...old,cwd:g.cwd || old.cwd,usage:JSON.parse(old.usage_json || '{}')} : g,
+            old?.prefix_injected || g.promptStates?.[member]?.injected)
         }
       }
     } else {

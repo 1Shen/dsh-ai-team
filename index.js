@@ -204,6 +204,8 @@ export function apply(ctx, config = {}) {
         const session=await createGroupHub(data.cwd)
         return reply({sessionId:session?.sessionId || session?.id || session,cwd:data.cwd})
       }
+      if(route==='/deepseek/cancel')return reply(await local.cancelLocal(data.sessionId,{requestId:data.requestId}))
+      if(route==='/intranet/cancel')return reply(await relay.cancelIntranet(data.requestId))
       if(route==='/llm/distill')return reply({text:await distill({...data,signal:abort.signal})})
       if(!['/deepseek/turn','/intranet/turn'].includes(route))return reply({},404)
       const intranet=route==='/intranet/turn'
