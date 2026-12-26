@@ -1,0 +1,40 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {openDb} from '../gateway/db.mjs'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {createGroupRunner} from '../gateway/runner.mjs'
+import {createGroupStore} from '../gateway/repo-rooms.mjs'
+import {createMemberCooldown} from '../gateway/cooldown.mjs'
+test('four members, stable SQLite prefixes, intranet isolation and cooldown recovery',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'isolated-'))
+  const db=openDb(':memory:')
+  const store=createGroupStore(dir,{db,layout:'rooms'})
+  const g=store.createGroup({name:'test',anchorSessionId:'hub-a',cwd:dir})
+  assert.equal(new Set(g.members.map(m=>m.id)).size,4)
+  fs.writeFileSync(path.join(dir,'user_core.md'),'private-marker')
+  const prompts=[]
+  const call=async({prompt})=>{prompts.push(prompt);return {text:'ok'}}
+  const runner=createGroupRunner({store,memoryRepoDir:dir,autoSeed:false,adapters:{
+    deepseek:{isAvailable:()=>true,callLocal:call},relay:{isAvailable:()=>true,callIntranet:call}}})
+  t.after(()=>{runner.stop();db.close();fs.rmSync(dir,{recursive:true,force:true})})
+  for(const text of ['@DeepSeek hello','@DeepSeek again','@出差DS 内网查询']){
+    await runner.enqueueMessage({groupId:g.id,text})
+    await runner.waitIdle()
+  }
+  assert.match(prompts[0],/private-marker/)
+  assert.doesNotMatch(prompts[1]+prompts[2],/private-marker/)
+  assert.equal(db.prepare('select sum(prefix_injected) n from sessions').get().n,2)
+  let now=Date.now()
+  const opts={db,now:()=>now,probeGeminiUsage:async()=>({buckets:[{id:"gemini-5h",remainingFraction:1}]})}
+  const first=createMemberCooldown(opts)
+  await first.reportQuotaError({memberId:'gemini',provider:'gemini',groupId:g.id})
+  first.dispose()
+  const next=createMemberCooldown(opts)
+  assert.ok(next.isResting('gemini'))
+  now+=86400000
+  assert.ok(await next.checkRecovery('gemini'))
+  next.dispose()
+  assert.equal(db.prepare('select count(*) n from cooldowns').get().n,0)
+})

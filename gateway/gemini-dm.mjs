@@ -1,0 +1,76 @@
+import {meta,saveDm} from './db.mjs'
+import {randomUUID} from 'node:crypto'
+import {SESSION_ID_RE,MODEL_ID_RE} from './http.mjs'
+
+export function geminiDm({db,agy,resolve,prefix,complete,assets}) {
+  const state=meta(db,'dm:gemini') || {bindings:{},turns:{}}
+  const active=new Map()
+  const persist=()=>saveDm(db,'gemini',state)
+  const fail=(status,code,error)=>Response.json({ok:false,code,error},{status})
+  async function route(req) {
+    const url=new URL(req.url)
+    if(url.pathname.includes('/avatar/') || url.pathname.endsWith('/health'))return assets(req)
+    if(url.pathname.endsWith('/bindings_summary')){
+      const bindings={}
+      for(const [key,b] of Object.entries(state.bindings)){
+        const last=state.turns[key]?.at(-1)
+        bindings[key.slice(3)]={...b,bound:true,excerpt:last?.user_text?.slice(0,120),running:active.has(key)}
+      }
+      return Response.json({ok:true,bindings,generated_at:new Date().toISOString(),active_session_id:active.keys().next().value?.slice(3)||null})
+    }
+    const post=req.method==='POST'
+    const body=post?await req.json():{}
+    const sid=post?body.dsh_session_id:url.searchParams.get('dsh_session_id')
+    if(!sid || !SESSION_ID_RE.test(sid))return fail(400,'INVALID_SESSION','会话标识不合法')
+    const key='dm:'+sid,callerKey=key+':gemini'
+    const turns=state.turns[key] || []
+    const binding=state.bindings[key] || null
+    if(!post && url.pathname.endsWith('/snapshot')){
+      const info=await resolve(sid)
+      const running=active.get(key)
+      const failed=turns.at(-1)?.status==='failed'
+      return Response.json({ok:true,version:1,generated_at:new Date().toISOString(),session:{...info,id:sid},binding,
+        status:{state:running?'thinking':failed?'failed':'idle',label:running?'思考中':failed?'失败':'空闲',model:binding?.model},
+        active_turn:running || null,turns,jobs:[],jobs_total:0,jobs_truncated:false,turn_error:null})
+    }
+    if(!post)return fail(404,'NOT_FOUND','接口不存在')
+    if(url.pathname.endsWith('/cancel')){
+      agy.cancel(callerKey)
+      return Response.json({ok:true,cancelled:active.has(key)})
+    }
+    if(active.has(key))return fail(409,'RELAY_BUSY','Gemini 正忙')
+    if(url.pathname.endsWith('/new')){
+      agy.reset(callerKey)
+      delete state.bindings[key]
+      state.turns[key]=[]
+      persist()
+      return Response.json({ok:true,reset:true})
+    }
+    if(!url.pathname.endsWith('/send'))return fail(404,'NOT_FOUND','接口不存在')
+    if(typeof body.text!=='string'||!body.text.trim())return fail(400,'EMPTY_MESSAGE','消息不能为空')
+    if(body.text.length>30000)return fail(413,'MESSAGE_TOO_LONG','消息过长')
+    if(body.model && !MODEL_ID_RE.test(body.model))return fail(400,'INVALID_MODEL','模型无效')
+    const info=await resolve(sid)
+    if(!info?.cwd)return fail(400,'SESSION_UNAVAILABLE','工作目录不可用')
+    if(active.has(key))return fail(409,'RELAY_BUSY','Gemini 正忙')
+    const t={turn_id:randomUUID(),user_text:body.text,response:'',timeline:[],status:'running',started_at:new Date().toISOString(),source:'employee-center'}
+    active.set(key,t)
+    turns.push(t)
+    state.turns[key]=turns
+    persist()
+    void agy.call({callerKey,cwd:info.cwd,model:body.model || binding?.model,prompt:body.text,
+      reloadPrefix:()=>prefix('gemini'),prefix:binding?.conversation_id?'':prefix('gemini'),onEvent:e=>{
+        if(e.type==='text_delta')t.response+=e.text
+        else if(e.type==='thought_delta')t.thinkingText=(t.thinkingText||'')+e.text
+        else t.timeline.push({...e,kind:'tool'})
+      }}).then(result=>{
+        Object.assign(t,{status:'completed',response:result.text,usage:result.usage})
+        state.bindings[key]={conversation_id:result.sessionId,last_turn_id:t.turn_id,model:body.model || binding?.model,
+          turn_ids:turns.map(x=>x.turn_id),updated_at:new Date().toISOString()}
+        complete({memberId:'gemini',sourceKey:'dm:gemini:'+sid,turnId:t.turn_id,userText:t.user_text,assistantText:t.response})
+      }).catch(err=>{t.status=err.name==='AbortError'?'cancelled':'failed';t.error='Gemini 调用未完成'})
+        .finally(()=>{active.delete(key);t.finished_at=new Date().toISOString();persist()})
+    return Response.json({ok:true,accepted:true})
+  }
+  return {route,peek:anchor=>({running:active.has('dm:'+anchor)})}
+}
