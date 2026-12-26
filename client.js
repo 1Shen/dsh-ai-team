@@ -1500,7 +1500,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-group-member-error{margin-top:2px}
 /* ==== v4 G4.0 About-you memory + preflight confirm ==== */
 .ec-group-tag--confirmed{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 8%,transparent)}
-.ec-group-tag--inferred{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 9%,transparent)}
 /* ==== v4 G4.1 work / casual tone mode ==== */
 @container ec (max-width: 599px){.ec-group .ec-chat-actions{flex:1 1 100%;justify-content:flex-start}}
 /* ==== v7 P0 unified inbox + memory exposure ==== */

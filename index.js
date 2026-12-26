@@ -69,8 +69,9 @@ export function createDshDistillCaller(ctx, config = {}) {
     const model = route.model || (await llm.listModels(provider))[0]?.id
     if (!model) return null
     const call = await llm.prepareCall({ provider, model, maxTokens: 900 }, abort,
-      controls => ({ ...controls, reasoningEffort: 'low' }))
-    const messages = [{ role: 'user', content: [{ type: 'text', text: input }], source: { kind: 'employee-memory' } }]
+      (controls, info) => info?.reasoning?.efforts?.some(e => e.id === 'low')
+        ? { ...controls, reasoningEffort: 'low' } : controls)
+    const messages = [{ role: 'user', content: [{ type: 'text', text: input }] }]
     let text = ''
     for await (const chunk of call.stream({ ...call.config, messages, system, signal: abort,
       sessionId: 'employee-memory', purpose: 'session-title' })) {

@@ -4,7 +4,7 @@ import { buildPersonalMemoryPrefix } from './user-memory-distiller.js'
 // - Parallel round-1 model execution + optional single DeepSeek local synthesis
 // - No automatic follow-up loops (user messages are the sole trigger)
 // - In-memory burn-on-read verification code store (never persisted)
-// - Shared memory retrieval + auto task memory + restart recovery
+// - Restart recovery
 import { createHash } from 'node:crypto'
 import {
   MAX_USER_TEXT_CHARS,
@@ -1429,7 +1429,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
   /**
    * Shared completion phase (round-1 normal path and every v5 handoff
    * resolution go through here): optional single DeepSeek synthesis, final run
-   * status, auto task memory. Behavior for normal runs is unchanged; the only
+   * status. Behavior for normal runs is unchanged; the only
    * additions are a `skipped` branch in the synthesis prompt, the optional
    * `allowSkipSynthesis` rule (user explicitly skipped Gemini) and storing
    * `finalAnswerText` on the run.
@@ -1552,7 +1552,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       return r
     })
 
-    // Auto task memory (done/partial with usable text, autoMemory !== false)
     try { store.syncTurnCards?.(groupId) } catch { /* local card derivation must never break a run */ }
     return { finalStatus, finalAnswerText }
   }
