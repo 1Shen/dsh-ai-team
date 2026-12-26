@@ -28,6 +28,7 @@ test('apply(): cold session cwd/title via Host services, send spawns fake relay 
   fs.writeFileSync(path.join(root, 'relay-state.json'), JSON.stringify({ version: 1, conversation_id: null, active_turn: null, turns: [], bindings: {} }))
   const oldLog = process.env.FAKE_RELAY_LOG
   process.env.FAKE_RELAY_LOG = log
+  let cleanup
   try {
     let disposed = 0
     const services = {
@@ -49,9 +50,9 @@ test('apply(): cold session cwd/title via Host services, send spawns fake relay 
         register(r) { routes.push(r); return () => {} },
       },
       get(name) { return services[name] },
-      effect(fn) { return fn() },
+      effect(fn) { cleanup = fn(); return cleanup },
     }
-    apply(ctx, { bridgeDir: root, relayPath: fakeRelay })
+    apply(ctx, { bridgeDir: root, groupDir: path.join(root, 'employee-center'), relayPath: fakeRelay })
     const route = routes.find(r => r.path === '/agy-panel')
     assert.ok(route, 'route registered')
     assert.equal(route.kind, 'prefix')
@@ -168,6 +169,7 @@ test('apply(): cold session cwd/title via Host services, send spawns fake relay 
     assert.equal(rec3.stdin, '桌面端桥接原文')
     assert.deepEqual(rec3.argv, ['-', '--caller-session', 'session-cold', '--source', 'employee-center'])
   } finally {
+    await cleanup?.()
     if (oldLog === undefined) delete process.env.FAKE_RELAY_LOG
     else process.env.FAKE_RELAY_LOG = oldLog
     fs.rmSync(root, { recursive: true, force: true })
@@ -187,6 +189,7 @@ test('apply(): cold session with missing/invalid cwd keeps title in snapshot; se
   fs.writeFileSync(path.join(root, 'relay-state.json'), JSON.stringify({ version: 1, conversation_id: null, active_turn: null, turns: [], bindings: {} }))
   const oldLog = process.env.FAKE_RELAY_LOG
   process.env.FAKE_RELAY_LOG = log
+  let cleanup
   try {
     const missingDir = path.join(root, 'no-such-workdir')
     let disposed = 0
@@ -207,9 +210,9 @@ test('apply(): cold session with missing/invalid cwd keeps title in snapshot; se
     const ctx = {
       webServer: { port: PORT, protocol: 'http:', register(r) { routes.push(r); return () => {} } },
       get(name) { return services[name] },
-      effect(fn) { return fn() },
+      effect(fn) { cleanup = fn(); return cleanup },
     }
-    apply(ctx, { bridgeDir: root, relayPath: fakeRelay })
+    apply(ctx, { bridgeDir: root, groupDir: path.join(root, 'employee-center'), relayPath: fakeRelay })
     const route = routes.find(r => r.path === '/agy-panel')
     assert.ok(route, 'route registered')
     for (const sid of ['session-nocwd', 'session-baddir', 'session-throws']) {
@@ -232,6 +235,7 @@ test('apply(): cold session with missing/invalid cwd keeps title in snapshot; se
     await new Promise(resolve => setTimeout(resolve, 120))
     assert.equal(fs.existsSync(log), false, 'invalid cwd never spawns the relay')
   } finally {
+    await cleanup?.()
     if (oldLog === undefined) delete process.env.FAKE_RELAY_LOG
     else process.env.FAKE_RELAY_LOG = oldLog
     fs.rmSync(root, { recursive: true, force: true })
@@ -240,6 +244,7 @@ test('apply(): cold session with missing/invalid cwd keeps title in snapshot; se
 
 test('apply(): top-level resource forwards /api/employees and employee write routes reach groupResource (not baseResource 404)', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-ec-index-employees-'))
+  let cleanup
   try {
     const routes = []
     const ctx = {
@@ -249,7 +254,7 @@ test('apply(): top-level resource forwards /api/employees and employee write rou
         register(r) { routes.push(r); return () => {} },
       },
       get() { return undefined },
-      effect(fn) { return fn() },
+      effect(fn) { cleanup = fn(); return cleanup },
     }
     apply(ctx, { bridgeDir: root, groupDir: path.join(root, 'employee-center') })
     const route = routes.find(r => r.path === '/agy-panel' && r.kind === 'prefix')
@@ -294,6 +299,7 @@ test('apply(): top-level resource forwards /api/employees and employee write rou
     const missingRes = await route.resource(fakeReq('GET', 'http://x/agy-panel/api/employees/nope', { host: HOST, origin: ORIGIN }))
     assert.equal(missingRes.status, 404)
   } finally {
+    await cleanup?.()
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
@@ -391,7 +397,7 @@ test('apply(): Codex private-chat wiring: write routes registered once, /api/cod
 
     // Cleanup disposes the Codex host: a later valid send is refused with 503
     // CODEX_UNAVAILABLE before any Codex job could start.
-    for (const d of disposers.reverse()) { try { d() } catch { /* ignore */ } }
+    for (const d of disposers.reverse()) { try { await d() } catch { /* ignore */ } }
     out = await post({ dsh_session_id: 'session-cold', text: 'cleanup 后' })
     assert.equal(out.status, 503)
     assert.equal(JSON.parse(out.body).code, 'CODEX_UNAVAILABLE')

@@ -13,7 +13,8 @@ import {
   resolveRelayPath,
   ROUTE_PREFIX,
 } from './host.js'
-import { createGroupStore, resolveGroupDir } from './group-store.js'
+import { createGroupStore, resolveGroupDir, resolveLegacyMemoriesPath } from './group-store.js'
+import { createUserMemoryDistiller, resolveMemoryRepoDir } from './user-memory-distiller.js'
 import { createCodexAdapter, createDeepSeekAdapter, createGeminiAdapter, createRelayAdapter } from './group-adapters.js'
 import { createGroupRunner } from './group-runner.js'
 import { createGeminiWebBridge } from './gemini-web-bridge.js'
@@ -54,6 +55,31 @@ function disposeObservation(obs) {
     if (typeof obs[Symbol.dispose] === 'function') obs[Symbol.dispose]()
     else if (typeof obs.dispose === 'function') obs.dispose()
   } catch { /* releasing an observation is best effort */ }
+}
+
+export function createDshDistillCaller(ctx, config = {}) {
+  return async ({ system, input, signal }) => {
+    const llm = serviceOf(ctx, 'llm')
+    if (!llm) return null
+    const timeout = AbortSignal.timeout(30000)
+    const abort = signal ? AbortSignal.any([timeout, signal]) : timeout
+    const route = config.distillRoute || {}
+    const provider = route.provider || llm.listProviders()[0]?.id
+    if (!provider) return null
+    const model = route.model || (await llm.listModels(provider))[0]?.id
+    if (!model) return null
+    const call = await llm.prepareCall({ provider, model, maxTokens: 900 }, abort,
+      controls => ({ ...controls, reasoningEffort: 'low' }))
+    const messages = [{ role: 'user', content: [{ type: 'text', text: input }], source: { kind: 'employee-memory' } }]
+    let text = ''
+    for await (const chunk of call.stream({ ...call.config, messages, system, signal: abort,
+      sessionId: 'employee-memory', purpose: 'session-title' })) {
+      abort.throwIfAborted()
+      if (chunk.type === 'text-delta') text += chunk.text
+    }
+    abort.throwIfAborted()
+    return text
+  }
 }
 
 export function apply(ctx, config = {}) {
@@ -136,7 +162,13 @@ export function apply(ctx, config = {}) {
   // --- v3 Group Chat + Shared Memory + Auto-Call (optional services, never static inject) ---
   // v8 rooms: rooms-index.json + rooms/ are the single runtime source of
   // truth; the legacy groups-index.json is migrated once and sealed as backup.
-  const groupStore = createGroupStore(resolveGroupDir(config), { layout: 'rooms' })
+  const groupDir = resolveGroupDir(config)
+  const groupStore = createGroupStore(groupDir, { layout: 'rooms' })
+  const memoryRepoDir = resolveMemoryRepoDir(groupDir)
+  const userMemoryDistiller = createUserMemoryDistiller({
+    repoDir: memoryRepoDir, legacyMemoriesPath: resolveLegacyMemoriesPath(groupDir),
+    callLlm: createDshDistillCaller(ctx, config),
+  })
   let currentRelayBridge = serviceOf(ctx, 'dshRelayGroupBridge') || null
 
   // v20 Phase 2 + v22: on-demand read-only DM progress projector shared by the route
@@ -367,6 +399,7 @@ export function apply(ctx, config = {}) {
   // GROUP_WRITE_PATHS also lists the Codex writes; register each path once.
   const UNIQUE_WRITE_PATHS = Array.from(new Set(WRITE_PATHS))
   ctx.effect(() => {
+    void userMemoryDistiller.ensureInit().catch(() => {})
     refreshHostDiag()
     const disposers = []
     disposers.push(ctx.webServer.register({
@@ -385,6 +418,7 @@ export function apply(ctx, config = {}) {
     }
     void geminiWebBridge.start()
     return () => {
+      const drained = userMemoryDistiller.dispose()
       geminiWebBridge.close()
       memberCooldown.dispose()
       groupRunner.stop()
@@ -395,6 +429,7 @@ export function apply(ctx, config = {}) {
       for (const dispose of disposers.reverse()) {
         try { if (typeof dispose === 'function') dispose() } catch { /* ignore */ }
       }
+      return drained
     }
   }, 'agy-panel: employee center + observability routes')
 }
