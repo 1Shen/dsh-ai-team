@@ -97,9 +97,6 @@ test('P1-11 & P1-14: Gemini prompt stays under 26k budget and recent chat redact
   for (let i = 0; i < 6; i++) {
     store.appendMessage(g.id, { role: 'user', text: '近期消息_' + i + '_' + '甲'.repeat(280) })
   }
-  for (let i = 0; i < 6; i++) {
-    store.saveManualMemory({ group_id: g.id, scope: 'group:' + g.id, kind: 'decision', title: '记忆' + i, content: '乙'.repeat(600), tags: ['长任务'] })
-  }
   let capturedPrompt = ''
   const runner = createGroupRunner({
     store,

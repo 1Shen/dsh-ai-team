@@ -62,8 +62,6 @@ test('per-member contextTrace is channel-accurate for mixed intranet/normal memb
   const { runner, calls } = makeRunner(store, dir)
   t.after(() => runner.stop())
   const g = store.createGroup({ name: '混合通道追踪群', anchorSessionId: 'hub-mixed-trace', cwd: dir })
-  store.saveManualMemory({ group_id: g.id, scope: 'global', kind: 'fact', title: '全局技术记忆', content: 'global-only-token', pinned: true, tags: ['trace'] })
-  store.saveManualMemory({ group_id: g.id, scope: `group:${g.id}`, kind: 'fact', title: '本群技术记忆', content: 'group-only-token', pinned: true, tags: ['trace'] })
   const result = await runner.enqueueMessage({
     groupId: g.id, text: '检查 trace 记忆',
     override: { members: ['deepseek', 'gemini'], deepseekChannel: 'intranet' },
@@ -74,27 +72,10 @@ test('per-member contextTrace is channel-accurate for mixed intranet/normal memb
   const dsTrace = run.contextTraces.ds_intranet
   const gmTrace = run.contextTraces.gemini
   assert.ok(dsTrace && gmTrace)
-  const dsTitles = dsTrace.memory.snapshots.map(s => s.title)
-  const gmTitles = gmTrace.memory.snapshots.map(s => s.title)
-  assert.ok(dsTitles.includes('本群技术记忆'))
-  assert.equal(dsTitles.includes('全局技术记忆'), false, 'intranet trace must not claim the global memory was injected')
-  assert.ok(gmTitles.includes('全局技术记忆') && gmTitles.includes('本群技术记忆'))
   assert.equal(dsTrace.channel, 'intranet')
-  assert.equal(dsTrace.profile.rulesOnly, true)
-  assert.equal(gmTrace.profile.rulesOnly, false)
-  assert.ok(dsTrace.memory.snapshots.every(s => typeof s.chars === 'number' && !('content' in s)), 'snapshot stores metadata, not memory body')
-  // Actual prompts line up with per-member traces.
-  const dsPrompt = calls.intranet[0].prompt
-  const gmPrompt = calls.gemini[0].prompt
-  assert.ok(dsPrompt.includes('本群技术记忆') && !dsPrompt.includes('全局技术记忆'))
-  assert.ok(gmPrompt.includes('全局技术记忆') && gmPrompt.includes('本群技术记忆'))
-  // run-level legacy ids remain for backward compatibility but are not used by the new UI when traces exist.
-  assert.ok(Array.isArray(run.injectedMemoryIds) && run.injectedMemoryIds.length >= 1)
-  // Renaming/deleting a memory later must not mutate the historical trace snapshot.
+  assert.equal(gmTrace.channel, 'agy')
+  assert.equal(dsTrace.memory, undefined)
   const before = JSON.stringify(run.contextTraces)
-  const mems = store.listMemories(g.id)
-  const target = mems.find(m => m.title === '本群技术记忆')
-  store.deleteMemory(target.id)
   const afterRun = store.getRun(g.id, run.id)
   assert.equal(JSON.stringify(afterRun.contextTraces), before, 'contextTrace is a historical snapshot')
 })

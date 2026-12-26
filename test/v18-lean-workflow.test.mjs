@@ -55,20 +55,11 @@ test('v18 old room compatibility: legacy fields ignored, clarifySessionId hidden
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '旧房间', anchorSessionId: 'hub-old-room', cwd: dir })
-  store.saveManualMemory({ group_id: g.id, scope: 'global', kind: 'habit', title: '旧推断习惯', content: '回答先给结论', confidence: 'inferred', auto: true, source: { origin: 'auto' } })
   await store.flushAll()
   const idxPath = path.join(dir, 'groups-index.json')
   const idx = JSON.parse(fs.readFileSync(idxPath, 'utf8'))
   Object.assign(idx.groups[0], { clarifyBeforeStart: true, preflightExecutor: 'deepseek', habitFeedback: false })
   fs.writeFileSync(idxPath, JSON.stringify(idx, null, 2), 'utf8')
-  // Also inject a raw historical inferred memory (old persisted source/origin).
-  const memPath = path.join(dir, 'memories.json')
-  const memRaw = JSON.parse(fs.readFileSync(memPath, 'utf8'))
-  memRaw.memories.push({
-    id: 'm-old-inferred-raw', scope: 'global', kind: 'rule', title: '历史推断规则', content: '旧房间推断内容',
-    confidence: 'inferred', auto: true, source: { origin: 'auto', groupId: g.id }, createdAt: 1, updatedAt: 2,
-  })
-  fs.writeFileSync(memPath, JSON.stringify(memRaw, null, 2), 'utf8')
   const store2 = createGroupStore(dir)
   const meta = store2.getGroupMeta(g.id)
   assert.equal(meta.clarifySessionId, undefined)
@@ -98,21 +89,6 @@ test('v18 old room compatibility: legacy fields ignored, clarifySessionId hidden
   assert.ok(!snap.hiddenSessionIds.includes('aux-old-session'))
   assert.equal(snap.hiddenSessionIds.includes('hub-old-room'), false)
 
-  // Historical inferred memories stay visible and can be confirmed / deleted.
-  const listRes = await resource(makeReq('GET', `/agy-panel/api/group/memory/list?group_id=${encodeURIComponent(g.id)}`, { headers: { origin: 'http://127.0.0.1:18080' } }))
-  const listBody = await listRes.json()
-  const hist = listBody.memories.find(m => m.id === 'm-old-inferred-raw')
-  assert.ok(hist)
-  assert.equal(hist.confidence, 'inferred')
-  const confirmRes = await resource(makeReq('POST', '/agy-panel/api/group/memory/save', { headers, body: { id: 'm-old-inferred-raw', confidence: 'confirmed' } }))
-  assert.equal(confirmRes.status, 200)
-  const confirmed = (await confirmRes.json()).memory
-  assert.equal(confirmed.confidence, 'confirmed')
-  assert.equal(confirmed.title, '历史推断规则')
-  assert.equal(confirmed.source.origin, 'auto')
-  const delRes = await resource(makeReq('POST', '/agy-panel/api/group/memory/delete', { headers, body: { id: 'm-old-inferred-raw' } }))
-  assert.equal(delRes.status, 200)
-  assert.equal(store2.listMemories(g.id).some(m => m.id === 'm-old-inferred-raw'), false)
 })
 
 test('v18 generateAssignmentDraft still uses independent auxiliary session and never touches hubSessionId', async (t) => {

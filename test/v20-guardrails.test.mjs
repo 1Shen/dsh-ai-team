@@ -410,8 +410,6 @@ test('v20 slim prompt templates A/B/C/D and fingerprint-only-once injection', as
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '模板演示群', anchorSessionId: 'anchor-P1', cwd: dir })
   store.updateGroup(g.id, { synthesis: true, synthesisExecutor: 'deepseek' })
-  store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '交付规则', content: '交付文档默认中文', confidence: 'confirmed' })
-  store.saveManualMemory({ group_id: g.id, scope: 'global', kind: 'fact', title: '技术栈', content: '项目使用 ESM 零依赖', pinned: true })
   const prompts = { ds: [], gem: [] }
   const runner = createGroupRunner({
     store, autoSeed: false,
@@ -442,9 +440,6 @@ test('v20 slim prompt templates A/B/C/D and fingerprint-only-once injection', as
     assert.ok(prompt.startsWith('[群聊设定 · 模板演示群] 分工：'), 'scene A config line')
     assert.ok(prompt.includes('[人设]'))
     assert.ok(prompt.includes('。规则：只答自己职责，不替他人发言，不泄密；长交付落盘 docs/reports/；需交接时末尾附单行 GROUP_HANDOFF。'))
-    assert.ok(prompt.includes('[共享记忆]\n'))
-    assert.ok(prompt.includes('交付规则') && prompt.includes('交付文档默认中文'))
-    assert.ok(prompt.includes('技术栈') && prompt.includes('项目使用 ESM 零依赖'))
     assert.equal(prompt.includes('[群聊同步]'), false, 'first use has no delta yet')
     assert.ok(prompt.endsWith('\n\n第一轮：请两位一起给方案'))
   }
@@ -478,7 +473,6 @@ test('v20 slim prompt templates A/B/C/D and fingerprint-only-once injection', as
   await runner.waitIdle()
   const dsMember3 = prompts.ds.find(p => !p.includes('[群聊整合]'))
   assert.ok(dsMember3.startsWith('[群聊设定 · 模板演示群] 分工：架构师（负责架构设计与评审。）。'))
-  assert.ok(dsMember3.includes('[共享记忆]\n'))
   assert.equal(dsMember3.includes('[群聊同步]'), false, 'DeepSeek spoke last (its synthesis), so no other-member delta for it')
   assert.ok(dsMember3.endsWith('\n\n第三轮：评审方案'))
   assert.equal(prompts.gem[0].includes('[群聊设定'), false, 'Gemini fingerprint unchanged → no config re-injection')
@@ -496,7 +490,6 @@ test('v20 slim prompt templates A/B/C/D and fingerprint-only-once injection', as
   await runner.waitIdle()
   const gem4 = prompts.gem[0]
   assert.ok(gem4.startsWith('[群聊设定 · 模板演示群] 分工：设计评审（负责评审与验收建议。）。'))
-  assert.ok(gem4.includes('[共享记忆]\n'))
   assert.ok(gem4.includes('[群聊同步]\n- DeepSeek：DeepSeek 整合结论：先实现再验证。'), 'delta + config coexist in scene A')
   assert.ok(gem4.endsWith('\n\n第四轮：按评审意见收敛'))
   const ds4 = prompts.ds.find(p => !p.includes('[群聊整合]'))

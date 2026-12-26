@@ -24,8 +24,6 @@ export const GROUP_WRITE_PATHS = [
   ROUTE_PREFIX + '/api/group/synthesize',
   ROUTE_PREFIX + '/api/group/claim-code',
   ROUTE_PREFIX + '/api/group/cancel',
-  ROUTE_PREFIX + '/api/group/memory/save',
-  ROUTE_PREFIX + '/api/group/memory/delete',
   // ChatGPT (Codex) private-chat writes are served by codex-panel-host.js but
   // registered through the same employee-center write whitelist.
   ROUTE_PREFIX + '/api/codex/send',
@@ -121,7 +119,6 @@ export function createGroupResource({ memberCooldown = null, geminiWebBridge, st
       autoCall: true,
       synthesis: false,
       synthesisExecutor: 'gemini',
-      autoMemory: true,
       autoHandoff: false, autoHandoffMaxHops: 5,
       memberTimeoutSec: null,
       messages: [],
@@ -247,22 +244,6 @@ export function createGroupResource({ memberCooldown = null, geminiWebBridge, st
         }
       }
 
-      if (sub === '/api/group/memory/list') {
-        try {
-          const groupId = url.searchParams.get('group_id') || ''
-          const q = url.searchParams.get('q') || ''
-          if (!groupId) return fail(404, 'GROUP_NOT_FOUND', '找不到该群聊。')
-        const memories = store.listMemories(groupId, q)
-        if (memories === null) return fail(404, 'GROUP_NOT_FOUND', '找不到该群聊。')
-        return jsonResponse({
-          ok: true,
-          memories,
-          generated_at: new Date(now()).toISOString(),
-        }, 200)
-        } catch (err) {
-          return errorToResponse(err, 'MEMORY_LIST_FAILED', '读取共享记忆失败，请稍后重试。')
-        }
-      }
 
       if (sub === '/api/group/messages') {
         try {
@@ -456,7 +437,6 @@ export function createGroupResource({ memberCooldown = null, geminiWebBridge, st
           autoCall: body.autoCall,
           synthesis: body.synthesis,
           synthesisExecutor: body.synthesisExecutor,
-          autoMemory: body.autoMemory,
           autoHandoffMaxHops: body.autoHandoffMaxHops,
           approval: body.approval,
           memberTimeoutSec: body.memberTimeoutSec,
@@ -528,20 +508,6 @@ export function createGroupResource({ memberCooldown = null, geminiWebBridge, st
         return jsonResponse({ ok: true, run: res.run }, 200)
       }
 
-      if (sub === '/api/group/memory/save') {
-        const saved = store.saveManualMemory(body, runner.getActiveCodes())
-        await store.flushAll().catch(() => {})
-        return jsonResponse({ ok: true, memory: saved }, 200)
-      }
-
-      if (sub === '/api/group/memory/delete') {
-        const id = typeof body.id === 'string' ? body.id.trim() : ''
-        if (!id) return fail(400, 'BAD_REQUEST', '缺少记忆标识。')
-        const deleted = store.deleteMemory(id)
-        if (!deleted) return fail(404, 'MEMORY_NOT_FOUND', '找不到该记忆词条。')
-        await store.flushAll().catch(() => {})
-        return jsonResponse({ ok: true, deleted: true }, 200)
-      }
     } catch (err) {
       return errorToResponse(err)
     }

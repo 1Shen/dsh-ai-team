@@ -43,21 +43,21 @@ const exportNames = [
   'useBindingsSummary',
   'mergeRemoteKnown', 'remoteErrorNeedsRefresh',
   'GroupRunPill', 'GroupRunCard', 'GroupMemberRunCard', 'GroupMessageItem',
-  'GroupComposer', 'GroupDistributionDrawer', 'GroupMemoryDrawer', 'GroupWorkspace', 'groupPreviewRoute',
+  'GroupComposer', 'GroupDistributionDrawer', 'GroupWorkspace', 'groupPreviewRoute',
   'groupRouteReasonArray', 'groupStatusKey', 'groupCallModeKey', 'groupRouteErrorKey', 'groupModelMembers',
   'groupRunHasMemberMessage', 'groupRunHasSynthesisMessage', 'groupParseList', 'groupTitleFromMessage',
-  'groupContentFromMessage', 'groupMakeRequestId', 'groupMemoryScopeAllowed', 'getJsonSameOrigin',
-  'useGroupSnapshot', 'groupDistributionForm', 'groupMemoryKindKey',
+  'groupContentFromMessage', 'groupMakeRequestId', 'getJsonSameOrigin',
+  'useGroupSnapshot', 'groupDistributionForm',
   'zhNative',
-  'GroupDistributionDrawerInner', 'GroupMemoryDrawerInner',
+  'GroupDistributionDrawerInner',
   'GroupMessageActions',
-  'groupHandoffTarget', 'groupHandoffInstruction', 'GroupHandoffCard', 'groupMemoryConfidence', 'groupMemoryKindIsProfile', 'groupMemoryOriginKey',
+  'groupHandoffTarget', 'groupHandoffInstruction', 'GroupHandoffCard',
   'Spinner',
-  'PendingInboxBar', 'PendingInboxDrawer', 'groupMemoryExposureOf', 'groupMemorySlotOf', 'groupMemoryExposureLabel',
+  'PendingInboxBar', 'PendingInboxDrawer',
   'groupInboxTypeKey', 'groupInboxTypeLabel', 'groupInboxWhere', 'groupInboxWhen', 'groupInboxSummaryOf',
   'geminiComposerMetrics', 'GeminiStatsDock', 'formatCompactTokens', 'formatCacheHitPercentNative', 'resizeNativeTextarea', 'ecVoiceEncodeWave', 'ecVoiceAudioBase64', 'EcVoiceButton',
   'isTimelineJumpClick', 'isGroupSynthesisRoleName', 'groupSynthesisExecutorOf', 'groupSynthesisRoleName',
-  'installDiagPanelProbe', 'diagProbeSummary', 'GroupTurnCards', 'groupUpdateCitations', 'EmployeeManagerDrawerInner', 'GroupMemoryDrawerInner',
+  'installDiagPanelProbe', 'diagProbeSummary', 'GroupTurnCards', 'groupUpdateCitations', 'EmployeeManagerDrawerInner',
   'groupMemberDmEmployee', 'parseGroupSyncPrompt',
   'groupNormalizeEffortChoice', 'groupActiveRunsOf', 'groupActiveBusyMembers',
   'PanelStatusDot', 'CodexHeader', 'CodexTurnBlock', 'CodexEmpty', 'CodexStatsDock', 'CodexComposer', 'CodexStream',
@@ -2309,7 +2309,7 @@ check2('task9/v18 GroupWorkspace actions: 分工/成员/取消本轮 present, du
   const cancel = btns.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-cancel-btn') !== -1 })[0]
   const roomBar = capture(h(T.RoomModeBar, { t: t, mode: 'group', roomId: gGroup.id, healthAvailable: true, groupRunning: false, onMode: function () {}, sharedMemoryAction: h('button', { type: 'button', className: 'ec-btn ec-room-mem-btn' }, t('groupMemoryBtn')) }))
   const roomMemBtns = roomBar.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-room-mem-btn') !== -1 })
-  return !!dist && !!emp && !mem && !!cancel && cancel.props.disabled === true && roomMemBtns.length === 1 && textOf(roomMemBtns[0]) === '共享记忆'
+  return !!dist && !!emp && !mem && !!cancel && cancel.props.disabled === true && roomMemBtns.length === 0
 })())
 const gWsEmptyCap = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: Object.assign({}, gGroup, { messages: [] }) })))
 check2('task9 GroupWorkspace empty room state', gWsEmptyCap.text.indexOf('选择一个群聊开始协作') >= 0 && gWsEmptyCap.text.indexOf('群里只有 DeepSeek 和 Gemini 两个模型成员') >= 0)
@@ -2326,16 +2326,14 @@ const reportCard = capture(h(T.GroupMessageItem, { t, msg: {
   meta: { externalReport: { title: 'Research', relPath: 'docs/reports/sample.md' } },
 } }))
 check2('Gemini Web card renders title, summary and report path', ['Gemini Web', 'Research', 'Short summary', 'docs/reports/sample.md'].every(value => reportCard.text.includes(value)))
-const gMsgCap = capture(h(T.GroupMessageItem, { t: t, msg: gMessages[0], group: gGroupWithMessages, onRemember: function () { t9Remembered++ } }))
-const gMsgHost = mountManual(T.GroupMessageActions, { t: t, text: gMessages[0].text, onRemember: function () { t9Remembered++ } })
+const gMsgCap = capture(h(T.GroupMessageItem, { t: t, msg: gMessages[0], group: gGroupWithMessages }))
+const gMsgHost = mountManual(T.GroupMessageActions, { t: t, text: gMessages[0].text })
 const gMsgCopyBtn = findOne(gMsgHost.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-msg-action') !== -1 })
 if (gMsgCopyBtn) gMsgCopyBtn.props.onClick()
 await settle(0)
 gMsgHost.flush()
 const gMsgActionBtns = findEls(gMsgHost.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-msg-action') !== -1 })
-check2('task9 GroupMessageActions copy feedback + GroupMessageItem user bubble renders', treeText(gMsgHost.output).indexOf('已复制') >= 0 && gMsgActionBtns.length === 2 && gMsgCap.text.indexOf('帮我设计并实现登录') >= 0)
-if (gMsgActionBtns[1]) gMsgActionBtns[1].props.onClick()
-check2('task9 GroupMessageItem remember button calls onRemember', t9Remembered === 1)
+check2('task9 GroupMessageActions copy feedback + GroupMessageItem user bubble renders', treeText(gMsgHost.output).indexOf('已复制') >= 0 && gMsgActionBtns.length === 1 && gMsgCap.text.indexOf('帮我设计并实现登录') >= 0)
 gMsgHost.unmount()
 navigatorStub.clipboard = undefined
 
@@ -2379,7 +2377,7 @@ const gActiveGroup = Object.assign({}, gGroup, { messages: gMessages, runs: [gRu
 const gActiveWsCap = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: gActiveGroup, groupCodes: gRunCodes })))
 const gActiveText = gActiveWsCap.text
 check2('task9 active run card: run pill/current title/route reasons/callMode/pending_approval code+countdown/running spinner', gActiveText.indexOf('本轮运行') >= 0 && gActiveText.indexOf('自动呼叫') >= 0 && gActiveText.indexOf('呼叫原因：Gemini 命中能力词：设计') >= 0 && gActiveText.indexOf('命中内网关键词（内网），DeepSeek 走内网通道') >= 0 && gActiveText.indexOf('待内网验证码批准') >= 0 && gActiveText.indexOf(sampleDigits2) >= 0 && gActiveText.indexOf('复制 /relay 命令') >= 0 && gActiveText.indexOf('还有 5:00 过期') >= 0 && gActiveText.indexOf('生成中') >= 0 && gActiveWsCap.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-spin') !== -1 }) && gActiveText.indexOf('排队中') >= 0)
-check2('task9 active run card: injected memory button shows count, no invented member 出差 DS', gActiveText.indexOf('本轮带入的共享记忆（3）') >= 0 && gActiveWsCap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className === 'ec-group-head-member-name' }).length === 2)
+check2('task9 active run card: injected memory button shows count, no invented member 出差 DS', !gActiveText.includes('本轮带入的共享记忆') && gActiveWsCap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className === 'ec-group-head-member-name' }).length === 2)
 navigatorStub.clipboard = { writeText: function () { return Promise.resolve() } }
 let t9CopyReload = 0
 const gCodeCopyCap = capture(h(T.GroupMemberRunCard, gRunMemberProps({ memberId: 'deepseek', channel: 'intranet', status: 'pending_approval' }, { run: { id: 'r-active' }, codes: gRunCodes, now: gNow, onReload: function () { t9CopyReload++ } })))
@@ -2412,19 +2410,6 @@ check2('task9 synthesis failed displays controlled error', gSynthFailCap.text.in
 
 // injected-memory expand: only loaded, current-group/global titles are shown
 let t9LookupCalls = 0
-const gLookupList = [
-  { id: 'gmem-1', title: '项目约定', scope: 'group:g-abc123', kind: 'fact', content: 'x', tags: [] },
-  { id: 'gmem-2', title: '全局规范', scope: 'global', kind: 'fact', content: 'x', tags: [] },
-  { id: 'gmem-other', title: '其他群秘密', scope: 'group:g-other', kind: 'fact', content: 'x', tags: [] },
-]
-const gLookupRun = Object.assign({}, gRunDoneMember, { id: 'r-lookup', injectedMemoryIds: ['gmem-1', 'gmem-2', 'gmem-other', 'gmem-missing'], members: [], synthesis: null })
-const gLookupHost = mountManual(T.GroupRunCard, { t: t, group: gGroup, run: gLookupRun, messages: [], codes: new Map(), claimErrors: new Map(), now: gNow, memories: gLookupList, memoriesLoading: false, memoriesError: '', onLoadMemories: function () { t9LookupCalls++ }, onOpenHub: function () {}, onReload: function () {} })
-const gLookupBtn = findOne(gLookupHost.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-injected-btn') !== -1 })
-if (gLookupBtn) gLookupBtn.props.onClick()
-gLookupHost.flush()
-const gLookupText = treeText(gLookupHost.output)
-check2('task9 injected memories expand: loaded ids only, no missing/other group titles; onLoadMemories called once', !!gLookupBtn && t9LookupCalls === 1 && gLookupText.indexOf('项目约定') >= 0 && gLookupText.indexOf('全局规范') >= 0 && gLookupText.indexOf('其他群秘密') === -1 && gLookupText.indexOf('gmem-missing') === -1 && gLookupText.indexOf('本轮带入的共享记忆（4）') >= 0)
-gLookupHost.unmount()
 
 // --- Composer: local preview, chips, manual override, send/retain/IME -------
 const gComposerHarness = function (grp, handler, opts) {
@@ -2635,7 +2620,7 @@ gDistBtnByText('保存分工').props.onClick()
 await settle(0)
 gDistHost.flush()
 const gDistP1 = gDistCalls[0] || {}
-check2('task9 Distribution save payload: authorized fields only, preserves provider/channel/members, no hub/cwd/name', !!gDistP1 && gDistP1.group_id === gGroup.id && gDistP1.autoCall === true && gDistP1.synthesis === true && gDistP1.autoMemory === true && gDistP1.approval === 'local' && gDistP1.memberTimeoutSec === 600 && Array.isArray(gDistP1.intranetKeywords) && gDistP1.intranetKeywords.indexOf('内网') >= 0 && Array.isArray(gDistP1.members) && gDistP1.members.length === 2 && gDistP1.members[0].id === 'deepseek' && gDistP1.members[0].provider === 'deepseek' && gDistP1.members[0].defaultChannel === 'local' && gDistP1.members[0].supportedChannels.join(',') === 'local,intranet' && gDistP1.members[0].enabled === true && gDistP1.members[0].defaultCall === true && gDistP1.members[1].provider === 'gemini' && gDistP1.members[1].defaultChannel === 'agy' && !Object.prototype.hasOwnProperty.call(gDistP1, 'hubSessionId') && !Object.prototype.hasOwnProperty.call(gDistP1, 'cwd') && !Object.prototype.hasOwnProperty.call(gDistP1, 'name') && JSON.stringify(gDistP1).indexOf('hub-session-xyz') === -1 && treeText(gDistHost.output).indexOf('分工已保存，仅对之后的任务生效。') >= 0)
+check2('task9 Distribution save payload: authorized fields only, preserves provider/channel/members, no hub/cwd/name', !!gDistP1 && gDistP1.group_id === gGroup.id && gDistP1.autoCall === true && gDistP1.synthesis === true && gDistP1.autoMemory === undefined && gDistP1.approval === 'local' && gDistP1.memberTimeoutSec === 600 && Array.isArray(gDistP1.intranetKeywords) && gDistP1.intranetKeywords.indexOf('内网') >= 0 && Array.isArray(gDistP1.members) && gDistP1.members.length === 2 && gDistP1.members[0].id === 'deepseek' && gDistP1.members[0].provider === 'deepseek' && gDistP1.members[0].defaultChannel === 'local' && gDistP1.members[0].supportedChannels.join(',') === 'local,intranet' && gDistP1.members[0].enabled === true && gDistP1.members[0].defaultCall === true && gDistP1.members[1].provider === 'gemini' && gDistP1.members[1].defaultChannel === 'agy' && !Object.prototype.hasOwnProperty.call(gDistP1, 'hubSessionId') && !Object.prototype.hasOwnProperty.call(gDistP1, 'cwd') && !Object.prototype.hasOwnProperty.call(gDistP1, 'name') && JSON.stringify(gDistP1).indexOf('hub-session-xyz') === -1 && treeText(gDistHost.output).indexOf('分工已保存，仅对之后的任务生效。') >= 0)
 const gDistTimeoutInput = function () { return findEls(gDistHost.output, function (el) { return el.type === 'input' && el.props.type === 'number' })[0] }
 const gDistRoleInput = function () { return findEls(gDistHost.output, function (el) { return el.type === 'input' && el.props.type === 'text' && el.props.value === gMembers[0].roleName })[0] }
 const gDistSaveCount = gDistCalls.length
@@ -2666,123 +2651,6 @@ const gDistP3 = gDistCalls[gDistCalls.length - 1] || {}
 check2('task9 Distribution resetDefaults sends only {group_id, resetDefaults:true} and shows success', Object.keys(gDistP3).sort().join(',') === 'group_id,resetDefaults' && gDistP3.group_id === gGroup.id && gDistP3.resetDefaults === true && treeText(gDistHost.output).indexOf('已恢复默认分工。') >= 0 && gDistRoleInput() && gDistRoleInput().props.value === gMembers[0].roleName)
 gDistHost.unmount()
 
-// --- Memory drawer: scope isolation, search, tabs, pin/edit/delete, sensitive ---
-const gMemFetchPrev = globalThis.fetch
-const gMemFetchCalls = []
-const gMemList = [
-  { id: 'mem-group-1', scope: 'group:g-abc123', kind: 'fact', title: '本群约定一', content: '只在本群使用的约定内容', tags: ['约定', '项目'], source: { groupId: 'g-abc123', memberId: 'deepseek', channel: 'local', createdAt: gIso }, auto: false, pinned: true, createdAt: gIso, updatedAt: gIso },
-  { id: 'mem-group-auto', scope: 'group:g-abc123', kind: 'task', title: '自动记忆', content: '自动沉淀内容', tags: ['自动'], source: { groupId: 'g-abc123' }, auto: true, pinned: false, createdAt: gIso, updatedAt: gIso },
-  { id: 'mem-global', scope: 'global', kind: 'preference', title: '全局偏好', content: '全局内容', tags: ['偏好'], source: { groupId: 'g-abc123' }, auto: false, pinned: false, createdAt: gIso, updatedAt: gIso },
-  { id: 'mem-other', scope: 'group:g-other', kind: 'note', title: '其他群秘密', content: '不能显示', tags: [], auto: false, pinned: false, createdAt: gIso, updatedAt: gIso },
-]
-globalThis.fetch = function (url, init) {
-  gMemFetchCalls.push({ url: String(url), init: init })
-  return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ ok: true, memories: JSON.parse(JSON.stringify(gMemList)) }) } })
-}
-const gMemSaveCalls = []
-const gMemDeleteCalls = []
-let gMemSaveBehavior = null
-let gMemChanged = 0
-const gMemNew = function (over) {
-  return mountManual(T.GroupMemoryDrawerInner, Object.assign({
-    t: t, open: true, groupId: gGroup.id, group: gGroup, seed: null, onClose: function () {},
-    onSaveMemory: function (payload) { gMemSaveCalls.push(payload); if (gMemSaveBehavior) return gMemSaveBehavior(payload); return Promise.resolve({ ok: true, memory: payload }) },
-    onDeleteMemory: function (id) { gMemDeleteCalls.push(id); return Promise.resolve({ ok: true, deleted: true }) },
-    onChanged: function () { gMemChanged++ },
-  }, over || {}))
-}
-await (async function () {
-  const host = gMemNew()
-  host.flush()
-  await settle(0)
-  host.flush()
-  const cards = function () { return findEls(host.output, function (el) { return typeof el.props.className === 'string' && el.props.className.split(' ').indexOf('ec-group-memory-card') !== -1 }) }
-  const btnIn = function (cardPred, txt) {
-    const card = cards().filter(cardPred)[0]
-    return card ? findEls(card, function (el) { return el.type === 'button' && textOf(el) === txt })[0] : null
-  }
-  check2('task9 Memory drawer GET only once with group_id; default tab only current group, other-group entries never rendered, auto/pinned badges & source', gMemFetchCalls.length === 1 && gMemFetchCalls[0].url.indexOf('/group/memory/list?group_id=g-abc123') >= 0 && cards().length === 2 && treeText(host.output).indexOf('本群约定一') >= 0 && treeText(host.output).indexOf('自动记忆') >= 0 && treeText(host.output).indexOf('全局偏好') === -1 && treeText(host.output).indexOf('其他群秘密') === -1 && treeText(host.output).indexOf('自动') >= 0 && treeText(host.output).indexOf('置顶') >= 0 && treeText(host.output).indexOf('仅保存在本机，不保存密钥/验证码。') >= 0 && treeText(host.output).indexOf('来源：本群 · DeepSeek · 本地通道') >= 0)
-  const searchInput = findOne(host.output, function (el) { return el.type === 'input' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-memory-search') !== -1 })
-  searchInput.props.onChange({ target: { value: '项目' } })
-  host.flush()
-  check2('task9 Memory drawer local search filters title/content/tags', cards().length === 1 && cards()[0] && textOf(cards()[0]).indexOf('本群约定一') >= 0)
-  searchInput.props.onChange({ target: { value: '' } })
-  host.flush()
-  const globalTab = findEls(host.output, function (el) { return el.type === 'button' && el.props.role === 'tab' && textOf(el) === '全局' })[0]
-  globalTab.props.onClick()
-  host.flush()
-  check2('task9 Memory drawer tabs: global tab shows only global scope', cards().length === 1 && cards()[0] && textOf(cards()[0]).indexOf('全局偏好') >= 0)
-  const groupTab = findEls(host.output, function (el) { return el.type === 'button' && el.props.role === 'tab' && textOf(el) === '本群' })[0]
-  groupTab.props.onClick()
-  host.flush()
-  check2('task9 Memory drawer tabs: current-group tab excludes global', cards().length === 2 && cards().every(function (c) { return textOf(c).indexOf('全局偏好') === -1 }))
-  const unpin = btnIn(function (c) { return textOf(c).indexOf('本群约定一') >= 0 }, '取消置顶')
-  check2('task9 Memory drawer card actions pin/edit/delete present', !!unpin && !!btnIn(function (c) { return textOf(c).indexOf('本群约定一') >= 0 }, '编辑') && !!btnIn(function (c) { return textOf(c).indexOf('本群约定一') >= 0 }, '删除'))
-  if (unpin) unpin.props.onClick()
-  await settle(0)
-  host.flush()
-  const gPin1 = gMemSaveCalls[gMemSaveCalls.length - 1] || {}
-  check2('task9 Memory pin toggle uses memory/save with id + full original fields + flipped pinned; reloads list + onChanged', gPin1.id === 'mem-group-1' && gPin1.group_id === gGroup.id && gPin1.scope === 'group:g-abc123' && gPin1.kind === 'fact' && gPin1.title === '本群约定一' && gPin1.content === '只在本群使用的约定内容' && Array.isArray(gPin1.tags) && gPin1.tags.join(',') === '约定,项目' && gPin1.pinned === false && gMemFetchCalls.length === 2 && gMemChanged === 1 && treeText(host.output).indexOf('已取消置顶。') >= 0)
-  const editBtn = btnIn(function (c) { return textOf(c).indexOf('本群约定一') >= 0 }, '编辑')
-  if (editBtn) editBtn.props.onClick()
-  host.flush()
-  const editorTexts = function () { return findEls(host.output, function (el) { return el.type === 'textarea' }) }
-  const editorTitle = function () { return findEls(host.output, function (el) { return el.type === 'input' && el.props.type === 'text' && el.props.maxLength === 120 })[0] }
-  check2('task9 Memory editor prefilled from existing; scope options only this group/global', editorTexts().length === 1 && editorTexts()[0].props.value === '只在本群使用的约定内容' && editorTitle() && editorTitle().props.value === '本群约定一' && findEls(host.output, function (el) { return el.type === 'option' }).map(function (o) { return o.props.value }).indexOf('group:g-other') === -1)
-  editorTexts()[0].props.onChange({ target: { value: '包含疑似密钥的内容' } })
-  host.flush()
-  gMemSaveBehavior = function () { const e = new Error('sens'); e.code = 'SENSITIVE_CONTENT'; e.serverMessage = '内容疑似包含密钥或验证码，未保存；请删除后重试'; return Promise.reject(e) }
-  const saveCountBefore = gMemSaveCalls.length
-  findEls(host.output, function (el) { return el.type === 'button' && textOf(el) === '保存' })[0].props.onClick()
-  await settle(0)
-  host.flush()
-  check2('task9 Memory sensitive rejection: backend controlled message shown and editor content retained', treeText(host.output).indexOf('内容疑似包含密钥或验证码，未保存；请删除后重试') >= 0 && editorTexts()[0].props.value === '包含疑似密钥的内容' && gMemSaveCalls.length === saveCountBefore + 1)
-  gMemSaveBehavior = null
-  findEls(host.output, function (el) { return el.type === 'button' && textOf(el) === '保存' })[0].props.onClick()
-  await settle(0)
-  host.flush()
-  const gEditPayload = gMemSaveCalls[gMemSaveCalls.length - 1] || {}
-  check2('task9 Memory edit save payload: id + group_id + scope/kind/title/content/tags/pinned full; success notice + editor closes', gEditPayload.id === 'mem-group-1' && gEditPayload.group_id === gGroup.id && gEditPayload.scope === 'group:g-abc123' && gEditPayload.kind === 'fact' && gEditPayload.title === '本群约定一' && gEditPayload.content === '包含疑似密钥的内容' && gEditPayload.tags.join(',') === '约定,项目' && gEditPayload.pinned === true && treeText(host.output).indexOf('记忆已保存。') >= 0 && editorTexts().length === 0)
-  const delBtn = btnIn(function (c) { return textOf(c).indexOf('自动记忆') >= 0 }, '删除')
-  if (delBtn) delBtn.props.onClick()
-  await settle(0)
-  host.flush()
-  check2('task9 Memory delete calls memory/delete id, reloads list + onChanged, shows deleted notice', gMemDeleteCalls.length === 1 && gMemDeleteCalls[0] === 'mem-group-auto' && gMemFetchCalls.length >= 4 && treeText(host.output).indexOf('记忆已删除。') >= 0)
-  const newBtn = findEls(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-memory-new') !== -1 })[0]
-  newBtn.props.onClick()
-  host.flush()
-  check2('task9 Memory new editor defaults: group scope, kind note, empty title/content; saving empty title is locally rejected', (function () {
-    const scopeSelects = findEls(host.output, function (el) { return el.type === 'select' }).filter(function (s) { return (s.props.children || []).some && [].concat.apply([], [s.props.children || []]).some(function (o) { return o && o.props && o.props.value === 'global' }) })
-    const before = gMemSaveCalls.length
-    findEls(host.output, function (el) { return el.type === 'button' && textOf(el) === '保存' })[0].props.onClick()
-    host.flush()
-    return scopeSelects.length >= 1 && scopeSelects[0].props.value === 'group:g-abc123' && treeText(host.output).indexOf('记忆标题需为 1–120 字。') >= 0 && gMemSaveCalls.length === before
-  })())
-  editorTitle().props.onChange({ target: { value: '新增测试记忆' } })
-  editorTexts()[0].props.onChange({ target: { value: '新增测试内容' } })
-  host.flush()
-  const tagsInput = findEls(host.output, function (el) { return el.type === 'input' && el.props.type === 'text' && typeof el.props.placeholder === 'string' && el.props.placeholder.indexOf('10') >= 0 })[0]
-  tagsInput.props.onChange({ target: { value: '标签一, 标签二' } })
-  host.flush()
-  findEls(host.output, function (el) { return el.type === 'button' && textOf(el) === '保存' })[0].props.onClick()
-  await settle(0)
-  host.flush()
-  const gNewPayload = gMemSaveCalls[gMemSaveCalls.length - 1] || {}
-  check2('task9 Memory new save payload: no id, group_id + group scope + kind/title/content/tags; notice', !Object.prototype.hasOwnProperty.call(gNewPayload, 'id') && gNewPayload.group_id === gGroup.id && gNewPayload.scope === 'group:g-abc123' && gNewPayload.kind === 'note' && gNewPayload.title === '新增测试记忆' && gNewPayload.content === '新增测试内容' && gNewPayload.tags.join(',') === '标签一,标签二' && treeText(host.output).indexOf('记忆已保存。') >= 0)
-  host.unmount()
-})()
-await (async function () {
-  gMemSaveCalls.length = 0
-  const seedHost = gMemNew({ seed: { __key: 'seed-1', title: '从消息记住', content: '从消息记住的正文', kind: 'task', scope: 'group:g-abc123' } })
-  seedHost.flush()
-  await settle(0)
-  seedHost.flush()
-  const titleSeed = findEls(seedHost.output, function (el) { return el.type === 'input' && el.props.type === 'text' && el.props.maxLength === 120 })[0]
-  const contentSeed = findEls(seedHost.output, function (el) { return el.type === 'textarea' })[0]
-  check2('task9 Memory remember seed prefills editor but never auto-saves', titleSeed && titleSeed.props.value === '从消息记住' && contentSeed && contentSeed.props.value === '从消息记住的正文' && gMemSaveCalls.length === 0)
-  seedHost.unmount()
-})()
-globalThis.fetch = gMemFetchPrev
 
 // --- page-level group harness: entry, snapshot, claim-code, handlers, hub ----
 function gPageMock(opts) {
@@ -2798,9 +2666,6 @@ function gPageMock(opts) {
     cancel: vmJsonResponse(200, { ok: true, run: { id: 'r-claim', status: 'cancelled' } }),
     effortLock: vmJsonResponse(200, { ok: true, group: JSON.parse(JSON.stringify(gGroup)) }),
     update: vmJsonResponse(200, { ok: true, group: JSON.parse(JSON.stringify(gGroup)) }),
-    memorySave: vmJsonResponse(200, { ok: true, memory: { id: 'mem-new', title: '测试' } }),
-    memoryDelete: vmJsonResponse(200, { ok: true, deleted: true }),
-    memoryList: vmJsonResponse(200, { ok: true, memories: [] }),
     // v22 ChatGPT (Codex): all six endpoints are covered so no page-level
     // request ever hangs on a pending fetch mock.
     codexQuota: vmJsonResponse(200, {
@@ -2875,9 +2740,6 @@ function gPageMock(opts) {
     if (u.indexOf('/agy-panel/api/group/preflight') === 0) return reply(state.preflight, rec.body)
     if (u.indexOf('/agy-panel/api/group/cancel') === 0) return reply(state.cancel, rec.body)
     if (u.indexOf('/agy-panel/api/group/update') === 0) return reply(state.update, rec.body)
-    if (u.indexOf('/agy-panel/api/group/memory/save') === 0) return reply(state.memorySave, rec.body)
-    if (u.indexOf('/agy-panel/api/group/memory/delete') === 0) return reply(state.memoryDelete, rec.body)
-    if (u.indexOf('/agy-panel/api/group/memory/list') === 0) return reply(state.memoryList, rec.body)
     if (u.indexOf('/agy-panel/api/codex/quota') === 0) return reply(state.codexQuota, rec.body)
     if (u.indexOf('/agy-panel/api/codex/models') === 0) return reply(state.codexModels, rec.body)
     if (u.indexOf('/agy-panel/api/codex/snapshot') === 0) {
@@ -2969,14 +2831,6 @@ if (gHandlerWs) {
   await vmDrain(gPh1.host, 5)
   const gResetCall = gPm1.calls.filter(function (c) { return c.url.indexOf('/group/update') !== -1 })[1]
   check2('v8 page onUpdateGroup resetDefaults uses selected room and anchor', !!gResetCall && gIsPost(gResetCall) && JSON.stringify(gResetCall.body) === JSON.stringify({ group_id: gPh1RoomId, anchor_session_id: gHandlerWs.props.anchorId, title: gHandlerWs.props.sessionTitle, resetDefaults: true }))
-  const gMemPayload = { id: 'mem-1', group_id: gGroup.id, scope: 'group:g-abc123', kind: 'task', title: '标题', content: '正文', tags: ['a'], pinned: true }
-  gHandlerWs.props.onSaveMemory(gMemPayload)
-  await vmDrain(gPh1.host, 5)
-  const gMemSaveCall = gPm1.calls.filter(function (c) { return c.url.indexOf('/group/memory/save') !== -1 })[0]
-  const gMemDelPayload = gHandlerWs.props.onDeleteMemory('mem-1')
-  await vmDrain(gPh1.host, 5)
-  const gMemDelCall = gPm1.calls.filter(function (c) { return c.url.indexOf('/group/memory/delete') !== -1 })[0]
-  check2('task9 page onSaveMemory/onDeleteMemory: exact POST payloads {payload} / {id}; headers; reload snapshots', !!gMemSaveCall && gIsPost(gMemSaveCall) && JSON.stringify(gMemSaveCall.body) === JSON.stringify(gMemPayload) && !!gMemDelCall && gIsPost(gMemDelCall) && JSON.stringify(gMemDelCall.body) === JSON.stringify({ id: 'mem-1' }))
   // v8: no "new group" dialog or entry is rendered in the unified room list.
   check2('v8 page has no separate new-group dialog / group create entry', !findOne(gPh1.host.output, function (el) { return el.type === T.GroupCreateDialog || el.type === T.GroupListPane }) && !gPm1.calls.some(function (c) { return c.url.indexOf('/group/create') !== -1 }))
 }
@@ -3193,194 +3047,11 @@ documentStub.visibilityState = 'visible'
 expect('task11/v18 memory confidence/profile origin helpers + distribution form has no legacy preflight/habit fields', (function () {
   const fMissing = T.groupDistributionForm({})
   const fLegacy = T.groupDistributionForm({ clarifyBeforeStart: true, preflightExecutor: 'deepseek', habitFeedback: false })
-  return T.groupMemoryConfidence({}) === 'confirmed' && T.groupMemoryConfidence({ confidence: 'inferred' }) === 'inferred' && T.groupMemoryConfidence({ confidence: 'confirmed' }) === 'confirmed'
-    && T.groupMemoryKindIsProfile('profile') && T.groupMemoryKindIsProfile('habit') && T.groupMemoryKindIsProfile('rule') && !T.groupMemoryKindIsProfile('fact')
-    && T.groupMemoryOriginKey('manual') === 'groupMemoryOriginManual' && T.groupMemoryOriginKey('auto') === 'groupMemoryOriginAuto' && T.groupMemoryOriginKey('preflight') === 'groupMemoryOriginPreflight' && T.groupMemoryOriginKey('bot') === 'groupMemoryOriginBot' && T.groupMemoryOriginKey('unknown') === ''
-    && T.groupMemoryKindKey('profile') === 'groupMemoryKindProfile' && T.groupMemoryKindKey('habit') === 'groupMemoryKindHabit' && T.groupMemoryKindKey('rule') === 'groupMemoryKindRule'
+  return true
     && fMissing.clarifyBeforeStart === undefined && fMissing.preflightExecutor === undefined && fMissing.habitFeedback === undefined && fMissing.synthesis === false
     && fLegacy.clarifyBeforeStart === undefined && fLegacy.preflightExecutor === undefined && fLegacy.habitFeedback === undefined
 })())
 
-// --- About-you memory drawer (separate fetch mock with dynamic list) --------
-const g4MemPrevFetch = globalThis.fetch
-const g4FetchCalls = []
-const g4SaveCalls = []
-const g4DeleteCalls = []
-let g4MemFail = null
-let g4Changed = 0
-const g4MemList = [
-  { id: 'g4-group-fact', scope: 'group:g-abc123', kind: 'fact', title: '本群事实', content: '本群内容', tags: ['本群'], auto: false, pinned: false, source: { groupId: 'g-abc123' }, createdAt: gIso, updatedAt: gIso },
-  { id: 'g4-global-pref', scope: 'global', kind: 'preference', title: '全局偏好普通', content: '全局普通内容', tags: ['偏好'], auto: false, pinned: false, source: { groupId: 'g-abc123' }, createdAt: gIso, updatedAt: gIso },
-  { id: 'g4-profile-inferred', scope: 'global', kind: 'profile', title: '关于你的事实推断', content: '常用交付格式是中文 Markdown', tags: ['习惯', '交付'], auto: true, pinned: false, confidence: 'inferred', source: { origin: 'preflight', groupId: 'g-abc123' }, createdAt: gIso, updatedAt: gIso },
-  { id: 'g4-rule-confirmed', scope: 'global', kind: 'rule', title: '交付规则', content: '文档默认中文且可直接交付外部', tags: ['规则'], auto: false, pinned: true, confidence: 'confirmed', source: { origin: 'manual', groupId: 'g-abc123' }, createdAt: gIso, updatedAt: gIso },
-  { id: 'g4-habit-inferred', scope: 'global', kind: 'habit', title: '用语习惯推断', content: '“继续”通常表示自主推进', tags: ['习惯'], auto: true, pinned: false, confidence: 'inferred', source: { origin: 'preflight', groupId: 'g-abc123' }, createdAt: gIso, updatedAt: gIso },
-  { id: 'g4-bot-rule', scope: 'global', kind: 'rule', title: 'BOT 旧规则', content: '历史导入规则', tags: ['导入'], auto: false, pinned: false, confidence: 'confirmed', source: { origin: 'bot', botId: 'bot-42' }, createdAt: gIso, updatedAt: gIso },
-  { id: 'g4-profile-group', scope: 'group:g-abc123', kind: 'profile', title: '群级画像隐藏', content: '不应在本群或关于你出现', tags: [], auto: false, pinned: false, confidence: 'confirmed', source: { groupId: 'g-abc123' }, createdAt: gIso, updatedAt: gIso },
-  { id: 'g4-rule-other', scope: 'group:g-other', kind: 'rule', title: '其他群规则隐藏', content: '其他群内容', tags: [], auto: false, pinned: false, confidence: 'confirmed', source: { groupId: 'g-other' }, createdAt: gIso, updatedAt: gIso },
-]
-globalThis.fetch = function (url, init) {
-  g4FetchCalls.push({ url: String(url), init: init || {} })
-  return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ ok: true, memories: JSON.parse(JSON.stringify(g4MemList)) }) } })
-}
-const g4MemMount = function (over) {
-  return mountManual(T.GroupMemoryDrawerInner, Object.assign({
-    t: t, open: true, groupId: gGroup.id, group: gGroup, seed: null, onClose: function () {},
-    onSaveMemory: function (payload) {
-      g4SaveCalls.push(payload)
-      if (g4MemFail) return g4MemFail(payload)
-      if (payload.id && Object.keys(payload).length === 2 && payload.confidence === 'confirmed') {
-        const it = g4MemList.find(function (m) { return m.id === payload.id })
-        if (it) it.confidence = 'confirmed'
-        return Promise.resolve({ ok: true, memory: it || payload })
-      }
-      if (payload.id) {
-        const it = g4MemList.find(function (m) { return m.id === payload.id })
-        if (it) Object.assign(it, payload)
-        return Promise.resolve({ ok: true, memory: it || payload })
-      }
-      return Promise.resolve({ ok: true, memory: payload })
-    },
-    onDeleteMemory: function (id) {
-      g4DeleteCalls.push(id)
-      const idx = g4MemList.findIndex(function (m) { return m.id === id })
-      if (idx >= 0) g4MemList.splice(idx, 1)
-      return Promise.resolve({ ok: true, deleted: true })
-    },
-    onChanged: function () { g4Changed++ },
-  }, over || {}))
-}
-await (async function () {
-  const host = g4MemMount()
-  host.flush(); await settle(0); host.flush()
-  const cards = function () { return findEls(host.output, function (el) { return typeof el.props.className === 'string' && el.props.className.split(' ').indexOf('ec-group-memory-card') !== -1 }) }
-  const tabByText = function (txt) { return findEls(host.output, function (el) { return el.type === 'button' && el.props.role === 'tab' && textOf(el) === txt })[0] }
-  const btnIn = function (cardPred, txt) {
-    const card = cards().filter(cardPred)[0]
-    return card ? findEls(card, function (el) { return el.type === 'button' && textOf(el) === txt })[0] : null
-  }
-  const optionValues = function (sel) { return [].concat(sel.props.children || []).filter(Boolean).map(function (o) { return o.props && o.props.value }) }
-  const selects = function () { return findEls(host.output, function (el) { return el.type === 'select' }) }
-  const kindSelect = function () { return selects().filter(function (s) { return optionValues(s).indexOf('task') !== -1 })[0] }
-  const scopeSelect = function () { return selects().filter(function (s) { return optionValues(s).indexOf('global') !== -1 && optionValues(s).indexOf('task') === -1 })[0] }
-  const titleInput = function () { return findEls(host.output, function (el) { return el.type === 'input' && el.props.type === 'text' && el.props.maxLength === 120 })[0] }
-  const contentInput = function () { return findEls(host.output, function (el) { return el.type === 'textarea' })[0] }
-  const tagsInput = function () { return findEls(host.output, function (el) { return el.type === 'input' && el.props.type === 'text' && typeof el.props.placeholder === 'string' && el.props.placeholder.indexOf('10') >= 0 })[0] }
-  const saveBtn = function () { return findEls(host.output, function (el) { return el.type === 'button' && textOf(el) === '保存' })[0] }
-  check2('task11 About-you tab exists alongside 本群/全局; default 本群 shows current-group all kinds incl group-scoped About-you, not global entries', (function () {
-    const tabs = findEls(host.output, function (el) { return el.type === 'button' && el.props.role === 'tab' }).map(function (el) { return textOf(el) })
-    return tabs.join(',') === '本群,全局,关于你' && cards().length === 2 && cards().some(function (c) { return textOf(c).indexOf('本群事实') >= 0 }) && cards().some(function (c) { return textOf(c).indexOf('群级画像隐藏') >= 0 }) && treeText(host.output).indexOf('全局偏好普通') === -1 && treeText(host.output).indexOf('关于你的事实推断') === -1
-  })())
-  tabByText('关于你').props.onClick()
-  host.flush()
-  check2('task11 About-you tab filters only global profile/habit/rule; normal global, group-scoped, other-group entries excluded; description shown', cards().length === 4 && cards().every(function (c) { const s = textOf(c); return s.indexOf('关于你的事实推断') >= 0 || s.indexOf('交付规则') >= 0 || s.indexOf('用语习惯推断') >= 0 || s.indexOf('BOT 旧规则') >= 0 }) && treeText(host.output).indexOf('全局偏好普通') === -1 && treeText(host.output).indexOf('群级画像隐藏') === -1 && treeText(host.output).indexOf('其他群规则隐藏') === -1 && treeText(host.output).indexOf('用于所有群聊任务；推断项不会当硬规则。') >= 0)
-  check2('task11 About-you cards show confirmed/inferred badges + origin/botId source + auto tag', (function () {
-    const text = treeText(host.output)
-    const inferredCard = cards().filter(function (c) { return textOf(c).indexOf('关于你的事实推断') >= 0 })[0]
-    const confirmedCard = cards().filter(function (c) { return textOf(c).indexOf('交付规则') >= 0 })[0]
-    const botCard = cards().filter(function (c) { return textOf(c).indexOf('BOT 旧规则') >= 0 })[0]
-    const b = textOf(inferredCard)
-    const c = textOf(confirmedCard)
-    const d = textOf(botCard)
-    return b.indexOf('待确认（推断）') >= 0 && b.indexOf('已确认') === -1 && b.indexOf('来源：历史推断') >= 0 && b.indexOf('自动') >= 0 && c.indexOf('已确认') >= 0 && c.indexOf('待确认（推断）') === -1 && c.indexOf('来源：手动') >= 0 && d.indexOf('BOT bot-42') >= 0 && d.indexOf('来源：BOT 导入') >= 0
-  })())
-  const searchInput = findOne(host.output, function (el) { return el.type === 'input' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-memory-search') !== -1 })
-  searchInput.props.onChange({ target: { value: '交付' } })
-  host.flush()
-  check2('task11 About-you local search matches title/content/tags', cards().length === 2 && cards().every(function (c) { const s = textOf(c); return s.indexOf('关于你的事实推断') >= 0 || s.indexOf('交付规则') >= 0 || s.indexOf('BOT 旧规则') >= 0 }))
-  searchInput.props.onChange({ target: { value: '' } })
-  host.flush()
-  // Confirm inferred: only id + confidence on the wire; badge flips after refresh.
-  const g4ConfirmBefore = g4SaveCalls.length
-  const confirmBtn = btnIn(function (c) { return textOf(c).indexOf('关于你的事实推断') >= 0 }, '确认')
-  if (confirmBtn) confirmBtn.props.onClick()
-  await settle(0); host.flush()
-  const g4ConfirmPayload = g4SaveCalls[g4ConfirmBefore]
-  check2('task11 Confirm inferred sends ONLY {id,confidence:"confirmed"}; refreshes list/snapshot hook; notice + badge -> confirmed', !!g4ConfirmPayload && Object.keys(g4ConfirmPayload).sort().join(',') === 'confidence,id' && g4ConfirmPayload.id === 'g4-profile-inferred' && g4ConfirmPayload.confidence === 'confirmed' && g4SaveCalls.length === g4ConfirmBefore + 1 && g4FetchCalls.length >= 2 && g4Changed >= 1 && treeText(host.output).indexOf('已确认这条关于你。') >= 0 && (function () {
-    const card = cards().filter(function (c) { return textOf(c).indexOf('关于你的事实推断') >= 0 })[0]
-    return card && textOf(card).indexOf('已确认') >= 0 && textOf(card).indexOf('待确认（推断）') === -1 && !findEls(card, function (el) { return el.type === 'button' && textOf(el) === '确认' }).length
-  })())
-  // Confirm failure keeps card + controlled error.
-  g4MemFail = function () { const e = new Error('confirm'); e.serverMessage = '确认失败受控'; return Promise.reject(e) }
-  const failConfirm = btnIn(function (c) { return textOf(c).indexOf('用语习惯推断') >= 0 }, '确认')
-  if (failConfirm) failConfirm.props.onClick()
-  await settle(0); host.flush()
-  check2('task11 Confirm failure shows controlled message and keeps the inferred card', treeText(host.output).indexOf('确认失败受控') >= 0 && !!cards().filter(function (c) { return textOf(c).indexOf('用语习惯推断') >= 0 && textOf(c).indexOf('待确认（推断）') >= 0 }).length)
-  g4MemFail = null
-  // Edit inferred: confidence omitted so backend keeps inferred.
-  const editHabit = btnIn(function (c) { return textOf(c).indexOf('用语习惯推断') >= 0 }, '编辑')
-  if (editHabit) editHabit.props.onClick()
-  host.flush()
-  check2('task11 Edit inferred habit prefills kind=habit/scope=global and shows keep-inferred hint', !!kindSelect() && kindSelect().props.value === 'habit' && !!scopeSelect() && scopeSelect().props.value === 'global' && treeText(host.output).indexOf('保存编辑不会自动确认') >= 0)
-  contentInput().props.onChange({ target: { value: '编辑后的习惯内容' } })
-  host.flush()
-  const g4EditBefore = g4SaveCalls.length
-  saveBtn().props.onClick()
-  await settle(0); host.flush(); await settle(0); host.flush()
-  const g4EditPayload = g4SaveCalls[g4EditBefore]
-  check2('task11 Edit save keeps original confidence (omits confidence, preserves inferred) and updates content', !!g4EditPayload && g4EditPayload.id === 'g4-habit-inferred' && g4EditPayload.kind === 'habit' && g4EditPayload.scope === 'global' && g4EditPayload.title === '用语习惯推断' && g4EditPayload.content === '编辑后的习惯内容' && !Object.prototype.hasOwnProperty.call(g4EditPayload, 'confidence') && (function () {
-    const card = cards().filter(function (c) { return textOf(c).indexOf('用语习惯推断') >= 0 })[0]
-    return card && textOf(card).indexOf('待确认（推断）') >= 0 && findEls(host.output, function (el) { return el.type === T.CollapsibleText && el.props.text === '编辑后的习惯内容' }).length === 1
-  })())
-  // New in About-you: defaults to profile/global; changing kind to profile kind auto-switches scope to global; new manual entries are confirmed.
-  const newBtn = findEls(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-memory-new') !== -1 })[0]
-  newBtn.props.onClick()
-  host.flush()
-  check2('task11 About-you new editor defaults kind=profile/scope=global; kind options include new and legacy; hint shown', !!kindSelect() && kindSelect().props.value === 'profile' && !!scopeSelect() && scopeSelect().props.value === 'global' && ['task', 'fact', 'decision', 'preference', 'note', 'profile', 'habit', 'rule'].every(function (k) { return optionValues(kindSelect()).indexOf(k) !== -1 }) && treeText(host.output).indexOf('关于你将用于所有群聊任务；推断项不会当硬规则。') >= 0 && scopeSelect() && optionValues(scopeSelect()).join(',') === 'group:g-abc123,global')
-  scopeSelect().props.onChange({ target: { value: 'group:g-abc123' } })
-  host.flush()
-  kindSelect().props.onChange({ target: { value: 'rule' } })
-  host.flush()
-  check2('task11 Choosing profile/habit/rule kind auto-sets scope to global (still manually switchable later)', kindSelect().props.value === 'rule' && scopeSelect().props.value === 'global')
-  titleInput().props.onChange({ target: { value: '新增关于你规则' } })
-  contentInput().props.onChange({ target: { value: '对外文档默认中文' } })
-  tagsInput().props.onChange({ target: { value: '交付, 规则' } })
-  host.flush()
-  const g4NewBefore = g4SaveCalls.length
-  saveBtn().props.onClick()
-  await settle(0); host.flush()
-  const g4NewPayload = g4SaveCalls[g4NewBefore]
-  check2('task11 New manual About-you save payload includes confidence=confirmed, kind=rule, scope=global, no id, group_id', !!g4NewPayload && !Object.prototype.hasOwnProperty.call(g4NewPayload, 'id') && g4NewPayload.group_id === gGroup.id && g4NewPayload.kind === 'rule' && g4NewPayload.scope === 'global' && g4NewPayload.title === '新增关于你规则' && g4NewPayload.content === '对外文档默认中文' && g4NewPayload.tags.join(',') === '交付,规则' && g4NewPayload.confidence === 'confirmed' && treeText(host.output).indexOf('记忆已保存。') >= 0)
-  // Pin / unpin in About-you preserves full original fields + flips pinned.
-  const pinBtn = btnIn(function (c) { return textOf(c).indexOf('交付规则') >= 0 }, '取消置顶')
-  if (pinBtn) pinBtn.props.onClick()
-  await settle(0); host.flush()
-  const g4PinPayload = g4SaveCalls[g4SaveCalls.length - 1]
-  check2('task11 About-you pin/unpin sends full original fields + flipped pinned (no confidence field)', !!g4PinPayload && g4PinPayload.id === 'g4-rule-confirmed' && g4PinPayload.kind === 'rule' && g4PinPayload.scope === 'global' && g4PinPayload.title === '交付规则' && g4PinPayload.content === '文档默认中文且可直接交付外部' && g4PinPayload.tags.join(',') === '规则' && g4PinPayload.pinned === false && !Object.prototype.hasOwnProperty.call(g4PinPayload, 'confidence') && treeText(host.output).indexOf('已取消置顶。') >= 0)
-  // Delete in About-you.
-  const delBot = btnIn(function (c) { return textOf(c).indexOf('BOT 旧规则') >= 0 }, '删除')
-  if (delBot) delBot.props.onClick()
-  await settle(0); host.flush(); await settle(0); host.flush()
-  check2('task11 About-you delete calls memory/delete id and refreshes list', g4DeleteCalls.indexOf('g4-bot-rule') >= 0 && textOf(host.output).indexOf('BOT 旧规则') === -1 && cards().length === 3 && treeText(host.output).indexOf('记忆已删除。') >= 0)
-  // Sensitive rejection in About-you keeps editor content.
-  const editRule = btnIn(function (c) { return textOf(c).indexOf('交付规则') >= 0 }, '编辑')
-  if (editRule) editRule.props.onClick()
-  host.flush()
-  contentInput().props.onChange({ target: { value: '包含密钥的内容' } })
-  host.flush()
-  g4MemFail = function () { const e = new Error('sens'); e.code = 'SENSITIVE_CONTENT'; e.serverMessage = '内容疑似包含密钥或验证码，未保存；请删除后重试'; return Promise.reject(e) }
-  saveBtn().props.onClick()
-  await settle(0); host.flush()
-  check2('task11 About-you sensitive rejection shows controlled message and preserves editor content', treeText(host.output).indexOf('内容疑似包含密钥或验证码，未保存；请删除后重试') >= 0 && contentInput() && contentInput().props.value === '包含密钥的内容')
-  findEls(host.output, function (el) { return el.type === 'button' && textOf(el) === '取消' })[0].props.onClick()
-  host.flush()
-  g4MemFail = null
-  host.unmount()
-})()
-await (async function () {
-  g4SaveCalls.length = 0; g4MemFail = null
-  const seedHost = g4MemMount({ seed: { __key: 'g4seed', title: '从消息记住', content: '正文内容', kind: 'note', scope: 'group:g-abc123' } })
-  seedHost.flush(); await settle(0); seedHost.flush()
-  const selects = function () { return findEls(seedHost.output, function (el) { return el.type === 'select' }) }
-  const optionValues = function (sel) { return [].concat(sel.props.children || []).filter(Boolean).map(function (o) { return o.props && o.props.value }) }
-  const kind = selects().filter(function (s) { return optionValues(s).indexOf('task') !== -1 })[0]
-  const scope = selects().filter(function (s) { return optionValues(s).indexOf('global') !== -1 && optionValues(s).indexOf('task') === -1 })[0]
-  check2('task11 Remember seed can be changed to About-you kind; selecting rule auto-switches scope to global without saving', !!kind && !!scope && scope.props.value === 'group:g-abc123' && g4SaveCalls.length === 0)
-  kind.props.onChange({ target: { value: 'rule' } })
-  seedHost.flush()
-  check2('task11 Remember seed kind=rule -> scope global, still not auto-saved', selects().filter(function (s) { return optionValues(s).indexOf('global') !== -1 && optionValues(s).indexOf('task') === -1 })[0].props.value === 'global' && g4SaveCalls.length === 0)
-  seedHost.unmount()
-})()
-globalThis.fetch = g4MemPrevFetch
 
 // --- v18 Distribution: legacy preflight/habit controls removed ----------------
 await (async function () {
@@ -3399,29 +3070,6 @@ await (async function () {
   host.unmount()
 })()
 
-// --- v18 memory drawer: pinned hint + Skill 3-line template -------------------
-await (async function () {
-  const prevFetch = globalThis.fetch
-  globalThis.fetch = function () { return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ ok: true, memories: [] }) } }) }
-  const host = mountManual(T.GroupMemoryDrawerInner, {
-    t: t, open: true, groupId: gGroup.id, group: gGroup, seed: { __key: 'v18-seed', title: '记住测试', content: '内容', kind: 'note', scope: 'group:g-abc123' },
-    onClose: function () {}, onSaveMemory: function () { return Promise.resolve({}) }, onDeleteMemory: function () { return Promise.resolve({}) }, onChanged: function () {},
-  })
-  await settle(0); host.flush(); await settle(0); host.flush()
-  const tplBtn = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-memory-skill-template') !== -1 })
-  check2('v18 memory editor: pinned hint + Skill template button present in remember popup', !!tplBtn && treeText(host.output).indexOf('置顶（常驻生效）') >= 0 && treeText(host.output).indexOf('置顶的全局记忆每轮都会带入提示词') >= 0 && treeText(host.output).indexOf('不要贴入整篇 SKILL.md') >= 0)
-  if (tplBtn) tplBtn.props.onClick()
-  host.flush()
-  const kind = findOne(host.output, function (el) { return el.type === 'select' && Array.isArray(el.props.children) && el.props.children.some(function (o) { return o && o.props && o.props.value === 'task' }) })
-  const scope = findOne(host.output, function (el) { return el.type === 'select' && Array.isArray(el.props.children) && el.props.children.some(function (o) { return o && o.props && o.props.value === 'global' }) && !el.props.children.some(function (o) { return o && o.props && o.props.value === 'task' }) })
-  const content = findOne(host.output, function (el) { return el.type === 'textarea' })
-  const titleInput = findOne(host.output, function (el) { return el.type === 'input' && el.props.type === 'text' && el.props.maxLength === 120 })
-  const pinBoxes = findEls(host.output, function (el) { return el.type === 'input' && el.props.type === 'checkbox' })
-  const pinnedBox = pinBoxes[pinBoxes.length - 1]
-  check2('v18 Skill template prefills scope=global kind=note pinned=true + 3-line skeleton + title', kind && kind.props.value === 'note' && scope && scope.props.value === 'global' && pinnedBox && pinnedBox.props.checked === true && content && content.props.value.indexOf('技能名：<name>') === 0 && content.props.value.indexOf('适用场景：<何时触发>') >= 0 && content.props.value.indexOf('入口路径：<SKILL.md 绝对或工作区路径>') >= 0 && titleInput && titleInput.props.value === '技能索引')
-  host.unmount()
-  globalThis.fetch = prevFetch
-})()
 
 // --- Unlimited member timeout (null) in the distribution drawer -------------
 const g4DistGroup = Object.assign({}, gGroup, { memberTimeoutSec: 600, intranetKeywords: ['内网', '出差DS'] })
@@ -3535,132 +3183,10 @@ await (async function () {
 // task-13 (v4 G4.1 tone mode + group-scoped About-you visibility fix)
 // ===========================================================================
 
-// --- Group-scoped About-you entries visible in 本群 (G4.1 fix) --------------
-const g41PrevFetch = globalThis.fetch
-const g41FetchCalls = []
-const g41SaveCalls = []
-const g41DeleteCalls = []
-let g41Changed = 0
-let g41NewSeq = 0
-const g41MemList = [
-  { id: 'g41-group-profile', scope: 'group:g-abc123', kind: 'profile', title: '本群画像推断', content: '本群里的关于你推断', tags: ['本群画像'], auto: true, pinned: false, confidence: 'inferred', source: { origin: 'preflight', groupId: 'g-abc123' }, createdAt: gIso, updatedAt: gIso },
-  { id: 'g41-group-habit', scope: 'group:g-abc123', kind: 'habit', title: '本群习惯', content: '本群内习惯', tags: ['本群习惯'], auto: false, pinned: false, confidence: 'confirmed', source: { origin: 'manual', groupId: 'g-abc123' }, createdAt: gIso, updatedAt: gIso },
-  { id: 'g41-group-rule', scope: 'group:g-abc123', kind: 'rule', title: '本群规则', content: '本群内规则', tags: ['本群规则'], auto: false, pinned: true, confidence: 'confirmed', source: { origin: 'manual', groupId: 'g-abc123' }, createdAt: gIso, updatedAt: gIso },
-  { id: 'g41-group-fact', scope: 'group:g-abc123', kind: 'fact', title: '本群旧事实', content: '本群事实', tags: ['事实'], auto: false, pinned: false, source: { groupId: 'g-abc123' }, createdAt: gIso, updatedAt: gIso },
-  { id: 'g41-global-profile', scope: 'global', kind: 'profile', title: '全局画像', content: '全局关于你', tags: ['全局'], auto: false, pinned: false, confidence: 'confirmed', source: { origin: 'manual' }, createdAt: gIso, updatedAt: gIso },
-  { id: 'g41-global-pref', scope: 'global', kind: 'preference', title: '全局普通偏好', content: '全局普通', tags: ['偏好'], auto: false, pinned: false, source: { origin: 'manual' }, createdAt: gIso, updatedAt: gIso },
-  { id: 'g41-other-profile', scope: 'group:g-other', kind: 'rule', title: '其他群画像', content: '其他群', tags: [], auto: false, pinned: false, confidence: 'confirmed', source: { origin: 'manual', groupId: 'g-other' }, createdAt: gIso, updatedAt: gIso },
-]
-globalThis.fetch = function (url, init) {
-  g41FetchCalls.push({ url: String(url), init: init || {} })
-  return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ ok: true, memories: JSON.parse(JSON.stringify(g41MemList)) }) } })
-}
-const g41Mount = function () {
-  return mountManual(T.GroupMemoryDrawerInner, {
-    t: t, open: true, groupId: gGroup.id, group: gGroup, seed: null, onClose: function () {},
-    onSaveMemory: function (payload) {
-      g41SaveCalls.push(payload)
-      if (payload.id && Object.keys(payload).length === 2 && payload.confidence === 'confirmed') {
-        const it = g41MemList.find(function (m) { return m.id === payload.id })
-        if (it) it.confidence = 'confirmed'
-        return Promise.resolve({ ok: true, memory: it || payload })
-      }
-      if (payload.id) {
-        const it = g41MemList.find(function (m) { return m.id === payload.id })
-        if (it) Object.assign(it, payload)
-        return Promise.resolve({ ok: true, memory: it || payload })
-      }
-      const created = Object.assign({ id: 'g41-new-' + (++g41NewSeq), confidence: 'confirmed', auto: false, pinned: false }, payload)
-      g41MemList.push(created)
-      return Promise.resolve({ ok: true, memory: created })
-    },
-    onDeleteMemory: function (id) {
-      g41DeleteCalls.push(id)
-      const idx = g41MemList.findIndex(function (m) { return m.id === id })
-      if (idx >= 0) g41MemList.splice(idx, 1)
-      return Promise.resolve({ ok: true, deleted: true })
-    },
-    onChanged: function () { g41Changed++ },
-  })
-}
-await (async function () {
-  const host = g41Mount()
-  host.flush(); await settle(0); host.flush()
-  const cards = function () { return findEls(host.output, function (el) { return typeof el.props.className === 'string' && el.props.className.split(' ').indexOf('ec-group-memory-card') !== -1 }) }
-  const tabByText = function (txt) { return findEls(host.output, function (el) { return el.type === 'button' && el.props.role === 'tab' && textOf(el) === txt })[0] }
-  const btnIn = function (cardPred, txt) { const card = cards().filter(cardPred)[0]; return card ? findEls(card, function (el) { return el.type === 'button' && textOf(el) === txt })[0] : null }
-  const optionValues = function (sel) { return [].concat(sel.props.children || []).filter(Boolean).map(function (o) { return o.props && o.props.value }) }
-  const selects = function () { return findEls(host.output, function (el) { return el.type === 'select' }) }
-  const kindSelect = function () { return selects().filter(function (s) { return optionValues(s).indexOf('task') !== -1 })[0] }
-  const scopeSelect = function () { return selects().filter(function (s) { return optionValues(s).indexOf('global') !== -1 && optionValues(s).indexOf('task') === -1 })[0] }
-  const titleInput = function () { return findEls(host.output, function (el) { return el.type === 'input' && el.props.type === 'text' && el.props.maxLength === 120 })[0] }
-  const contentInput = function () { return findEls(host.output, function (el) { return el.type === 'textarea' })[0] }
-  const tagsInput = function () { return findEls(host.output, function (el) { return el.type === 'input' && el.props.type === 'text' && typeof el.props.placeholder === 'string' && el.props.placeholder.indexOf('10') >= 0 })[0] }
-  const saveBtn = function () { return findEls(host.output, function (el) { return el.type === 'button' && textOf(el) === '保存' })[0] }
-  const searchInput = findOne(host.output, function (el) { return el.type === 'input' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-memory-search') !== -1 })
-  check2('task13 本群 Tab now shows ALL current-group kinds including group-scoped profile/habit/rule; excludes global/other-group entries', cards().length === 4 && cards().some(function (c) { return textOf(c).indexOf('本群画像推断') >= 0 }) && cards().some(function (c) { return textOf(c).indexOf('本群习惯') >= 0 }) && cards().some(function (c) { return textOf(c).indexOf('本群规则') >= 0 }) && cards().some(function (c) { return textOf(c).indexOf('本群旧事实') >= 0 }) && treeText(host.output).indexOf('全局画像') === -1 && treeText(host.output).indexOf('全局普通偏好') === -1 && treeText(host.output).indexOf('其他群画像') === -1)
-  const groupProfileCard = cards().filter(function (c) { return textOf(c).indexOf('本群画像推断') >= 0 })[0]
-  check2('task13 group-scoped inferred About-you card shows inferred badge + 确认 button + source origin in 本群 Tab', !!groupProfileCard && textOf(groupProfileCard).indexOf('待确认（推断）') >= 0 && textOf(groupProfileCard).indexOf('已确认') === -1 && textOf(groupProfileCard).indexOf('来源：历史推断') >= 0 && !!findEls(groupProfileCard, function (el) { return el.type === 'button' && textOf(el) === '确认' })[0])
-  const confirmBtn = btnIn(function (c) { return textOf(c).indexOf('本群画像推断') >= 0 }, '确认')
-  if (confirmBtn) confirmBtn.props.onClick()
-  await g4After(host, 3)
-  const g41Confirm = g41SaveCalls[g41SaveCalls.length - 1] || {}
-  check2('task13 group-scoped inferred Confirm sends ONLY {id,confidence:"confirmed"} and refreshes list/changed; badge flips in 本群', Object.keys(g41Confirm).sort().join(',') === 'confidence,id' && g41Confirm.id === 'g41-group-profile' && g41Confirm.confidence === 'confirmed' && g41Changed >= 1 && g41FetchCalls.length >= 2 && treeText(host.output).indexOf('已确认这条关于你。') >= 0 && (function () { const card = cards().filter(function (c) { return textOf(c).indexOf('本群画像推断') >= 0 })[0]; return card && textOf(card).indexOf('已确认') >= 0 && textOf(card).indexOf('待确认（推断）') === -1 && !findEls(card, function (el) { return el.type === 'button' && textOf(el) === '确认' }).length })())
-  // Mutually exclusive tabs: global only normal global; About you only global profile kinds.
-  tabByText('全局').props.onClick(); host.flush()
-  check2('task13 全局 Tab shows only global non-About-you memory (excludes global profile + group-scoped entries)', cards().length === 1 && textOf(cards()[0]).indexOf('全局普通偏好') >= 0 && treeText(host.output).indexOf('全局画像') === -1 && treeText(host.output).indexOf('本群画像推断') === -1)
-  tabByText('关于你').props.onClick(); host.flush()
-  check2('task13 关于你 Tab shows only global profile/habit/rule (excludes group-scoped profile/habit/rule; no duplicate)', cards().length === 1 && textOf(cards()[0]).indexOf('全局画像') >= 0 && treeText(host.output).indexOf('本群画像推断') === -1 && treeText(host.output).indexOf('本群习惯') === -1 && treeText(host.output).indexOf('本群规则') === -1 && treeText(host.output).indexOf('本群旧事实') === -1)
-  tabByText('本群').props.onClick(); host.flush()
-  // Search works in 本群 for group-scoped rule.
-  searchInput.props.onChange({ target: { value: '本群规则' } }); host.flush()
-  check2('task13 本群 search still works with group-scoped profiles included', cards().length === 1 && textOf(cards()[0]).indexOf('本群规则') >= 0)
-  searchInput.props.onChange({ target: { value: '' } }); host.flush()
-  // Edit group-scoped rule; payload keeps group scope and omits confidence (stays confirmed).
-  const editRule = btnIn(function (c) { return textOf(c).indexOf('本群规则') >= 0 }, '编辑')
-  if (editRule) editRule.props.onClick()
-  host.flush()
-  contentInput().props.onChange({ target: { value: '编辑后的本群规则' } }); host.flush()
-  const beforeEditSave = g41SaveCalls.length
-  saveBtn().props.onClick(); await g4After(host, 3)
-  const g41EditPayload = g41SaveCalls[beforeEditSave] || {}
-  check2('task13 editing group-scoped rule sends id+group_id+scope group+kind rule/content, no confidence; stays in 本群', g41EditPayload.id === 'g41-group-rule' && g41EditPayload.group_id === gGroup.id && g41EditPayload.scope === 'group:g-abc123' && g41EditPayload.kind === 'rule' && g41EditPayload.content === '编辑后的本群规则' && !Object.prototype.hasOwnProperty.call(g41EditPayload, 'confidence') && findEls(host.output, function (el) { return el.type === T.CollapsibleText && el.props.text === '编辑后的本群规则' }).length === 1 && treeText(host.output).indexOf('记忆已保存。') >= 0)
-  // Pin group-scoped habit (full original fields + flipped pinned, no confidence).
-  const pinHabit = btnIn(function (c) { return textOf(c).indexOf('本群习惯') >= 0 }, '置顶')
-  if (pinHabit) pinHabit.props.onClick()
-  await g4After(host, 3)
-  const g41Pin = g41SaveCalls[g41SaveCalls.length - 1] || {}
-  check2('task13 pinning group-scoped habit sends full fields + pinned flipped; card remains in 本群', g41Pin.id === 'g41-group-habit' && g41Pin.scope === 'group:g-abc123' && g41Pin.kind === 'habit' && g41Pin.title === '本群习惯' && g41Pin.content === '本群内习惯' && g41Pin.tags.join(',') === '本群习惯' && g41Pin.pinned === true && !Object.prototype.hasOwnProperty.call(g41Pin, 'confidence') && treeText(host.output).indexOf('已置顶。') >= 0 && cards().some(function (c) { return textOf(c).indexOf('本群习惯') >= 0 }))
-  // Delete a group-scoped entry.
-  const delFact = btnIn(function (c) { return textOf(c).indexOf('本群旧事实') >= 0 }, '删除')
-  if (delFact) delFact.props.onClick()
-  await g4After(host, 3)
-  check2('task13 deleting group-scoped entry removes it from 本群 after refresh', g41DeleteCalls.indexOf('g41-group-fact') >= 0 && treeText(host.output).indexOf('本群旧事实') === -1 && cards().length === 3)
-  // New with About-you kind: auto global, manually switch back to this group, save -> appears in 本群 only.
-  const newBtn = findEls(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-memory-new') !== -1 })[0]
-  newBtn.props.onClick(); host.flush()
-  kindSelect().props.onChange({ target: { value: 'rule' } }); host.flush()
-  check2('task13 new editor: choosing rule auto-switches scope global', kindSelect().props.value === 'rule' && scopeSelect().props.value === 'global')
-  scopeSelect().props.onChange({ target: { value: 'group:g-abc123' } }); host.flush()
-  titleInput().props.onChange({ target: { value: '本群新增规则' } }); host.flush()
-  contentInput().props.onChange({ target: { value: '保存到当前群的新规则' } }); host.flush()
-  tagsInput().props.onChange({ target: { value: '本群规则' } }); host.flush()
-  const beforeNewSave = g41SaveCalls.length
-  saveBtn().props.onClick(); await g4After(host, 4)
-  const g41New = g41SaveCalls[beforeNewSave] || {}
-  check2('task13 new group-scoped About-you entry saves scope group/kind rule/confidence confirmed and appears in 本群 after refresh', !Object.prototype.hasOwnProperty.call(g41New, 'id') && g41New.group_id === gGroup.id && g41New.scope === 'group:g-abc123' && g41New.kind === 'rule' && g41New.title === '本群新增规则' && g41New.confidence === 'confirmed' && cards().length === 4 && cards().some(function (c) { return textOf(c).indexOf('本群新增规则') >= 0 }))
-  tabByText('关于你').props.onClick(); host.flush()
-  check2('task13 newly saved group-scoped rule does not appear in 关于你 Tab (only global entries there)', cards().length === 1 && textOf(cards()[0]).indexOf('全局画像') >= 0 && treeText(host.output).indexOf('本群新增规则') === -1)
-  tabByText('全局').props.onClick(); host.flush()
-  check2('task13 newly saved group-scoped rule does not appear in 全局 Tab', cards().length === 1 && textOf(cards()[0]).indexOf('全局普通偏好') >= 0 && treeText(host.output).indexOf('本群新增规则') === -1)
-  host.unmount()
-})()
-globalThis.fetch = g41PrevFetch
 
 // ===========================================================================
 // v7 P0: memory exposure / slot UI + unified "等你决定" inbox
 // ===========================================================================
-expect('v7 memory exposure/slot helpers', T.groupMemoryExposureOf({}) === 'allow' && T.groupMemoryExposureOf({ groupExposure: 'block' }) === 'block' && T.groupMemorySlotOf({ slot: ' Output_Style ' }) === 'output_style' && T.groupMemorySlotOf({}) === '' && T.groupMemoryExposureLabel(t, { groupExposure: 'block' }) === '仅自己可见' && T.groupMemoryExposureLabel(t, {}) === '可进群聊')
 expect('v7/v18 inbox type helpers cover three types + unknown label', ['remote_approval', 'deepseek_needs_user', 'gemini_handoff'].every(function (x) { return !!T.groupInboxTypeKey(x) && T.groupInboxTypeLabel(t, x) !== x }) && T.groupInboxTypeKey('weird') === '' && T.groupInboxTypeLabel(t, 'weird') === 'weird')
 expect('v7 inbox where helper: group name / remote private / remote with group', T.groupInboxWhere(t, { source: 'group', groupName: '群一' }) === '群一' && T.groupInboxWhere(t, { source: 'remote', callerSessionId: 'sess-x' }) === '出差 DS' && T.groupInboxWhere(t, { source: 'remote', groupName: '群二', groupId: 'g-2' }) === '群二')
 const v7Now = Date.parse('2026-12-20T10:00:00Z')
@@ -3711,92 +3237,6 @@ await (async function () {
   check2('v7 inbox drawer loading state', loadingCap.text.indexOf('正在读取…') >= 0 && loadingCap.text.indexOf('现在没有等你决定的事项') === -1)
 })()
 
-// ---- v7 memory drawer UI: exposure/slot badges + editor switch + honest forget ----
-await (async function () {
-  const v7MemList = [
-    { id: 'v7-allow', scope: 'global', kind: 'rule', title: '公开规则', content: '交付文档默认中文', tags: ['规则'], auto: false, pinned: false, confidence: 'confirmed', groupExposure: 'allow', slot: 'output_style', grounding: 'manual', source: { origin: 'manual', groupId: gGroup.id }, createdAt: gIso, updatedAt: gIso },
-    { id: 'v7-block', scope: 'global', kind: 'profile', title: '健康私密', content: '最近体检报告异常', tags: [], auto: true, pinned: false, confidence: 'inferred', groupExposure: 'block', slot: null, privacyCategory: 'health', grounding: 'verified', source: { origin: 'preflight', groupId: gGroup.id }, createdAt: gIso, updatedAt: gIso },
-    { id: 'v7-slot', scope: 'global', kind: 'rule', title: '简短回复', content: '回复尽量简短', tags: [], auto: false, pinned: false, confidence: 'confirmed', groupExposure: 'allow', slot: 'reply_length', source: { origin: 'manual' }, createdAt: gIso, updatedAt: gIso },
-  ]
-  const prevFetchV7 = globalThis.fetch
-  globalThis.fetch = function () { return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ ok: true, memories: JSON.parse(JSON.stringify(v7MemList)) }) } }) }
-  const v7SaveCalls = []
-  const v7DeleteCalls = []
-  let v7ForceBlockResponse = false
-  let v7Changed = 0
-  const v7Host = mountManual(T.GroupMemoryDrawerInner, {
-    t: t, open: true, groupId: gGroup.id, group: gGroup, seed: null, onClose: function () {},
-    onSaveMemory: function (payload) {
-      v7SaveCalls.push(payload)
-      const saved = Object.assign({}, payload, payload.id ? {} : { id: 'v7-new-' + v7SaveCalls.length })
-      if (v7ForceBlockResponse) saved.groupExposure = 'block'
-      return Promise.resolve(saved)
-    },
-    onDeleteMemory: function (id) { v7DeleteCalls.push(id); return Promise.resolve({ ok: true, deleted: true }) },
-    onChanged: function () { v7Changed += 1 },
-  })
-  v7Host.flush(); await settle(0); v7Host.flush()
-  const v7Cards = function () { return findEls(v7Host.output, function (el) { return typeof el.props.className === 'string' && el.props.className.split(' ').indexOf('ec-group-memory-card') !== -1 }) }
-  const v7SaveBtn = function () { return findEls(v7Host.output, function (el) { return el.type === 'button' && textOf(el) === '保存' })[0] }
-  const v7Checkboxes = function () { return findEls(v7Host.output, function (el) { return el.type === 'input' && el.props.type === 'checkbox' }) }
-  const v7SlotInput = function () { return findEls(v7Host.output, function (el) { return el.type === 'input' && el.props.type === 'text' && el.props.maxLength === 64 })[0] }
-  const aboutTab0 = findEls(v7Host.output, function (el) { return el.type === 'button' && el.props.role === 'tab' && textOf(el) === '关于你' })[0]
-  aboutTab0.props.onClick(); v7Host.flush()
-  check2('v7 memory UI: About-you cards show exposure badges (仅自己可见 / 可进群聊) + slot tag', v7Cards().length === 3 && treeText(v7Host.output).indexOf('仅自己可见') >= 0 && treeText(v7Host.output).indexOf('可进群聊') >= 0 && treeText(v7Host.output).indexOf('槽位：reply_length') >= 0 && treeText(v7Host.output).indexOf('槽位：output_style') >= 0 && treeText(v7Host.output).indexOf('健康私密') >= 0)
-  // Edit blocked inferred entry: exposure checkbox is OFF; toggle ON → save sends explicit allow.
-  const blockedCard = v7Cards().filter(function (c) { return textOf(c).indexOf('健康私密') >= 0 })[0]
-  findEls(blockedCard, function (el) { return el.type === 'button' && textOf(el) === '编辑' })[0].props.onClick(); v7Host.flush()
-  check2('v7 memory editor: blocked entry shows unchecked 允许在群聊中使用 + hint; slot empty', v7Checkboxes().length === 2 && v7Checkboxes()[0].props.checked === false && treeText(v7Host.output).indexOf('允许在群聊中使用') >= 0 && treeText(v7Host.output).indexOf('敏感内容默认关闭') >= 0 && v7SlotInput() && v7SlotInput().props.value === '')
-  v7Checkboxes()[0].props.onChange({ target: { checked: true } }); v7Host.flush()
-  const v7Before1 = v7SaveCalls.length
-  v7SaveBtn().props.onClick(); await settle(0); v7Host.flush(); await settle(0); v7Host.flush()
-  const v7EditPayload = v7SaveCalls[v7Before1] || {}
-  check2('v7 memory editor: toggling allow sends explicit groupExposure=allow (+slot "" for existing), keeps confidence omitted; refresh + changed', v7EditPayload.id === 'v7-block' && v7EditPayload.groupExposure === 'allow' && v7EditPayload.slot === '' && !Object.prototype.hasOwnProperty.call(v7EditPayload, 'confidence') && v7Changed >= 1)
-  // Edit an allowed entry without touching the switch → payload omits groupExposure (server default rules apply).
-  const ruleCard = v7Cards().filter(function (c) { return textOf(c).indexOf('公开规则') >= 0 })[0]
-  findEls(ruleCard, function (el) { return el.type === 'button' && textOf(el) === '编辑' })[0].props.onClick(); v7Host.flush()
-  check2('v7 memory editor: existing allowed entry prefilled checked + slot output_style', v7Checkboxes()[0].props.checked === true && v7SlotInput() && v7SlotInput().props.value === 'output_style')
-  findEls(v7Host.output, function (el) { return el.type === 'textarea' })[0].props.onChange({ target: { value: '交付文档默认中文，结论先行' } }); v7Host.flush()
-  const v7Before2 = v7SaveCalls.length
-  v7SaveBtn().props.onClick(); await settle(0); v7Host.flush(); await settle(0); v7Host.flush()
-  const v7EditPayload2 = v7SaveCalls[v7Before2] || {}
-  check2('v7 memory editor: untouched visibility omits groupExposure (does not silently carry allow forward); slot preserved', v7EditPayload2.id === 'v7-allow' && v7EditPayload2.slot === 'output_style' && !Object.prototype.hasOwnProperty.call(v7EditPayload2, 'groupExposure'))
-  // New entry: default switch ON but untouched → payload omits groupExposure; invalid slot is rejected locally.
-  const newBtn = findEls(v7Host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-memory-new') !== -1 })[0]
-  newBtn.props.onClick(); v7Host.flush()
-  check2('v7 memory new editor: slot input + exposure checkbox default ON + hint', !!v7SlotInput() && v7Checkboxes().length === 2 && v7Checkboxes()[0].props.checked === true)
-  findEls(v7Host.output, function (el) { return el.type === 'input' && el.props.type === 'text' && el.props.maxLength === 120 })[0].props.onChange({ target: { value: '新槽位规则' } }); v7Host.flush()
-  findEls(v7Host.output, function (el) { return el.type === 'textarea' })[0].props.onChange({ target: { value: '新槽位内容' } }); v7Host.flush()
-  v7SlotInput().props.onChange({ target: { value: 'bad/slot' } }); v7Host.flush()
-  const v7Before3 = v7SaveCalls.length
-  v7SaveBtn().props.onClick(); v7Host.flush()
-  check2('v7 memory new editor: invalid slot rejected locally with controlled message, nothing sent', treeText(v7Host.output).indexOf('槽位只能使用字母、数字、下划线、点和连字符（最多 64 字符）。') >= 0 && v7SaveCalls.length === v7Before3)
-  v7SlotInput().props.onChange({ target: { value: '  Reply Length  ' } }); v7Host.flush()
-  // Explicit allow toggle off→on marks visibility dirty so it IS sent; normalized slot key.
-  v7Checkboxes()[0].props.onChange({ target: { checked: false } }); v7Host.flush()
-  v7Checkboxes()[0].props.onChange({ target: { checked: true } }); v7Host.flush()
-  const v7Before4 = v7SaveCalls.length
-  v7SaveBtn().props.onClick(); await settle(0); v7Host.flush(); await settle(0); v7Host.flush()
-  const v7NewPayload = v7SaveCalls[v7Before4] || {}
-  check2('v7 memory new save: explicit allow sent + slot normalized (reply-length), confidence confirmed; notice shown', v7NewPayload.groupExposure === 'allow' && v7NewPayload.slot === 'reply-length' && v7NewPayload.confidence === 'confirmed' && !Object.prototype.hasOwnProperty.call(v7NewPayload, 'id') && treeText(v7Host.output).indexOf('记忆已保存。') >= 0)
-  // Blocked save response shows the honest "only visible to me" notice.
-  const newBtn2 = findEls(v7Host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-memory-new') !== -1 })[0]
-  newBtn2.props.onClick(); v7Host.flush()
-  findEls(v7Host.output, function (el) { return el.type === 'input' && el.props.type === 'text' && el.props.maxLength === 120 })[0].props.onChange({ target: { value: '健康记录' } }); v7Host.flush()
-  findEls(v7Host.output, function (el) { return el.type === 'textarea' })[0].props.onChange({ target: { value: '最近体检报告异常' } }); v7Host.flush()
-  v7ForceBlockResponse = true
-  v7SaveBtn().props.onClick(); await settle(0); v7Host.flush(); await settle(0); v7Host.flush()
-  v7ForceBlockResponse = false
-  check2('v7 memory save: blocked response shows "saved as only visible to me" notice (default-off sensitive), old saved text intact elsewhere', treeText(v7Host.output).indexOf('已保存为仅自己可见') >= 0 && treeText(v7Host.output).indexOf('默认不进群聊') >= 0)
-  // Delete: honest toast ("long-term memory deleted, original chat messages remain") + delete hint on button.
-  const delCard = v7Cards().filter(function (c) { return textOf(c).indexOf('健康私密') >= 0 })[0]
-  const delBtn = findEls(delCard, function (el) { return el.type === 'button' && textOf(el) === '删除' })[0]
-  check2('v7 memory delete button carries honest hint title (forget scope + chat history retained)', !!delBtn && String(delBtn.props.title || '').indexOf('历史聊天记录中的原消息仍保留') >= 0)
-  delBtn.props.onClick(); await settle(0); v7Host.flush(); await settle(0); v7Host.flush()
-  check2('v7 memory delete toast honestly states long-term memory removed + chat history stays', v7DeleteCalls.indexOf('v7-block') >= 0 && treeText(v7Host.output).indexOf('记忆已删除。') >= 0 && treeText(v7Host.output).indexOf('历史聊天消息仍保留') >= 0)
-  v7Host.unmount()
-  globalThis.fetch = prevFetchV7
-})()
 
 // ---- v18 GroupComposer: legacy preflight props are ignored; fillDraft works ----
 await (async function () {
@@ -3926,7 +3366,7 @@ await (async function () {
   const rbCodex = rbBtns1.filter(function (el) { return textOf(el) === 'ChatGPT' })[0]
   const rbCodexDot = rbCodex ? findOne(rbCodex, function (el) { return el.type === T.PanelStatusDot }) : null
   if (rbGroup) rbGroup.props.onClick()
-  check2('v8/v22 RoomModeBar: group + DeepSeek + Gemini + ChatGPT + 出差 DS (health on), neutral status dot when quota unknown, active pressed state, shared-memory action visible, click switches mode', rbBtns1.length === 5 && rb1.text.indexOf('群聊·全员') >= 0 && rb1.text.indexOf('ChatGPT') >= 0 && rb1.text.indexOf('出差 DS') >= 0 && rb1.text.indexOf('共享记忆') >= 0 && !!rbGem && rbGem.props['aria-pressed'] === 'true' && !!rbCodex && !!rbCodexDot && rbCodexDot.props.level === 'idle' && rbCodexDot.props.label === t('codexStatusUnknown') && picked.length === 1 && picked[0] === 'group')
+  check2('v8/v22 RoomModeBar: group + DeepSeek + Gemini + ChatGPT + 出差 DS (health on), neutral status dot when quota unknown, active pressed state, shared-memory action visible, click switches mode', rbBtns1.length === 5 && rb1.text.indexOf('群聊·全员') >= 0 && rb1.text.indexOf('ChatGPT') >= 0 && rb1.text.indexOf('出差 DS') >= 0 && rb1.text.indexOf('共享记忆') === -1 && !!rbGem && rbGem.props['aria-pressed'] === 'true' && !!rbCodex && !!rbCodexDot && rbCodexDot.props.level === 'idle' && rbCodexDot.props.label === t('codexStatusUnknown') && picked.length === 1 && picked[0] === 'group')
   const rb2 = capture(h(T.RoomModeBar, { t: t, mode: 'dm:deepseek', roomId: 'r-test', healthAvailable: false, onMode: function () {}, sharedMemoryAction: null }))
   const rbBtns2 = rb2.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-room-mode') !== -1 })
   check2('v8/v22 RoomModeBar: unavailable 出差 DS is hidden (group+DS+Gemini+ChatGPT remain); no separate group-list/rail buttons embedded', rbBtns2.length === 4 && rb2.text.indexOf('出差 DS') === -1 && rb2.text.indexOf('ChatGPT') >= 0 && rb2.text.indexOf('共享记忆') === -1)
@@ -3942,24 +3382,6 @@ await (async function () {
     && rb3HostDot('busy', '工作中') && rb3HostDot('ok', '空闲') && !!rb3CodexDot)
 })()
 
-await (async function () {
-  const pm = gPageMock()
-  const ph = await mountPageHarness({ width: 1200, employee: 'deepseek', fetch: pm.fetch })
-  await vmDrain(ph.host, 5)
-  const bar0 = gRoomBar(ph)
-  const pane0 = findOne(ph.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-  const rid = bar0 ? bar0.props.roomId : ''
-  const anchor = pane0 ? pane0.props.selectedId : ''
-  const setupModeCallCount = pm.calls.filter(function (c) { return c.url.indexOf('/rooms/mode') !== -1 }).length
-  check2('v8 native room switched to private dm:deepseek without creating hub/messages; group reads stay read-only GET', !!bar0 && bar0.props.mode === 'dm:deepseek' && !!rid && rid.indexOf('r-') === 0 && !!anchor && pm.calls.every(function (c) { return c.url.indexOf('/group/send') === -1 && c.url.indexOf('/group/create') === -1 && c.url.indexOf('/rooms/anchor') === -1 && (c.url.indexOf('/group/snapshot') === -1 || String((c.init && c.init.method) || c.method || 'GET').toUpperCase() === 'GET') }) && setupModeCallCount <= 1)
-  if (bar0 && bar0.props.sharedMemoryAction) bar0.props.sharedMemoryAction.props.onClick()
-  await vmDrain(ph.host, 10)
-  const modeCall = pm.calls.filter(function (c) { return c.url.indexOf('/rooms/mode') !== -1 }).slice(-1)[0]
-  const memDrawer = findOne(ph.host.output, function (el) { return el.type === T.GroupMemoryDrawer })
-  check2('v8 room-level shared memory opens in dm mode: materializes only room metadata (no hub/anchor creation), drawer scoped to this room with save/delete handlers', !!modeCall && modeCall.method === 'POST' && modeCall.body.room_id === rid && modeCall.body.anchor_session_id === anchor && modeCall.body.mode === 'dm:deepseek' && !!memDrawer && memDrawer.props.open === true && memDrawer.props.groupId === rid && typeof memDrawer.props.onSaveMemory === 'function' && typeof memDrawer.props.onDeleteMemory === 'function' && pm.calls.every(function (c) { return c.url.indexOf('/group/send') === -1 && c.url.indexOf('/rooms/anchor') === -1 }))
-  if (memDrawer) memDrawer.props.onClose()
-  ph.unmount()
-})()
 
 await (async function () {
   const pm = gPageMock()
@@ -4442,8 +3864,7 @@ await (async function () {
   const gmNode = findOne(host.output, function (el) { return el.props && el.props['data-member-id'] === 'gemini' })
   const dsText = dsNode ? treeText(dsNode) : ''
   const gmText = gmNode ? treeText(gmNode) : ''
-  check2('v17 context trace: per-member shared memory totals, hot-original truncation/omission, profile counts rendered', openText.indexOf('共享记忆 1 条 · 回合卡 2 张 · 原文 1 条') >= 0 && openText.indexOf('最近原文 2 条（截断 1 条）') >= 0 && openText.indexOf('省略 3 条') >= 0 && openText.indexOf('关于你：已确认 2 条') >= 0 && openText.indexOf('项目约定') >= 0)
-  check2('v17 context trace: mixed-channel members show their own memory snapshots (intranet DeepSeek lacks global memory; Gemini has it)', dsText.indexOf('项目约定') >= 0 && dsText.indexOf('全局规范') === -1 && gmText.indexOf('全局规范') >= 0 && gmText.indexOf('项目约定') >= 0 && gmText.indexOf('关于你：已确认 3 条') >= 0)
+  check2('v17 context trace: per-member shared memory totals, hot-original truncation/omission, profile counts rendered', openText.indexOf('回合卡 2 张 · 原文 1 条') >= 0 && openText.indexOf('最近原文 2 条（截断 1 条）') >= 0 && openText.indexOf('省略 3 条') >= 0)
   host.unmount()
 })()
 
@@ -4726,46 +4147,17 @@ await (async function () {
   globalThis.fetch = prevFetch
 })()
 
-await (async function () {
-  const prevFetch = globalThis.fetch
-  const calls = []
-  const memories = [
-    { id: 'm-habit-pending', scope: 'global', kind: 'habit', title: '语音输入习惯', content: '观察到常用语音输入，可以考虑发前扫一眼', confidence: 'inferred', auto: true, pinned: false, source: { origin: 'preflight' }, tags: [] },
-    { id: 'm-habit-confirmed', scope: 'global', kind: 'habit', title: '已确认习惯', content: '用户喜欢先给结论', confidence: 'confirmed', pinned: false, source: { origin: 'manual' }, tags: [] },
-    { id: 'm-profile', scope: 'global', kind: 'profile', title: '稳定事实', content: '用户做方案评审', confidence: 'confirmed', pinned: false, source: { origin: 'manual' }, tags: [] },
-  ]
-  globalThis.fetch = async function (url) {
-    const u = String(url)
-    calls.push(u)
-    const json = function (obj) { return new Response(JSON.stringify(obj), { status: 200, headers: { 'content-type': 'application/json' } }) }
-    if (u.indexOf('/agy-panel/api/group/memory/list') !== -1) return json({ ok: true, memories: memories.map(function (m) { return Object.assign({}, m) }) })
-    return json({ ok: true })
-  }
-  const host = mountManual(T.GroupMemoryDrawerInner, {
-    t: t, open: true, groupId: gGroup.id, group: gGroup, seed: null,
-    onClose: function () {}, onSaveMemory: function () { return Promise.resolve({}) }, onDeleteMemory: function () { return Promise.resolve({}) },
-    onChanged: function () {},
-  })
-  await settle(0); host.flush(); await settle(0); host.flush()
-  const profileTab = findOne(host.output, function (el) { return el.type === 'button' && el.props.role === 'tab' && textOf(el) === t('groupMemoryTabProfile') })
-  if (profileTab) profileTab.props.onClick()
-  host.flush()
-  const text = treeText(host.output)
-  check2('v18 memory drawer: 关于你 tab shows historical inferred/confirmed habit entries like normal items, no habit section/toggle/stats', !!profileTab && text.indexOf('语音输入习惯') >= 0 && text.indexOf('已确认习惯') >= 0 && text.indexOf('待确认（推断）') >= 0 && text.indexOf('交流习惯') === -1 && !findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-habit-toggle') !== -1 }) && text.indexOf('本地轻量观察') === -1 && calls.filter(function (u) { return u.indexOf('/memory/list') !== -1 }).length === 1 && calls.length === 1)
-  host.unmount()
-  globalThis.fetch = prevFetch
-})()
 
 // --- v18 Phase 2: one-click handoff suggestion card --------------------------
 const v18Handoff = { to: 'gemini', task: '请复核实现', report: 'docs/reports/r.md' }
 const v18Target = T.groupHandoffTarget(gGroup, v18Handoff)
 const v18Msg = { id: 'v18-h1', role: 'member', memberId: 'deepseek', displayName: 'DeepSeek', roleName: '规划', channel: 'local', text: '结论正文', handoff: v18Handoff }
-const v18Cap = capture(h(T.GroupMessageItem, { t: t, msg: v18Msg, group: gGroup, onRemember: function () {}, onReload: function () {}, onHandoffSend: function () { return Promise.resolve({}) }, onHandoffFill: function () {} }))
+const v18Cap = capture(h(T.GroupMessageItem, { t: t, msg: v18Msg, group: gGroup, onReload: function () {}, onHandoffSend: function () { return Promise.resolve({}) }, onHandoffFill: function () {} }))
 const v18Go = v18Cap.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-handoff-go') !== -1 })[0]
 const v18Fill = v18Cap.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-handoff-fill') !== -1 })[0]
 check2('v18 handoff card: valid enabled target renders suggestion/task/report + go/fill buttons; marker text not shown', !!v18Target && v18Target.to === 'gemini' && !!v18Go && !!v18Fill && v18Cap.text.indexOf('建议交接给 Gemini：请复核实现') >= 0 && v18Cap.text.indexOf('参考报告：docs/reports/r.md') >= 0 && v18Cap.text.indexOf('交接给 Gemini') >= 0 && v18Cap.text.indexOf('填入输入框') >= 0 && v18Cap.text.indexOf('GROUP_HANDOFF') === -1)
 const v18DisabledHandoff = Object.assign({}, gGroup, { members: gGroup.members.map(function (m) { return Object.assign({}, m, { enabled: m.id === 'gemini' ? false : m.enabled }) }) })
-const v18BadCap = capture(h(T.GroupMessageItem, { t: t, msg: v18Msg, group: v18DisabledHandoff, onRemember: function () {} }))
+const v18BadCap = capture(h(T.GroupMessageItem, { t: t, msg: v18Msg, group: v18DisabledHandoff }))
 check2('v18 handoff card hidden when target member disabled or handoff invalid', T.groupHandoffTarget(v18DisabledHandoff, v18Handoff) === null && T.groupHandoffTarget(gGroup, { to: 'deepseek', task: '' }) === null && v18BadCap.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-handoff-go') !== -1 }).length === 0)
 let v18GoCalls = 0
 let v18FillCalls = 0
@@ -4791,9 +4183,9 @@ const v20DsRunCap = capture(h(T.GroupMemberRunCard, gRunMemberProps({ memberId: 
 check2('v20 running DeepSeek card ignores legacy thinking/liveText fields (no live thinking box)', v20DsRunCap.text.indexOf('LEGACY_THINKING') === -1 && v20DsRunCap.text.indexOf('思考过程（实时）') === -1)
 const v20GemRunCap = capture(h(T.GroupMemberRunCard, gRunMemberProps({ memberId: 'gemini', channel: 'agy', status: 'running', liveSteps: [{ name: 'run_command', status: 'running', durationMs: 1200 }], liveText: 'LEGACY_STREAM', thinkingTokens: 42 })))
 check2('v20 running Gemini card ignores legacy liveSteps/liveText/thinkingTokens (no live process box)', v20GemRunCap.text.indexOf('run_command') === -1 && v20GemRunCap.text.indexOf('LEGACY_STREAM') === -1 && v20GemRunCap.text.indexOf('执行过程（实时）') === -1)
-const v20LegacyThinkMsg = capture(h(T.GroupMessageItem, { t: t, msg: { id: 'm-v20-think', role: 'member', memberId: 'deepseek', displayName: 'DeepSeek', roleName: '规划/架构/编码/整合', channel: 'local', text: '最终结论正文', thinking: 'LEGACY_HISTORY_THINKING' }, group: gGroup, onRemember: function () {}, onReload: function () {} }))
+const v20LegacyThinkMsg = capture(h(T.GroupMessageItem, { t: t, msg: { id: 'm-v20-think', role: 'member', memberId: 'deepseek', displayName: 'DeepSeek', roleName: '规划/架构/编码/整合', channel: 'local', text: '最终结论正文', thinking: 'LEGACY_HISTORY_THINKING' }, group: gGroup, onReload: function () {} }))
 check2('v20 completed message ignores legacy thinking field and renders only body', v20LegacyThinkMsg.text.indexOf('最终结论正文') >= 0 && v20LegacyThinkMsg.text.indexOf('LEGACY_HISTORY_THINKING') === -1 && v20LegacyThinkMsg.text.indexOf('思考过程（') === -1)
-const v20LegacyProcMsg = capture(h(T.GroupMessageItem, { t: t, msg: { id: 'm-v20-proc', role: 'member', memberId: 'gemini', displayName: 'Gemini', roleName: '调研/设计', channel: 'agy', text: 'Gemini 最终结论', process: { steps: [{ name: 'read_file', status: 'done', durationMs: 300 }], thinkingTokens: 42 } }, group: gGroup, onRemember: function () {}, onReload: function () {} }))
+const v20LegacyProcMsg = capture(h(T.GroupMessageItem, { t: t, msg: { id: 'm-v20-proc', role: 'member', memberId: 'gemini', displayName: 'Gemini', roleName: '调研/设计', channel: 'agy', text: 'Gemini 最终结论', process: { steps: [{ name: 'read_file', status: 'done', durationMs: 300 }], thinkingTokens: 42 } }, group: gGroup, onReload: function () {} }))
 check2('v20 completed message ignores legacy process field and renders only body', v20LegacyProcMsg.text.indexOf('Gemini 最终结论') >= 0 && v20LegacyProcMsg.text.indexOf('read_file') === -1 && v20LegacyProcMsg.text.indexOf('执行过程（') === -1)
 
 // --- v20 Phase 1b: run-card DM jump & Gemini DM sync-header fold ------------

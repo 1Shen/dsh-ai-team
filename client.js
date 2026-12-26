@@ -56,15 +56,12 @@ const LS_ROOM_MODES = 'ec.room.modes.v1'
     const REMOTE_NOTICE_MS = 8000
     // --- v3 G2 group chat (shared memory / auto-call / DeepSeek+Gemini models) ---
     const GROUP_SNAPSHOT_URL = '/agy-panel/api/group/snapshot'
-    const GROUP_MEMORY_LIST_URL = '/agy-panel/api/group/memory/list'
     const GROUP_CREATE_URL = '/agy-panel/api/group/create'
     const GROUP_UPDATE_URL = '/agy-panel/api/group/update'
     const GROUP_SEND_URL = '/agy-panel/api/group/send'
     const GROUP_CANCEL_URL = '/agy-panel/api/group/cancel'
     const GROUP_CLAIM_CODE_URL = '/agy-panel/api/group/claim-code'
     const GROUP_SYNTHESIZE_URL = '/agy-panel/api/group/synthesize'
-    const GROUP_MEMORY_SAVE_URL = '/agy-panel/api/group/memory/save'
-const GROUP_MEMORY_DELETE_URL = '/agy-panel/api/group/memory/delete'
 const EMPLOYEE_LIST_URL = '/agy-panel/api/employees'
 const EMPLOYEE_SAVE_URL = '/agy-panel/api/employees/save'
 const PERSONA_LIST_URL = '/agy-panel/api/personas'
@@ -107,9 +104,6 @@ const DIAG_REPORT_URL = '/agy-panel/api/diag/report'
 const GROUP_MAX_TEXT_CHARS = 20000
 const GROUP_CITED_MAX = 8
     const GROUP_NAME_MAX = 40
-    const GROUP_MEMORY_KINDS = ['task', 'fact', 'decision', 'preference', 'note', 'profile', 'habit', 'rule']
-    const GROUP_PROFILE_KINDS = ['profile', 'habit', 'rule']
-    const GROUP_MEMORY_CONFIDENCES = ['confirmed', 'inferred']
     const GROUP_DEFAULT_INTRANET_KEYWORDS = ['内网', '内网库', '内网服务器', '内网数据库', '线上环境', '测试服', '跳板机', '发版', '部署到内网', '远程验证', '出差DS', '出差 DS', '内网DS', '内网 DS']
 const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
     const DEFAULT_MODEL = 'gemini-4-neon-high'
@@ -537,7 +531,6 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupDistSynthesisExecutor: '整合执行者',
       groupRelayRecord: '由 {from} 自动交接给 {to}（第 {hop}/{maxHops} 跳）',
       groupRelayConfirm: '由 {from} 手动交接给 {to}',
-      groupDistAutoMemory: '自动沉淀任务记忆',
       groupDistApproval: '默认内网审批',
       groupDistApprovalLocal: '本机确认（local）',
       groupDistApprovalIntranet: '需内网验证码批准（intranet）',
@@ -673,12 +666,9 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupSynthesisCancelledFallback: '整合已取消。',
       groupCurrentRunTitle: '本轮运行',
       groupLastRunTitle: '上轮运行',
-      groupInjectedMemoriesBtn: '本轮带入的共享记忆（{n}）',
       groupContextTraceBtn: '本轮带入（按成员）',
-      groupContextTraceSummary: '共享记忆 {memory} 条 · 回合卡 {cards} 张 · 原文 {expand} 条',
+      groupContextTraceSummary: '回合卡 {cards} 张 · 原文 {expand} 条',
       groupContextTraceHot: '最近原文 {hot} 条（截断 {trunc} 条）',
-      groupContextTraceMemoryTitle: '共享记忆',
-      groupContextTraceMemoryNone: '未命中共享记忆',
       groupContextTraceProfile: '关于你：已确认 {confirmed} 条',
       groupContextTraceOmitted: '省略 {n} 条',
       groupCitationChipLabel: '引用原文',
@@ -696,14 +686,7 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupTurnCollapse: '收起原文',
       groupTurnOriginalMissing: '原文不在当前消息窗口内',
       groupTurnNoText: '（无文本）',
-      groupInjectedMemoriesNone: '本轮没有匹配到已加载的记忆词条。',
-      groupMemoriesLoading: '正在加载记忆…',
-      groupMemoryScopeLabel: '{scope}',
-      groupMemoryScopeField: '保存范围',
-      groupMemoryGlobal: '全局',
-      groupMemoryThisGroup: '本群',
       groupCopyFailed: '复制失败，请手动复制。',
-      groupRemember: '记住',
       groupSendFailed: '发送失败，请稍后重试。',
       groupChipIntranetSuffix: '（经出差 DS·内网）',
       groupRemoveChipTitle: '移除 {name}',
@@ -753,74 +736,6 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupHandoffLastError: '上次重试未成功：{msg}',
       groupChannelGeminiApp: 'Gemini · 经 Gemini App（手动）',
       groupChannelGeminiAppShort: '经 Gemini App（手动）',
-      groupMemoryBtn: '共享记忆',
-      groupMemoryTitle: '共享记忆',
-      groupMemoryHint: '只能看到本群与全局记忆；仅保存在本机。',
-      groupMemoryTabGroup: '本群',
-      groupMemoryTabGlobal: '全局',
-      groupMemoryTabProfile: '关于你',
-      groupMemoryNew: '新增记忆',
-      groupMemoryProfileNote: '用于所有群聊任务；推断项不会当硬规则。',
-      groupMemoryProfileEditorHint: '关于你将用于所有群聊任务；推断项不会当硬规则。',
-      groupMemoryInferredEditHint: '这是待确认的推断；保存编辑不会自动确认，仍可点卡片上的「确认」。',
-      groupMemorySearchPlaceholder: '搜索标题 / 内容 / 标签',
-      groupMemoryFooter: '仅保存在本机，不保存密钥/验证码。',
-      groupMemoryError: '记忆抽屉出错了：{msg}',
-      groupMemoryLoadFailed: '加载记忆失败，请稍后重试。',
-      groupMemoryTitleInvalid: '记忆标题需为 1–{max} 字。',
-      groupMemoryContentInvalid: '记忆内容需为 1–{max} 字。',
-      groupMemoryKindInvalid: '记忆类型不合法。',
-      groupMemoryTagsTooMany: '标签最多 {max} 个。',
-      groupMemoryTagTooLong: '单个标签不能超过 {max} 字。',
-      groupMemoryScopeInvalid: '只允许保存到本群或全局。',
-      groupMemorySaved: '记忆已保存。',
-      groupMemorySaveFailed: '保存记忆失败，请稍后重试。',
-      groupMemoryPinned: '已置顶。',
-      groupMemoryUnpinned: '已取消置顶。',
-      groupMemoryPinFailed: '更新置顶失败，请稍后重试。',
-      groupMemoryDeleted: '记忆已删除。',
-      groupMemoryDeleteFailed: '删除记忆失败，请稍后重试。',
-      groupMemoryAuto: '自动',
-      groupMemoryConfidenceConfirmed: '已确认',
-      groupMemoryConfidenceInferred: '待确认（推断）',
-      groupMemoryConfirm: '确认',
-      groupMemoryConfirming: '确认中…',
-      groupMemoryConfirmed: '已确认这条关于你。',
-      groupMemoryConfirmFailed: '确认失败，请稍后重试。',
-      groupMemoryOriginManual: '手动',
-      groupMemoryOriginAuto: '模型提取',
-      groupMemoryOriginPreflight: '历史推断',
-      groupMemoryOriginBot: 'BOT 导入',
-      groupMemoryPinnedTag: '置顶',
-      groupMemorySourceLabel: '来源',
-      groupMemoryPin: '置顶',
-      groupMemoryUnpin: '取消置顶',
-      groupMemoryEdit: '编辑',
-      groupMemoryDeleting: '正在删除…',
-      groupMemoryDelete: '删除',
-      groupMemoryEmpty: '暂无记忆',
-      groupMemoryEmptyHint: '新增一条手动记忆，或在消息上点「记住」。',
-      groupMemoryEditTitle: '编辑记忆',
-      groupMemoryNewTitle: '新增记忆',
-      groupMemoryKindLabel: '类型',
-      groupMemoryTitleLabel: '标题',
-      groupMemoryContentLabel: '内容',
-      groupMemoryTagsLabel: '标签',
-      groupMemoryTagsPlaceholder: '逗号分隔，最多 10 个',
-      groupMemoryPinnedEditor: '置顶（常驻生效）',
-      groupMemoryPinnedHint: '置顶的全局记忆每轮都会带入提示词，非置顶按关键词召回。',
-      groupMemorySkillTemplate: '技能索引（Skill）',
-      groupMemorySkillTemplateHint: '只写 2–3 行轻索引即可，不要贴入整篇 SKILL.md，避免每轮多占提示词预算。',
-      groupMemorySaving: '正在保存…',
-      groupMemorySave: '保存',
-      groupMemoryKindTask: '任务',
-      groupMemoryKindFact: '事实',
-      groupMemoryKindDecision: '决策',
-      groupMemoryKindPreference: '偏好',
-      groupMemoryKindNote: '笔记',
-      groupMemoryKindProfile: '关于你 · 事实',
-      groupMemoryKindHabit: '关于你 · 用语习惯',
-      groupMemoryKindRule: '关于你 · 工作规则',
       // v7 P0 unified inbox ("等你决定")
       groupInboxTitle: '等你决定',
       groupInboxTitleN: '等你决定（{n}）',
@@ -850,17 +765,6 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupInboxRemoteOffline: '出差 DS 暂时不可用，无法打开该项。',
       groupInboxRemoteNoSession: '找不到对应的出差 DS 会话。',
       // v7 P0 memory exposure / slot / honest forget copy
-      groupMemoryExposureAllow: '可进群聊',
-      groupMemoryExposureBlock: '仅自己可见',
-      groupMemoryExposureLabel: '允许在群聊中使用',
-      groupMemoryExposureHint: '关闭后仅自己可见，不进成员、整合与共享记忆召回；敏感内容默认关闭，手动可再打开。',
-      groupMemorySlotLabel: '槽位（可选，单值键）',
-      groupMemorySlotPlaceholder: '例如 output_style、reply_length；留空不参与槽位取代',
-      groupMemorySlotTag: '槽位：{slot}',
-      groupMemorySlotInvalid: '槽位只能使用字母、数字、下划线、点和连字符（最多 64 字符）。',
-      groupMemoryDeleteHint: '彻底忘掉这条长期记忆：删除同槽位旧版本与后续召回；历史聊天记录中的原消息仍保留。',
-      groupMemoryDeleted: '记忆已删除。长期记忆和后续召回中不再包含；历史聊天消息仍保留。',
-      groupMemorySavedBlocked: '已保存为仅自己可见（默认不进群聊）；需要时可在编辑里打开“允许在群聊中使用”。',
       groupHandoffSuggestion: '建议交接给 {name}：{task}',
       groupHandoffBadge: '交接建议',
       groupHandoffReport: '参考报告：{path}',
@@ -1474,7 +1378,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-room-mode:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}
 .ec-room-mode--active{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 38%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent);font-weight:600}
 .ec-room-mode--group.ec-room-mode--active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent)}
-.ec-room-mem-btn{flex:none;height:26px;padding:0 9px;margin-left:auto;font-size:12px;white-space:nowrap}
 @container ec (max-width: 599px){.ec-room-bar{padding:6px 10px}.ec-room-mode{height:24px;padding:0 8px;font-size:11.5px}}
 .ec-group-pane{min-width:0}
 .ec-group-pane .ec-group-new-btn{flex:none;height:24px;padding:0 8px;font-size:11px;white-space:nowrap}
@@ -1567,37 +1470,20 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-group-restore-auto{font-size:11px;margin-left:auto}
 .ec-group-route-error{width:100%;max-width:min(calc(100% - 16px),912px);margin:2px auto 0;font-size:11px;line-height:1.45;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}
 .ec-group-route-line{width:100%;max-width:min(calc(100% - 16px),912px);margin:2px auto 0;font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
-.ec-group-dist-member,.ec-group-memory-card{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base)}
-.ec-group-dist-member-head,.ec-group-memory-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}
+.ec-group-dist-member{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base)}
+.ec-group-dist-member-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}
 .ec-group-dist-member-name{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}
 .ec-group-check{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none;min-width:0}
 .ec-group-check input{margin:0;accent-color:var(--dsw-alias-brand-primary);flex:none}
 .ec-group-field{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary)}
-.ec-group-dist-prompt,.ec-group-memory-textarea{min-height:72px;resize:vertical;font-size:12.5px}
+.ec-group-dist-prompt{min-height:72px;resize:vertical;font-size:12.5px}
 .ec-group-drawer{width:min(520px,100%)}
 .ec-group-distribution-drawer{width:min(560px,100%)}
 .ec-group-drawer-close{flex:none;margin-left:auto}
 .ec-group-dist-section{display:flex;flex-direction:column;gap:7px;min-width:0}
 .ec-group-dist-section-title{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}
 .ec-group-drawer-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding-top:4px}
-.ec-group-memory-card--pinned{border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 35%,var(--dsw-alias-border-l1))}
-.ec-group-memory-title{font-size:12.5px;font-weight:700;color:var(--dsw-alias-label-primary);min-width:0;overflow-wrap:anywhere}
-.ec-group-memory-content{font-size:12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary);min-width:0}
-.ec-group-memory-tags{display:flex;gap:4px;flex-wrap:wrap;min-width:0}
-.ec-group-memory-source{font-size:10.5px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
-.ec-group-memory-actions{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
 .ec-group-danger-link{color:var(--dsw-alias-state-error-primary)}
-.ec-group-memory-editor{display:flex;flex-direction:column;gap:7px;min-width:0;padding:9px 10px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 28%,var(--dsw-alias-border-l1));border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
-.ec-group-memory-editor-title{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}
-.ec-group-memory-editor-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
-.ec-group-memory-drawer{width:min(520px,100%)}
-.ec-group-memory-toolbar{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap;min-width:0}
-.ec-group-memory-tabs{display:inline-flex;gap:4px;min-width:0}
-.ec-group-memory-tab{appearance:none;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);border-radius:999px;height:24px;padding:0 9px;font:inherit;font-size:11.5px;cursor:pointer}
-.ec-group-memory-tab--active{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent);font-weight:700}
-.ec-group-memory-search{height:28px;font-size:11.5px}
-.ec-group-memory-list{display:flex;flex-direction:column;gap:7px;min-width:0}
-.ec-group-memory-footer{margin-top:2px}
 .ec-group-bar{min-width:0}
 .ec-group-head-member{display:inline-flex;align-items:center;gap:4px;min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:1px 6px 1px 3px;background:var(--dsw-alias-bg-layer-1);font-size:11px;color:var(--dsw-alias-label-primary)}
 .ec-group-head-member--off{opacity:.55}
@@ -1610,11 +1496,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-group-stream{min-width:0}
 .ec-group-name-input{height:32px;font-size:13px}
 .ec-group-member-error{margin-top:2px}
-.ec-group-memory-new{white-space:nowrap}
 /* ==== v4 G4.0 About-you memory + preflight confirm ==== */
-.ec-group-memory-profile-note{display:block;margin-top:2px;font-size:11.5px;line-height:1.45;color:var(--dsw-alias-brand-primary);overflow-wrap:anywhere}
-.ec-group-memory-profile-editor-hint{font-size:11.5px;line-height:1.45;color:var(--dsw-alias-brand-primary);overflow-wrap:anywhere}
-.ec-group-memory-confirm{font-weight:700}
 .ec-group-tag--confirmed{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 8%,transparent)}
 .ec-group-tag--inferred{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 9%,transparent)}
 /* ==== v4 G4.1 work / casual tone mode ==== */
@@ -1643,11 +1525,8 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-inbox-item-meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
 .ec-inbox-code-hint{color:var(--dsw-alias-state-warn-primary)}
 .ec-inbox-empty{display:flex;flex-direction:column;align-items:center;gap:5px;padding:24px 12px;text-align:center;font-size:12px;color:var(--dsw-alias-label-secondary)}
-.ec-group-tag--blocked{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 9%,transparent)}
-.ec-group-tag--exposed{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,var(--dsw-alias-border-l2))}
 .ec-group-highlight{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px;border-radius:12px}
 .ec-group-member-highlight{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
-.ec-group-memory-exposure-hint{font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
 /* ==== v5 Gemini App manual handoff (browser mode) ==== */
 .ec-group-row-run--waiting{color:var(--dsw-alias-state-warn-primary)}
 .ec-group-row-waitdot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-warn-primary)}
@@ -1733,10 +1612,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-group-assign-gen-check{display:flex;align-items:center;gap:5px;font-size:12px}
 .ec-group-assign-gen-match{font-size:11.5px;color:var(--dsw-alias-label-tertiary)}
 .ec-group-assign-gen-note{margin:0}
-.ec-group-memory-pinned-hint{margin-top:-3px}
-.ec-group-memory-skill-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
-.ec-group-memory-skill-template{font-size:11.5px;align-self:flex-start}
-.ec-group-memory-skill-hint{font-size:11px;line-height:1.45;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}
 .ec-group-handoff-card{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);min-width:0}
 .ec-group-handoff-head{display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap;min-width:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary)}
 .ec-group-handoff-badge{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;font-size:10.5px;font-weight:700;color:var(--dsw-alias-brand-primary);border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 9%,transparent);white-space:nowrap}
@@ -3247,45 +3122,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       return 'req-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12)
     }
 
-    function groupMemoryScopeAllowed(memory, groupId) {
-      if (!memory) return false
-      return memory.scope === 'global' || (!!groupId && memory.scope === 'group:' + groupId)
-    }
-
-    // ---- v4 G4.0: user-profile memory + preflight normalization ----
-    function groupMemoryKindIsProfile(kind) {
-      return GROUP_PROFILE_KINDS.indexOf(kind) !== -1
-    }
-
-    function groupMemoryConfidence(memory) {
-      return memory && memory.confidence === 'inferred' ? 'inferred' : 'confirmed'
-    }
-
-    function groupMemoryOriginKey(origin) {
-      switch (origin) {
-        case 'manual': return 'groupMemoryOriginManual'
-        case 'auto': return 'groupMemoryOriginAuto'
-        case 'preflight': return 'groupMemoryOriginPreflight'
-        case 'bot': return 'groupMemoryOriginBot'
-        default: return ''
-      }
-    }
-
-    // v4 G4.1: only the short mode token reaches the client; full system
-    // instructions live solely on the Host and are never embedded/rendered here.
-
-    function groupMemoryExposureOf(memory) {
-      return memory && memory.groupExposure === 'block' ? 'block' : 'allow'
-    }
-
-    function groupMemorySlotOf(memory) {
-      const s = memory && typeof memory.slot === 'string' ? memory.slot.trim().toLowerCase() : ''
-      return s || ''
-    }
-
-    function groupMemoryExposureLabel(t, memory) {
-      return t(groupMemoryExposureOf(memory) === 'block' ? 'groupMemoryExposureBlock' : 'groupMemoryExposureAllow')
-    }
 
     function groupInboxTypeKey(type) {
       if (type === 'remote_approval') return 'groupInboxTypeRemote'
@@ -8577,9 +8413,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           setIntegErr(remoteErrorText(t, err, 'groupIntegrateFailed'))
         })
       }
-      const memPair = useState(false)
-      const memOpen = memPair[0]
-      const setMemOpen = memPair[1]
       const tracePair = useState(false)
       const traceOpen = tracePair[0]
       const setTraceOpen = tracePair[1]
@@ -8590,9 +8423,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         const meta = modelList.find(function (x) { return x && x.id === m.memberId }) || null
         return { memberId: m.memberId, name: (meta && meta.displayName) || (m.displayName || m.memberId), trace: trace }
       }).filter(Boolean) : []
-      const ids = Array.isArray(run.injectedMemoryIds) ? run.injectedMemoryIds : []
-      const loadedMemories = Array.isArray(props.memories) ? props.memories.filter(function (m) { return m && groupMemoryScopeAllowed(m, group.id) }) : []
-      const matched = loadedMemories.filter(function (m) { return ids.indexOf(m.id) !== -1 })
       return h('div', {
         className: 'ec-group-run-card' + (props.terminal ? ' ec-group-run-card--terminal' : '') + (props.highlight === true ? ' ec-group-highlight' : ''),
         'data-run-id': run.id,
@@ -8647,39 +8477,16 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           traceOpen ? h('div', { className: 'ec-group-context-list' },
             traceRows.map(function (row) {
               const tr = row.trace
-              const mem = tr.memory && typeof tr.memory === 'object' ? tr.memory : {}
               const recent = tr.recent && typeof tr.recent === 'object' ? tr.recent : {}
               const hot = recent.hot && typeof recent.hot === 'object' ? recent.hot : {}
               const cards = recent.cards && typeof recent.cards === 'object' ? recent.cards : {}
               const expanded = Array.isArray(recent.expanded) ? recent.expanded : []
-              const snaps = Array.isArray(mem.snapshots) ? mem.snapshots : []
               const omitted = (Number(hot.omittedCount) || 0) + (Number(cards.omittedCount) || 0)
               return h('div', { key: 'trace-' + row.memberId, className: 'ec-group-context-member', 'data-member-id': row.memberId },
                 h('div', { className: 'ec-group-context-head' },
                   h('strong', null, row.name),
-                  h('span', { className: 'ec-note' }, t('groupContextTraceSummary', { memory: snaps.length, cards: (Array.isArray(cards.turnIds) ? cards.turnIds.length : 0), expand: expanded.length }))),
-                h('div', { className: 'ec-note' }, t('groupContextTraceHot', { hot: (Array.isArray(hot.messageIds) ? hot.messageIds.length : 0), trunc: (Array.isArray(hot.truncatedMessageIds) ? hot.truncatedMessageIds.length : 0) }) + (omitted ? ' · ' + t('groupContextTraceOmitted', { n: omitted }) : '')),
-                h('div', { className: 'ec-note' }, t('groupContextTraceProfile', { confirmed: (tr.profile && Number(tr.profile.confirmed)) || 0 })),
-                h('div', { className: 'ec-note' }, t('groupContextTraceMemoryTitle')),
-                snaps.length ? h('div', { className: 'ec-group-context-mem' }, snaps.map(function (sm) {
-                  return h('div', { key: 'sm-' + row.memberId + '-' + sm.id, className: 'ec-group-injected-item' },
-                    h('span', { className: 'ec-group-tag' }, t('groupMemoryScopeLabel', { scope: sm.scope === 'global' ? t('groupMemoryGlobal') : t('groupMemoryThisGroup') })),
-                    h('span', { className: 'ec-group-injected-title' }, sm.title || ''))
-                })) : h('div', { className: 'ec-note' }, t('groupContextTraceMemoryNone')))
-            })) : null) : null,
-        !traceRows.length && ids.length ? h('div', { className: 'ec-group-injected' },
-          h('button', {
-            type: 'button', className: 'ec-link ec-group-injected-btn', 'aria-expanded': memOpen,
-            onClick: function () { const next = !memOpen; setMemOpen(next); if (next && typeof props.onLoadMemories === 'function') props.onLoadMemories() },
-          }, t('groupInjectedMemoriesBtn', { n: ids.length }) + (memOpen ? ' ▾' : ' ▸')),
-          memOpen ? h('div', { className: 'ec-group-injected-list' },
-            props.memoriesLoading ? h('div', { className: 'ec-note' }, t('groupMemoriesLoading')) : null,
-            props.memoriesError ? h('div', { className: 'ec-error-item', role: 'alert' }, String(props.memoriesError)) : null,
-            !props.memoriesLoading && !props.memoriesError && matched.length === 0 ? h('div', { className: 'ec-note' }, t('groupInjectedMemoriesNone')) : null,
-            matched.map(function (m) {
-              return h('div', { key: 'im-' + m.id, className: 'ec-group-injected-item' },
-                h('span', { className: 'ec-group-tag' }, t('groupMemoryScopeLabel', { scope: m.scope === 'global' ? t('groupMemoryGlobal') : t('groupMemoryThisGroup') })),
-                h('span', { className: 'ec-group-injected-title' }, m.title || ''))
+                  h('span', { className: 'ec-note' }, t('groupContextTraceSummary', { cards: (Array.isArray(cards.turnIds) ? cards.turnIds.length : 0), expand: expanded.length }))),
+                h('div', { className: 'ec-note' }, t('groupContextTraceHot', { hot: (Array.isArray(hot.messageIds) ? hot.messageIds.length : 0), trunc: (Array.isArray(hot.truncatedMessageIds) ? hot.truncatedMessageIds.length : 0) }) + (omitted ? ' · ' + t('groupContextTraceOmitted', { n: omitted }) : '')))
             })) : null) : null)
     }
 
@@ -8763,8 +8570,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         typeof props.onCite === 'function' ? h('button', {
           type: 'button', className: 'ec-link ec-group-msg-action ec-group-cite-action' + (props.cited ? ' ec-group-cite-action--active' : ''),
           'aria-pressed': props.cited ? 'true' : 'false', onClick: function () { props.onCite() },
-        }, props.cited ? t('groupCitedAction') : t('groupCiteAction')) : null,
-        h('button', { type: 'button', className: 'ec-link ec-group-msg-action', onClick: function () { if (typeof props.onRemember === 'function') props.onRemember() } }, t('groupRemember')))
+        }, props.cited ? t('groupCitedAction') : t('groupCiteAction')) : null)
     }
 
     function groupHandoffTarget(group, handoff) {
@@ -8855,7 +8661,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           h('div', { className: 'ec-group-user-col' },
             h('div', { className: 'ec-user-bubble ec-group-user-bubble' }, h(CollapsibleText, { t: t, text: text, className: 'ec-group-msg-text', mentionMembers: (props.group && Array.isArray(props.group.members)) ? props.group.members : [] })),
             h(GroupMessageActions, {
-              t: t, text: text, onRemember: function () { if (typeof props.onRemember === 'function') props.onRemember(msg) }, onReload: props.onReload,
+              t: t, text: text, onReload: props.onReload,
               cited: props.cited === true,
               onCite: typeof props.onCite === 'function' ? function () { props.onCite(msg) } : undefined,
             })))
@@ -8879,7 +8685,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           ),
           h('div', { className: 'ec-group-msg-card' }, h(CollapsibleText, { t: t, text: text, className: 'ec-group-msg-text', mentionMembers: (props.group && Array.isArray(props.group.members)) ? props.group.members : [] })),
             h(GroupMessageActions, {
-              t: t, text: text, onRemember: function () { if (typeof props.onRemember === 'function') props.onRemember(msg) }, onReload: props.onReload,
+              t: t, text: text, onReload: props.onReload,
               cited: props.cited === true,
               onCite: typeof props.onCite === 'function' ? function () { props.onCite(msg) } : undefined,
             }),
@@ -9353,7 +9159,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         autoCall: g.autoCall !== false,
         synthesis: g.synthesis === true,
         synthesisExecutor: executorValue(g.synthesisExecutor, 'gemini'),
-        autoMemory: g.autoMemory !== false,
         autoHandoffMaxHops: g.autoHandoffMaxHops || 5,
     approval: g.approval === 'intranet' ? 'intranet' : 'local',
         memberTimeoutSec: String(g.memberTimeoutSec !== null && g.memberTimeoutSec !== undefined && Number.isFinite(Number(g.memberTimeoutSec)) ? Number(g.memberTimeoutSec) : 600),
@@ -9469,7 +9274,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           members.push(member)
         }
         return { payload: {
-          group_id: group.id, autoCall: !!src.autoCall, synthesis: !!src.synthesis, synthesisExecutor: src.synthesisExecutor || 'gemini', autoMemory: !!src.autoMemory,
+          group_id: group.id, autoCall: !!src.autoCall, synthesis: !!src.synthesis, synthesisExecutor: src.synthesisExecutor || 'gemini',
           approval: src.approval === 'intranet' ? 'intranet' : 'local', memberTimeoutSec: timeoutUnlimited ? null : Math.round(timeout),
           intranetKeywords: intranetKeywords, members: members,
           autoHandoffMaxHops: src.autoHandoffMaxHops || 5,
@@ -9494,7 +9299,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         Promise.resolve().then(function () { return props.onSave({ group_id: group.id, resetDefaults: true }) }).then(function (updated) {
           setBusy(false)
           setForm(groupDistributionForm(updated && Array.isArray(updated.members) ? updated : Object.assign({}, group, {
-            autoCall: true, synthesis: false, synthesisExecutor: 'gemini', autoHandoffMaxHops: 5, autoMemory: true, approval: 'local', memberTimeoutSec: null, memberTimeoutUnlimited: true,
+            autoCall: true, synthesis: false, synthesisExecutor: 'gemini', autoHandoffMaxHops: 5, approval: 'local', memberTimeoutSec: null, memberTimeoutUnlimited: true,
             intranetKeywords: GROUP_DEFAULT_INTRANET_KEYWORDS.slice(),
           })))
           setNotice(t('groupDistResetDone'))
@@ -9614,7 +9419,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
               h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistSynthesisExecutor')),
                 h('select', { className: 'ec-group-select', value: form.synthesisExecutor, disabled: busy, onChange: function (e) { patchForm({ synthesisExecutor: e && e.target ? e.target.value : 'deepseek' }) } }, synthExecutorOptions)),
               h('div', { className: 'ec-note' }, t('groupDistSynthesisExecutorHint')),
-              h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: form.autoMemory, disabled: busy, onChange: function (e) { patchForm({ autoMemory: !!(e && e.target && e.target.checked) }) } }), h('span', null, t('groupDistAutoMemory'))),
               h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistApproval')),
                 h('select', { className: 'ec-group-select', value: form.approval, disabled: busy, onChange: function (e) { patchForm({ approval: e && e.target && e.target.value === 'intranet' ? 'intranet' : 'local' }) } },
                   h('option', { value: 'local' }, t('groupDistApprovalLocal')),
@@ -9852,350 +9656,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       return h(EcErrorBoundary, { renderFallback: fallback }, h(EmployeeManagerDrawerInner, props))
     }
 
-    function groupMemoryKindKey(kind) {
-      switch (kind) {
-        case 'task': return 'groupMemoryKindTask'
-        case 'fact': return 'groupMemoryKindFact'
-        case 'decision': return 'groupMemoryKindDecision'
-        case 'preference': return 'groupMemoryKindPreference'
-        case 'profile': return 'groupMemoryKindProfile'
-        case 'habit': return 'groupMemoryKindHabit'
-        case 'rule': return 'groupMemoryKindRule'
-        default: return 'groupMemoryKindNote'
-      }
-    }
-
-    function GroupMemoryDrawerInner(props) {
-      const t = props.t
-      const groupId = props.groupId || ''
-      const memPair = useState([])
-      const memories = memPair[0]
-      const setMemories = memPair[1]
-      const loadPair = useState(false)
-      const loading = loadPair[0]
-      const setLoading = loadPair[1]
-      const errPair = useState('')
-      const error = errPair[0]
-      const setError = errPair[1]
-      const actErrPair = useState('')
-      const actionError = actErrPair[0]
-      const setActionError = actErrPair[1]
-      const noticePair = useState('')
-      const notice = noticePair[0]
-      const setNotice = noticePair[1]
-      const tabPair = useState('group')
-      const tab = tabPair[0]
-      const setTab = tabPair[1]
-      const searchPair = useState('')
-      const search = searchPair[0]
-      const setSearch = searchPair[1]
-      const editorPair = useState(null)
-      const editor = editorPair[0]
-      const setEditor = editorPair[1]
-      const editorErrPair = useState('')
-      const editorError = editorErrPair[0]
-      const setEditorError = editorErrPair[1]
-      const savingPair = useState(false)
-      const saving = savingPair[0]
-      const setSaving = savingPair[1]
-      const workingPair = useState('')
-      const workingId = workingPair[0]
-      const setWorkingId = workingPair[1]
-      const listNoncePair = useState(0)
-      const listNonce = listNoncePair[0]
-      const setListNonce = listNoncePair[1]
-      const lastSeedRef = useRef('')
-      useEffect(function () {
-      setMemories([]); setEditor(null); setTab('group'); setSearch(''); setError(''); setActionError(''); setNotice(''); lastSeedRef.current = ''
-      }, [groupId])
-      useEffect(function () {
-        if (!props.open || !groupId) return undefined
-        let alive = true
-        setLoading(true); setError('')
-        getJsonSameOrigin(GROUP_MEMORY_LIST_URL + '?group_id=' + encodeURIComponent(groupId)).then(function (json) {
-          if (!alive) return
-      setMemories(Array.isArray(json.memories) ? json.memories : [])
-      setLoading(false)
-        }, function (err) {
-          if (!alive) return
-          setLoading(false)
-          setError(remoteErrorText(t, err, 'groupMemoryLoadFailed'))
-        })
-        return function () { alive = false }
-      }, [props.open, groupId, listNonce])
-      useEffect(function () {
-        if (!props.open || !props.seed) return
-        const seed = props.seed
-        const key = String(seed.__key || '')
-        if (key && key === lastSeedRef.current) return
-        lastSeedRef.current = key
-        setTab('group')
-        setEditorError(''); setNotice(''); setActionError('')
-        setEditor({
-          id: '', kind: seed.kind || 'note', title: seed.title || '', content: seed.content || '',
-          tagsText: seed.tagsText || '', scope: seed.scope || ('group:' + groupId), pinned: false, confidence: 'confirmed',
-          slot: '', groupExposure: 'allow', exposureDirty: false,
-        })
-      }, [props.open, props.seed, groupId])
-      useEffect(function () {
-        const onKey = function (e) { if (e && e.key === 'Escape' && !saving) { try { props.onClose() } catch (e2) { /* ignore */ } } }
-        if (typeof document !== 'undefined') document.addEventListener('keydown', onKey)
-        return function () { if (typeof document !== 'undefined') document.removeEventListener('keydown', onKey) }
-      }, [saving, props.onClose])
-      const allowed = memories.filter(function (m) { return m && groupMemoryScopeAllowed(m, groupId) })
-      const groupScope = 'group:' + groupId
-      // Tabs are mutually exclusive: "关于你" only owns global profile/habit/rule;
-      // "本群" shows every kind scoped to the current group (including a
-      // group-scoped profile/habit/rule entry), "全局" excludes profile kinds.
-      const tabbed = allowed.filter(function (m) {
-        if (tab === 'profile') return m.scope === 'global' && groupMemoryKindIsProfile(m.kind)
-        if (tab === 'global') return m.scope === 'global' && !groupMemoryKindIsProfile(m.kind)
-        return m.scope === groupScope
-      })
-      const q = search.trim().toLowerCase()
-      const shown = !q ? tabbed : tabbed.filter(function (m) {
-        const hay = String(m.title || '') + ' ' + String(m.content || '') + ' ' + (Array.isArray(m.tags) ? m.tags.join(' ') : '')
-        return hay.toLowerCase().indexOf(q) !== -1
-      })
-      const reloadList = function () { setListNonce(function (v) { return v + 1 }) }
-      const changed = function () { if (typeof props.onChanged === 'function') props.onChanged() }
-      const openNew = function () {
-        setActionError(''); setNotice(''); setEditorError('')
-        const fromProfile = tab === 'profile'
-        setEditor({
-          id: '', kind: fromProfile ? 'profile' : 'note', title: '', content: '', tagsText: '',
-          scope: (fromProfile || !groupId) ? 'global' : groupScope, pinned: false, confidence: 'confirmed',
-          slot: '', groupExposure: 'allow', exposureDirty: false,
-        })
-      }
-      const openEdit = function (m) {
-        setActionError(''); setNotice(''); setEditorError('')
-        setEditor({
-          id: m.id, kind: typeof m.kind === 'string' && GROUP_MEMORY_KINDS.indexOf(m.kind) !== -1 ? m.kind : 'note',
-          title: m.title || '', content: m.content || '',
-          tagsText: Array.isArray(m.tags) ? m.tags.join(', ') : '',
-          scope: m.scope === 'global' ? 'global' : groupScope,
-          pinned: m.pinned === true,
-          confidence: groupMemoryConfidence(m),
-          slot: groupMemorySlotOf(m),
-          groupExposure: groupMemoryExposureOf(m),
-          exposureDirty: false,
-        })
-      }
-      const patchEditor = function (patch) { setEditor(function (prev) { return prev ? Object.assign({}, prev, patch) : prev }) }
-      const applySkillTemplate = function () {
-        patchEditor({
-          scope: 'global', kind: 'note', pinned: true,
-          title: '技能索引',
-          content: '技能名：<name>\n适用场景：<何时触发>\n入口路径：<SKILL.md 绝对或工作区路径>',
-        })
-        setEditorError('')
-      }
-      const saveEditor = function () {
-        if (!editor || saving) return
-        const title = String(editor.title || '').replace(/\s+/g, ' ').trim()
-        const content = String(editor.content || '').trim()
-        const tags = groupParseList(editor.tagsText)
-        let localError = ''
-        if (!title || title.length > 120) localError = t('groupMemoryTitleInvalid', { max: 120 })
-        else if (!content || content.length > 4000) localError = t('groupMemoryContentInvalid', { max: 4000 })
-        else if (GROUP_MEMORY_KINDS.indexOf(editor.kind) === -1) localError = t('groupMemoryKindInvalid')
-        else if (tags.length > 10) localError = t('groupMemoryTagsTooMany', { max: 10 })
-        else if (tags.some(function (x) { return x.length > 40 })) localError = t('groupMemoryTagTooLong', { max: 40 })
-        else if (editor.scope !== 'global' && editor.scope !== groupScope) localError = t('groupMemoryScopeInvalid')
-        const slot = String(editor.slot || '').trim().toLowerCase().replace(/\s+/g, '-')
-        if (!localError && slot && !/^[a-z0-9][a-z0-9_.-]{0,63}$/.test(slot)) localError = t('groupMemorySlotInvalid')
-        if (localError) { setEditorError(localError); return }
-        const payload = {
-          group_id: groupId, scope: editor.scope === 'global' ? 'global' : groupScope,
-          kind: editor.kind, title: title, content: content, tags: tags, pinned: !!editor.pinned,
-        }
-        if (slot) payload.slot = slot
-        else if (editor.id) payload.slot = ''
-        // Visibility is only sent when the user explicitly changed the switch:
-        // an untouched sensitive entry falls back to the Host's default-block
-        // rule instead of silently carrying an old "allow" forward.
-        if (editor.exposureDirty === true) payload.groupExposure = editor.groupExposure === 'block' ? 'block' : 'allow'
-        // New human-authored memories are explicitly confirmed. Editing an
-        // existing entry omits confidence so the backend keeps its original
-        // value (inferred stays inferred until the explicit Confirm action).
-        if (!editor.id) payload.confidence = 'confirmed'
-        if (editor.id) payload.id = editor.id
-        setSaving(true); setEditorError(''); setActionError(''); setNotice('')
-        Promise.resolve().then(function () { return props.onSaveMemory(payload) }).then(function (saved) {
-          setSaving(false); setEditor(null)
-          const blockedSaved = !!(saved && saved.groupExposure === 'block')
-          setNotice(t(blockedSaved ? 'groupMemorySavedBlocked' : 'groupMemorySaved'))
-          reloadList(); changed()
-        }, function (err) {
-          setSaving(false); setEditorError(remoteErrorText(t, err, 'groupMemorySaveFailed'))
-        })
-      }
-      const togglePin = function (m) {
-        if (workingId) return
-        setWorkingId('pin:' + m.id); setActionError(''); setNotice('')
-        const payload = {
-          id: m.id, group_id: groupId, scope: m.scope, kind: m.kind, title: m.title || '',
-          content: m.content || '', tags: Array.isArray(m.tags) ? m.tags.slice() : [], pinned: m.pinned !== true,
-        }
-        Promise.resolve().then(function () { return props.onSaveMemory(payload) }).then(function () {
-          setWorkingId(''); setNotice(t(m.pinned ? 'groupMemoryUnpinned' : 'groupMemoryPinned'))
-          reloadList(); changed()
-        }, function (err) {
-          setWorkingId(''); setActionError(remoteErrorText(t, err, 'groupMemoryPinFailed'))
-        })
-      }
-      const confirmMemory = function (m) {
-        if (workingId) return
-        setWorkingId('confirm:' + m.id); setActionError(''); setNotice('')
-        // Backend supports partial updates by id; only id + confidence on wire.
-        const payload = { id: m.id, confidence: 'confirmed' }
-        Promise.resolve().then(function () { return props.onSaveMemory(payload) }).then(function () {
-          setWorkingId('')
-          setMemories(function (prev) { return (prev || []).map(function (x) { return x && x.id === m.id ? Object.assign({}, x, { confidence: 'confirmed' }) : x }) })
-          setNotice(t('groupMemoryConfirmed'))
-          reloadList(); changed()
-        }, function (err) {
-          setWorkingId(''); setActionError(remoteErrorText(t, err, 'groupMemoryConfirmFailed'))
-        })
-      }
-      const deleteMemory = function (m) {
-        if (workingId) return
-        setWorkingId('del:' + m.id); setActionError(''); setNotice('')
-        Promise.resolve().then(function () { return props.onDeleteMemory(m.id) }).then(function () {
-          setWorkingId(''); setNotice(t('groupMemoryDeleted'))
-          if (editor && editor.id === m.id) setEditor(null)
-          reloadList(); changed()
-        }, function (err) {
-        setWorkingId(''); setActionError(remoteErrorText(t, err, 'groupMemoryDeleteFailed'))
-      })
-      }
-      const renderCard = function (m) {
-        const source = m.source && typeof m.source === 'object' ? m.source : {}
-        const srcParts = []
-        const originKey = groupMemoryOriginKey(source.origin)
-        if (originKey) srcParts.push(t(originKey))
-        if (typeof source.groupId === 'string' && source.groupId) srcParts.push(source.groupId === groupId ? t('groupMemoryThisGroup') : source.groupId)
-        if (typeof source.memberId === 'string' && source.memberId) srcParts.push(source.memberId === 'gemini' ? 'Gemini' : 'DeepSeek')
-        if (typeof source.channel === 'string' && source.channel) srcParts.push(GROUP_channelLabel(t, source.channel) || source.channel)
-        if (typeof source.botId === 'string' && source.botId) srcParts.push('BOT ' + source.botId.slice(0, 40))
-        const timeRaw = source.createdAt || source.time || m.updatedAt || m.createdAt
-        const timeText = timeRaw ? fmtTime(timeRaw) : ''
-        if (timeText) srcParts.push(timeText)
-        const tags = Array.isArray(m.tags) ? m.tags : []
-        const confidence = groupMemoryConfidence(m)
-        const inferred = confidence === 'inferred'
-        const exposure = groupMemoryExposureOf(m)
-        const slotVal = groupMemorySlotOf(m)
-        return h('div', { key: 'mem-' + m.id, className: 'ec-group-memory-card' + (m.pinned ? ' ec-group-memory-card--pinned' : '') },
-          h('div', { className: 'ec-group-memory-head' },
-            h('span', { className: 'ec-group-memory-title' }, m.title || ''),
-            h('span', { className: 'ec-group-tag' }, t(groupMemoryKindKey(m.kind))),
-            h('span', { className: 'ec-group-tag' }, t(m.scope === 'global' ? 'groupMemoryGlobal' : 'groupMemoryThisGroup')),
-            h('span', { className: 'ec-group-tag ec-group-tag--' + confidence }, t(inferred ? 'groupMemoryConfidenceInferred' : 'groupMemoryConfidenceConfirmed')),
-            h('span', { className: 'ec-group-tag ' + (exposure === 'block' ? 'ec-group-tag--blocked' : 'ec-group-tag--exposed') }, t(exposure === 'block' ? 'groupMemoryExposureBlock' : 'groupMemoryExposureAllow')),
-            slotVal ? h('span', { className: 'ec-group-tag' }, t('groupMemorySlotTag', { slot: slotVal })) : null,
-            m.auto === true ? h('span', { className: 'ec-group-tag ec-group-tag--auto' }, t('groupMemoryAuto')) : null,
-            m.pinned === true ? h('span', { className: 'ec-group-tag ec-group-tag--pinned' }, t('groupMemoryPinnedTag')) : null),
-          h(CollapsibleText, { t: t, text: typeof m.content === 'string' ? m.content : '', className: 'ec-group-memory-content' }),
-          tags.length ? h('div', { className: 'ec-group-memory-tags' }, tags.map(function (tag, i) { return h('span', { key: 't-' + i, className: 'ec-group-tag' }, '#' + tag) })) : null,
-          srcParts.length ? h('div', { className: 'ec-group-memory-source' }, t('groupMemorySourceLabel') + '：' + srcParts.join(' · ')) : null,
-          h('div', { className: 'ec-group-memory-actions' },
-            inferred ? h('button', { type: 'button', className: 'ec-link ec-group-memory-confirm', disabled: !!workingId, onClick: function () { confirmMemory(m) } }, workingId === 'confirm:' + m.id ? t('groupMemoryConfirming') : t('groupMemoryConfirm')) : null,
-            h('button', { type: 'button', className: 'ec-link', disabled: !!workingId, onClick: function () { togglePin(m) } }, m.pinned ? t('groupMemoryUnpin') : t('groupMemoryPin')),
-            h('button', { type: 'button', className: 'ec-link', disabled: !!workingId, onClick: function () { openEdit(m) } }, t('groupMemoryEdit')),
-            h('button', { type: 'button', className: 'ec-link ec-group-danger-link', title: t('groupMemoryDeleteHint'), disabled: !!workingId, onClick: function () { deleteMemory(m) } }, workingId === 'del:' + m.id ? t('groupMemoryDeleting') : t('groupMemoryDelete'))))
-      }
-      let listBody
-      if (!memories.length && loading) listBody = h('div', { className: 'ec-group-pane-state' }, h(Spinner, { small: true }), h('span', null, t('groupMemoriesLoading')))
-      else if (!memories.length && error) listBody = h('div', { className: 'ec-errorbar', role: 'alert' }, h('span', null, error), h('button', { type: 'button', className: 'ec-link', onClick: reloadList }, t('retry')))
-      else {
-        listBody = [
-          error ? h('div', { key: 'err', className: 'ec-errorbar', role: 'alert' }, h('span', null, error), h('button', { type: 'button', className: 'ec-link', onClick: reloadList }, t('retry'))) : null,
-          loading ? h('div', { key: 'loading', className: 'ec-note' }, t('groupMemoriesLoading')) : null,
-        shown.length ? shown.map(renderCard) : h('div', { key: 'empty', className: 'ec-group-pane-state ec-group-pane-empty' },
-          h('div', { className: 'ec-empty-title' }, t('groupMemoryEmpty')),
-          h('div', { className: 'ec-empty-hint' }, t('groupMemoryEmptyHint'))),
-        ]
-      }
-      const scopeOptions = groupId
-        ? [{ value: groupScope, label: t('groupMemoryThisGroup') }, { value: 'global', label: t('groupMemoryGlobal') }]
-        : [{ value: 'global', label: t('groupMemoryGlobal') }]
-      const editorUi = editor ? h('div', { className: 'ec-group-memory-editor' },
-        h('div', { className: 'ec-group-memory-editor-title' }, editor.id ? t('groupMemoryEditTitle') : t('groupMemoryNewTitle')),
-        h('label', { className: 'ec-group-field' }, h('span', null, t('groupMemoryKindLabel')),
-          h('select', { className: 'ec-group-select', value: editor.kind, disabled: saving, onChange: function (e) {
-            const kind = e && e.target ? e.target.value : 'note'
-            const patch = { kind: kind }
-            // Choosing a user-profile kind defaults its scope to global (the
-            // user may still explicitly switch the scope back to this group).
-            if (groupMemoryKindIsProfile(kind)) patch.scope = 'global'
-            patchEditor(patch)
-          } },
-            GROUP_MEMORY_KINDS.map(function (k) { return h('option', { key: k, value: k }, t(groupMemoryKindKey(k))) }))),
-        groupMemoryKindIsProfile(editor.kind) ? h('div', { className: 'ec-note ec-group-memory-profile-editor-hint' }, t('groupMemoryProfileEditorHint')) : null,
-        editor.id && editor.confidence === 'inferred' ? h('div', { className: 'ec-note ec-group-memory-profile-editor-hint' }, t('groupMemoryInferredEditHint')) : null,
-        h('div', { className: 'ec-group-memory-skill-row' },
-          h('button', { type: 'button', className: 'ec-btn ec-group-memory-skill-template', disabled: saving, onClick: applySkillTemplate }, t('groupMemorySkillTemplate')),
-          h('span', { className: 'ec-group-memory-skill-hint' }, t('groupMemorySkillTemplateHint'))),
-        h('label', { className: 'ec-group-field' }, h('span', null, t('groupMemorySlotLabel')),
-          h('input', { type: 'text', className: 'ec-group-input', value: editor.slot || '', maxLength: 64, disabled: saving, placeholder: t('groupMemorySlotPlaceholder'), onChange: function (e) { patchEditor({ slot: e && e.target ? e.target.value : '' }) } })),
-        h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: editor.groupExposure !== 'block', disabled: saving, onChange: function (e) { patchEditor({ groupExposure: (e && e.target && e.target.checked) ? 'allow' : 'block', exposureDirty: true }) } }), h('span', null, t('groupMemoryExposureLabel'))),
-        h('div', { className: 'ec-note ec-group-memory-exposure-hint' }, t('groupMemoryExposureHint')),
-        h('label', { className: 'ec-group-field' }, h('span', null, t('groupMemoryTitleLabel')),
-          h('input', { type: 'text', className: 'ec-group-input', value: editor.title, maxLength: 120, disabled: saving, onChange: function (e) { patchEditor({ title: e && e.target ? e.target.value : '' }) } })),
-        h('label', { className: 'ec-group-field' }, h('span', null, t('groupMemoryContentLabel')),
-          h('textarea', { className: 'ec-textarea ec-group-memory-textarea', rows: 5, value: editor.content, maxLength: 4000, disabled: saving, onChange: function (e) { patchEditor({ content: e && e.target ? e.target.value : '' }) } })),
-        h('label', { className: 'ec-group-field' }, h('span', null, t('groupMemoryTagsLabel')),
-          h('input', { type: 'text', className: 'ec-group-input', value: editor.tagsText, disabled: saving, placeholder: t('groupMemoryTagsPlaceholder'), onChange: function (e) { patchEditor({ tagsText: e && e.target ? e.target.value : '' }) } })),
-            h('label', { className: 'ec-group-field' }, h('span', null, t('groupMemoryScopeField')),
-          h('select', { className: 'ec-group-select', value: editor.scope, disabled: saving, onChange: function (e) { const v = e && e.target ? e.target.value : 'global'; patchEditor({ scope: v === 'global' ? 'global' : groupScope }) } },
-            scopeOptions.map(function (o) { return h('option', { key: o.value, value: o.value }, o.label) }))),
-        h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: !!editor.pinned, disabled: saving, onChange: function (e) { patchEditor({ pinned: !!(e && e.target && e.target.checked) }) } }), h('span', null, t('groupMemoryPinnedEditor'))),
-        h('div', { className: 'ec-note ec-group-memory-pinned-hint' }, t('groupMemoryPinnedHint')),
-        editorError ? h('div', { className: 'ec-errorbar', role: 'alert' }, h('span', null, editorError)) : null,
-        h('div', { className: 'ec-group-memory-editor-actions' },
-          h('button', { type: 'button', className: 'ec-btn', disabled: saving, onClick: function () { setEditor(null); setEditorError('') } }, t('cancel')),
-          h('button', { type: 'button', className: 'ec-btn ec-btn--primary', disabled: saving, onClick: saveEditor }, saving ? t('groupMemorySaving') : t('groupMemorySave')))) : null
-      return h('div', { className: 'ec-drawer-layer' },
-        h('div', { className: 'ec-drawer-mask', onClick: function () { if (!saving) props.onClose() } }),
-        h('aside', { className: 'ec-drawer ec-group-drawer ec-group-memory-drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('groupMemoryTitle') },
-          h('div', { className: 'ec-drawer-head' },
-            h('div', { className: 'ec-drawer-headcol' },
-              h('div', { className: 'ec-drawer-title' }, t('groupMemoryTitle')),
-              h('div', { className: 'ec-note' }, t('groupMemoryHint'))),
-            h('button', { type: 'button', className: 'ec-icon-btn ec-group-drawer-close', title: t('dismiss'), 'aria-label': t('dismiss'), disabled: saving, onClick: function () { if (!saving) props.onClose() } }, '✕')),
-          h('div', { className: 'ec-drawer-body' },
-            h('div', { className: 'ec-group-memory-toolbar' },
-              h('div', { className: 'ec-group-memory-tabs', role: 'tablist' },
-                h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'group', className: 'ec-group-memory-tab' + (tab === 'group' ? ' ec-group-memory-tab--active' : ''), onClick: function () { setTab('group') } }, t('groupMemoryTabGroup')),
-                h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'global', className: 'ec-group-memory-tab' + (tab === 'global' ? ' ec-group-memory-tab--active' : ''), onClick: function () { setTab('global') } }, t('groupMemoryTabGlobal')),
-                h('button', { type: 'button', role: 'tab', 'aria-selected': tab === 'profile', className: 'ec-group-memory-tab' + (tab === 'profile' ? ' ec-group-memory-tab--active' : ''), onClick: function () { setTab('profile') } }, t('groupMemoryTabProfile'))),
-              h('button', { type: 'button', className: 'ec-btn ec-group-memory-new', disabled: loading || saving, onClick: openNew }, '+ ' + t('groupMemoryNew'))),
-            tab === 'profile' ? h('div', { className: 'ec-note ec-group-memory-profile-note', role: 'note' }, t('groupMemoryProfileNote')) : null,
-            h('input', { type: 'text', className: 'ec-group-input ec-group-memory-search', value: search, placeholder: t('groupMemorySearchPlaceholder'), 'aria-label': t('groupMemorySearchPlaceholder'), onChange: function (e) { setSearch(e && e.target ? e.target.value : '') } }),
-            notice ? h('div', { className: 'ec-handoff-note', role: 'status' }, h('span', null, notice)) : null,
-            actionError ? h('div', { className: 'ec-errorbar', role: 'alert' }, h('span', null, actionError)) : null,
-            editorUi,
-            h('div', { className: 'ec-group-memory-list' }, listBody),
-            h('div', { className: 'ec-note ec-group-memory-footer' }, t('groupMemoryFooter')))))
-    }
-
-    function GroupMemoryDrawer(props) {
-      const t = props.t
-      if (!props.open) return null
-      const fallback = function (err, retry) {
-        return h('div', { className: 'ec-drawer-layer' },
-          h('div', { className: 'ec-drawer-mask', onClick: props.onClose }),
-          h('aside', { className: 'ec-drawer ec-group-drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('groupMemoryTitle') },
-            h('div', { className: 'ec-drawer-head' },
-              h('div', { className: 'ec-drawer-title' }, t('groupMemoryTitle')),
-              h('button', { type: 'button', className: 'ec-icon-btn ec-group-drawer-close', title: t('dismiss'), 'aria-label': t('dismiss'), onClick: props.onClose }, '✕')),
-            h('div', { className: 'ec-drawer-body' },
-              h('div', { className: 'ec-errorbar', role: 'alert' }, h('span', null, t('groupMemoryError', { msg: String((err && err.message) || err || '') })), typeof retry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: retry }, t('retry')) : null))))
-      }
-      return h(EcErrorBoundary, { renderFallback: fallback }, h(GroupMemoryDrawerInner, props))
-    }
 
     // v20 Phase 2: collapsible per-employee DM progress card shown in the group
     // stream between historical messages and activeRun/terminalRun.
@@ -10229,12 +9689,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const empOpenPair = useState(false)
       const empOpen = empOpenPair[0]
       const setEmpOpen = empOpenPair[1]
-      const memPair = useState(false)
-      const memOpen = memPair[0]
-      const setMemOpen = memPair[1]
-      const seedPair = useState(null)
-      const rememberSeed = seedPair[0]
-      const setRememberSeed = seedPair[1]
       const composerFillPair = useState(null)
       const composerFill = composerFillPair[0]
       const setComposerFill = composerFillPair[1]
@@ -10266,9 +9720,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const actionErrPair = useState('')
       const actionError = actionErrPair[0]
       const setActionError = actionErrPair[1]
-      const lookupPair = useState({ groupId: '', list: null, loading: false, error: '' })
-      const lookup = lookupPair[0]
-      const setLookup = lookupPair[1]
       const streamRef = useRef(null)
       const nearBottomRef = useRef(true)
       const anchorPair = useState(null)
@@ -10277,7 +9728,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const jumpPair = useState(false)
       const showJump = jumpPair[0]
       const setShowJump = jumpPair[1]
-      const lookupValid = !!groupId && lookup.groupId === groupId
       const contentSig = messages.map(function (m) {
         if (!m) return ''
         return [m.id || '', m.role || '', m.text || '', m.memberId || ''].join('\u0001')
@@ -10312,7 +9762,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         nearBottomRef.current = true
         setShowJump(false)
         scrollGroupToBottom()
-        setDistOpen(false); setMemOpen(false); setRememberSeed(null); setComposerFill(null); setCanceling(false); setActionError('')
+        setDistOpen(false); setComposerFill(null); setCanceling(false); setActionError('')
         setAnchorHighlight(null)
       }, [groupId])
       useEffect(function () {
@@ -10362,17 +9812,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           clearTimeout(clearTimer)
         }
       }, [groupId, props.focusTarget && props.focusTarget.jumpSeq])
-      const ensureLookupMemories = function () {
-        if (!groupId) return
-        if (lookupValid && (lookup.loading || Array.isArray(lookup.list))) return
-        const gid = groupId
-        setLookup({ groupId: gid, list: null, loading: true, error: '' })
-        getJsonSameOrigin(GROUP_MEMORY_LIST_URL + '?group_id=' + encodeURIComponent(gid)).then(function (json) {
-          setLookup({ groupId: gid, list: Array.isArray(json.memories) ? json.memories : [], loading: false, error: '' })
-        }, function (err) {
-          setLookup({ groupId: gid, list: null, loading: false, error: remoteErrorText(t, err, 'groupMemoryLoadFailed') })
-        })
-      }
       const doCancel = function (runId) {
         const targetRunId = typeof runId === 'string' && runId ? runId : ''
         const synthRunning = !!(terminalRun && terminalRun.synthesis && terminalRun.synthesis.status === 'running')
@@ -10386,15 +9825,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       }
       const saveDistribution = function (payload) {
         return props.onUpdateGroup(payload)
-      }
-      const openRemember = function (msg) {
-        const text = typeof msg.text === 'string' ? msg.text : ''
-        setRememberSeed({
-          __key: String(Date.now()) + '-' + Math.random().toString(36).slice(2, 8),
-          title: groupTitleFromMessage(text), content: groupContentFromMessage(text),
-          kind: msg.role === 'member' ? 'task' : 'note', scope: 'group:' + groupId,
-        })
-        setMemOpen(true)
       }
       const fillHandoff = function (info, name) {
         if (!info) return
@@ -10460,7 +9890,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
               typeof retry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: retry }, t('retry')) : null)
           },
         }, h(GroupMessageItem, {
-          t: t, msg: msg, group: group, onRemember: openRemember, onReload: props.onRetry,
+          t: t, msg: msg, group: group, onReload: props.onRetry,
           groupRunning: activeRuns.length > 0,
           busyMemberIds: activeBusyMembers,
           onHandoffSend: sendHandoff, now: now,
@@ -10481,8 +9911,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
               highlight: !!(anchorHighlight && anchorHighlight.runId === aRun.id),
               highlightMemberId: anchorHighlight ? (anchorHighlight.memberId || '') : '',
               highlightRemoteRequestId: anchorHighlight ? (anchorHighlight.remoteRequestId || '') : '',
-              memories: lookupValid ? lookup.list : null, memoriesLoading: lookupValid && lookup.loading, memoriesError: lookupValid ? lookup.error : '',
-              onLoadMemories: ensureLookupMemories, onOpenHub: props.onOpenHub, onOpenMemberDm: props.onOpenMemberDm, onReload: props.onRetry,
+              onOpenHub: props.onOpenHub, onOpenMemberDm: props.onOpenMemberDm, onReload: props.onRetry,
               onIntegrate: props.onIntegrate,
               onCancel: function () { doCancel(aRun.id) }, canceling: canceling,
             })))
@@ -10494,8 +9923,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
             highlight: !!(anchorHighlight && terminalRun && anchorHighlight.runId === terminalRun.id),
             highlightMemberId: anchorHighlight ? (anchorHighlight.memberId || '') : '',
             highlightRemoteRequestId: anchorHighlight ? (anchorHighlight.remoteRequestId || '') : '',
-            memories: lookupValid ? lookup.list : null, memoriesLoading: lookupValid && lookup.loading, memoriesError: lookupValid ? lookup.error : '',
-            onLoadMemories: ensureLookupMemories, onOpenHub: props.onOpenHub, onOpenMemberDm: props.onOpenMemberDm, onReload: props.onRetry,
+            onOpenHub: props.onOpenHub, onOpenMemberDm: props.onOpenMemberDm, onReload: props.onRetry,
             onIntegrate: props.onIntegrate,
             onCancel: doCancel, canceling: canceling,
           })))
@@ -10542,15 +9970,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           key: 'employees', t: t, open: true,
           onClose: function () { setEmpOpen(false) },
           onChanged: function () { if (typeof props.onRetry === 'function') props.onRetry() },
-        }))
-      }
-      if (memOpen) {
-        body.push(h(GroupMemoryDrawer, {
-          key: 'mem', t: t, open: true, group: group, groupId: groupId, seed: rememberSeed,
-          onClose: function () { setMemOpen(false); setRememberSeed(null) },
-          onSaveMemory: props.onSaveMemory, onDeleteMemory: props.onDeleteMemory,
-          onUpdateGroup: props.onUpdateGroup,
-          onChanged: function () { setLookup({ groupId: '', list: null, loading: false, error: '' }) },
         }))
       }
       return h(WorkspaceShell, { t: t, className: 'ec-group', topbar: topbar }, body)
@@ -10780,8 +10199,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
               h('span', null, it.label), badge,
               !badge && it.codexStatus ? h(PanelStatusDot, { t: t, codex: true, level: it.codexStatus.level, label: codexStatusLabel }) : null,
               !badge && it.panelStatus ? h(PanelStatusDot, { t: t, level: it.panelStatus.level === 'idle' && it.key !== 'dm:ds_intranet' ? 'ok' : it.panelStatus.level, label: it.panelStatus.label }) : null)
-          })),
-        props.sharedMemoryAction || null)
+          })))
     }
 
     // ---------------------------------------------------------------------
@@ -10991,7 +10409,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const [groupCreateOpen, setGroupCreateOpen] = useState(false)
       const [roomsNonce, setRoomsNonce] = useState(0)
       const roomsState = useRoomsSnapshot(true, roomsNonce)
-      const [roomMemOpen, setRoomMemOpen] = useState(false)
       const [newRoomBusy, setNewRoomBusy] = useState(false)
       const [pendingNewAnchor, setPendingNewAnchor] = useState('')
       const reloadRooms = function () { setRoomsNonce(function (v) { return v + 1 }) }
@@ -11480,26 +10897,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           return byAnchor && byAnchor.id ? byAnchor.id : roomIdForAnchor(selectedId)
         }
         return ''
-      }
-      const openRoomMemory = function () {
-        const rid = currentRoomId()
-        if (!rid) return
-        if (roomMetaById.has(rid) || !selectedId) {
-          setRoomMemOpen(true)
-          return
-        }
-        // Native room first opened in a private thread: materialize only its
-        // room record (no hub/clarify session) so the room-level shared-memory
-        // drawer can list/save this room's scope in either mode.
-        const mode = roomModeFromState(groupMode, effectiveEmployee)
-        const payload = { room_id: rid, anchor_session_id: selectedId, mode: mode }
-        if (roomTitleHint) payload.title = roomTitleHint
-        postJsonRemote(ROOM_MODE_URL, payload).then(function () {
-          reloadRooms()
-          setRoomMemOpen(true)
-        }, function (err) {
-          setActionError({ sessionId: selectedId, text: errorTextForRoom(err, 'roomModeFailed') })
-        })
       }
       const persistRoomMode = function (roomId, mode, anchorId) {
         if (!roomId) return Promise.resolve(null)
@@ -12186,18 +11583,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           return json && json.group ? json.group : json
         })
       }
-      const saveGroupMemory = function (payload) {
-        return postJsonRemote(GROUP_MEMORY_SAVE_URL, payload).then(function (json) {
-          reloadGroups()
-          return json && json.memory ? json.memory : json
-        })
-      }
-      const deleteGroupMemory = function (id) {
-        return postJsonRemote(GROUP_MEMORY_DELETE_URL, { id: id }).then(function (json) {
-          reloadGroups()
-          return json
-        })
-      }
       const openGroupHub = function (hubId) {
         try {
           if (typeof openSession === 'function' && hubId) openSession(hubId)
@@ -12564,12 +11949,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           if (nextMode === 'group') enterGroupMode()
           else switchEmployee(roomModeToEmployee(nextMode))
         },
-        sharedMemoryAction: h('button', {
-          type: 'button',
-          className: 'ec-btn ec-room-mem-btn',
-          title: t('groupMemoryTitle'),
-          onClick: openRoomMemory,
-        }, t('groupMemoryBtn')),
       }) : null
       let groupRoom = null
       if (groupMode && selectedGroupId) {
@@ -12593,7 +11972,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
             },
             onOpenHub: openGroupHub, onOpenMemberDm: openGroupMemberDm, onSendGroup: sendGroupMessage, onCancelGroup: cancelGroupRun,
             onIntegrate: synthesizeGroupRun,
-            onUpdateGroup: updateGroupSettings, onSaveMemory: saveGroupMemory, onDeleteMemory: deleteGroupMemory,
+            onUpdateGroup: updateGroupSettings,
             focusTarget: inboxFocus && inboxFocus.groupId === selectedGroupId ? inboxFocus : null,
             voiceTranscribe: props.voiceTranscribe, voiceAvailable: props.voiceAvailable,
           }))
@@ -12666,20 +12045,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         onOpen: openInbox,
       }))
       rootKids.push(body)
-      if (roomMemOpen && activeRoomId) {
-        rootKids.push(h(GroupMemoryDrawer, {
-          key: 'room-memory',
-          t: t,
-          open: true,
-          onClose: function () { setRoomMemOpen(false) },
-          groupId: activeRoomId,
-          groupTitle: roomDisplayTitle,
-        onSaveMemory: saveGroupMemory,
-        onDeleteMemory: deleteGroupMemory,
-        onUpdateGroup: updateGroupSettings,
-          onChanged: function () { reloadGroups(); reloadRooms() },
-        }))
-      }
       if (inboxOpen) {
         rootKids.push(h(PendingInboxDrawer, {
           key: 'inbox-drawer', t: t, open: true, items: inboxState.items, loaded: inboxState.loaded, loading: inboxState.loading,

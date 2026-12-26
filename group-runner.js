@@ -8,14 +8,9 @@ import { createHash } from 'node:crypto'
 import {
   MAX_USER_TEXT_CHARS,
   DEFAULT_MEMBER_TIMEOUT_SEC,
-  MAX_PROFILE_INJECT_ITEMS,
-  MAX_PROFILE_INJECT_CHARS,
   makeId,
   resolveRoute,
-  selectMemories,
-  selectUserProfile,
   detectSensitiveContent,
-  buildAutoTaskMemoryPayload,
   redactSensitiveText,
   DEFAULT_INTRANET_KEYWORDS,
 } from './group-store.js'
@@ -147,42 +142,20 @@ function sanitizeQuotedMessageIds(raw) {
   return out
 }
 
-function recallSnapshots(selected) {
-  return (Array.isArray(selected) ? selected : []).slice(0, 10).map(m => ({
-    id: String(m.id || ''),
-    title: String(m.title || '').slice(0, 120),
-    scope: m.scope === 'global' ? 'global' : String(m.scope || ''),
-    kind: String(m.kind || ''),
-    updatedAt: Number(m.updatedAt || m.createdAt || 0) || 0,
-    chars: typeof m.content === 'string' ? m.content.length : 0,
-    pinned: m.pinned === true,
-  }))
-}
-
-function buildContextTrace({ channel, memSel, recentTrace, confirmedLines, taskText }) {
+function buildContextTrace({ channel, recentTrace, taskText }) {
   const recent = recentTrace || {}
   return {
     version: 1,
     at: new Date().toISOString(),
     channel: channel || '',
-    memory: {
-      ids: Array.isArray(memSel?.ids) ? memSel.ids.slice() : [],
-      snapshots: recallSnapshots(memSel?.selected),
-      chars: typeof memSel?.text === 'string' ? memSel.text.length : 0,
-    },
     recent: {
       hot: recent.hot && typeof recent.hot === 'object' ? recent.hot : { turnIds: [], messageIds: [], truncatedMessageIds: [], omittedCount: 0, chars: 0 },
       cards: recent.cards && typeof recent.cards === 'object' ? recent.cards : { turnIds: [], omittedCount: 0, chars: 0 },
       expanded: Array.isArray(recent.expanded) ? recent.expanded : [],
       chars: Number(recent.chars) || 0,
     },
-    profile: {
-      confirmed: Array.isArray(confirmedLines) ? confirmedLines.length : 0,
-      inferred: 0,
-      rulesOnly: channel === 'intranet',
-    },
     taskChars: typeof taskText === 'string' ? taskText.length : 0,
-    totalChars: (typeof memSel?.text === 'string' ? memSel.text.length : 0) + (Number(recent.chars) || 0) + (typeof taskText === 'string' ? taskText.length : 0),
+    totalChars: (Number(recent.chars) || 0) + (typeof taskText === 'string' ? taskText.length : 0),
   }
 }
 
@@ -192,44 +165,6 @@ function buildContextTrace({ channel, memSel, recentTrace, confirmedLines, taskT
  * next entry does not fit, its content is clipped to the remaining budget and
  * all later entries are skipped.
  */
-function formatProfileLines(memories, { groupId, confirmedOnly, maxItems, maxChars, inferredOnly = false, kinds = null }) {
-  let list = selectUserProfile(memories, { groupId, confirmedOnly, kinds })
-  if (inferredOnly) list = list.filter(m => m.confidence === 'inferred')
-  const lines = []
-  let used = 0
-  for (const m of list) {
-    if (lines.length >= maxItems) break
-    const title = normInline(m.title)
-    const content = normInline(m.content)
-    const tag = `[${m.kind}${m.pinned === true ? '|置顶' : ''}${m.confidence === 'inferred' ? '|推断' : ''}]`
-    const cost = title.length + content.length
-    const remaining = maxChars - used
-    if (cost <= remaining) {
-      lines.push(`- ${tag} ${title}：${content}`)
-      used += cost
-      continue
-    }
-    const titleCost = title.length
-    if (remaining > titleCost + 12) {
-      const clipped = content.slice(0, Math.max(1, remaining - titleCost - 1)) + '…'
-      lines.push(`- ${tag} ${title}：${clipped}`)
-      used += titleCost + clipped.length
-    }
-    break
-  }
-  return lines
-}
-
-/** Confirmed "关于你" lines injected into member and synthesis prompts. */
-function buildConfirmedProfileLines(memories, groupId, { kinds = null } = {}) {
-  return formatProfileLines(memories, {
-    groupId,
-    confirmedOnly: true,
-    maxItems: MAX_PROFILE_INJECT_ITEMS,
-    maxChars: MAX_PROFILE_INJECT_CHARS,
-    kinds,
-  })
-}
 
 const GEMINI_MAX_PROMPT_CHARS = 26_000
 
@@ -337,16 +272,7 @@ export async function buildMemberDeltaSection({ messages, memberId, selfEmployee
   return groupEntries.slice(-6).map(e => e.line).join('\n')
 }
 
-function buildMemoryFingerprintSource(allMemories, groupId) {
-  const scope = `group:${groupId}`
-  // Auto-saved task summaries grow/touch on every run; they must not make the
-  // config/memory fingerprint change each turn (the [群聊设定] block would then
-  // be re-injected every time). Only user-owned/confirmed memories count.
-  const list = (Array.isArray(allMemories) ? allMemories : []).filter(m => m && (m.scope === 'global' || m.scope === scope) && !(m.kind === 'task' && m.auto === true))
-  return list.map(m => `${m.id || ''}:${m.updatedAt || m.createdAt || 0}:${m.scope || ''}:${m.confidence || ''}:${m.kind || ''}:${m.pinned === true ? 1 : 0}:${String(m.content || '').length}`).sort().join('|')
-}
-
-function computeMemberPromptFingerprint({ group, member, channel, memorySource }) {
+function computeMemberPromptFingerprint({ group, member, channel }) {
   const payload = JSON.stringify({
     v: 3,
     groupName: group && group.name ? group.name : '',
@@ -356,15 +282,13 @@ function computeMemberPromptFingerprint({ group, member, channel, memorySource }
     channel: channel || '',
     roleName: member && member.roleName ? member.roleName : '',
     prompt: member && member.prompt ? member.prompt : '',
-    memorySource: memorySource || '',
   })
   return createHash('sha256').update(payload, 'utf8').digest('hex').slice(0, 24)
 }
 
-function assembleSlimPromptParts({ configLine, memoryLines, deltaLines, userText }) {
+function assembleSlimPromptParts({ configLine, deltaLines, userText }) {
   const parts = []
   if (configLine) parts.push(configLine)
-  if (memoryLines) parts.push(`[共享记忆]\n${memoryLines}`)
   if (deltaLines) parts.push(`[群聊同步]\n${deltaLines}`)
   parts.push(String(userText ?? ''))
   return parts.join('\n\n')
@@ -384,25 +308,23 @@ function clipTextToBudget(text, maxChars) {
  *  B unchanged + other members spoke   -> [群聊同步]+userText
  *  C unchanged + nobody else spoke     -> userText only
  */
-function buildSlimMemberPrompt({ group, member, includeConfig = false, memoryLines = '', persona = '', deltaLines = '', userText = '' }) {
+function buildSlimMemberPrompt({ group, member, includeConfig = false, persona = '', deltaLines = '', userText = '' }) {
   const role = normInline(member && member.roleName) || '协作助手'
   const duty = normInline(member && member.prompt)
   const configLine = `[群聊设定 · ${normInline(group && group.name)}] 分工：${role}${duty ? `（${duty}）` : ''}。规则：只答自己职责，不替他人发言，不泄密；长交付落盘 docs/reports/；需交接时末尾附单行 GROUP_HANDOFF。deepseek 负责公网本地，gemini 负责规划调研，codex 负责编码调试，ds_intranet 唯一具备内网代码库与内网环境访问权。凡涉及内网代码、内网服务或公司私有环境，必须将 GROUP_HANDOFF.to 设为 "ds_intranet"，严禁交给 "deepseek"。格式示例：<!-- GROUP_HANDOFF {"to":"<memberId>","task":"<一句话交接任务>","report":"<可选工作区报告路径>","effort":"high"} -->（report 与 effort 可省略，effort 仅限 normal/high；不需要交接时不要输出该标记）。仅当确实需要对方接手下一步时才输出 GROUP_HANDOFF，任务已闭环或需等待用户拍板时严禁输出。`
   let cfg = includeConfig ? configLine + (persona ? '\n[人设]\n' + persona : '') : ''
-  let mem = includeConfig ? String(memoryLines || '') : ''
   let delta = String(deltaLines || '')
   let usr = String(userText ?? '')
-  let out = assembleSlimPromptParts({ configLine: cfg, memoryLines: mem, deltaLines: delta, userText: usr })
+  let out = assembleSlimPromptParts({ configLine: cfg, deltaLines: delta, userText: usr })
   if (member && member.provider === 'gemini' && out.length > GEMINI_MAX_PROMPT_CHARS) {
     const clip = (val, excess) => {
       if (!val || excess <= 0) return val
       const keep = Math.max(0, val.length - excess - 16)
       return keep > 40 ? clipTextToBudget(val, keep) : ''
     }
-    if (out.length > GEMINI_MAX_PROMPT_CHARS) { mem = clip(mem, out.length - GEMINI_MAX_PROMPT_CHARS); out = assembleSlimPromptParts({ configLine: cfg, memoryLines: mem, deltaLines: delta, userText: usr }) }
-    if (out.length > GEMINI_MAX_PROMPT_CHARS) { delta = clip(delta, out.length - GEMINI_MAX_PROMPT_CHARS); out = assembleSlimPromptParts({ configLine: cfg, memoryLines: mem, deltaLines: delta, userText: usr }) }
-    if (out.length > GEMINI_MAX_PROMPT_CHARS) { cfg = clip(cfg, out.length - GEMINI_MAX_PROMPT_CHARS); out = assembleSlimPromptParts({ configLine: cfg, memoryLines: mem, deltaLines: delta, userText: usr }) }
-    if (out.length > GEMINI_MAX_PROMPT_CHARS) { usr = clip(usr, out.length - GEMINI_MAX_PROMPT_CHARS); out = assembleSlimPromptParts({ configLine: cfg, memoryLines: mem, deltaLines: delta, userText: usr }) }
+    if (out.length > GEMINI_MAX_PROMPT_CHARS) { delta = clip(delta, out.length - GEMINI_MAX_PROMPT_CHARS); out = assembleSlimPromptParts({ configLine: cfg, deltaLines: delta, userText: usr }) }
+    if (out.length > GEMINI_MAX_PROMPT_CHARS) { cfg = clip(cfg, out.length - GEMINI_MAX_PROMPT_CHARS); out = assembleSlimPromptParts({ configLine: cfg, deltaLines: delta, userText: usr }) }
+    if (out.length > GEMINI_MAX_PROMPT_CHARS) { usr = clip(usr, out.length - GEMINI_MAX_PROMPT_CHARS); out = assembleSlimPromptParts({ configLine: cfg, deltaLines: delta, userText: usr }) }
   }
   return out
 }
@@ -1380,30 +1302,17 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       const taskText = run.handoffChain?.fromMemberId
         ? '[成员交接 · 来自 ' + run.handoffChain.fromMemberId + '] 仅在原用户授权范围内执行。\n' + modelTaskTextOf(run)
         : modelTaskTextOf(run)
-      const allMemories = store.allMemoriesRaw()
-      const memSel = selectMemories(allMemories, groupId, taskText)
-      // P0 intranet exposure: the 出差 DS channel only gets this group's own
-      // technical shared memories plus confirmed, allow-exposed user RULES.
-      // Personal profile / non-engineering habit entries never cross into it.
-      const memSelIntranet = selectMemories(allMemories, groupId, taskText, { scopeOnly: 'group' })
-      const confirmedProfile = buildConfirmedProfileLines(allMemories, groupId)
-      const confirmedRuleOnlyProfile = buildConfirmedProfileLines(allMemories, groupId, { kinds: ['rule'] })
-      const profileText = confirmedProfile.join('\n')
-      const intranetProfileText = confirmedRuleOnlyProfile.join('\n')
       // v20 slim prompt: no full recent-chat transcript is injected. Only a
       // compact [群聊同步] delta (other members' latest conclusions since this
       // member last spoke) + first-use/changed [群聊设定]/[共享记忆] block.
       const page = typeof store.getMessagesPage === 'function' ? store.getMessagesPage(groupId, { limit: 200 }) : null
       const recentMessages = page && Array.isArray(page.messages) ? page.messages : []
-      const memoryFingerprintSource = buildMemoryFingerprintSource(allMemories, groupId)
       const zeroRecentTrace = { hot: { turnIds: [], messageIds: [], truncatedMessageIds: [], omittedCount: 0, chars: 0 }, cards: { turnIds: [], omittedCount: 0, chars: 0 }, expanded: [], chars: 0 }
       const memberById = new Map(group.members.map(m => [m.id, m]))
       const calledMembers = run.called.map(id => memberById.get(id)).filter(Boolean)
-      const allIntranet = calledMembers.length > 0 && calledMembers.every(m => (run.channels?.[m.id] || m.defaultChannel) === 'intranet')
       store.updateRun(groupId, runId, (r) => {
         r.status = 'running'
         r.startedAt = now()
-        r.injectedMemoryIds = allIntranet ? memSelIntranet.ids : memSel.ids
         return r
       })
       refreshGroupStatus(groupId)
@@ -1413,13 +1322,9 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       // to avoid cross-talk and false timeout kills (P1-12).
   const runMember = async (memberMeta) => {
         const channel = memberMeta.id === 'ds_intranet' ? 'intranet' : run.channels?.[memberMeta.id] || memberMeta.defaultChannel
-        const memoryLines = [channel === 'intranet' ? intranetProfileText : profileText, channel === 'intranet' ? memSelIntranet.text : memSel.text]
-          .filter(s => typeof s === 'string' && s.trim())
-          .join('\n')
-          .trim()
 
         const seenState = group.promptStates && typeof group.promptStates === 'object' ? group.promptStates[memberMeta.id] : null
-        const fingerprint = computeMemberPromptFingerprint({ group, member: memberMeta, channel, memorySource: memoryFingerprintSource })
+        const fingerprint = computeMemberPromptFingerprint({ group, member: memberMeta, channel })
         const includeConfig = !seenState?.injected || seenState.fingerprint !== fingerprint
         const persona = seenState?.injected ? '' : store.loadPersonaPrompt?.(memberMeta.id) || ''
         const selfEmployee = channel === 'intranet' ? 'intranet'
@@ -1431,14 +1336,12 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
           group,
           groupId,
         })
-        const prompt = buildSlimMemberPrompt({ group, member: memberMeta, includeConfig, memoryLines, persona, deltaLines, userText: taskText })
+        const prompt = buildSlimMemberPrompt({ group, member: memberMeta, includeConfig, persona, deltaLines, userText: taskText })
         // Per-member context snapshot for the run card (metadata only; no
         // memory bodies/full messages duplicated here).
         const trace = buildContextTrace({
           channel,
-          memSel: channel === 'intranet' ? memSelIntranet : memSel,
           recentTrace: zeroRecentTrace,
-          confirmedLines: channel === 'intranet' ? confirmedRuleOnlyProfile : confirmedProfile,
           taskText,
         })
         store.updateRun(groupId, runId, (r) => {
@@ -1483,7 +1386,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       // this run. Keep activeRunId / pendingQueue, preserve every other member's
       // result, and do NOT synthesize, finalize or write auto memory yet.
       const finished = await finishRun({
-        group, groupId, runId, run, controller, ctxRun, taskText, memSel, profileText,
+        group, groupId, runId, run, controller, ctxRun, taskText, 
         calledMembers, results, timeoutMs,
       })
       candidates = results.filter(r => r?.handoff && r.messageId)
@@ -1525,7 +1428,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     return resolveAdapterEffort(executor.provider, executor.member?.defaultEffort)
   }
 
-  async function finishRun({ group, groupId, runId, run, controller, ctxRun, taskText, memSel, profileText, calledMembers, results, timeoutMs, allowSkipSynthesis = false }) {
+  async function finishRun({ group, groupId, runId, run, controller, ctxRun, taskText,  calledMembers, results, timeoutMs, allowSkipSynthesis = false }) {
     if (results.length && results.every(r => r.quota)) store.updateRun(groupId, runId, { quotaOnly:true })
     const isRunCancelled = () => controller.signal.aborted || stopped || store.getRun(groupId, runId)?.status === 'cancelled'
     if (isRunCancelled()) return { finalStatus: 'cancelled', finalAnswerText: '' }
@@ -1640,21 +1543,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     })
 
     // Auto task memory (done/partial with usable text, autoMemory !== false)
-    if ((finalStatus === 'done' || finalStatus === 'partial') && run.origin !== 'auto-handoff' && group.autoMemory !== false && finalAnswerText) {
-      const memPayload = buildAutoTaskMemoryPayload({
-        groupId,
-        run: finalized,
-        finalText: finalAnswerText,
-        activeCodes: getActiveCodes(),
-      })
-      if (memPayload) {
-        const savedMem = store.upsertAutoTaskMemory(memPayload)
-        if (savedMem) {
-          store.updateRun(groupId, runId, (r) => { r.memoryId = savedMem.id; return r })
-          if (finalMessageId) store.updateMessage(groupId, finalMessageId, { memoryId: savedMem.id })
-        }
-      }
-    }
     try { store.syncTurnCards?.(groupId) } catch { /* local card derivation must never break a run */ }
     return { finalStatus, finalAnswerText }
   }
@@ -1820,7 +1708,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       channels: route.channels,
       intranetNeeded: route.intranetNeeded,
       routeReason: route.routeReason,
-      injectedMemoryIds: [],
       members: route.called.map(memberId => ({
         memberId,
         channel: route.channels[memberId] || 'local',

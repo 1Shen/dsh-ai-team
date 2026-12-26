@@ -160,7 +160,6 @@ test('group HTTP routes: snapshot auto-seed, create/update/send/claim-code/cance
   const snapDuringRaw = await snapDuring.text()
   assert.ok(!snapDuringRaw.includes(CODE_SENTINEL))
   const snapDuringJson = JSON.parse(snapDuringRaw)
-  assert.equal(snapDuringJson.group.memories, undefined)
   assert.equal(snapDuringJson.group.activeRun.members[0].status, 'pending_approval')
 
   const claim1 = await combined(makeReq('POST', '/agy-panel/api/group/claim-code', {
@@ -180,47 +179,6 @@ test('group HTTP routes: snapshot auto-seed, create/update/send/claim-code/cance
   resolveRemote({ text: '内网只读检查通过，配置一切正常。', channel: 'intranet', requestId: 'r-rem-1' })
   await runner.waitIdle()
 
-  // 7) Memory save (reject sensitive, accept safe, scope isolation) + list + delete
-  const badMem = await combined(makeReq('POST', '/agy-panel/api/group/memory/save', {
-    headers: postHeaders,
-    body: { group_id: created.id, scope: `group:${created.id}`, kind: 'note', title: '密码', content: 'PASSWORD=abc12345' },
-  }))
-  assert.equal(badMem.status, 400)
-  assert.equal((await badMem.json()).code, 'SENSITIVE_CONTENT')
-
-  const badScope = await combined(makeReq('POST', '/agy-panel/api/group/memory/save', {
-    headers: postHeaders,
-    body: { group_id: created.id, scope: `group:${defId}`, kind: 'note', title: '跨群', content: '试图写到其他群' },
-  }))
-  assert.equal(badScope.status, 400)
-
-  const okMem = await combined(makeReq('POST', '/agy-panel/api/group/memory/save', {
-    headers: postHeaders,
-    body: { group_id: created.id, scope: `group:${created.id}`, kind: 'decision', title: '接口约定', content: '所有日期用 20261219 格式', tags: ['约定'], pinned: true },
-  }))
-  assert.equal(okMem.status, 200)
-  const memId = (await okMem.json()).memory.id
-
-  // Default group memory list must NOT see created group's memory
-  const defMems = await (await combined(makeReq('GET', `/agy-panel/api/group/memory/list?group_id=${defId}`))).json()
-  assert.ok(!defMems.memories.some(m => m.id === memId))
-
-  const createdMems = await (await combined(makeReq('GET', `/agy-panel/api/group/memory/list?group_id=${created.id}&q=约定`))).json()
-  assert.equal(createdMems.memories.length, 1)
-  assert.equal(createdMems.memories[0].id, memId)
-
-  const delMem = await combined(makeReq('POST', '/agy-panel/api/group/memory/delete', {
-    headers: postHeaders,
-    body: { id: memId },
-  }))
-  assert.equal(delMem.status, 200)
-  assert.equal((await delMem.json()).deleted, true)
-
-  const delMissing = await combined(makeReq('POST', '/agy-panel/api/group/memory/delete', {
-    headers: postHeaders,
-    body: { id: memId },
-  }))
-  assert.equal(delMissing.status, 404)
 
   // 8) GET /api/group/messages pagination
   const msgPage = await combined(makeReq('GET', `/agy-panel/api/group/messages?group_id=${created.id}&limit=1`))
@@ -349,62 +307,6 @@ test('group routes G4: legacy clarifyBeforeStart ignored, send clarification ign
   assert.equal(upd.clarifySessionId, undefined)
   assert.equal(upd.cwd, created.cwd)
 
-  // memory/save: new kind defaults (global / confirmed / manual).
-  let r = await groupResource(makeReq('POST', '/agy-panel/api/group/memory/save', { headers: postHeaders, body: { group_id: gid, kind: 'profile', title: '用户身份', content: '桌面端开发者' } }))
-  assert.equal(r.status, 200)
-  let mem = (await r.json()).memory
-  assert.equal(mem.kind, 'profile')
-  assert.equal(mem.scope, 'global')
-  assert.equal(mem.confidence, 'confirmed')
-  assert.equal(mem.source.origin, 'manual')
-  assert.equal(mem.auto, false)
-  // explicit inferred + auto + origin preflight.
-  r = await groupResource(makeReq('POST', '/agy-panel/api/group/memory/save', { headers: postHeaders, body: { group_id: gid, kind: 'habit', title: '待确认习惯', content: '喜欢先结论', confidence: 'inferred', auto: true, source: { origin: 'auto' } } }))
-  assert.equal(r.status, 200)
-  const infer = (await r.json()).memory
-  assert.equal(infer.confidence, 'inferred')
-  assert.equal(infer.auto, true)
-  assert.equal(infer.source.origin, 'auto')
-  // invalid confidence / origin enum → 400.
-  r = await groupResource(makeReq('POST', '/agy-panel/api/group/memory/save', { headers: postHeaders, body: { group_id: gid, kind: 'rule', title: '非法置信度', content: 'x', confidence: 'maybe' } }))
-  assert.equal(r.status, 400)
-  assert.equal((await r.json()).code, 'INVALID_MEMORY_CONFIDENCE')
-  r = await groupResource(makeReq('POST', '/agy-panel/api/group/memory/save', { headers: postHeaders, body: { group_id: gid, kind: 'rule', title: '非法来源', content: 'x', source: { origin: 'robot' } } }))
-  assert.equal(r.status, 400)
-  assert.equal((await r.json()).code, 'INVALID_MEMORY_ORIGIN')
-  // sensitive content rejected for about-you kinds.
-  r = await groupResource(makeReq('POST', '/agy-panel/api/group/memory/save', { headers: postHeaders, body: { group_id: gid, kind: 'rule', title: '密钥', content: 'PASSWORD=abc12345' } }))
-  assert.equal(r.status, 400)
-  assert.equal((await r.json()).code, 'SENSITIVE_CONTENT')
-  // partial confirm {id, confidence:'confirmed'} preserves every other field.
-  r = await groupResource(makeReq('POST', '/agy-panel/api/group/memory/save', { headers: postHeaders, body: { id: infer.id, confidence: 'confirmed' } }))
-  assert.equal(r.status, 200)
-  const confirmedMem = (await r.json()).memory
-  assert.equal(confirmedMem.confidence, 'confirmed')
-  assert.equal(confirmedMem.title, '待确认习惯')
-  assert.equal(confirmedMem.content, '喜欢先结论')
-  assert.equal(confirmedMem.kind, 'habit')
-  assert.equal(confirmedMem.auto, true)
-  assert.equal(confirmedMem.source.origin, 'auto')
-  // editing an inferred entry without confidence keeps it inferred.
-  r = await groupResource(makeReq('POST', '/agy-panel/api/group/memory/save', { headers: postHeaders, body: { group_id: gid, kind: 'profile', title: '待确认事实', content: '内容一', confidence: 'inferred' } }))
-  const inf2 = (await r.json()).memory
-  r = await groupResource(makeReq('POST', '/agy-panel/api/group/memory/save', { headers: postHeaders, body: { id: inf2.id, title: '待确认事实改', content: '内容二' } }))
-  const editedMem = (await r.json()).memory
-  assert.equal(editedMem.confidence, 'inferred')
-  assert.equal(editedMem.title, '待确认事实改')
-  assert.equal(editedMem.content, '内容二')
-  assert.equal(editedMem.kind, 'profile')
-  // memory/list returns new kinds/confidence/origin; q filter still works.
-  const listed = await (await groupResource(makeReq('GET', `/agy-panel/api/group/memory/list?group_id=${gid}`))).json()
-  const got = listed.memories.find(m => m.id === mem.id)
-  assert.equal(got.kind, 'profile')
-  assert.equal(got.confidence, 'confirmed')
-  assert.equal(got.source.origin, 'manual')
-  assert.ok(listed.memories.some(m => m.id === inf2.id && m.confidence === 'inferred'))
-  const searched = await (await groupResource(makeReq('GET', `/agy-panel/api/group/memory/list?group_id=${gid}&q=${encodeURIComponent('用户身份')}`))).json()
-  assert.equal(searched.memories.length, 1)
-  assert.equal(searched.memories[0].id, mem.id)
 
   // Legacy clarification is silently ignored: routing/prompts use the original
   // text; request_id idempotency still works.

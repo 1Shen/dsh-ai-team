@@ -22,34 +22,12 @@ function extractSection(text, heading) {
   return text.slice(start, end < 0 ? undefined : end)
 }
 
-function parseProfileLines(section) {
-  if (section === null) return null
-  const entries = []
-  let total = 0
-  for (const line of section.split('\n')) {
-    const m = /^- \[[^\]]*\] (.+?)：([\s\S]*)$/.exec(line)
-    if (!m) continue
-    entries.push({ title: m[1], content: m[2] })
-    total += m[1].length + m[2].length
-  }
-  return { entries, total }
-}
-
-
 test('parallel multi-model run + DeepSeek local synthesis + auto memory + no auto loop', async (t) => {
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '员工协作群', anchorSessionId: 'hub-1', cwd: dir })
   store.updateGroup(g.id, { synthesis: true, synthesisExecutor: 'deepseek' }) // explicit opt-in to auto synthesis with DeepSeek executor
-  store.saveManualMemory({
-    group_id: g.id,
-    scope: 'global',
-    kind: 'preference',
-    title: '视觉风格',
-    content: '设置页采用简洁卡片布局',
-    pinned: true,
-  })
 
   const dsPrompts = []
   const gemPrompts = []
@@ -102,9 +80,6 @@ test('parallel multi-model run + DeepSeek local synthesis + auto memory + no aut
   const done = store.getRun(g.id, run.id)
   assert.equal(done.status, 'done')
   assert.equal(done.synthesis.status, 'done')
-  assert.ok(done.injectedMemoryIds.length === 1, 'pinned memory should be injected and recorded')
-  assert.ok(dsPrompts[0].prompt.includes('简洁卡片布局'))
-  assert.ok(gemPrompts[0].includes('简洁卡片布局'))
   // Exact call count: 1 DeepSeek round-1 + 1 DeepSeek synthesis = 2; 1 Gemini = 1 (NO auto loop!)
   assert.equal(dsPrompts.length, 2)
   assert.equal(gemPrompts.length, 1)
@@ -112,9 +87,8 @@ test('parallel multi-model run + DeepSeek local synthesis + auto memory + no aut
   const detail = store.getGroupDetail(g.id)
   const synthMsg = detail.messages.find(m => m.roleName === 'DeepSeek·整合')
   assert.ok(synthMsg && synthMsg.memberId === 'deepseek' && synthMsg.channel === 'local')
-  assert.ok(done.memoryId, 'auto task memory should be saved')
-  const mems = store.listMemories(g.id)
-  assert.ok(mems.some(m => m.id === done.memoryId && m.auto === true && m.kind === 'task'))
+  await store.flushAll()
+  assert.ok(!fs.existsSync(path.join(dir, 'memories.json')))
 })
 
 test('pure intranet task calls ONLY DeepSeek(intranet), burn-on-read claimCode never persists code', async (t) => {
@@ -170,11 +144,6 @@ test('pure intranet task calls ONLY DeepSeek(intranet), burn-on-read claimCode n
   assert.ok(!detailDuringPending.includes(CODE_SENTINEL))
   assert.ok(!diskGroup.includes(CODE_SENTINEL))
 
-  // Active code is also blocked from manual memory save!
-  assert.throws(
-    () => store.saveManualMemory({ group_id: g.id, scope: `group:${g.id}`, kind: 'note', title: 'x', content: `码 ${CODE_SENTINEL}` }, runner.getActiveCodes()),
-    e => e.code === 'SENSITIVE_CONTENT',
-  )
 
   // Burn-on-read claimCode: first succeeds, second returns 410 CODE_UNAVAILABLE!
   const first = runner.claimCode(g.id, run.id, 'ds_intranet')
@@ -374,12 +343,6 @@ test('v20 slim prompt: first-use [群聊设定]/[共享记忆] carries confirmed
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '画像注入群', anchorSessionId: 'hub-profile', cwd: dir })
   store.updateGroup(g.id, { synthesis: true, synthesisExecutor: 'deepseek' })
-  store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '置顶规则', content: '交付文档用中文且可直接对外', pinned: true, confidence: 'confirmed' })
-  for (let i = 0; i < 8; i++) {
-    store.saveManualMemory({ group_id: g.id, kind: i % 2 ? 'habit' : 'profile', title: `画像${i}`, content: `画像内容${i}`, confidence: 'confirmed' })
-  }
-  store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '推断规则标题', content: 'INFERRED_RULE_SHOULD_NOT_BE_HARD', confidence: 'inferred', auto: true, source: { origin: 'auto' } })
-  store.saveManualMemory({ group_id: g.id, kind: 'fact', title: '共享事实', content: '项目用 ESM 零依赖', pinned: true })
 
   const dsPrompts = []
   const gemPrompts = []
@@ -416,20 +379,6 @@ test('v20 slim prompt: first-use [群聊设定]/[共享记忆] carries confirmed
 
   for (const prompt of [dsPrompts[0].prompt, gemPrompts[0]]) {
     assert.ok(prompt.startsWith('[群聊设定 · 画像注入群] 分工：'))
-    const memStart = prompt.indexOf('[共享记忆]\n')
-    assert.ok(memStart >= 0, 'first-use shared memory block must be present')
-    const memBlock = prompt.slice(memStart + '[共享记忆]\n'.length, prompt.indexOf('\n\n', memStart))
-    const parsed = parseProfileLines(memBlock)
-    const profileEntries = parsed.entries.filter(e => e.title === '置顶规则' || /^画像\d+$/.test(e.title))
-    assert.ok(profileEntries.length <= 8, 'at most 8 confirmed about-you entries')
-    assert.equal(parsed.entries[0].title, '置顶规则', 'pinned entry comes first')
-    const profileTotal = profileEntries.reduce((sum, e) => sum + e.title.length + e.content.length, 0)
-    assert.ok(profileTotal <= 2500, 'about-you title+content budget <= 2500 chars, got ' + profileTotal)
-    assert.equal(prompt.includes('INFERRED_RULE_SHOULD_NOT_BE_HARD'), false)
-    assert.equal(prompt.includes('推断规则标题'), false)
-    assert.equal(prompt.includes('【待确认的观察（推断，不可当硬规则）】'), false)
-    // regular shared memories still injected (and do not duplicate about-you lines)
-    assert.ok(memBlock.includes('共享事实') && memBlock.includes('项目用 ESM 零依赖'))
   }
   // v20 template D: synthesis prompt is compact header + member replies only.
   const synthPrompt = dsPrompts[1].prompt
@@ -439,54 +388,6 @@ test('v20 slim prompt: first-use [群聊设定]/[共享记忆] carries confirmed
   for (const forbidden of ['置顶规则', '交付文档用中文', '画像0', '共享事实', '项目用 ESM 零依赖', 'INFERRED_RULE_SHOULD_NOT_BE_HARD', '推断规则标题']) {
     assert.equal(synthPrompt.includes(forbidden), false, 'compact synthesis prompt must not carry profile/memory text: ' + forbidden)
   }
-})
-
-test('关于你 prompt: members only get confirmed about-you, never inferred observations; injected once then plain text', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  let clock = 1_000_000
-  const store = createGroupStore(dir, { now: () => (clock += 1000) })
-  const g = store.createGroup({ name: '预算群', anchorSessionId: 'hub-budget', cwd: dir })
-  store.saveManualMemory({ group_id: g.id, kind: 'profile', title: '超大画像', content: 'A'.repeat(2000), confidence: 'confirmed', pinned: true })
-  store.saveManualMemory({ group_id: g.id, kind: 'rule', title: 'C规则', content: 'C'.repeat(700), confidence: 'confirmed' })
-  for (let i = 9; i >= 0; i--) {
-    store.saveManualMemory({ group_id: g.id, kind: 'rule', title: `推断${i}`, content: 'I'.repeat(800), confidence: 'inferred', auto: true, source: { origin: 'auto' } })
-  }
-  const g2 = store.createGroup({ name: '别群', anchorSessionId: 'hub-other', cwd: dir })
-  store.saveManualMemory({ group_id: g2.id, kind: 'rule', title: '别群专属规则', content: 'OTHER_GROUP_SCOPED_ONLY', scope: `group:${g2.id}`, confidence: 'confirmed' })
-  const memberPrompts = []
-  const runner = createGroupRunner({
-    store,
-    autoSeed: false,
-    adapters: {
-      deepseek: {
-        isAvailable: () => true,
-        async callLocal({ prompt: p }) { memberPrompts.push(p); return { text: '成员回复内容足够长以形成可用答复。' } },
-        cancelLocal() {},
-      },
-      gemini: { isAvailable: () => false },
-      relay: { isAvailable: () => false },
-    },
-  })
-  t.after(() => runner.stop())
-  await runner.enqueueMessage({ groupId: g.id, text: '随便一个明确任务', override: { members: ['deepseek'] } })
-  await runner.waitIdle()
-  assert.equal(memberPrompts.length, 1)
-  assert.ok(memberPrompts[0].startsWith('[群聊设定 · 预算群] 分工：'))
-  assert.ok(memberPrompts[0].includes('[共享记忆]\n'))
-  assert.ok(memberPrompts[0].includes('超大画像'))
-  assert.ok(memberPrompts[0].includes('C规则'))
-  assert.equal(memberPrompts[0].includes('推断0'), false)
-  assert.equal(memberPrompts[0].includes('I'.repeat(50)), false)
-  assert.equal(memberPrompts[0].includes('【待确认的观察'), false)
-  assert.equal(memberPrompts[0].includes('OTHER_GROUP_SCOPED_ONLY'), false)
-  // Config/memory unchanged and nobody else spoke -> scene C: plain user text only (config block injected once).
-  memberPrompts.length = 0
-  await runner.enqueueMessage({ groupId: g.id, text: '第二轮继续', override: { members: ['deepseek'] } })
-  await runner.waitIdle()
-  assert.equal(memberPrompts.length, 1)
-  assert.equal(memberPrompts[0], '第二轮继续')
-  assert.equal(memberPrompts[0].includes('超大画像'), false, 'config/memory block is not re-injected on unchanged later turns')
 })
 
 test('full Markdown per member, compact synthesis', async (t) => {
@@ -499,9 +400,6 @@ test('full Markdown per member, compact synthesis', async (t) => {
   const gem = store.loadPersonaPrompt('gemini')
   const g = store.createGroup({ name: '工作模式群', anchorSessionId: 'hub-tone-work', cwd: dir })
   store.updateGroup(g.id, { synthesis: true, synthesisExecutor: 'deepseek' })
-  store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '交付规则', content: '交付文档默认中文', confidence: 'confirmed' })
-  store.saveManualMemory({ group_id: g.id, kind: 'fact', title: '共享事实', content: '项目用 ESM 零依赖', pinned: true })
-  store.saveManualMemory({ group_id: g.id, kind: 'habit', title: '推断习惯', content: 'INFERRED_NOT_HARD_RULE', confidence: 'inferred', auto: true, source: { origin: 'auto' } })
   const dsPrompts = []
   const gemPrompts = []
   const runner = createGroupRunner({
@@ -537,12 +435,10 @@ test('full Markdown per member, compact synthesis', async (t) => {
   assert.ok(dsMember.startsWith('[群聊设定 · 工作模式群] 分工：架构/编码/调试/评审（'))
   assert.equal(dsMember.split(ds).length, 2)
   assert.ok(!dsMember.includes(gem) && dsMember.includes('规则：只答自己职责'))
-  assert.ok(dsMember.includes('[共享记忆]\n') && dsMember.includes('交付规则') && dsMember.includes('共享事实'))
   assert.ok(dsMember.endsWith('\n\n请设计一个页面并写出实现代码'))
   assert.equal(dsMember.includes('INFERRED_NOT_HARD_RULE'), false)
   assert.equal(gemPrompts[0].split(gem).length, 2)
   assert.ok(!gemPrompts[0].includes(ds))
-  assert.ok(gemPrompts[0].includes('交付规则') && gemPrompts[0].includes('共享事实'))
   assert.ok(synth.startsWith('[群聊整合] 汇总本轮各成员观点'))
   assert.ok(synth.includes('- DeepSeek：DeepSeek 回复：实现代码与方案说明。'))
   assert.ok(synth.includes('- Gemini：Gemini 回复：界面设计与调研建议。'))
@@ -678,8 +574,6 @@ test('slim default flow: synthesis OFF keeps local finalAnswerText + auto memory
   assert.equal(gemCalls.length, 1)
   assert.equal(stored.synthesis && stored.synthesis.status === 'done', false)
   assert.ok(stored.finalAnswerText.includes('[DeepSeek]') && stored.finalAnswerText.includes('[Gemini]'))
-  assert.ok(stored.memoryId, 'auto task memory saved from local joined fallback without an extra model call')
-  assert.ok(store.listMemories(g.id).some(m => m.id === stored.memoryId && m.auto === true))
 
   // On-demand synthesis: exactly one extra DeepSeek call + one message, reuse the DeepSeek lock.
   const res = await runner.synthesizeRun({ groupId: g.id, runId: run.id })

@@ -61,7 +61,6 @@ test('rooms layout migrates legacy groups once, preserves data/bindings/memories
   const g = legacy.createGroup({ name: '员工协作群', anchorSessionId: 'session-a390-old', cwd: wd })
   legacy.appendMessage(g.id, { role: 'user', text: '旧消息仍在', createdAt: 1000 })
   legacy.addRun(g.id, { id: 'run-old', status: 'done', text: '旧消息仍在' })
-  legacy.saveManualMemory({ group_id: g.id, scope: `group:${g.id}`, kind: 'task', title: '旧记忆', content: '旧房间共享记忆' })
   await legacy.flushAll()
   // Simulate a genuine pre-v20 on-disk record: hidden hubSessionId, no anchorSessionId.
   {
@@ -97,7 +96,6 @@ test('rooms layout migrates legacy groups once, preserves data/bindings/memories
   assert.equal(detail.clarifySessionId, undefined)
   assert.equal(detail.messages[0].text, '旧消息仍在')
   assert.equal(detail.runs[0].id, 'run-old')
-  assert.equal(rooms.listMemories(g.id)[0].title, '旧记忆')
   assert.equal(rooms.getGroupMeta(g.id).cwd, wd)
 
   // Idempotent reopen: no second migration, no copied second group.

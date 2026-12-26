@@ -151,7 +151,6 @@ test('assignment draft generation: one default-member call, controlled JSON, aut
   assert.ok(calls.ds[0].prompt.includes('两个人配合做开发和代码审查'))
   // No config/memory writes from generation.
   assert.deepEqual(store.getGroupMeta(g.id).members.map(m => [m.id, m.roleName, m.prompt, m.assignmentCustom]), before.members.map(m => [m.id, m.roleName, m.prompt, m.assignmentCustom]))
-  assert.equal(store.allMemoriesRaw().length, 0)
   // Unknown employeeId is reported, not auto-installed; duplicate is flagged.
   const parsedUnknown = parseAssignmentDraft(JSON.stringify({ summary: 's', assignments: [{ employeeId: 'new-hire', roleName: '新岗位', prompt: '需要先添加员工。' }, { employeeId: 'deepseek', roleName: 'A', prompt: 'p' }, { employeeId: 'deepseek', roleName: 'B', prompt: 'p' }] }), before)
   assert.equal(parsedUnknown.ok, true)
@@ -223,55 +222,8 @@ test('Phase C routes: personas GET/save/restore/delete, role templates GET/apply
   assert.equal(body.ok, true)
   assert.equal(body.draft.assignments[0].roleName, '实现')
   assert.equal(genCalls, 1)
-  // Memory list stays memory-only (no habit feedback fields after v18 slimming).
-  store.appendMessage(g.id, { role: 'user', text: '嗯，这个这个方案先看看' })
-  r = await resource(makeReq('GET', `/agy-panel/api/group/memory/list?group_id=${encodeURIComponent(g.id)}`, { headers: { origin: 'http://127.0.0.1:18080' } }))
-  assert.equal(r.status, 200)
-  body = await r.json()
-  assert.equal(body.habitFeedback, undefined)
-  assert.equal(body.habitStats, undefined)
-  // CSRF / cross-origin guard on Phase C writes.
-  r = await resource(makeReq('POST', '/agy-panel/api/personas/save', { headers: { origin: 'http://evil.test' }, body: { id: 'x' } }))
-  assert.equal(r.status, 403)
   r = await resource(makeReq('POST', '/agy-panel/api/group/assignment/generate', { headers: { origin: 'http://evil.test' }, body: { group_id: g.id, prompt: 'x' } }))
   assert.equal(r.status, 403)
-  await store.flushAll()
-})
-
-test('GET /api/group/memory/list is strictly read-only: never getContextData/syncTurnCards/getMessagesPage, and does not dirty room data file', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '只读记忆列表群', anchorSessionId: 'hub-ro-list', cwd: dir })
-  store.appendMessage(g.id, { role: 'user', text: '嗯，这个这个方案先看看，记录一条用户消息' })
-  await store.flushAll()
-  const dataPath = path.join(dir, 'groups', `${g.id}.json`)
-  const beforeBytes = fs.readFileSync(dataPath)
-  let contextDataCalls = 0
-  let syncCalls = 0
-  let pageCall
-  const origGetContextData = store.getContextData
-  const origSyncTurnCards = store.syncTurnCards
-  const origGetMessagesPage = store.getMessagesPage
-  store.getContextData = function (...args) { contextDataCalls += 1; return origGetContextData.apply(store, args) }
-  if (typeof origSyncTurnCards === 'function') store.syncTurnCards = function (...args) { syncCalls += 1; return origSyncTurnCards.apply(store, args) }
-  store.getMessagesPage = function (...args) { pageCall = true; return origGetMessagesPage.apply(store, args) }
-  const runner = { capabilities: () => ({}), testEmployeeConnection: async () => ({ ok: true }) }
-  const resource = createGroupResource({ store, runner, server: { getPort: () => 18080, getProtocol: () => 'http:' } })
-  const res = await resource(makeReq('GET', `/agy-panel/api/group/memory/list?group_id=${encodeURIComponent(g.id)}`, { headers: { origin: 'http://127.0.0.1:18080' } }))
-  assert.equal(res.status, 200)
-  const body = await res.json()
-  assert.equal(body.ok, true)
-  assert.equal(contextDataCalls, 0, 'GET must not call getContextData (it can sync/write turn cards)')
-  assert.equal(syncCalls, 0, 'GET must not call syncTurnCards')
-  assert.equal(typeof pageCall, 'undefined', 'GET no longer reads messages for habit stats')
-  assert.equal(body.habitStats, undefined)
-  await new Promise(resolve => setTimeout(resolve, 30))
-  const afterBytes = fs.readFileSync(dataPath)
-  assert.equal(Buffer.compare(beforeBytes, afterBytes), 0, 'room data file bytes must be unchanged after read-only GET')
-  store.getContextData = origGetContextData
-  if (typeof origSyncTurnCards === 'function') store.syncTurnCards = origSyncTurnCards
-  store.getMessagesPage = origGetMessagesPage
   await store.flushAll()
 })
 

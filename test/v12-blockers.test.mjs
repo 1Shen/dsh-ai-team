@@ -105,7 +105,6 @@ test('B4: cancelGroupRun is not overwritten to done by a late-resolving adapter'
   assert.equal(runAfter.members[0].status, 'cancelled')
   const detail = store.getGroupDetail(g.id)
   assert.equal(detail.messages.filter(m => m.role === 'member').length, 0)
-  assert.equal(store.listMemories(g.id).length, 0)
 })
 
 test('B5: native rooms exceed legacy 30-group cap without ROOM_LIMIT and deleteRoom works cleanly', async (t) => {

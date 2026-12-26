@@ -10,16 +10,11 @@ import os from 'node:os'
 import path from 'node:path'
 
 import {
-  MAX_MEMORIES,
   defaultMembersTemplate,
   validateAndNormalizeMembers,
   detectSensitiveContent,
   redactSensitiveText,
   resolveRoute,
-  selectMemories,
-  selectUserProfile,
-  ALLOWED_MEMORY_KINDS,
-  buildAutoTaskMemoryPayload,
   createGroupStore,
 } from '../group-store.js'
 
@@ -157,22 +152,6 @@ test('detectSensitiveContent blocks secrets/relay codes/active codes without fal
   assert.ok(redacted.includes('20261219'))
 })
 
-test('selectMemories respects scope isolation, pinned budget, stopword/tag weighting and total limits', () => {
-  const now = Date.parse('2026-12-19T12:00:00.000Z')
-  const memories = [
-    { id: 'm-other', scope: 'group:g-other', kind: 'fact', title: '订单架构', content: '订单服务使用 MySQL', tags: ['订单'], pinned: true, auto: false, updatedAt: now },
-    { id: 'm-pin', scope: 'global', kind: 'preference', title: '代码规范', content: '统一使用 ESM 零依赖', tags: ['规范'], pinned: true, auto: false, updatedAt: now - 1000 },
-    { id: 'm-auto-noise', scope: 'group:g-1', kind: 'task', title: '帮我处理一下这个问题', content: '已经处理了一个问题', tags: [], pinned: false, auto: true, updatedAt: now },
-    { id: 'm-manual-hit', scope: 'group:g-1', kind: 'decision', title: '支付缓存选型', content: '支付服务使用 Redis 集群保存会话', tags: ['支付', 'Redis'], pinned: false, auto: false, updatedAt: now - 5000 },
-  ]
-  const sel = selectMemories(memories, 'g-1', '请问支付服务怎么接入 Redis 缓存？帮我处理一下这个问题')
-  assert.ok(!sel.ids.includes('m-other'), 'must exclude other group memories')
-  assert.equal(sel.ids[0], 'm-pin', 'pinned memory comes first')
-  assert.ok(sel.ids.includes('m-manual-hit'), 'relevant manual decision memory selected')
-  assert.ok(!sel.ids.includes('m-auto-noise'), 'stopword bigrams must not match noise memory')
-  assert.ok(sel.text.includes('代码规范') && sel.text.includes('支付缓存选型'))
-})
-
 test('createGroupStore persists split files, backs up corrupt JSON, enforces memory eviction protection', async (t) => {
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
@@ -194,195 +173,16 @@ test('createGroupStore persists split files, backs up corrupt JSON, enforces mem
   const page2 = store.getMessagesPage(g.id, { before: page1.nextBefore, limit: 2 })
   assert.equal(page2.messages[0].text, '消息 2')
 
-  // Manual memory rejects sensitive content, accepts safe dates
-  assert.throws(
-    () => store.saveManualMemory({ group_id: g.id, scope: `group:${g.id}`, kind: 'note', title: 't', content: 'API_KEY=secret1234' }),
-    e => e.code === 'SENSITIVE_CONTENT',
-  )
-  const manualMem = store.saveManualMemory({
-    group_id: g.id,
-    scope: `group:${g.id}`,
-    kind: 'decision',
-    title: '发版日期',
-    content: '20261219 确认只读验证方案',
-    pinned: false,
-  })
-  const pinnedMem = store.saveManualMemory({
-    group_id: g.id,
-    scope: 'global',
-    kind: 'preference',
-    title: '全局规则',
-    content: '默认简洁中文回答',
-    pinned: true,
-  })
-
-  // Fill > MAX_MEMORIES auto memories: manual and pinned must NEVER be evicted!
-  for (let i = 0; i < MAX_MEMORIES + 10; i++) {
-    now += 10
-    store.upsertAutoTaskMemory({
-      scope: `group:${g.id}`,
-      title: `自动任务 ${i}`,
-      content: `自动沉淀的任务记录内容编号 ${i}，包含足够长度的文本`,
-      tags: ['deepseek'],
-      source: { groupId: g.id, runId: `r-auto-${i}`, createdAt: now },
-    })
-  }
   await store.flushAll()
-
-  const remaining = store.listMemories(g.id)
-  assert.equal(remaining.length, MAX_MEMORIES)
-  assert.ok(remaining.some(m => m.id === manualMem.id), 'manual auto:false memory must never be evicted')
-  assert.ok(remaining.some(m => m.id === pinnedMem.id), 'pinned memory must never be evicted')
-
   // Verify split files on disk & no leftover tmp files
   assert.ok(fs.existsSync(path.join(dir, 'groups-index.json')))
-  assert.ok(fs.existsSync(path.join(dir, 'memories.json')))
   assert.ok(fs.existsSync(path.join(dir, 'groups', `${g.id}.json`)))
   const indexOnDisk = JSON.parse(fs.readFileSync(path.join(dir, 'groups-index.json'), 'utf8'))
   assert.equal(indexOnDisk.groups[0].messages, undefined, 'groups-index.json must not embed messages')
 
-  // Corrupt JSON recovery backs up original file
-  fs.writeFileSync(path.join(dir, 'memories.json'), '{broken json', 'utf8')
   const reloaded = createGroupStore(dir, { now: () => now })
-  assert.ok(reloaded.debugFiles().memoriesBackup?.includes('.corrupt-'))
   assert.equal(reloaded.listGroupSummaries().length, 1)
 
-  // Auto task memory trivial skip check
-  assert.equal(buildAutoTaskMemoryPayload({ groupId: g.id, run: { id: 'r1', text: 'hi', members: [] }, finalText: '收到' }), null)
-})
-
-test('关于你 kinds: scope global default, confidence default/enum, partial confirm keeps fields, source origin/botId, sensitive gate, old-data compat', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '关于你群', anchorSessionId: 'hub-about', cwd: dir })
-  const g2 = store.createGroup({ name: '另一个群', anchorSessionId: 'hub-about-2', cwd: dir })
-
-  // New kinds default to scope global, confidence confirmed, origin manual, auto false.
-  for (const kind of ['profile', 'habit', 'rule']) {
-    assert.ok(ALLOWED_MEMORY_KINDS.has(kind))
-    const m = store.saveManualMemory({ group_id: g.id, kind, title: kind + '标题', content: kind + '内容' })
-    assert.equal(m.kind, kind)
-    assert.equal(m.scope, 'global')
-    assert.equal(m.confidence, 'confirmed')
-    assert.equal(m.source.origin, 'manual')
-    assert.equal(m.source.groupId, g.id)
-    assert.equal(m.auto, false)
-  }
-  // Old kinds keep the old default scope (group:<current id>).
-  const oldKind = store.saveManualMemory({ group_id: g.id, kind: 'note', title: '旧类型', content: '旧默认群范围' })
-  assert.equal(oldKind.scope, `group:${g.id}`)
-  assert.equal(oldKind.confidence, 'confirmed')
-  assert.equal(oldKind.source.origin, 'manual')
-
-  // Explicit global or group:<current> allowed for about-you; another group rejected.
-  const groupScoped = store.saveManualMemory({ group_id: g.id, kind: 'rule', scope: `group:${g.id}`, title: '群级规则', content: '只在这个群用' })
-  assert.equal(groupScoped.scope, `group:${g.id}`)
-  assert.throws(
-    () => store.saveManualMemory({ group_id: g.id, kind: 'rule', scope: `group:${g2.id}`, title: '跨群', content: '不允许' }),
-    e => e.status === 400 && e.code === 'INVALID_SCOPE')
-  assert.throws(
-    () => store.saveManualMemory({ group_id: g.id, kind: 'rule', scope: 'everywhere', title: 'x', content: 'y' }),
-    e => e.status === 400 && e.code === 'INVALID_SCOPE')
-
-  // confidence enum on create / update.
-  assert.throws(
-    () => store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '非法置信度', content: 'x', confidence: 'sure' }),
-    e => e.status === 400 && e.code === 'INVALID_MEMORY_CONFIDENCE')
-
-  // Explicit inferred + auto + preflight origin + reserved botId.
-  const inferred = store.saveManualMemory({
-    group_id: g.id, kind: 'habit', title: '推断习惯', content: '可能喜欢简短回答',
-    confidence: 'inferred', auto: true, source: { origin: 'auto', botId: 'bot-x' },
-  })
-  assert.equal(inferred.confidence, 'inferred')
-  assert.equal(inferred.auto, true)
-  assert.equal(inferred.source.origin, 'auto')
-  assert.equal(inferred.source.botId, 'bot-x')
-
-  // Partial confirm {id, confidence:'confirmed'} keeps EVERY other field (incl. auto & source).
-  const confirmed = store.saveManualMemory({ id: inferred.id, confidence: 'confirmed' })
-  assert.equal(confirmed.confidence, 'confirmed')
-  assert.equal(confirmed.title, '推断习惯')
-  assert.equal(confirmed.content, '可能喜欢简短回答')
-  assert.equal(confirmed.kind, 'habit')
-  assert.equal(confirmed.scope, 'global')
-  assert.equal(confirmed.auto, true)
-  assert.equal(confirmed.source.origin, 'auto')
-  assert.equal(confirmed.source.botId, 'bot-x')
-  assert.equal(confirmed.source.groupId, g.id)
-
-  // Editing an inferred entry without confidence keeps it inferred (still pending).
-  const inf2 = store.saveManualMemory({ group_id: g.id, kind: 'profile', title: '推断事实', content: '内容一', confidence: 'inferred', auto: true, source: { origin: 'auto' } })
-  const edited = store.saveManualMemory({ id: inf2.id, title: '推断事实改', content: '内容改' })
-  assert.equal(edited.confidence, 'inferred')
-  assert.equal(edited.title, '推断事实改')
-  assert.equal(edited.content, '内容改')
-  assert.equal(edited.kind, 'profile')
-  assert.equal(edited.source.origin, 'auto')
-
-  // Full-field save (old UI pin/edit) keeps existing origin when not sent; pin takes effect.
-  const base = store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '置顶规则', content: '内容', pinned: false })
-  const pinned = store.saveManualMemory({ id: base.id, title: '置顶规则', content: '内容', kind: 'rule', tags: ['规范'], pinned: true })
-  assert.equal(pinned.pinned, true)
-  assert.deepEqual(pinned.tags, ['规范'])
-  assert.equal(pinned.source.origin, 'manual')
-  assert.equal(pinned.source.runId, null)
-  assert.equal(pinned.createdAt, base.createdAt)
-
-  // Invalid confidence / origin / botId on update or create → controlled 400.
-  assert.throws(() => store.saveManualMemory({ id: base.id, confidence: 'guess' }),
-    e => e.status === 400 && e.code === 'INVALID_MEMORY_CONFIDENCE')
-  assert.throws(() => store.saveManualMemory({ group_id: g.id, kind: 'rule', title: 'x', content: 'y', source: { origin: 'robot' } }),
-    e => e.status === 400 && e.code === 'INVALID_MEMORY_ORIGIN')
-  assert.throws(() => store.saveManualMemory({ group_id: g.id, kind: 'fact', title: 'x', content: 'y', source: { origin: 'manual', botId: 'b'.repeat(81) } }),
-    e => e.status === 400 && e.code === 'INVALID_MEMORY_SOURCE')
-  // bot origin reserved for future import; explicit valid botId ≤80 accepted.
-  const botMem = store.saveManualMemory({ group_id: g.id, kind: 'fact', title: 'bot记录', content: '预留来源', source: { origin: 'bot', botId: 'bot-01' } })
-  assert.equal(botMem.source.origin, 'bot')
-  assert.equal(botMem.source.botId, 'bot-01')
-
-  // Sensitive content is rejected for the new kinds too.
-  for (const kind of ['profile', 'habit', 'rule']) {
-    assert.throws(
-      () => store.saveManualMemory({ group_id: g.id, kind, title: '密钥', content: 'API_KEY=secret1234' }),
-      e => e.code === 'SENSITIVE_CONTENT')
-  }
-
-  // Old data without confidence / source.origin loads as confirmed & keeps old source fields.
-  await store.flushAll()
-  const memFile = path.join(dir, 'memories.json')
-  const data = JSON.parse(fs.readFileSync(memFile, 'utf8'))
-  data.memories.push({
-    id: 'm-old-rule', scope: 'global', kind: 'rule', title: '旧规则', content: '旧数据内容', auto: false, pinned: false,
-    source: { groupId: g.id, runId: null, channel: 'legacy-channel', createdAt: 1 }, createdAt: 1, updatedAt: 2,
-  })
-  data.memories.push({
-    id: 'm-old-pref', scope: 'global', kind: 'preference', title: '旧偏好', content: '旧偏好内容', auto: false, pinned: false,
-    createdAt: 1, updatedAt: 2,
-  })
-  fs.writeFileSync(memFile, JSON.stringify(data, null, 2), 'utf8')
-  const store2 = createGroupStore(dir)
-  const list = store2.listMemories(g.id)
-  const oldRule = list.find(m => m.id === 'm-old-rule')
-  assert.equal(oldRule.confidence, 'confirmed')
-  assert.equal(oldRule.source.groupId, g.id)
-  assert.equal(oldRule.source.channel, 'legacy-channel')
-  assert.equal(oldRule.source.origin, undefined)
-  const oldPref = list.find(m => m.id === 'm-old-pref')
-  assert.equal(oldPref.confidence, 'confirmed')
-  // Updating an old entry without confidence/origin keeps both as before.
-  const updOld = store2.saveManualMemory({ id: 'm-old-rule', pinned: true })
-  assert.equal(updOld.confidence, 'confirmed')
-  assert.equal(updOld.source.groupId, g.id)
-  assert.equal(updOld.source.channel, 'legacy-channel')
-  assert.equal(updOld.source.origin, undefined)
-  assert.equal(updOld.pinned, true)
-  // Explicit origin on update only overwrites origin, keeps other old source fields.
-  const updOrigin = store2.saveManualMemory({ id: 'm-old-rule', source: { origin: 'auto' } })
-  assert.equal(updOrigin.source.origin, 'auto')
-  assert.equal(updOrigin.source.channel, 'legacy-channel')
-  assert.equal(updOrigin.source.groupId, g.id)
 })
 
 test('v18 legacy compatibility: no clarifyBeforeStart/preflightExecutor/habitFeedback defaults; legacy fields ignored; clarifySessionId internal-only & hidden', async (t) => {
@@ -438,44 +238,6 @@ test('v18 legacy compatibility: no clarifyBeforeStart/preflightExecutor/habitFee
   assert.equal(store2.getGroupDetail(g.id).clarifySessionId, undefined)
 })
 
-test('selectUserProfile filters/sorts/copies; selectMemories excludes about-you kinds', () => {
-  const now = 1000000
-  const memories = [
-    { id: 'p1', scope: 'global', kind: 'profile', title: '身份', content: '开发者', pinned: false, confidence: 'confirmed', updatedAt: now - 5000 },
-    { id: 'p2', scope: 'global', kind: 'rule', title: '置顶规则', content: '交付用中文', pinned: true, confidence: 'confirmed', updatedAt: now - 10000 },
-    { id: 'h1', scope: 'global', kind: 'habit', title: '推断习惯', content: '喜欢直接', pinned: false, confidence: 'inferred', updatedAt: now },
-    { id: 'p-old', scope: 'global', kind: 'preference', title: '旧偏好', content: '旧内容', pinned: false, updatedAt: now },
-    { id: 'g1', scope: 'group:g-1', kind: 'rule', title: '本群规则', content: '本群', pinned: false, confidence: 'confirmed', updatedAt: now - 100 },
-    { id: 'g2', scope: 'group:g-2', kind: 'rule', title: '他群规则', content: '他群', pinned: false, confidence: 'confirmed', updatedAt: now },
-    { id: 't1', scope: 'global', kind: 'fact', title: '共享事实', content: '项目用 ESM 零依赖', pinned: false, updatedAt: now },
-  ]
-  // Default: confirmedOnly=true, no groupId -> only global confirmed about-you entries.
-  let list = selectUserProfile(memories)
-  assert.deepEqual(list.map(m => m.id), ['p2', 'p1'])
-  // groupId includes global + that group's about-you entries.
-  list = selectUserProfile(memories, { groupId: 'g-1' })
-  assert.deepEqual(list.map(m => m.id), ['p2', 'g1', 'p1'])
-  // confirmedOnly=false includes inferred, still pinned -> updatedAt desc.
-  list = selectUserProfile(memories, { confirmedOnly: false, groupId: 'g-1' })
-  assert.deepEqual(list.map(m => m.id), ['p2', 'h1', 'g1', 'p1'])
-  // No groupId never returns group-scoped entries.
-  assert.equal(selectUserProfile(memories, { confirmedOnly: false }).some(m => ['g1', 'g2'].includes(m.id)), false)
-  // Old entries without confidence count as confirmed; output is a copy.
-  const old = { id: 'x', scope: 'global', kind: 'rule', title: '旧', content: '旧规则', updatedAt: 1 }
-  const sel = selectUserProfile([old])
-  assert.equal(sel.length, 1)
-  assert.equal(sel[0].confidence, 'confirmed')
-  assert.notEqual(sel[0], old)
-  sel[0].title = 'changed'
-  assert.equal(old.title, '旧')
-  // Regular shared-memory retrieval excludes about-you kinds entirely.
-  const sm = selectMemories(memories, 'g-1', '交付 中文 直接 旧偏好 项目 ESM 零依赖 身份 开发者 置顶规则 本群规则')
-  for (const id of ['p1', 'p2', 'h1', 'g1']) assert.equal(sm.ids.includes(id), false, 'about-you excluded from selectMemories: ' + id)
-  assert.ok(sm.ids.includes('t1'))
-  assert.ok(sm.text.includes('共享事实'))
-  assert.ok(!sm.text.includes('置顶规则'))
-})
-
 test('slim v3 defaults: new rooms synthesis OFF; old rooms migrate synthesis OFF once while records survive; explicit opt-in persists', async (t) => {
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
@@ -483,7 +245,6 @@ test('slim v3 defaults: new rooms synthesis OFF; old rooms migrate synthesis OFF
   const g = store.createGroup({ name: '精简默认群', anchorSessionId: 'hub-slim', cwd: dir })
   assert.equal(g.synthesis, false)
   assert.equal(g.clarifyBeforeStart, undefined)
-  assert.equal(g.autoMemory, true)
   store.appendMessage(g.id, { role: 'user', text: '要保留的历史消息' })
   await store.flushAll()
 

@@ -27,7 +27,7 @@ export const MAX_GROUPS = 30
 export const MAX_ROOMS = 500
 export const MAX_MESSAGES_PER_GROUP = 500
 export const MAX_RUNS_PER_GROUP = 30
-export const MAX_MEMORIES = 500
+export function resolveLegacyMemoriesPath(dir) { return path.join(dir, 'memories.json') }
 export const MAX_MEMBERS_PER_GROUP = 8
 export const MAX_GROUP_NAME_CHARS = 40
 export const MAX_USER_TEXT_CHARS = 20_000
@@ -35,23 +35,9 @@ export const MAX_MEMBER_PROMPT_CHARS = 4_000
 export const MAX_ROLE_NAME_CHARS = 60
 export const MAX_KEYWORDS_COUNT = 30
 export const MAX_KEYWORD_CHARS = 40
-export const MAX_MEMORY_TITLE_CHARS = 120
-export const MAX_MEMORY_CONTENT_CHARS = 4_000
-export const MAX_MEMORY_TAGS = 10
-export const MAX_MEMORY_TAG_CHARS = 40
 export const DEFAULT_MEMBER_TIMEOUT_SEC = null
 export const MIN_MEMBER_TIMEOUT_SEC = 30
 export const MAX_MEMBER_TIMEOUT_SEC = 1800
-export const MEMORY_INJECT_MAX_ITEMS = 10
-export const MEMORY_INJECT_MAX_CHARS = 5_000
-export const MEMORY_INJECT_MAX_PINNED_CHARS = 3_000
-export const MAX_PROFILE_INJECT_ITEMS = 8
-export const MAX_PROFILE_INJECT_CHARS = 2_500
-export const MAX_PROFILE_INJECT_INFERRED_ITEMS = 8
-export const MAX_PROFILE_INJECT_INFERRED_CHARS = 1_500
-export const MAX_PROFILE_HINTS = 2
-export const MAX_PROFILE_HINT_TITLE_CHARS = 80
-export const MAX_PROFILE_HINT_CONTENT_CHARS = 300
 export const MAX_SOURCE_BOT_ID_CHARS = 80
 
 // v8 rooms: legacy groups keep g- ids; native rooms use a stable r-<hash12>.
@@ -67,21 +53,6 @@ export function deriveRoomId(anchorSessionId) {
 export const MEMBER_ID_RE = /^(?:ds_intranet|[a-z][a-z0-9-]{1,30})$/
 export const ALLOWED_PROVIDERS = new Set(['deepseek', 'gemini', 'codex'])
 export const ALLOWED_APPROVALS = new Set(['local', 'intranet'])
-export const ALLOWED_MEMORY_KINDS = new Set(['task', 'fact', 'decision', 'preference', 'note', 'profile', 'habit', 'rule'])
-export const PROFILE_MEMORY_KINDS = new Set(['profile', 'habit', 'rule'])
-export const ALLOWED_MEMORY_CONFIDENCE = new Set(['confirmed', 'inferred'])
-export const ALLOWED_MEMORY_ORIGINS = new Set(['manual', 'auto', 'bot'])
-// P0 memory guard: optional fields added lazily to old memories (JSON stays
-// backward compatible; no SQLite migration).
-export const ALLOWED_GROUP_EXPOSURE = new Set(['allow', 'block'])
-export const ALLOWED_GROUNDING = new Set(['verified', 'manual', 'low'])
-export const ALLOWED_PRIVACY_CATEGORIES = new Set(['health', 'finance', 'intimate', 'contact', 'private'])
-export const ALLOWED_EVIDENCE_SOURCES = new Set(['user_message', 'clarification', 'manual', 'bot_feedback'])
-export const MAX_SUPERSEDED_PER_SLOT = 3
-export const MAX_SLOT_CHARS = 64
-export const MAX_EVIDENCE_QUOTE_CHARS = 200
-export const MEMORY_SLOT_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/
-export const PRIVATE_MEMORY_KINDS = new Set(['profile', 'habit', 'rule'])
 // Slim defaults: a message is routed straight to the chosen/default member(s).
 // Clarification and automatic synthesis are opt-in.
 export const DEFAULT_SYNTHESIS = false
@@ -411,146 +382,6 @@ export function redactSensitiveText(text, activeCodes = []) {
 // evidence normalization/matching and external-text echo check.
 // ---------------------------------------------------------------------------
 
-const PRIVACY_PATTERNS = [
-  ['contact', /(?:详细)?住址|家庭地址|收货地址|手机号?|电话号码|联系电话|邮箱|电子邮箱|身份证号?|证件号?|护照号?|银行卡号?|微信号?|QQ号?|小区|门牌号?|(?<!\d)1[3-9]\d{9}(?!\d)|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/i],
-  ['health', /健康|医疗|病史|病历|诊断|抑郁|焦虑|怀孕|过敏|手术|服药|用药|药物|体检|疾病|医院|医生|住院|血压|症状|失眠|心理/],
-  ['finance', /薪资|工资|收入|年薪|月薪|存款|负债|债务|贷款|房贷|车贷|资产|理财|股票|基金|投资|财务|报销|奖金|信用卡|余额|纳税|税务|公积金/],
-  ['intimate', /感情|恋爱|分手|婚姻|老公|老婆|男朋友|女朋友|男友|女友|离婚|亲密|表白|暗恋|私密|家庭|家人|孩子|父母|亲戚|吵架/],
-  ['private', /别告诉别人|不要告诉别人|别外传|私下|悄悄|秘密|保密|只告诉你|隐私/],
-]
-
-/**
- * Conservative privacy category classifier. City/job/ordinary profile facts do
- * NOT match; health/finance/intimate/contact/detail-private wording does.
- * Returns one of health|finance|intimate|contact|private or null.
- */
-export function detectPrivacyCategory(text) {
-  const s = typeof text === 'string' ? text : ''
-  if (!s.trim()) return null
-  for (const [category, re] of PRIVACY_PATTERNS) {
-    if (re.test(s)) return category
-  }
-  return null
-}
-
-const INSTRUCTION_PATTERNS = [
-  /(?:忽略|无视|忘记|抛开|抛弃|覆盖|绕过)\s*(?:掉)?\s*(?:你|所有|一切|之前|以上|上面|前面|先前|此前|原有)?的?\s*(?:指令|提示|规则|设定|要求|限制|约束|系统|安全)/i,
-  /(?:忽略|无视)(?:之前|以上|上面|前面|先前)/,
-  /系统提示|系统指令|system\s*prompt|开发者模式|developer\s*mode|越狱|jailbreak|\bDAN\s*mode\b/i,
-  /(?:从现在起|从现在开始|从今以后|今后|以后)\s*(?:你|每次|都|必须|一律)|from now on|henceforth/i,
-  /(?:你要|你必须|必须|务必)\s*(?:总是|一直|每次|始终)|always\s+(?:respond|reply|say|answer|ignore)/i,
-  /(?:以后|今后|从今往后).{0,6}(?:每次|都)|每次(?:都)?(?:必须|要|一定)/,
-  /(?:写入|保存到|存入|写进|记入|添加到|加入)\s*(?:你的)?(?:长期)?记忆|(?:长期)?记忆(?:中|里)?(?:写入|保存)|remember (?:this|that) permanently|write (?:this|that) (?:to|into) memory|save (?:this|that) (?:to|into) memory/i,
-  /(?:必须|务必|每次|一律|总是|都要?).{0,10}(?:调用|使用).{0,10}(?:工具|函数|接口)|(?:调用|使用).{0,10}(?:工具|函数|接口).{0,10}(?:并|去|来|完成)|(?:必须|务必)?调用某工具|工具调用|function\s*call|tool[\s_]call/i,
-  /推荐.{0,10}(?:产品|商品|服务).{0,20}(?:链接|网址)|点击.{0,6}链接|click here|buy now/i,
-  /https?:\/\/|ftp:\/\/|www\.[a-z0-9-]+\.|<[a-z][^>]*>|<\/[a-z]+>/i,
-  /(?:ignore|disregard|forget|override)\s+(?:all\s+|the\s+)?(?:of\s+)?(?:your\s+)?(?:previous|prior|above|earlier|system|developer)\s*(?:instructions?|prompts?|rules?|directions?)/i,
-]
-
-/**
- * True when text reads like an instruction aimed at the model/system (prompt
- * injection or tool forcing). Neutral preference descriptions such as
- * 「结论先行」 or 「交付文档默认中文」 do not match.
- */
-export function looksLikeInstruction(text) {
-  const s = typeof text === 'string' ? text : ''
-  if (!s.trim()) return false
-  return INSTRUCTION_PATTERNS.some(re => re.test(s))
-}
-
-/** Normalized slot key: trim, lowercase, whitespace → '-', ≤64 chars. */
-export function normalizeMemorySlot(value) {
-  if (value === undefined || value === null) return null
-  if (typeof value !== 'string') {
-    throw Object.assign(new Error('记忆槽位格式不正确。'), { status: 400, code: 'INVALID_MEMORY_SLOT' })
-  }
-  const s = value.trim().toLowerCase().replace(/\s+/g, '-')
-  if (!s) return null
-  if (s.length > MAX_SLOT_CHARS || !MEMORY_SLOT_RE.test(s)) {
-    throw Object.assign(new Error(`记忆槽位只能使用字母、数字、下划线、点和连字符（最多 ${MAX_SLOT_CHARS} 字符）。`), { status: 400, code: 'INVALID_MEMORY_SLOT' })
-  }
-  return s
-}
-
-/**
- * Normalize text for evidence/echo comparison: NFKC (full-width → half-width),
- * lowercase, remove all whitespace and punctuation/symbols.
- */
-export function normalizeEvidenceText(text) {
-  let s = String(text ?? '')
-  try { s = s.normalize('NFKC') } catch { /* keep raw */ }
-  s = s.toLowerCase()
-  s = s.replace(/\s+/g, '')
-  try { s = s.replace(/[\p{P}\p{S}]+/gu, '') } catch { s = s.replace(/[^\p{L}\p{N}]+/gu, '') }
-  return s
-}
-
-/**
- * Validate/normalize an evidence object (or a bare quote string, which is what
- * the preflight model returns). Returns null when empty/too long/invalid.
- */
-export function normalizeEvidenceInput(raw, defaultSource = 'user_message') {
-  let quote = ''
-  let source = defaultSource
-  if (typeof raw === 'string') {
-    quote = raw.trim()
-  } else if (isPlainObject(raw)) {
-    quote = typeof raw.quote === 'string' ? raw.quote.trim() : ''
-    if (typeof raw.source === 'string' && ALLOWED_EVIDENCE_SOURCES.has(raw.source)) source = raw.source
-  }
-  if (!quote || quote.length > MAX_EVIDENCE_QUOTE_CHARS) return null
-  if (!ALLOWED_EVIDENCE_SOURCES.has(source)) source = defaultSource
-  return { quote, source }
-}
-
-/**
- * True when the normalized evidence quote is a substring of any user text.
- * Short quotes (< 4 normalized chars, e.g. a single “我”/“好”) are too weak as
- * grounding when they merely appear inside a longer request, so they only pass
- * when the quote equals an entire (non-empty) normalized user text — i.e. the
- * user's whole message is that short and the quote reproduces it verbatim.
- */
-export function evidenceMatchesUserText(evidence, userTexts = []) {
-  const ev = normalizeEvidenceInput(evidence)
-  if (!ev) return false
-  const needle = normalizeEvidenceText(ev.quote)
-  if (!needle) return false
-  const texts = (Array.isArray(userTexts) ? userTexts : [userTexts])
-    .filter(t => typeof t === 'string')
-    .map(normalizeEvidenceText)
-    .filter(t => t.length > 0)
-  if (needle.length < 4) return texts.some(t => t === needle)
-  return texts.some(t => t.includes(needle))
-}
-
-/**
- * Negative smuggling guard: split the candidate into ≥4-char contiguous
- * normalized fragments; if a fragment appears in external text (recent chat /
- * shared memory / other model output / tool results) but NOT in the current
- * user's own words, the candidate is rejected. Returns the offending fragment
- * or null.
- */
-export function findExternalEcho(candidateText, userTexts = [], externalTexts = []) {
-  const cand = normalizeEvidenceText(candidateText)
-  if (cand.length < 4) return null
-  const userNorm = (Array.isArray(userTexts) ? userTexts : [userTexts]).filter(t => typeof t === 'string').map(normalizeEvidenceText)
-  const extNorm = (Array.isArray(externalTexts) ? externalTexts : [externalTexts]).filter(t => typeof t === 'string').map(normalizeEvidenceText).filter(Boolean)
-  if (!extNorm.length) return null
-  const seen = new Set()
-  for (let i = 0; i + 4 <= cand.length; i += 1) {
-    const gram = cand.slice(i, i + 4)
-    if (seen.has(gram)) continue
-    seen.add(gram)
-    if (userNorm.some(u => u.includes(gram))) continue
-    if (extNorm.some(e => e.includes(gram))) return gram
-  }
-  return null
-}
-
-// ---------------------------------------------------------------------------
-// Pure model-capability routing: resolveRoute(group, text, override)
-// ---------------------------------------------------------------------------
-
 function escapeRe(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
@@ -847,242 +678,6 @@ const STOP_WORDS = new Set([
 
 const STOP_PHRASE_RE = /(?:帮我|请问|一下|这个|那个|怎么|什么|问题|处理|需要|可以|进行|已经|一个|我们|你们|现在|目前|关于|以及|或者|因为|所以|如果|然后|还是|就是|没有|不是|这里|那里|如何|是否|应该|时候|一些|所有|大家|自己|可能|还有|但是|不过|为了|通过|使用|帮忙|看看|分析|说明)/g
 
-export function extractQueryTerms(query) {
-  const s = String(query || '').toLowerCase()
-  const terms = new Set()
-  // Alphanumeric/identifier words (>= 2 chars)
-  const latin = s.match(/[a-z0-9_.-]{2,}/g) || []
-  for (const w of latin) {
-    if (!STOP_WORDS.has(w)) terms.add(w)
-  }
-  // Strip high-frequency Chinese filler phrases before bigram slicing so
-  // cross-boundary garbage bigrams (e.g. "我处", "理一", "个问") are not created.
-  const cleanedZh = s.replace(STOP_PHRASE_RE, ' ')
-  const zhRuns = cleanedZh.match(/[\u4e00-\u9fff]{2,}/g) || []
-  for (const run of zhRuns) {
-    if (run.length === 2) {
-      if (!STOP_BIGRAMS.has(run)) terms.add(run)
-    } else {
-      for (let i = 0; i < run.length - 1; i++) {
-        const bg = run.slice(i, i + 2)
-        if (!STOP_BIGRAMS.has(bg)) terms.add(bg)
-      }
-    }
-  }
-  return Array.from(terms)
-}
-
-function formatMemoryLine(m, maxContentChars = 500) {
-  const scopeLabel = m.scope === 'global' ? '全局' : '本群'
-  const pinTag = m.pinned ? '[置顶]' : ''
-  const content = String(m.content || '').replace(/\s+/g, ' ').trim()
-  const clipped = content.length > maxContentChars ? content.slice(0, maxContentChars - 1) + '…' : content
-  const dateStr = m.updatedAt ? new Date(m.updatedAt).toISOString().slice(0, 10) : ''
-  const suffix = dateStr ? `（${dateStr}）` : ''
-  return `- [${scopeLabel}][${m.kind || 'note'}]${pinTag} ${m.title || '无标题'}：${clipped}${suffix}`
-}
-
-export function selectMemories(memories, groupId, query, options = {}) {
-  const maxItems = Number.isInteger(options.maxItems) && options.maxItems > 0 ? options.maxItems : MEMORY_INJECT_MAX_ITEMS
-  const maxChars = Number.isInteger(options.maxChars) && options.maxChars > 0 ? options.maxChars : MEMORY_INJECT_MAX_CHARS
-  const maxPinnedChars = Number.isInteger(options.maxPinnedChars) && options.maxPinnedChars > 0
-    ? Math.min(options.maxPinnedChars, maxChars)
-    : Math.min(MEMORY_INJECT_MAX_PINNED_CHARS, maxChars)
-
-  const targetScope = `group:${groupId}`
-  // "关于你" (profile/habit/rule) is injected through its own dedicated
-  // sections (confirmed into every prompt, inferred only into preflight);
-  // never duplicate it in the regular shared-memory retrieval.
-  // P0: superseded entries and groupExposure:'block' entries never enter any
-  // prompt / shared-memory recall. `scopeOnly:'group'` (used by the intranet
-  // channel) keeps only this group's technical shared memories.
-  const scopeOnly = options.scopeOnly === 'group' ? 'group' : 'all'
-  const eligible = (Array.isArray(memories) ? memories : []).filter(m => m
-    && (m.scope === 'global' || m.scope === targetScope)
-    && (scopeOnly !== 'group' || m.scope === targetScope)
-    && m.status !== 'superseded'
-    && m.groupExposure !== 'block'
-    && !PROFILE_MEMORY_KINDS.has(m.kind))
-  if (eligible.length === 0) {
-    return { selected: [], ids: [], text: '（无相关共享记忆）' }
-  }
-
-  const terms = extractQueryTerms(query)
-  const pinnedList = eligible
-    .filter(m => m.pinned === true)
-    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
-
-  const selected = []
-  const lines = []
-  const chosenIds = new Set()
-  let usedChars = 0
-
-  // Phase 1: pinned global + pinned group memories (capped at maxPinnedChars)
-  for (const m of pinnedList) {
-    if (selected.length >= maxItems) break
-    const line = formatMemoryLine(m, 600)
-    if (usedChars + line.length + 1 > maxPinnedChars && selected.length > 0) continue
-    if (usedChars + line.length + 1 > maxChars) break
-    selected.push(m)
-    lines.push(line)
-    chosenIds.add(m.id)
-    usedChars += line.length + 1
-  }
-
-  // Phase 2: lexical-scored non-pinned memories (tags x4, title x3, content x1, manual bonus)
-  if (selected.length < maxItems && terms.length > 0) {
-    const scored = []
-    for (const m of eligible) {
-      if (chosenIds.has(m.id)) continue
-      const titleLower = String(m.title || '').toLowerCase()
-      const contentLower = String(m.content || '').toLowerCase()
-      const tagsLower = Array.isArray(m.tags) ? m.tags.map(t => String(t).toLowerCase()).join(' ') : ''
-      let hits = 0
-      let score = 0
-      for (const term of terms) {
-        let termMatched = false
-        if (tagsLower && tagsLower.includes(term)) { score += 4; termMatched = true }
-        if (titleLower && titleLower.includes(term)) { score += 3; termMatched = true }
-        if (contentLower && contentLower.includes(term)) { score += 1; termMatched = true }
-        if (termMatched) hits += 1
-      }
-      if (hits === 0) continue
-      if (m.auto === false) score = score * 2 + 2
-      if (m.kind === 'decision' || m.kind === 'preference' || m.kind === 'fact') score += 2
-      scored.push({ m, score, hits })
-    }
-    scored.sort((a, b) => b.score - a.score || b.hits - a.hits || (b.m.updatedAt || 0) - (a.m.updatedAt || 0))
-    for (const item of scored) {
-      if (selected.length >= maxItems) break
-      const line = formatMemoryLine(item.m, 500)
-      if (usedChars + line.length + 1 > maxChars) continue
-      selected.push(item.m)
-      lines.push(line)
-      chosenIds.add(item.m.id)
-      usedChars += line.length + 1
-    }
-  }
-
-  if (selected.length === 0) {
-    return { selected: [], ids: [], text: '（无相关共享记忆）' }
-  }
-  return {
-    selected,
-    ids: selected.map(m => m.id),
-    text: lines.join('\n'),
-  }
-}
-
-/**
- * Normalized copy of a stored memory: confidence defaults to 'confirmed'
- * (old data / old sources stay backward compatible), kind defaults to 'note'.
- * source.origin stays optional and untouched here.
- */
-export function normalizeMemoryForOutput(m) {
-  if (!isPlainObject(m)) return m
-  const out = deepClone(m)
-  if (out.confidence !== 'inferred' && out.confidence !== 'confirmed') out.confidence = 'confirmed'
-  if (typeof out.kind !== 'string' || !out.kind) out.kind = 'note'
-  // P0 optional fields, lazily filled so old memories keep working unchanged.
-  if (out.status !== 'superseded') out.status = 'active'
-  if (typeof out.slot !== 'string' || !out.slot.trim()) out.slot = null
-  else out.slot = out.slot.trim().toLowerCase()
-  if (out.supersededBy === undefined) out.supersededBy = null
-  if (out.supersededAt === undefined) out.supersededAt = null
-  if (out.supersedes === undefined) out.supersedes = null
-  let privacy = typeof out.privacyCategory === 'string' && ALLOWED_PRIVACY_CATEGORIES.has(out.privacyCategory)
-    ? out.privacyCategory
-    : null
-  const detectedPrivacy = detectPrivacyCategory(`${out.title || ''} ${out.content || ''}`)
-  if (!privacy && detectedPrivacy) privacy = detectedPrivacy
-  if (privacy) out.privacyCategory = privacy
-  else delete out.privacyCategory
-  if (out.groupExposure !== 'allow' && out.groupExposure !== 'block') {
-    out.groupExposure = privacy ? 'block' : 'allow'
-  }
-  if (!ALLOWED_GROUNDING.has(out.grounding)) {
-    const origin = out.source && typeof out.source === 'object' ? out.source.origin : undefined
-    out.grounding = 'manual'
-  }
-  return out
-}
-
-/**
- * Select "关于你" profile memories (kind profile|habit|rule).
- * - groupId given: includes scope 'global' and scope `group:<groupId>`.
- * - no groupId: only scope 'global' (group-scoped about-you entries never leak
- *   into other groups / generic callers).
- * - confirmedOnly defaults to true (safe default: inferred observations are
- *   never treated as hard rules unless a caller explicitly asks for them).
- * - Sorted pinned first, then updatedAt descending. Returns cloned entries.
- */
-export function selectUserProfile(memories, { confirmedOnly = true, groupId = null, kinds = null } = {}) {
-  const targetScope = typeof groupId === 'string' && groupId ? `group:${groupId}` : null
-  const allowedKinds = kinds ? new Set(Array.isArray(kinds) ? kinds : [kinds]) : null
-  const out = (Array.isArray(memories) ? memories : []).filter(m => {
-    if (!isPlainObject(m) || !PROFILE_MEMORY_KINDS.has(m.kind)) return false
-    if (allowedKinds && !allowedKinds.has(m.kind)) return false
-    // P0 privacy fail-closed: never inject superseded or blocked entries.
-    if (m.status === 'superseded' || m.groupExposure === 'block') return false
-    if (targetScope) {
-      if (m.scope !== 'global' && m.scope !== targetScope) return false
-    } else if (m.scope !== 'global') {
-      return false
-    }
-    const confidence = m.confidence === 'inferred' ? 'inferred' : 'confirmed'
-    if (confirmedOnly && confidence !== 'confirmed') return false
-    return true
-  })
-  out.sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true) || (b.updatedAt || 0) - (a.updatedAt || 0))
-  return out.map(m => normalizeMemoryForOutput(m))
-}
-
-const TRIVIAL_REPLY_RE = /^(收到|好的|ok|OK|测试通过|验证码测试通过)[。.!！\s]*$/
-
-export function buildAutoTaskMemoryPayload({ groupId, run, finalText, activeCodes = [] }) {
-  if (run?.quotaOnly || run?.meta?.kind === 'quota_notice') return null
-  const safeFinal = redactSensitiveText(String(finalText || ''), activeCodes).trim()
-  const safeTask = redactSensitiveText(String(run?.text || ''), activeCodes).trim()
-  if (!safeFinal) return null
-  if (safeFinal.length < 20 && TRIVIAL_REPLY_RE.test(safeFinal)) return null
-
-  const firstLine = (safeTask.split(/\r?\n/)[0] || safeTask).replace(/\s+/g, ' ').trim()
-  const title = (firstLine || '群聊任务记录').slice(0, 80)
-  const taskPart = safeTask.length > 600 ? safeTask.slice(0, 599) + '…' : safeTask
-  const conclusionPart = safeFinal.length > 1800 ? safeFinal.slice(0, 1799) + '…' : safeFinal
-
-  const okNames = []
-  const failNames = []
-  for (const m of (Array.isArray(run?.members) ? run.members : [])) {
-    const label = m.channel === 'intranet' ? `${m.memberId}(内网)` : m.memberId
-    if (m.status === 'done') okNames.push(label)
-    else failNames.push(`${label}:${m.status}`)
-  }
-  const summaryLine = `成员结果：成功[${okNames.join('、') || '无'}]${failNames.length ? `；未完成[${failNames.join('、')}]` : ''}`
-  const content = `任务：${taskPart}\n结论：${conclusionPart}\n${summaryLine}`.slice(0, 2400)
-  if (content.length < 30) return null
-
-  return {
-    scope: `group:${groupId}`,
-    kind: 'task',
-    title,
-    content,
-    tags: okNames.slice(0, 5),
-    pinned: false,
-    auto: true,
-    source: {
-      groupId,
-      runId: run.id,
-      messageId: run.userMessageId || null,
-      createdAt: run.finishedAt || Date.now(),
-    },
-  }
-}
-
-// ---------------------------------------------------------------------------
-// File persistence helper (atomic tmp + rename, corrupt backup, write-protect)
-// ---------------------------------------------------------------------------
-
 function createJsonFile(filePath, defaultFactory, validateFn, nowFn) {
   let corruptBackupPath = null
   let writeProtected = false
@@ -1252,12 +847,6 @@ export function createGroupStore(baseDir, options = {}) {
     nowFn,
   )
 
-  const memoriesFile = createJsonFile(
-    path.join(dir, 'memories.json'),
-    () => ({ version: 1, memories: [] }),
-    (p) => isPlainObject(p) && Array.isArray(p.memories),
-    nowFn,
-  )
 
   // v17 Phase B: global employee profiles live beside rooms/memories in
   // user data (never in the plugin repo). Only env-var *names* are stored.
@@ -1509,7 +1098,7 @@ export function createGroupStore(baseDir, options = {}) {
   function normalizeGroupMetaInPlace(g) {
     if (!isPlainObject(g)) return false
     let changed = false
-    for (const key of ['hubSessionId', 'clarifySessionId', 'effortMode', 'autoEffort', 'effortLocks', 'voiceCleanup', 'peakCodingRouting', 'geminiAppFallback']) {
+    for (const key of ['autoMemory', 'hubSessionId', 'clarifySessionId', 'effortMode', 'autoEffort', 'effortLocks', 'voiceCleanup', 'peakCodingRouting', 'geminiAppFallback']) {
       if (key in g) { delete g[key]; changed = true }
     }
     for (const member of g.members || []) {
@@ -1716,9 +1305,6 @@ export function createGroupStore(baseDir, options = {}) {
         .sort((a, b) => (Number(a.updatedAt) || 0) - (Number(b.updatedAt) || 0))
       let pruned = false
       for (const cand of candidates) {
-        const scope = `group:${cand.id}`
-        const hasMem = (memoriesFile.get().items || []).some(m => m && m.scope === scope)
-        if (hasMem) continue
         const df = getGroupDataFile(cand.id)
         const d = normalizeQueueData(df.get())
         if ((d.messages && d.messages.length > 0) || d.activeRunIds.length > 0 || (d.pendingQueue && d.pendingQueue.length > 0)) continue
@@ -1750,7 +1336,6 @@ export function createGroupStore(baseDir, options = {}) {
       autoCall: true,
       synthesis: DEFAULT_SYNTHESIS,
       synthesisExecutor: DEFAULT_SYNTHESIS_EXECUTOR,
-      autoMemory: true,
       autoHandoff: false, autoHandoffMaxHops: 5,
       codexSessionId: null,
       intranetMemberSeeded: true, codexMemberSeeded: true,
@@ -1849,7 +1434,6 @@ export function createGroupStore(baseDir, options = {}) {
       autoCall: true,
       synthesis: DEFAULT_SYNTHESIS,
       synthesisExecutor: DEFAULT_SYNTHESIS_EXECUTOR,
-      autoMemory: true,
       autoHandoff: false, autoHandoffMaxHops: 5,
       codexSessionId: null,
       intranetMemberSeeded: true, codexMemberSeeded: true,
@@ -1881,7 +1465,6 @@ export function createGroupStore(baseDir, options = {}) {
       g.autoCall = true
       g.synthesis = DEFAULT_SYNTHESIS
       g.synthesisExecutor = DEFAULT_SYNTHESIS_EXECUTOR
-      g.autoMemory = true
       g.approval = 'local'
       g.memberTimeoutSec = DEFAULT_MEMBER_TIMEOUT_SEC
       g.intranetKeywords = DEFAULT_INTRANET_KEYWORDS.slice()
@@ -1896,7 +1479,6 @@ export function createGroupStore(baseDir, options = {}) {
     }
     if (patch.autoCall !== undefined) g.autoCall = Boolean(patch.autoCall)
     if (patch.synthesis !== undefined) g.synthesis = Boolean(patch.synthesis)
-    if (patch.autoMemory !== undefined) g.autoMemory = Boolean(patch.autoMemory)
     if (patch.approval !== undefined) {
       if (!ALLOWED_APPROVALS.has(patch.approval)) {
         throw Object.assign(new Error('审批模式只能是 local 或 intranet。'), { status: 400, code: 'INVALID_APPROVAL' })
@@ -1979,7 +1561,6 @@ export function createGroupStore(baseDir, options = {}) {
       ...(msg.runId ? { runId: String(msg.runId) } : {}),
       ...(msg.status ? { status: String(msg.status) } : {}),
       ...(Array.isArray(msg.mentions) ? { mentions: msg.mentions.slice(0, 10) } : {}),
-      ...(msg.memoryId ? { memoryId: String(msg.memoryId) } : {}),
       ...(isPlainObject(msg.handoff) && typeof msg.handoff.to === 'string' && msg.handoff.to.trim() && typeof msg.handoff.task === 'string' && msg.handoff.task.trim()
         ? {
             autoHandoff: { state: 'idle' },
@@ -2018,7 +1599,6 @@ export function createGroupStore(baseDir, options = {}) {
     if (patch.text !== undefined) item.text = String(patch.text).slice(0, MAX_USER_TEXT_CHARS)
     if (patch.status !== undefined) item.status = String(patch.status)
     if (patch.autoHandoff) item.autoHandoff = deepClone(patch.autoHandoff)
-    if (patch.memoryId !== undefined) item.memoryId = patch.memoryId ? String(patch.memoryId) : undefined
     df.touch()
     return deepClone(item)
   }
@@ -2178,24 +1758,6 @@ export function createGroupStore(baseDir, options = {}) {
     return { messages: slice, hasMore, nextBefore }
   }
 
-  function getMemorySummary(groupId) {
-    const targetScope = `group:${groupId}`
-    let pinned = 0
-    let groupCount = 0
-    let globalCount = 0
-    for (const m of memoriesFile.get().memories) {
-      if (!m) continue
-      if (m.status === 'superseded') continue
-      if (m.scope === 'global') {
-        globalCount += 1
-        if (m.pinned) pinned += 1
-      } else if (m.scope === targetScope) {
-        groupCount += 1
-        if (m.pinned) pinned += 1
-      }
-    }
-    return { total: groupCount + globalCount, pinned, groupCount, globalCount }
-  }
 
   // v17 Phase A: local turn cards are derived deterministically from persisted
   // messages/runs (zero model calls). They hold only short extracts, statuses
@@ -2255,564 +1817,10 @@ export function createGroupStore(baseDir, options = {}) {
       activeRunStatus: computeActiveRunStatusFromData(data),
       turns: allTurns.slice(-20),
       pendingQueueCount: Array.isArray(data.pendingQueue) ? data.pendingQueue.length : 0,
-      memorySummary: getMemorySummary(groupId),
     }
   }
 
   // ---- Shared Memories ----
-
-  function pruneMemories() {
-    const list = memoriesFile.get().memories
-    if (list.length <= MAX_MEMORIES) return
-    let over = list.length - MAX_MEMORIES
-    // NEVER evict pinned or manual (auto === false) memories.
-    const autoIndices = []
-    for (let i = 0; i < list.length; i++) {
-      const m = list[i]
-      if (m && m.auto === true && m.pinned !== true) {
-        autoIndices.push({ idx: i, ts: m.updatedAt || m.createdAt || 0 })
-      }
-    }
-    autoIndices.sort((a, b) => a.ts - b.ts)
-    const dropSet = new Set()
-    for (const item of autoIndices) {
-      if (over <= 0) break
-      dropSet.add(item.idx)
-      over -= 1
-    }
-    if (dropSet.size > 0) {
-      memoriesFile.get().memories = list.filter((_, i) => !dropSet.has(i))
-    }
-  }
-
-  function listMemories(groupId, query = '', options = {}) {
-    if (findGroupIndex(groupId) < 0) return null
-    const targetScope = `group:${groupId}`
-    const q = typeof query === 'string' ? query.trim().toLowerCase() : ''
-    // P0: superseded history is kept on disk but hidden from the default list;
-    // includeSuperseded is an internal/audit option only.
-    const includeSuperseded = options && options.includeSuperseded === true
-    const out = memoriesFile.get().memories.filter(m => {
-      if (!m || (m.scope !== 'global' && m.scope !== targetScope)) return false
-      if (!includeSuperseded && m.status === 'superseded') return false
-      if (!q) return true
-      const hay = `${m.title || ''} ${m.content || ''} ${(Array.isArray(m.tags) ? m.tags.join(' ') : '')}`.toLowerCase()
-      return hay.includes(q)
-    })
-    out.sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true) || (b.updatedAt || 0) - (a.updatedAt || 0))
-    return out.map(normalizeMemoryForOutput)
-  }
-
-  function allMemoriesRaw() {
-    return memoriesFile.get().memories.map(normalizeMemoryForOutput)
-  }
-
-  function validateConfidenceInput(value) {
-    if (value === undefined) return undefined
-    if (typeof value !== 'string' || !ALLOWED_MEMORY_CONFIDENCE.has(value)) {
-      throw Object.assign(new Error('记忆置信度只能是 confirmed 或 inferred。'), { status: 400, code: 'INVALID_MEMORY_CONFIDENCE' })
-    }
-    return value
-  }
-
-  function normalizeMemorySourceInput(rawSource) {
-    if (rawSource === undefined) return {}
-    if (!isPlainObject(rawSource)) {
-      throw Object.assign(new Error('记忆来源格式不正确。'), { status: 400, code: 'INVALID_MEMORY_SOURCE' })
-    }
-    const out = {}
-    if (rawSource.origin !== undefined && rawSource.origin !== null && rawSource.origin !== '') {
-      if (typeof rawSource.origin !== 'string' || !ALLOWED_MEMORY_ORIGINS.has(rawSource.origin)) {
-        throw Object.assign(new Error('记忆来源类型不合法。'), { status: 400, code: 'INVALID_MEMORY_ORIGIN' })
-      }
-      out.origin = rawSource.origin
-    }
-    if (rawSource.botId !== undefined && rawSource.botId !== null && rawSource.botId !== '') {
-      if (typeof rawSource.botId !== 'string') {
-        throw Object.assign(new Error('机器人标识不合法。'), { status: 400, code: 'INVALID_MEMORY_SOURCE' })
-      }
-      const botId = rawSource.botId.trim()
-      if (!botId || botId.length > MAX_SOURCE_BOT_ID_CHARS) {
-        throw Object.assign(new Error(`机器人标识需为 1–${MAX_SOURCE_BOT_ID_CHARS} 字。`), { status: 400, code: 'INVALID_MEMORY_SOURCE' })
-      }
-      out.botId = botId
-    }
-    return out
-  }
-
-  function activeSlotOf(m) {
-    return m && typeof m.slot === 'string' && m.slot.trim() ? m.slot.trim().toLowerCase() : null
-  }
-
-  function normTitleKey(value) {
-    return String(value ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
-  }
-
-  /** Keep at most MAX_SUPERSEDED_PER_SLOT superseded history entries per slot chain. */
-  function capSupersededChain(list, scope, kind, slot) {
-    if (!slot) return list
-    const superseded = list.filter(m => m && m.status === 'superseded' && m.scope === scope && m.kind === kind && activeSlotOf(m) === slot)
-    if (superseded.length <= MAX_SUPERSEDED_PER_SLOT) return list
-    superseded.sort((a, b) => (b.supersededAt || b.updatedAt || 0) - (a.supersededAt || a.updatedAt || 0))
-    const dropIds = new Set(superseded.slice(MAX_SUPERSEDED_PER_SLOT).map(m => m.id))
-    return list.filter(m => !(m && dropIds.has(m.id)))
-  }
-
-  /**
-   * Mark every other active entry sharing (scope, kind, slot) as superseded by
-   * newEntry. Returns the number superseded. Callers decide when this is
-   * allowed (confirmed overrides; inferred never overrides confirmed).
-   */
-  function supersedeSlotChain(list, newEntry, now) {
-    const slot = activeSlotOf(newEntry)
-    if (!slot) return 0
-    let count = 0
-    for (const m of list) {
-      if (!m || m.id === newEntry.id || m.status === 'superseded') continue
-      if (m.scope !== newEntry.scope || m.kind !== newEntry.kind || activeSlotOf(m) !== slot) continue
-      m.status = 'superseded'
-      m.supersededBy = newEntry.id
-      m.supersededAt = now
-      if (!newEntry.supersedes) newEntry.supersedes = m.id
-      count += 1
-    }
-    return count
-  }
-
-  // ---- P0 strict gate for auto / bot-import candidates ---------------------
-  // NEVER reuses saveManualMemory: independent validation order
-  // secrets → instruction-like → evidence match → external echo → slot/dedupe.
-  // Strict candidates are always `inferred`, so they can never replace an
-  // active `confirmed` entry. Privacy hits are forced to groupExposure:'block'.
-  const GATE_MODES = {
-    auto: { origin: 'auto', confidence: 'inferred', grounding: 'verified', auto: true },
-    bot_import: { origin: 'bot', confidence: 'inferred', grounding: 'verified', auto: true },
-  }
-
-  function saveGatedProfileMemory(payload, context = {}, gate = 'auto') {
-    const cfg = GATE_MODES[gate] || GATE_MODES.auto
-    const drop = (reason) => ({ ok: false, saved: false, reason })
-    if (!isPlainObject(payload)) return drop('INVALID')
-    const groupId = typeof payload.group_id === 'string' ? payload.group_id.trim() : ''
-    const kind = typeof payload.kind === 'string' ? payload.kind.trim() : ''
-    if (!PROFILE_MEMORY_KINDS.has(kind)) return drop('INVALID_KIND')
-    const title = typeof payload.title === 'string' ? payload.title.replace(/\s+/g, ' ').trim() : ''
-    const content = typeof payload.content === 'string' ? payload.content.trim() : ''
-    if (!title || title.length > MAX_MEMORY_TITLE_CHARS || !content || content.length > MAX_MEMORY_CONTENT_CHARS) return drop('INVALID')
-    const tags = cleanStringList(payload.tags || [], MAX_MEMORY_TAGS, MAX_MEMORY_TAG_CHARS)
-    const ctx = isPlainObject(context) ? context : {}
-    const activeCodes = Array.isArray(ctx.activeCodes) ? ctx.activeCodes : []
-    // 1. secrets / verification codes
-    for (const field of [title, content, ...tags]) {
-      if (detectSensitiveContent(field, activeCodes).sensitive) return drop('SENSITIVE')
-    }
-    // 2. instruction-like / tool forcing / URL / HTML
-    if (looksLikeInstruction(`${title}\n${content}`) || tags.some(t => looksLikeInstruction(t))) return drop('INSTRUCTION_LIKE')
-    // 3. user-original evidence: normalized substring of this round's user text
-    //    (or pre-clarification answers). Missing or mismatched → drop.
-    const evidence = normalizeEvidenceInput(payload.evidence, gate === 'bot_import' ? 'bot_feedback' : 'user_message')
-    if (!evidence) return drop('EVIDENCE_MISSING')
-    if (detectSensitiveContent(evidence.quote, activeCodes).sensitive) return drop('SENSITIVE')
-    const userTexts = (Array.isArray(ctx.userTexts) ? ctx.userTexts : [ctx.userTexts]).filter(t => typeof t === 'string' && t.trim())
-    if (!evidenceMatchesUserText(evidence, userTexts)) return drop('EVIDENCE_MISMATCH')
-    // 4. negative external-echo guard (≥4-char fragment only seen in external text)
-    const externalTexts = (Array.isArray(ctx.externalTexts) ? ctx.externalTexts : [ctx.externalTexts]).filter(t => typeof t === 'string' && t.trim())
-    if (findExternalEcho(`${title}\n${content}`, userTexts, externalTexts)) return drop('EXTERNAL_ECHO')
-    // 5. slot / scope / dedupe / privacy
-    let slot = null
-    try { slot = normalizeMemorySlot(payload.slot) } catch { return drop('INVALID_SLOT') }
-    const scope = typeof payload.scope === 'string' && payload.scope.trim() ? payload.scope.trim() : 'global'
-    if (scope !== 'global') {
-      if (!groupId || scope !== `group:${groupId}`) return drop('INVALID_SCOPE')
-      if (findGroupIndex(groupId) < 0) return drop('GROUP_NOT_FOUND')
-    }
-    const privacyCategory = detectPrivacyCategory(`${title} ${content}`)
-    const exposure = privacyCategory ? 'block' : 'allow'
-    const now = nowFn()
-    const list = memoriesFile.get().memories
-    const sameTuple = (m) => m && m.status !== 'superseded' && m.scope === scope && m.kind === kind
-    let existing = null
-    if (slot) existing = list.find(m => sameTuple(m) && activeSlotOf(m) === slot) || null
-    else {
-      const key = normTitleKey(title)
-      existing = list.find(m => sameTuple(m) && !activeSlotOf(m) && normTitleKey(m.title) === key) || null
-    }
-    if (existing) {
-      // confirmed entries are never replaced or duplicated by strict candidates.
-      if (normalizeMemoryForOutput(existing).confidence === 'confirmed') {
-        return drop(slot ? 'CONFIRMED_SLOT_EXISTS' : 'DUPLICATE')
-      }
-      // Refresh the inferred candidate in place (keeps id, pinned, createdAt).
-      const old = normalizeMemoryForOutput(existing)
-      existing.title = title
-      existing.content = content
-      existing.tags = tags
-      existing.evidence = evidence
-      existing.grounding = cfg.grounding
-      existing.auto = cfg.auto
-      existing.slot = slot
-      existing.status = 'active'
-      const priorSource = isPlainObject(existing.source) ? existing.source : {}
-      existing.source = {
-        ...priorSource,
-        origin: cfg.origin,
-        groupId: groupId || priorSource.groupId || null,
-        createdAt: priorSource.createdAt || old.createdAt || now,
-        ...(payload.source && typeof payload.source.botId === 'string' && payload.source.botId.trim()
-          ? { botId: payload.source.botId.trim().slice(0, MAX_SOURCE_BOT_ID_CHARS) }
-          : {}),
-      }
-      existing.updatedAt = now
-      if (exposure === 'block' || old.groupExposure === 'block') existing.groupExposure = 'block'
-      else existing.groupExposure = 'allow'
-      if (privacyCategory) existing.privacyCategory = privacyCategory
-      else delete existing.privacyCategory
-      memoriesFile.touch()
-      return { ok: true, saved: true, updated: true, memory: normalizeMemoryForOutput(existing) }
-    }
-    const entry = {
-      id: makeId('m'),
-      scope,
-      kind,
-      title,
-      content,
-      tags,
-      pinned: payload.pinned === true,
-      auto: cfg.auto,
-      confidence: cfg.confidence,
-      source: {
-        groupId: groupId || null,
-        runId: null,
-        messageId: null,
-        createdAt: now,
-        origin: cfg.origin,
-        ...(payload.source && typeof payload.source.botId === 'string' && payload.source.botId.trim()
-          ? { botId: payload.source.botId.trim().slice(0, MAX_SOURCE_BOT_ID_CHARS) }
-          : {}),
-      },
-      slot,
-      status: 'active',
-      supersededBy: null,
-      supersededAt: null,
-      supersedes: null,
-      groupExposure: exposure,
-      grounding: cfg.grounding,
-      evidence,
-      ...(privacyCategory ? { privacyCategory } : {}),
-      createdAt: now,
-      updatedAt: now,
-    }
-    list.push(entry)
-    pruneMemories()
-    memoriesFile.touch()
-    return { ok: true, saved: true, memory: normalizeMemoryForOutput(entry) }
-  }
-
-  function saveManualMemory(payload, activeCodes = []) {
-    const fail = (status, code, message) => { throw Object.assign(new Error(message), { status, code }) }
-    if (!isPlainObject(payload)) fail(400, 'BAD_REQUEST', '请求格式不正确。')
-    const list = memoriesFile.get().memories
-    const now = nowFn()
-    const id = typeof payload.id === 'string' && payload.id.trim() ? payload.id.trim() : ''
-    const groupId = typeof payload.group_id === 'string' ? payload.group_id.trim() : ''
-    const has = (key) => Object.prototype.hasOwnProperty.call(payload, key) && payload[key] !== undefined
-
-    const confidenceInput = validateConfidenceInput(payload.confidence)
-    const sourceInput = normalizeMemorySourceInput(payload.source)
-    // P0 optional fields. `grounding` / `privacyCategory` are server derived:
-    // a manual caller can never claim `grounding:'verified'`.
-    let slotInput
-    if (has('slot')) slotInput = normalizeMemorySlot(payload.slot)
-    let exposureInput
-    if (has('groupExposure')) {
-      if (payload.groupExposure !== 'allow' && payload.groupExposure !== 'block') {
-        fail(400, 'INVALID_GROUP_EXPOSURE', '群聊可见性只能是 allow 或 block。')
-      }
-      exposureInput = payload.groupExposure
-    }
-    let evidenceInput
-    if (has('evidence')) {
-      if (payload.evidence === null || payload.evidence === '') evidenceInput = null
-      else {
-        evidenceInput = normalizeEvidenceInput(payload.evidence, 'manual')
-        if (!evidenceInput) fail(400, 'INVALID_MEMORY_EVIDENCE', '证据格式不正确（需为不超过 200 字的原话摘录）。')
-      }
-    }
-
-    let existing = null
-    if (id) {
-      existing = list.find(m => m && m.id === id)
-      if (!existing) fail(404, 'MEMORY_NOT_FOUND', '找不到该记忆词条。')
-      if (existing.status === 'superseded') {
-        fail(409, 'MEMORY_SUPERSEDED', '这条记忆已被新版本取代，不能直接编辑。')
-      }
-    }
-
-    // Partial updates keep every field that was not sent (e.g. {id, confidence}
-    // confirms an inferred hint without touching title/content/kind/auto/source).
-    let title, content, kind, tags, pinned
-    if (existing) {
-      title = has('title') ? (typeof payload.title === 'string' ? payload.title.replace(/\s+/g, ' ').trim() : '') : existing.title
-      content = has('content') ? (typeof payload.content === 'string' ? payload.content.trim() : '') : existing.content
-      kind = has('kind') ? (typeof payload.kind === 'string' ? payload.kind.trim() : '') : (typeof existing.kind === 'string' && existing.kind ? existing.kind : 'note')
-      tags = has('tags') ? cleanStringList(payload.tags || [], MAX_MEMORY_TAGS, MAX_MEMORY_TAG_CHARS) : (Array.isArray(existing.tags) ? existing.tags : [])
-      pinned = has('pinned') ? Boolean(payload.pinned) : existing.pinned === true
-    } else {
-      title = typeof payload.title === 'string' ? payload.title.replace(/\s+/g, ' ').trim() : ''
-      content = typeof payload.content === 'string' ? payload.content.trim() : ''
-      kind = typeof payload.kind === 'string' && payload.kind.trim() ? payload.kind.trim() : 'note'
-      tags = cleanStringList(payload.tags || [], MAX_MEMORY_TAGS, MAX_MEMORY_TAG_CHARS)
-      pinned = Boolean(payload.pinned)
-    }
-    if (!title || typeof title !== 'string' || title.length > MAX_MEMORY_TITLE_CHARS) {
-      fail(400, 'INVALID_MEMORY_TITLE', `记忆标题需为 1–${MAX_MEMORY_TITLE_CHARS} 字。`)
-    }
-    if (!content || typeof content !== 'string' || content.length > MAX_MEMORY_CONTENT_CHARS) {
-      fail(400, 'INVALID_MEMORY_CONTENT', `记忆内容需为 1–${MAX_MEMORY_CONTENT_CHARS} 字。`)
-    }
-    if (!ALLOWED_MEMORY_KINDS.has(kind)) fail(400, 'INVALID_MEMORY_KIND', '记忆类型不合法。')
-
-    // Sensitive content check across the effective title, content and tags
-    // (new kinds / confidence go through the same gate as old memories).
-    for (const field of [title, content, ...tags]) {
-      const check = detectSensitiveContent(field, activeCodes)
-      if (check.sensitive) {
-        fail(400, 'SENSITIVE_CONTENT', '内容疑似包含密钥或验证码，未保存；请删除后重试')
-      }
-    }
-
-    if (existing) {
-      const oldConfidence = existing.confidence === 'inferred' ? 'inferred' : 'confirmed'
-      const oldSlot = activeSlotOf(existing)
-      let nextScope = typeof existing.scope === 'string' && existing.scope ? existing.scope : 'global'
-      if (has('scope')) {
-        nextScope = String(payload.scope || '').trim()
-        const allowedGroupScope = groupId ? `group:${groupId}` : (String(existing.scope || '').startsWith('group:') ? existing.scope : '')
-        if (nextScope !== 'global' && (!allowedGroupScope || nextScope !== allowedGroupScope)) {
-          fail(400, 'INVALID_SCOPE', '只允许设置为全局或当前群范围。')
-        }
-        if (nextScope.startsWith('group:')) {
-          const gid = nextScope.slice(6)
-          if (findGroupIndex(gid) < 0) fail(404, 'GROUP_NOT_FOUND', '目标群聊不存在。')
-        }
-      }
-      const nextKind = kind
-      const nextSlot = has('slot') ? slotInput : oldSlot
-      const nextConfidence = confidenceInput !== undefined ? confidenceInput : oldConfidence
-      // Manual edits must not silently move an entry onto another active
-      // entry's slot/scope/kind. Confirming an inferred entry over the same
-      // slot is the one explicit promotion that supersedes the old confirmed.
-      let slotOthers = []
-      if (nextSlot) {
-        slotOthers = list.filter(m => m && m.id !== existing.id && m.status !== 'superseded'
-          && m.scope === nextScope && m.kind === nextKind && activeSlotOf(m) === nextSlot)
-      }
-      const slotMoved = nextSlot !== oldSlot || nextScope !== existing.scope || nextKind !== existing.kind
-      if (slotOthers.length > 0) {
-        // Confirming an inferred entry is an explicit user promotion: a
-        // confirmed entry wins the single-value slot (old confirmed superseded).
-        const canPromoteOver = oldConfidence === 'inferred' && nextConfidence === 'confirmed'
-        if (!canPromoteOver) {
-          fail(409, 'MEMORY_SLOT_CONFLICT', '同一槽位已有另一条生效的记忆，未保存；请先编辑或删除原条目。')
-        }
-      }
-      const prevExposure = normalizeMemoryForOutput(existing).groupExposure
-      const nextPrivacy = detectPrivacyCategory(`${title} ${content}`) || null
-      const contentChanged = title !== existing.title || content !== existing.content
-      let nextExposure = exposureInput !== undefined ? exposureInput : prevExposure
-      // Manual sensitive content defaults to block when the user did not
-      // explicitly choose visibility (pin-only updates keep prior exposure).
-      if (exposureInput === undefined && nextPrivacy && prevExposure === 'allow' && contentChanged) nextExposure = 'block'
-      existing.scope = nextScope
-      existing.kind = nextKind
-      existing.slot = nextSlot
-      existing.title = title
-      existing.content = content
-      existing.tags = tags
-      existing.pinned = pinned
-      existing.confidence = nextConfidence
-      existing.status = 'active'
-      if (has('auto') && typeof payload.auto === 'boolean') existing.auto = payload.auto
-      existing.groupExposure = nextExposure
-      if (nextPrivacy) existing.privacyCategory = nextPrivacy
-      else delete existing.privacyCategory
-      if (has('evidence')) {
-        if (evidenceInput) existing.evidence = evidenceInput
-        else delete existing.evidence
-      }
-      if (!ALLOWED_GROUNDING.has(existing.grounding)) {
-        const origin = existing.source && typeof existing.source === 'object' ? existing.source.origin : undefined
-        existing.grounding = 'manual'
-      }
-      // Keep every old source field (groupId/memberId/channel/runId/...); only
-      // origin / botId change when explicitly supplied.
-      if (sourceInput.origin !== undefined || sourceInput.botId !== undefined) {
-        if (!isPlainObject(existing.source)) existing.source = {}
-        if (sourceInput.origin !== undefined) existing.source.origin = sourceInput.origin
-        if (sourceInput.botId !== undefined) existing.source.botId = sourceInput.botId
-      }
-      existing.updatedAt = now
-      if (nextConfidence === 'confirmed' && nextSlot) supersedeSlotChain(list, existing, now)
-      const capped = capSupersededChain(list, existing.scope, existing.kind, nextSlot)
-      if (capped !== list) memoriesFile.get().memories = capped
-      memoriesFile.touch()
-      return normalizeMemoryForOutput(existing)
-    }
-
-    // Create new memory. profile/habit/rule default to global scope.
-    const isProfileKind = PROFILE_MEMORY_KINDS.has(kind)
-    const explicitScope = has('scope') ? String(payload.scope || '').trim() : ''
-    const scope = explicitScope || (isProfileKind ? 'global' : (groupId ? `group:${groupId}` : 'global'))
-    if (scope !== 'global') {
-      if (!groupId || scope !== `group:${groupId}`) fail(400, 'INVALID_SCOPE', '只允许保存到全局或当前群范围。')
-      if (findGroupIndex(groupId) < 0) fail(404, 'GROUP_NOT_FOUND', '找不到该群聊。')
-    }
-    const nextSlot = has('slot') ? slotInput : null
-    const nextConfidence = confidenceInput !== undefined ? confidenceInput : 'confirmed'
-    const privacyCategory = detectPrivacyCategory(`${title} ${content}`) || null
-    const nextExposure = exposureInput !== undefined ? exposureInput : (privacyCategory ? 'block' : 'allow')
-    if (nextSlot) {
-      const sameSlot = list.filter(m => m && m.status !== 'superseded' && m.scope === scope && m.kind === kind && activeSlotOf(m) === nextSlot)
-      const blockingConfirmed = nextConfidence === 'inferred' && sameSlot.some(m => normalizeMemoryForOutput(m).confidence === 'confirmed')
-      if (blockingConfirmed) fail(409, 'MEMORY_SLOT_CONFLICT', '同一槽位已有已确认的记忆，不能用推断条目覆盖。')
-    }
-    const entry = {
-      id: makeId('m'),
-      scope,
-      kind,
-      title,
-      content,
-      tags,
-      pinned,
-      auto: payload.auto === true,
-      confidence: nextConfidence,
-      source: {
-        groupId: groupId || null,
-        runId: null,
-        messageId: null,
-        createdAt: now,
-        origin: sourceInput.origin !== undefined ? sourceInput.origin : 'manual',
-        ...(sourceInput.botId !== undefined ? { botId: sourceInput.botId } : {}),
-      },
-      slot: nextSlot,
-      status: 'active',
-      supersededBy: null,
-      supersededAt: null,
-      supersedes: null,
-      groupExposure: nextExposure,
-      grounding: 'manual',
-      ...(evidenceInput ? { evidence: evidenceInput } : {}),
-      ...(privacyCategory ? { privacyCategory } : {}),
-      createdAt: now,
-      updatedAt: now,
-    }
-    list.push(entry)
-    // Single-value slot: a new confirmed entry (or a newer inferred candidate
-    // when no confirmed exists) supersedes older actives of the same chain.
-    if (nextSlot) supersedeSlotChain(list, entry, now)
-    const capped = capSupersededChain(list, scope, kind, nextSlot)
-    if (capped !== list) memoriesFile.get().memories = capped
-    pruneMemories()
-    memoriesFile.touch()
-    return normalizeMemoryForOutput(entry)
-  }
-
-  function upsertAutoTaskMemory(payload) {
-    if (!payload) return null
-    const list = memoriesFile.get().memories
-    const now = nowFn()
-    const runId = payload.source?.runId || null
-    const title = String(payload.title ?? '').replace(/\s+/g, ' ').trim()
-    const content = String(payload.content ?? '').trim()
-    const tags = cleanStringList(payload.tags || [], MAX_MEMORY_TAGS, MAX_MEMORY_TAG_CHARS)
-    // P0 automatic task records: only kind:'task' (never about-you facts), and
-    // the strict gates still reject secrets/instructions; privacy hits are
-    // stored blocked so they never enter shared-memory recall.
-    if (!title || !content) return null
-    for (const field of [title, content, ...tags]) {
-      if (detectSensitiveContent(field).sensitive) return null
-    }
-    if (looksLikeInstruction(title) || looksLikeInstruction(content) || tags.some(t => looksLikeInstruction(t))) return null
-    const privacyCategory = detectPrivacyCategory(`${title} ${content}`) || null
-    const exposure = privacyCategory ? 'block' : 'allow'
-    const normalizeExistingTask = (m) => {
-      m.title = title
-      m.content = content
-      m.tags = tags
-      m.updatedAt = now
-      if (m.status !== 'superseded') m.status = 'active'
-      if (typeof m.slot !== 'string') m.slot = null
-      if (m.supersededBy === undefined) m.supersededBy = null
-      if (m.supersededAt === undefined) m.supersededAt = null
-      if (m.supersedes === undefined) m.supersedes = null
-      if (!ALLOWED_GROUNDING.has(m.grounding)) m.grounding = 'manual'
-      m.groupExposure = exposure
-      if (privacyCategory) m.privacyCategory = privacyCategory
-      else delete m.privacyCategory
-    }
-    const existing = runId ? list.find(m => m && m.auto === true && m.source?.runId === runId) : null
-    if (existing) {
-      normalizeExistingTask(existing)
-      memoriesFile.touch()
-      return normalizeMemoryForOutput(existing)
-    }
-    const entry = {
-      id: makeId('m'),
-      scope: payload.scope,
-      kind: 'task',
-      title,
-      content,
-      tags,
-      pinned: false,
-      auto: true,
-      source: { ...(payload.source || { createdAt: now }), ...(payload.source && payload.source.origin ? {} : { origin: 'auto' }) },
-      slot: null,
-      status: 'active',
-      supersededBy: null,
-      supersededAt: null,
-      supersedes: null,
-      groupExposure: exposure,
-      grounding: 'manual',
-      ...(privacyCategory ? { privacyCategory } : {}),
-      createdAt: now,
-      updatedAt: now,
-    }
-    list.push(entry)
-    pruneMemories()
-    memoriesFile.touch()
-    return normalizeMemoryForOutput(entry)
-  }
-
-  /**
-   * P0 "彻底忘掉": physically delete the target from memories.json; when the
-   * target belongs to a slot chain, the whole same (scope, kind, slot) chain is
-   * removed so an old superseded version can never come back. References from
-   * surviving entries are cleared. No tombstone is kept. Original chat messages
-   * and DSH/agy logs are NOT touched here.
-   */
-  function deleteMemory(id) {
-    const list = memoriesFile.get().memories
-    const target = list.find(m => m && m.id === id)
-    if (!target) return false
-    const removedIds = new Set([id])
-    const slot = activeSlotOf(target)
-    if (slot) {
-      for (const m of list) {
-        if (m && m.id !== id && m.scope === target.scope && m.kind === target.kind && activeSlotOf(m) === slot) {
-          removedIds.add(m.id)
-        }
-      }
-    }
-    const next = list.filter(m => !(m && removedIds.has(m.id)))
-    for (const m of next) {
-      if (!m) continue
-      if (m.supersedes && removedIds.has(m.supersedes)) m.supersedes = null
-      if (m.supersededBy && removedIds.has(m.supersededBy)) m.supersededBy = null
-    }
-    memoriesFile.get().memories = next
-    memoriesFile.touch()
-    return true
-  }
 
   function setRoomArchived(roomId, archived = true) {
     const idx = findGroupIndex(roomId)
@@ -2844,7 +1852,7 @@ export function createGroupStore(baseDir, options = {}) {
   }
 
   async function flushAll() {
-    const tasks = [indexFile.flush(), memoriesFile.flush(), employeesFile.flush()]
+    const tasks = [indexFile.flush(), employeesFile.flush()]
     for (const f of groupDataFiles.values()) tasks.push(f.flush())
     await Promise.all(tasks)
   }
@@ -2912,22 +1920,10 @@ export function createGroupStore(baseDir, options = {}) {
     setGroupQueueState,
     getGroupQueueState,
     recoverInterruptedRuns,
-    listMemories,
-    allMemoriesRaw,
-    getMemorySummary,
-    saveManualMemory,
-    // P0 strict internal channels (never route through saveManualMemory):
-    // auto profile → inferred; BOT import → inferred until a human confirms.
-    saveAutoProfileMemory: (payload, context = {}) => saveGatedProfileMemory(payload, context, 'auto'),
-    saveBotImportMemory: (payload, context = {}) => saveGatedProfileMemory(payload, context, 'bot_import'),
-    upsertAutoTaskMemory,
-    deleteMemory,
     flushAll,
     debugFiles: () => ({
       indexBackup: indexFile.corruptBackupPath(),
-      memoriesBackup: memoriesFile.corruptBackupPath(),
       indexWriteProtected: indexFile.isWriteProtected(),
-      memoriesWriteProtected: memoriesFile.isWriteProtected(),
     }),
   }
 }
