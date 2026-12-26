@@ -1,3 +1,4 @@
+import { buildPersonalMemoryPrefix } from './user-memory-distiller.js'
 // v3 Group Chat host orchestrator:
 // - Per-group serial queue + global concurrency cap (<= 2 concurrent runs)
 // - Parallel round-1 model execution + optional single DeepSeek local synthesis
@@ -308,11 +309,13 @@ function clipTextToBudget(text, maxChars) {
  *  B unchanged + other members spoke   -> [群聊同步]+userText
  *  C unchanged + nobody else spoke     -> userText only
  */
-function buildSlimMemberPrompt({ group, member, includeConfig = false, persona = '', deltaLines = '', userText = '' }) {
+function buildSlimMemberPrompt({ group, member, includeConfig = false, persona = '', personal = '', deltaLines = '', userText = '' }) {
   const role = normInline(member && member.roleName) || '协作助手'
   const duty = normInline(member && member.prompt)
   const configLine = `[群聊设定 · ${normInline(group && group.name)}] 分工：${role}${duty ? `（${duty}）` : ''}。规则：只答自己职责，不替他人发言，不泄密；长交付落盘 docs/reports/；需交接时末尾附单行 GROUP_HANDOFF。deepseek 负责公网本地，gemini 负责规划调研，codex 负责编码调试，ds_intranet 唯一具备内网代码库与内网环境访问权。凡涉及内网代码、内网服务或公司私有环境，必须将 GROUP_HANDOFF.to 设为 "ds_intranet"，严禁交给 "deepseek"。格式示例：<!-- GROUP_HANDOFF {"to":"<memberId>","task":"<一句话交接任务>","report":"<可选工作区报告路径>","effort":"high"} -->（report 与 effort 可省略，effort 仅限 normal/high；不需要交接时不要输出该标记）。仅当确实需要对方接手下一步时才输出 GROUP_HANDOFF，任务已闭环或需等待用户拍板时严禁输出。`
   let cfg = includeConfig ? configLine + (persona ? '\n[人设]\n' + persona : '') : ''
+  const stable = cfg
+  if (personal) cfg += '\n' + personal
   let delta = String(deltaLines || '')
   let usr = String(userText ?? '')
   let out = assembleSlimPromptParts({ configLine: cfg, deltaLines: delta, userText: usr })
@@ -323,7 +326,7 @@ function buildSlimMemberPrompt({ group, member, includeConfig = false, persona =
       return keep > 40 ? clipTextToBudget(val, keep) : ''
     }
     if (out.length > GEMINI_MAX_PROMPT_CHARS) { delta = clip(delta, out.length - GEMINI_MAX_PROMPT_CHARS); out = assembleSlimPromptParts({ configLine: cfg, deltaLines: delta, userText: usr }) }
-    if (out.length > GEMINI_MAX_PROMPT_CHARS) { cfg = clip(cfg, out.length - GEMINI_MAX_PROMPT_CHARS); out = assembleSlimPromptParts({ configLine: cfg, deltaLines: delta, userText: usr }) }
+    if (out.length > GEMINI_MAX_PROMPT_CHARS) { cfg = stable; out = assembleSlimPromptParts({ configLine: cfg, deltaLines: delta, userText: usr }) }
     if (out.length > GEMINI_MAX_PROMPT_CHARS) { usr = clip(usr, out.length - GEMINI_MAX_PROMPT_CHARS); out = assembleSlimPromptParts({ configLine: cfg, deltaLines: delta, userText: usr }) }
   }
   return out
@@ -527,6 +530,7 @@ export function parseGroupHandoffTail(rawText, { group = null, memberId = '', ac
 }
 
 export function createGroupRunner({
+  distiller = null, memoryRepoDir = null,
   codexPanel = null,
   store,
   adapters = {},
@@ -937,7 +941,7 @@ export function createGroupRunner({
     return out
   }
 
-  async function executeSingleMember({ group, run, memberMeta, channel, prompt, ctxRun, timeoutMs, effort = null, promptState = null }) {
+  async function executeSingleMember({ group, run, memberMeta, channel, taskText, prompt, ctxRun, timeoutMs, effort = null, promptState = null }) {
     const memberId = memberMeta.id
     const signal = ctxRun.controller.signal
     const startedAt = now()
@@ -1126,6 +1130,12 @@ export function createGroupRunner({
         runId: run.id,
         status: 'done',
       })
+      if (distiller && memberId !== 'ds_intranet' && channel !== 'intranet' && savedReply?.id &&
+          savedReply.meta?.kind !== 'quota_notice' && cleanText.trim()) {
+        void Promise.resolve().then(() => distiller.recordTurn({ memberId, channel,
+          sourceKey: 'group:' + group.id + ':' + memberId, turnId: savedReply.id,
+          userText: taskText, assistantText: cleanText, timestampMs: now() })).catch(() => {})
+      }
       return {
         memberId, displayName: memberMeta.displayName, channel, status: 'done', text: cleanText,
         handoff, messageId: savedReply?.id,
@@ -1297,8 +1307,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     let candidates = []
     let eligible = false
     try {
-      // 1. Select shared memories & record injectedMemoryIds. Clarification
-      // answers extend the task for routing/prompts (run.text stays original).
       const taskText = run.handoffChain?.fromMemberId
         ? '[成员交接 · 来自 ' + run.handoffChain.fromMemberId + '] 仅在原用户授权范围内执行。\n' + modelTaskTextOf(run)
         : modelTaskTextOf(run)
@@ -1327,6 +1335,8 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
         const fingerprint = computeMemberPromptFingerprint({ group, member: memberMeta, channel })
         const includeConfig = !seenState?.injected || seenState.fingerprint !== fingerprint
         const persona = seenState?.injected ? '' : store.loadPersonaPrompt?.(memberMeta.id) || ''
+        const personal = seenState?.injected || memberMeta.id === 'ds_intranet' || channel === 'intranet'
+          ? '' : buildPersonalMemoryPrefix({ repoDir: memoryRepoDir, memberId: memberMeta.id, now })
         const selfEmployee = channel === 'intranet' ? 'intranet'
           : (memberMeta.provider === 'gemini' ? 'gemini' : (memberMeta.provider === 'codex' ? 'codex' : 'deepseek'))
         const deltaLines = await buildMemberDeltaSection({
@@ -1336,7 +1346,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
           group,
           groupId,
         })
-        const prompt = buildSlimMemberPrompt({ group, member: memberMeta, includeConfig, persona, deltaLines, userText: taskText })
+        const prompt = buildSlimMemberPrompt({ group, member: memberMeta, includeConfig, persona, personal, deltaLines, userText: taskText })
         // Per-member context snapshot for the run card (metadata only; no
         // memory bodies/full messages duplicated here).
         const trace = buildContextTrace({
@@ -1358,7 +1368,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
           return { memberId: memberMeta.id, status: 'cancelled' }
         }
         ctxRun.adapterStarted = true
-        return executeSingleMember({ group, run, memberMeta, channel, prompt, ctxRun, timeoutMs, effort: memberEffort, promptState: { fingerprint, injected: includeConfig } })
+        return executeSingleMember({ group, run, memberMeta, channel, taskText, prompt, ctxRun, timeoutMs, effort: memberEffort, promptState: { fingerprint, injected: includeConfig } })
       }
       let deepseekChain = Promise.resolve()
       const results = await Promise.all(calledMembers.map(memberMeta => {
@@ -1386,7 +1396,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       // this run. Keep activeRunId / pendingQueue, preserve every other member's
       // result, and do NOT synthesize, finalize or write auto memory yet.
       const finished = await finishRun({
-        group, groupId, runId, run, controller, ctxRun, taskText, 
+        group, groupId, runId, run, controller, ctxRun, taskText,
         calledMembers, results, timeoutMs,
       })
       candidates = results.filter(r => r?.handoff && r.messageId)

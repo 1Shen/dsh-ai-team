@@ -452,6 +452,9 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupNewChat: '新建群聊',
       roomModeGroup: '群聊·全员',
       roomModeGroupTitle: '全员协作：路由、开工前确认、并行成员与整合',
+      memoryRepoTitle: '知己记忆',
+      memoryRepoRevert: '撤销',
+      memoryRepoCopy: '复制路径',
       roomModeLabel: '房间模式',
       roomAnchorFailed: '创建房间私聊会话失败，请稍后重试。',
       roomModeFailed: '切换房间模式失败，请稍后重试。',
@@ -547,7 +550,7 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupDistSynthesisExecutorHint: '自动整合和「整合本轮」都由所选成员执行；候选为本房间已启用且支持文本生成的成员。',
       groupEmployeesBtn: 'AI们',
       groupEmployeesTitle: '成员管理',
-      groupEmployeesHint: '全局成员定义：管理 DeepSeek、Gemini 和 ChatGPT 的显示名、默认分工、人设卡绑定与启用状态。',
+      groupEmployeesHint: '全局成员定义：管理 DeepSeek、Gemini 和 ChatGPT 的显示名、默认分工、人设文件预览与启用状态。',
       groupEmployeesEmpty: '暂无成员',
       groupEmployeesEdit: '编辑',
       groupEmployeesSave: '保存成员',
@@ -669,7 +672,6 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupContextTraceBtn: '本轮带入（按成员）',
       groupContextTraceSummary: '回合卡 {cards} 张 · 原文 {expand} 条',
       groupContextTraceHot: '最近原文 {hot} 条（截断 {trunc} 条）',
-      groupContextTraceProfile: '关于你：已确认 {confirmed} 条',
       groupContextTraceOmitted: '省略 {n} 条',
       groupCitationChipLabel: '引用原文',
       groupCitationRemove: '移除引用',
@@ -4489,7 +4491,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       if (turn.user_text) {
         kids.push(h('div', { key: 'user', className: 'agy-msg agy-msg-user' },
           h('div', { className: 'agy-msg-head' }, h('span', { className: 'agy-who' }, t('userLabel'))),
-          h('div', { className: 'agy-text' }, turn.user_text)))
+          h('div', { className: 'agy-text' }, visibleDmText(turn.user_text))))
       }
       timeline.forEach(function (item, idx) {
         // Frozen running steps of a finished (cancelled/failed) turn must not
@@ -5167,6 +5169,12 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       return h('div', { className: 'ec-toolgroup' }, nodes)
     }
 
+    function visibleDmText(text) {
+      const marker = '\n\n[本轮用户消息]\n'
+      const pos = text.indexOf(marker)
+      return pos >= 0 && /^\[(个人人设|关于你的私下了解)\]/.test(text) ? text.slice(pos + marker.length) : text
+    }
+
     function privateTurns(turns) {
       return (Array.isArray(turns) ? turns : []).filter(turn =>
         turn && turn.source !== 'group' && turn.meta?.source !== 'group' && !parseGroupSyncPrompt(turn.user_text))
@@ -5177,7 +5185,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const turn = props.turn || {}
       const now = props.now
 
-      const rawUserText = String(turn.user_text || '')
+      const rawUserText = visibleDmText(String(turn.user_text || ''))
       const retryUserText = rawUserText
       const timeline = Array.isArray(turn.timeline) ? turn.timeline : []
       const tools = []
@@ -6633,7 +6641,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
             if (turn.user_text) {
               kids.push(h('div', { key: 'user', className: 'agy-msg agy-msg-user' },
                 h('div', { className: 'agy-msg-head' }, h('span', { className: 'agy-who' }, t('userLabel'))),
-                h('div', { className: 'agy-text' }, turn.user_text)))
+                h('div', { className: 'agy-text' }, visibleDmText(turn.user_text))))
             }
             timeline.forEach(function (item, i) {
               kids.push(h(TimelineItem, { key: 'tl-' + i, item: item, t: t, onJump: jumpInDrawer }))
@@ -10164,6 +10172,48 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       return h('span', { className:'ec-group-tag', title:hint, 'aria-label':hint },
         h('span', { style:{color:'#d97706'} }, '●'), ' 休假中')
     }
+    function MemoryRepoDrawer({ t, onClose }) {
+      const [data, setData] = useState(null)
+      const [error, setError] = useState('')
+      const [busy, setBusy] = useState(false)
+      const load = function () {
+        return getJsonSameOrigin('/agy-panel/api/memory-repo/summary').then(setData)
+      }
+      useEffect(function () {
+        load().catch(function () { setError('记忆库暂不可用') })
+      }, [])
+      const revert = function (hash) {
+        setBusy(true)
+        setError('')
+        postJsonRemote('/agy-panel/api/memory-repo/revert', { hash }).then(load)
+          .catch(function () { setError('撤销或刷新失败，请检查本地记忆库') })
+          .finally(function () { setBusy(false) })
+      }
+      const preview = function (file, value) {
+        return h('details', { key: file }, h('summary', null, file),
+          h('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, value))
+      }
+      return h('div', { className: 'ec-drawer-layer' },
+        h('div', { className: 'ec-drawer-mask', onClick: onClose }),
+        h('aside', { className: 'ec-drawer ec-inbox-drawer', role: 'dialog', 'aria-label': t('memoryRepoTitle') },
+          h('div', { className: 'ec-drawer-head' }, h('strong', null, t('memoryRepoTitle')),
+            h('button', { type: 'button', className: 'ec-link', onClick: onClose }, t('dismiss'))),
+          h('div', { className: 'ec-drawer-body' },
+            error ? h('div', { role: 'alert' }, error) : null,
+            data ? h('div', null, h('code', null, data.repoDir),
+              h('button', { type: 'button', className: 'ec-link', onClick: function () {
+                copyText(data.repoDir).catch(function () { setError(t('clipboardFailed')) })
+              } }, t('memoryRepoCopy')),
+              preview('user_core.md', data.files.userCore),
+              Object.keys(data.files.bonds).map(id => preview('bonds/' + id + '.md', data.files.bonds[id])),
+              preview('journal · 最近月份', data.files.latestJournal),
+              h('h4', null, '最近提交'),
+              data.commits.map(c => h('div', { key: c.hash }, c.hash.slice(0, 7) + ' ' + c.message,
+                c.message.startsWith('distill(') ? h('button', { type: 'button', className: 'ec-link',
+                  disabled: busy, onClick: function () { revert(c.hash) } }, t('memoryRepoRevert')) : null)))
+              : null)))
+    }
+
     function RoomModeBar(props) {
       const t = props.t
       const mode = normalizeRoomMode(props.mode) || 'group'
@@ -10199,7 +10249,8 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
               h('span', null, it.label), badge,
               !badge && it.codexStatus ? h(PanelStatusDot, { t: t, codex: true, level: it.codexStatus.level, label: codexStatusLabel }) : null,
               !badge && it.panelStatus ? h(PanelStatusDot, { t: t, level: it.panelStatus.level === 'idle' && it.key !== 'dm:ds_intranet' ? 'ok' : it.panelStatus.level, label: it.panelStatus.label }) : null)
-          })))
+          })),
+        h('button', { type: 'button', className: 'ec-link', onClick: props.onMemoryRepo }, t('memoryRepoTitle')))
     }
 
     // ---------------------------------------------------------------------
@@ -10407,6 +10458,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const [selectedGroupId, setSelectedGroupId] = useState('')
       const [groupNonce, setGroupNonce] = useState(0)
       const [groupCreateOpen, setGroupCreateOpen] = useState(false)
+      const [repoOpen, setRepoOpen] = useState(false)
       const [roomsNonce, setRoomsNonce] = useState(0)
       const roomsState = useRoomsSnapshot(true, roomsNonce)
       const [newRoomBusy, setNewRoomBusy] = useState(false)
@@ -11934,6 +11986,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const groupTitle = groupSelectedGroup ? (groupSelectedGroup.name || t('groupUnnamed')) : t('groupEntry')
       const roomDisplayTitle = (activeRoomMeta && (activeRoomMeta.title || activeRoomMeta.name)) || sessionTitle || (groupSelectedGroup && (groupSelectedGroup.name || t('groupUnnamed'))) || groupTitle || t('noSessionSelected')
       const roomModeBar = (selectedId || activeRoomId) ? h(RoomModeBar, {
+        onMemoryRepo: function () { setRepoOpen(true) },
         cooldowns: activity?.cooldowns,
         t: t,
         mode: roomModeFromState(groupMode, effectiveEmployee),
@@ -12045,6 +12098,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         onOpen: openInbox,
       }))
       rootKids.push(body)
+      if (repoOpen) rootKids.push(h(MemoryRepoDrawer, { key: 'repo', t, onClose: function () { setRepoOpen(false) } }))
       if (inboxOpen) {
         rootKids.push(h(PendingInboxDrawer, {
           key: 'inbox-drawer', t: t, open: true, items: inboxState.items, loaded: inboxState.loaded, loading: inboxState.loading,

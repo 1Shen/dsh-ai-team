@@ -751,8 +751,9 @@ export function createCodexPanelHost(options = {}) {
 
       let job = null
       try {
+        const prefix = !state.bindings[key]?.codex_session_id && options.buildDmPrefix?.('codex')
         job = await startJob({
-          prompt: text,
+          prompt: prefix ? prefix + '\n\n' + text : text,
           cwd,
           sandbox,
           model,
@@ -838,6 +839,10 @@ export function createCodexPanelHost(options = {}) {
           turn.finished_at = finishedIso
           setBinding(key, result.session_id)
           setPrefs(key, turn)
+          void Promise.resolve().then(() => options.onDmTurnCompleted?.({
+            memberId: 'codex', sourceKey: 'dm:codex:' + anchor, turnId: turn.id,
+            userText: turn.user_text, assistantText: finalText, timestampMs: now(),
+          })).catch(() => {})
         } else {
           // Completed without any answer text is not a usable success.
           turn.status = 'failed'

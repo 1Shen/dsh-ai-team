@@ -14,7 +14,7 @@ import {
   ROUTE_PREFIX,
 } from './host.js'
 import { createGroupStore, resolveGroupDir, resolveLegacyMemoriesPath } from './group-store.js'
-import { createUserMemoryDistiller, resolveMemoryRepoDir } from './user-memory-distiller.js'
+import { buildPersonalMemoryPrefix, createUserMemoryDistiller, resolveMemoryRepoDir } from './user-memory-distiller.js'
 import { createCodexAdapter, createDeepSeekAdapter, createGeminiAdapter, createRelayAdapter } from './group-adapters.js'
 import { createGroupRunner } from './group-runner.js'
 import { createGeminiWebBridge } from './gemini-web-bridge.js'
@@ -149,10 +149,24 @@ export function apply(ctx, config = {}) {
     return result
   }
 
+  const groupDir = resolveGroupDir(config)
+  const groupStore = createGroupStore(groupDir, { layout: 'rooms' })
+  const memoryRepoDir = resolveMemoryRepoDir(groupDir)
+  const userMemoryDistiller = createUserMemoryDistiller({
+    repoDir: memoryRepoDir, legacyMemoriesPath: resolveLegacyMemoriesPath(groupDir),
+    callLlm: createDshDistillCaller(ctx, config),
+  })
+  function buildDmPrefix(memberId) {
+    const persona = groupStore.loadPersonaPrompt(memberId)
+    const memory = buildPersonalMemoryPrefix({ repoDir: memoryRepoDir, memberId })
+    return [persona ? '[个人人设]\n' + persona : '', memory].filter(Boolean).join('\n\n')
+  }
+  const onDmTurnCompleted = turn => userMemoryDistiller.recordTurn(turn)
   const baseResource = createResource(store, {
     getPort: () => ctx.webServer.port,
     getProtocol: () => ctx.webServer.protocol,
   }, {
+    buildDmPrefix, onDmTurnCompleted,
     relayPath,
     assetsDir: path.join(PLUGIN_DIR, 'assets'),
     resolveSession: (sessionId) => resolveSessionInfo(sessionId, false),
@@ -162,13 +176,6 @@ export function apply(ctx, config = {}) {
   // --- v3 Group Chat + Shared Memory + Auto-Call (optional services, never static inject) ---
   // v8 rooms: rooms-index.json + rooms/ are the single runtime source of
   // truth; the legacy groups-index.json is migrated once and sealed as backup.
-  const groupDir = resolveGroupDir(config)
-  const groupStore = createGroupStore(groupDir, { layout: 'rooms' })
-  const memoryRepoDir = resolveMemoryRepoDir(groupDir)
-  const userMemoryDistiller = createUserMemoryDistiller({
-    repoDir: memoryRepoDir, legacyMemoriesPath: resolveLegacyMemoriesPath(groupDir),
-    callLlm: createDshDistillCaller(ctx, config),
-  })
   let currentRelayBridge = serviceOf(ctx, 'dshRelayGroupBridge') || null
 
   // v20 Phase 2 + v22: on-demand read-only DM progress projector shared by the route
@@ -233,6 +240,7 @@ export function apply(ctx, config = {}) {
   // State lives in <codexBridgeDir>/codex-panel-dm.json keyed by dm:<anchor>;
   // the cwd is always resolved by the Host from the anchor DSH session.
   const codexHost = createCodexPanelHost({
+    buildDmPrefix, onDmTurnCompleted,
     bridgeDir: codexBridgeDir,
     quotaProbe: codexQuota,
     resolveCwdForSession: async (sessionId) => {
@@ -254,6 +262,7 @@ export function apply(ctx, config = {}) {
     },
   })
   const groupRunner = createGroupRunner({
+    distiller: userMemoryDistiller, memoryRepoDir,
     cooldown: memberCooldown,
     codexPanel: codexHost,
     store: groupStore,
@@ -303,6 +312,7 @@ export function apply(ctx, config = {}) {
     store: groupStore, dir: resolveGroupDir(config), pluginVersion: readPluginVersion(), port: config?.geminiWebBridgePort,
   })
   const groupResource = createGroupResource({
+    distiller: userMemoryDistiller,
     memberCooldown,
     geminiWebBridge,
     store: groupStore,
@@ -378,6 +388,7 @@ export function apply(ctx, config = {}) {
       if (sub.startsWith('/api/codex/')) return await codexResource(request)
       if (sub.startsWith('/api/gemini-web/') || sub.startsWith('/api/group/') || sub.startsWith('/api/rooms/') || sub.startsWith('/api/employees/') || sub === '/api/employees'
         || sub === '/api/personas'
+      || sub.startsWith('/api/memory-repo/')
         || sub === '/api/inbox') return await groupResource(request)
     } catch { /* let baseResource handle malformed URL */ }
     return await baseResource(request)

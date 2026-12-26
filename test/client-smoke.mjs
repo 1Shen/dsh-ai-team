@@ -19,6 +19,7 @@ const srcPath = path.resolve(here, '..', 'client.js')
 let src = fs.readFileSync(srcPath, 'utf8').replace(/\r\n/g, '\n')
 
 const exportNames = [
+  'visibleDmText', 'MemoryRepoDrawer',
   'EmployeeCenterPage', 'EmployeeRail', 'MobileStrip', 'RoomModeBar', 'roomIdForAnchor', 'normalizeRoomMode', 'SessionsPane', 'ChatHeader', 'BusyBanner',
   'ToolDetail', 'ToolGroup', 'GeminiTurnBlock', 'GeminiEmpty', 'StreamSkeleton', 'MessageStream',
   'ComposerBox', 'DeepSeekWorkspace', 'ProcessDrawer', 'GeminiWorkspace', 'NoSessionPlaceholder',
@@ -444,6 +445,7 @@ const snapshotFailed = Object.assign({}, snapshotIdle, { status: { state: 'faile
 // --- assertions on pure helpers --------------------------------------------
 const helpers = []
 function expect(name, cond) { helpers.push({ name: name, ok: !!cond }) }
+expect('DM hides private prefix', T.visibleDmText('[个人人设]\nsecret\n\n[本轮用户消息]\nhello') === 'hello')
 const kb = T.deriveKnownBinding(snapshot)
 expect('deriveKnownBinding bound + excerpt', kb.bound === true && kb.excerpt === '继续')
 expect('deriveKnownBinding prefers response', T.deriveKnownBinding(Object.assign({}, snapshot, { turns: [turnDone] })).excerpt.indexOf('方案整体可行') === 0)
@@ -3242,7 +3244,7 @@ await (async function () {
 await (async function () {
   const sends = []
   const host = mountManual(T.GroupComposer, {
-    t: t, group: Object.assign({}, gGroup, { clarifyBeforeStart: true }), 
+    t: t, group: Object.assign({}, gGroup, { clarifyBeforeStart: true }),
     onSend: function (payload) { sends.push(payload); return Promise.resolve({ ok: true }) },
     onPreflight: function () { return Promise.reject(new Error('must not call preflight')) },
     pendingPreflight: { preflightId: 'pf-legacy', groupId: gGroup.id, questions: [{ id: 'q1', question: '不应出现' }], assumptions: [] }, restoreTick: 1,
@@ -3488,7 +3490,7 @@ check2('v9 group composer: bottom-right model seat offers auto/DeepSeek/intranet
 await (async function () {
   const sends = []
   const host = mountManual(T.GroupComposer, {
-    t: t, group: Object.assign({}, fourGroup, { clarifyBeforeStart: false }), 
+    t: t, group: Object.assign({}, fourGroup, { clarifyBeforeStart: false }),
     onSend: function (payload) { sends.push(payload); return Promise.resolve({ ok: true }) },
     onPreflight: function () { return Promise.resolve({ ok: true, needsClarification: false, questions: [], assumptions: [] }) },
     onPreflightDone: function () {}, onDismissPreflight: function () { return Promise.resolve({ ok: true }) }, pendingPreflight: null, restoreTick: 0,
@@ -3908,7 +3910,7 @@ await (async function () {
   const sent = []
   let cleared = 0
   const host = mountManual(T.GroupComposer, {
-    t: t, group: gGroup, 
+    t: t, group: gGroup,
     onSend: function (p) { sent.push(p); return Promise.resolve({ ok: true }) },
     onPreflight: function () { return Promise.reject(new Error('unexpected preflight')) },
     citedMessages: [{ id: 'm-old', displayName: 'DeepSeek', excerpt: '旧结论摘要' }],
@@ -4230,6 +4232,28 @@ check2('v20 Phase 1b non-DM error does not render 去私聊查看 →', v20NonDm
 check2('v20 Phase 1b DM jump targets recorded accurately', dmJumps.join(',') === 'deepseek,gemini,deepseek,gemini')
 
 // parseGroupSyncPrompt unit checks (Templates A/B/C/D)
+await (async function () {
+  const prev = globalThis.fetch
+  const calls = []
+  try {
+    globalThis.fetch = async function (url, init) {
+      calls.push([String(url), init && init.body])
+      return vmJsonResponse(200, { ok: true, repoDir: 'local-repo',
+        files: { userCore: 'test-core', bonds: { gemini: 'test-bond' }, latestJournal: 'test-journal' },
+        commits: [{ hash: 'abcdef1', message: 'distill(gemini): test' }] })
+    }
+    const drawer = mountManual(T.MemoryRepoDrawer, { t: t, onClose: function () {} })
+    await settle(0); drawer.flush()
+    const text = treeText(drawer.output)
+    check2('memory previews', ['local-repo','test-core','test-bond','test-journal','abcdef1'].every(s => text.includes(s)))
+    const undo = findOne(drawer.output, el => el.type === 'button' && textOf(el) === t('memoryRepoRevert'))
+    if (undo) undo.props.onClick()
+    await settle(0); drawer.flush()
+    check2('revert posts hash and refreshes', calls.length === 3 && calls[1][0].endsWith('/revert') &&
+      JSON.parse(calls[1][1]).hash === 'abcdef1' && calls[2][0].endsWith('/summary'))
+    drawer.unmount()
+  } finally { globalThis.fetch = prev }
+})()
 const v20TplA = '[群聊设定 · 闲聊] 分工：调研。\n\n[共享记忆]\n- 记忆1\n\n[群聊同步]\n- DeepSeek：完成了后端\n\n请复核一下接口'
 const v20ParsedA = T.parseGroupSyncPrompt(v20TplA)
 check2('v20 Phase 1b parseGroupSyncPrompt parses Template A (config+memory+delta+body)',

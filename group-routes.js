@@ -5,6 +5,7 @@ import { checkRequest, MAX_BODY_BYTES, ROUTE_PREFIX } from './host.js'
 import { buildInboxItems } from './group-inbox.js'
 
 export const GROUP_WRITE_PATHS = [
+  ROUTE_PREFIX + '/api/memory-repo/revert',
   ROUTE_PREFIX + '/api/gemini-web/active',
   ROUTE_PREFIX + '/api/gemini-web/token',
   ROUTE_PREFIX + '/api/gemini-web/open',
@@ -59,7 +60,7 @@ function errorToResponse(err, fallbackCode = 'INTERNAL_ERROR', fallbackMessage =
   return fail(500, fallbackCode, fallbackMessage)
 }
 
-export function createGroupResource({ memberCooldown = null, geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex }) {
+export function createGroupResource({ distiller = null, memberCooldown = null, geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex }) {
   // v20 Phase 2 read-only DM progress projection. The Host injects the real
   // multi-source service (DeepSeek / Gemini / intranet / ChatGPT); without it every source degrades to partial:true
   // (still HTTP 200, never a 500).
@@ -150,6 +151,10 @@ export function createGroupResource({ memberCooldown = null, geminiWebBridge, st
     const sub = url.pathname.startsWith(ROUTE_PREFIX) ? url.pathname.slice(ROUTE_PREFIX.length) : url.pathname
 
     if (method === 'GET' || method === 'HEAD') {
+      if (sub === '/api/memory-repo/summary' && distiller) {
+        try { return jsonResponse({ ok: true, ...await distiller.getSummary({ limitCommits: 10 }) }, 200) }
+        catch { return fail(503, 'MEMORY_UNAVAILABLE', '记忆库暂不可用') }
+      }
       if (sub === '/api/gemini-web/status' && geminiWebBridge) return jsonResponse(geminiWebBridge.status())
       if (sub === '/api/rooms/status-summary') {
         const anchor = url.searchParams.get('anchor') || ''
@@ -297,6 +302,12 @@ export function createGroupResource({ memberCooldown = null, geminiWebBridge, st
     if (!isPlainObject(body)) return fail(400, 'BAD_REQUEST', '请求格式不正确')
 
     try {
+      if (sub === '/api/memory-repo/revert' && distiller) {
+        if (typeof body.hash !== 'string' || !/^[0-9a-f]{7,40}$/.test(body.hash))
+          return fail(400, 'INVALID_HASH', '提交编号无效')
+        try { return jsonResponse(await distiller.revertCommit(body.hash), 200) }
+        catch { return fail(409, 'REVERT_FAILED', '无法撤销，请检查本地记忆库') }
+      }
       if (sub.startsWith('/api/gemini-web/') && geminiWebBridge) {
         if (sub === '/api/gemini-web/send-prompt' && typeof body.prompt === 'string' && body.prompt.trim() && geminiWebBridge.status().running) {
           await ensureRoomForRequest(body.roomId, body.anchor_session_id, body.title)

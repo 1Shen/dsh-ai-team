@@ -1403,13 +1403,27 @@ export function createResource(store, server, options = {}) {
     const args = ['--caller-session', sid, '--source', 'employee-center']
     if (model) args.push('--model', model)
     let started
+    const snapshot = options.buildDmPrefix || options.onDmTurnCompleted ? store.sessionSnapshot(sid) : null
+    const prefix = !snapshot?.binding?.conversation_id && options.buildDmPrefix?.('gemini')
+    const prompt = prefix ? prefix + '\n\n[本轮用户消息]\n' + body.text : body.text
     try {
-      started = await startRelay(args, body.text, info.cwd)
+      started = await startRelay(args, prompt, info.cwd)
     } catch (e) {
       started = { spawnError: e }
     }
     if (!started || started.spawnError || !started.child) {
       return fail(503, 'RELAY_UNAVAILABLE', '无法启动 Gemini 通道，请检查 Python 环境。')
+    }
+    if (options.onDmTurnCompleted) {
+      void started.closed.then(({ code }) => {
+        if (code !== 0) return
+        const current = store.sessionSnapshot(sid)
+        const reply = current.turns.find(t => t.turn_id === current.binding?.last_turn_id) || current.turns.at(-1)
+        if (!reply?.response?.trim() || snapshot.turns.some(t => t.turn_id === reply.turn_id) ||
+            (reply.user_text && reply.user_text !== prompt)) return
+        return options.onDmTurnCompleted({ memberId: 'gemini', sourceKey: 'dm:gemini:' + sid,
+          turnId: reply.turn_id, userText: body.text, assistantText: reply.response, timestampMs: Date.now() })
+      }).catch(() => {})
     }
     let early = null
     try {

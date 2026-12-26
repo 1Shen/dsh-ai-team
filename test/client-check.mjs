@@ -664,6 +664,7 @@ const groupPollJs = src.slice(src.indexOf('function useGroupSnapshot('), src.ind
 const composerJs = src.slice(src.indexOf('function GroupComposer('), src.indexOf('function groupDistributionForm('))
   const distributionJs = src.slice(src.indexOf('function groupDistributionForm('), src.indexOf('function EmployeeManagerDrawerInner('))
 const workspaceJs = src.slice(src.indexOf('function GroupWorkspace('), src.indexOf('function buildRows('))
+check('repo panel: read-only Markdown and Git revert', src.includes('function MemoryRepoDrawer') && src.includes('/api/memory-repo/summary') && src.includes('/api/memory-repo/revert') && src.includes('visibleDmText'))
 check('task9 group API endpoints declared exactly (snapshot/list/create/update/send/cancel/claim-code/memory save/delete)', [
   ["GROUP_SNAPSHOT_URL", '/agy-panel/api/group/snapshot'],
   ["GROUP_CREATE_URL", '/agy-panel/api/group/create'], ["GROUP_UPDATE_URL", '/agy-panel/api/group/update'],

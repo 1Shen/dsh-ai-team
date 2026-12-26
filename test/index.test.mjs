@@ -97,7 +97,8 @@ test('apply(): cold session cwd/title via Host services, send spawns fake relay 
     assert.equal(lines.length, 1)
     const rec = JSON.parse(lines[0])
     assert.deepEqual(rec.argv, ['-', '--caller-session', 'session-cold', '--source', 'employee-center'])
-    assert.equal(rec.stdin, '  冷会话原文\n第二行  ')
+    assert.ok(rec.stdin.startsWith('[个人人设]\n'))
+    assert.equal(rec.stdin.split('\n\n[本轮用户消息]\n').at(-1), '  冷会话原文\n第二行  ')
     assert.equal(path.resolve(rec.cwd).toLowerCase(), path.resolve(work).toLowerCase())
 
     const missing = await route.resource(fakeReq('POST', 'http://x/agy-panel/api/gemini/send', {
@@ -134,7 +135,8 @@ test('apply(): cold session cwd/title via Host services, send spawns fake relay 
       await new Promise(resolve => setTimeout(resolve, 50))
     }
     const rec2 = JSON.parse(lines2[lines2.length - 1])
-    assert.equal(rec2.stdin, '来自 Node handler 的原文')
+    assert.ok(rec2.stdin.startsWith('[个人人设]\n'))
+    assert.equal(rec2.stdin.split('\n\n[本轮用户消息]\n').at(-1), '来自 Node handler 的原文')
     assert.deepEqual(rec2.argv, ['-', '--caller-session', 'session-cold', '--source', 'employee-center'])
 
     // Cross-origin POST through the Node handler is rejected before spawning relay.
@@ -166,7 +168,8 @@ test('apply(): cold session cwd/title via Host services, send spawns fake relay 
       await new Promise(resolve => setTimeout(resolve, 50))
     }
     const rec3 = JSON.parse(lines3[lines3.length - 1])
-    assert.equal(rec3.stdin, '桌面端桥接原文')
+    assert.ok(rec3.stdin.startsWith('[个人人设]\n'))
+    assert.equal(rec3.stdin.split('\n\n[本轮用户消息]\n').at(-1), '桌面端桥接原文')
     assert.deepEqual(rec3.argv, ['-', '--caller-session', 'session-cold', '--source', 'employee-center'])
   } finally {
     await cleanup?.()
