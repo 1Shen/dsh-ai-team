@@ -5,9 +5,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
 
-import { createGroupStore } from '../group-store.js'
-import { createGroupRunner } from '../group-runner.js'
-import { createDeepSeekAdapter, createGeminiAdapter, createRelayAdapter } from '../group-adapters.js'
+import { createGroupStore } from '../gateway/repo-rooms.mjs'
+import { createGroupRunner } from '../gateway/runner.mjs'
+import { createDeepSeekAdapter, createGeminiAdapter, createRelayAdapter } from '../gateway/adapters.mjs'
 
 function makeTempDir(prefix = 'dsh-grp-timeout-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -129,34 +129,24 @@ test('DeepSeek adapter unlimited vs finite deadline (deterministic fake clock)',
   assert.equal(fin.slices[0], 2000)
 })
 
-test('Gemini adapter passes --timeout 0 for null and keeps finite seconds otherwise', async (t) => {
-  const cwd = makeTempDir()
-  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }))
-  const calls = []
-  const spawn = (python, args) => {
-    calls.push({ python, args })
-    const child = new EventEmitter()
-    child.stdout = new EventEmitter()
-    child.stderr = new EventEmitter()
-    child.stdin = {
-      on() {},
-      end() {
-        setImmediate(() => {
-          child.stdout.emit('data', Buffer.from('gemini ok'))
-          child.emit('close', 0, null)
-        })
-      },
-    }
+test('Gemini stream-json supports unlimited and aborts on finite timeout',async()=>{
+  const {PassThrough}=await import('node:stream')
+  let killed=0
+  const adapter=createGeminiAdapter({transport:'stream-json',spawn(){
+    const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough()})
+    child.kill=()=>{killed++;child.emit('close',1)}
+    child.stdin.on('data',data=>{
+      if(data.toString()==='wait')return
+      child.stdout.write(JSON.stringify({type:'text',text:'gemini ok'})+'\n')
+      setImmediate(()=>child.emit('close',0))
+    })
     return child
-  }
-  const adapter = createGeminiAdapter({ relayPath: 'relay.py', pythonCandidates: () => ['fake-python'], spawn })
-  const argAfter = (args, flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : null }
-  const rUnlim = await adapter.call({ callerKey: 'ec-group-g-1', cwd, prompt: 'hi', signal: new AbortController().signal, timeoutMs: null })
-  assert.equal(rUnlim.text, 'gemini ok')
-  assert.equal(argAfter(calls[0].args, '--timeout'), '0')
-  const rFin = await adapter.call({ callerKey: 'ec-group-g-1', cwd, prompt: 'hi', signal: new AbortController().signal, timeoutMs: 60000 })
-  assert.equal(rFin.text, 'gemini ok')
-  assert.equal(argAfter(calls[1].args, '--timeout'), '60')
+  }})
+  const data={callerKey:'test',cwd:process.cwd(),prompt:'hi'}
+  assert.equal((await adapter.call({...data,timeoutMs:null})).text,'gemini ok')
+  assert.equal((await adapter.call({...data,timeoutMs:60000})).text,'gemini ok')
+  await assert.rejects(adapter.call({...data,prompt:'wait',timeoutMs:10}))
+  assert.equal(killed,1)
 })
 
 test('intranet relay adapter with timeoutMs=null re-attaches waitTerminal after each chunk timeout; manual abort still cancels', async () => {

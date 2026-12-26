@@ -4,9 +4,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createGroupStore, deriveRoomId } from '../group-store.js'
-import { createGeminiWebBridge, findChrome } from '../gemini-web-bridge.js'
-import { createGroupResource } from '../group-routes.js'
+import { createGroupStore, deriveRoomId } from '../gateway/repo-rooms.mjs'
+import { createGeminiWebBridge, findChrome } from '../gateway/ingest-report.mjs'
+import { createGroupResource } from '../gateway/routes-group.mjs'
 
 test('Chrome path priority', () => {
   assert.equal(findChrome({ DSH_CHROME_PATH: 'custom' }, () => true), 'custom')

@@ -5,6 +5,28 @@ import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { apply } from '../index.js'
+import {startGateway} from '../gateway/server.mjs'
+import {PassThrough} from 'node:stream'
+import {EventEmitter} from 'node:events'
+
+function isolated(root,log) {
+  const spawn=(bin,argv)=>{
+    const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough()})
+    child.stdin.on('data',data=>{
+      fs.appendFileSync(log,JSON.stringify({argv,stdin:data.toString(),cwd:child.cwd})+'\n')
+      child.stdout.write(JSON.stringify({event:'result',result:{response:'ok'}})+'\n')
+      setImmediate(()=>child.emit('close',0))
+    })
+    return child
+  }
+  return {gatewayDir:path.join(root,'gateway'),gatewayFactory:opts=>startGateway({
+    ...opts,root,port:0,chrome:false,agyOptions:{transport:'stream-json',spawn:(bin,args,options)=>{
+      const child=spawn(bin,args)
+      child.cwd=options.cwd
+      return child
+    }}
+  })}
+}
 
 const PORT = 52735
 const HOST = `127.0.0.1:${PORT}`
@@ -14,20 +36,10 @@ function fakeReq(method, url, headers = {}, body = '') {
   return { method, url, headers: new Headers(headers), async text() { return body } }
 }
 
-test('apply(): cold session cwd/title via Host services, send spawns fake relay with resolved cwd', async () => {
+test('apply(): cold session cwd/title via Host services, send spawns fake agy with resolved cwd', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-ec-index-'))
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-ec-cold-'))
   const log = path.join(root, 'fake-relay-log.jsonl')
-  const fakeRelay = path.join(root, 'fake-relay.py')
-  fs.writeFileSync(fakeRelay, [
-    'import json, os, sys',
-    'rec = {"argv": sys.argv[1:], "stdin": sys.stdin.read(), "cwd": os.getcwd()}',
-    'open(os.environ["FAKE_RELAY_LOG"], "a", encoding="utf-8").write(json.dumps(rec, ensure_ascii=False) + "\\n")',
-    '',
-  ].join('\n'), 'utf8')
-  fs.writeFileSync(path.join(root, 'relay-state.json'), JSON.stringify({ version: 1, conversation_id: null, active_turn: null, turns: [], bindings: {} }))
-  const oldLog = process.env.FAKE_RELAY_LOG
-  process.env.FAKE_RELAY_LOG = log
   let cleanup
   try {
     let disposed = 0
@@ -52,7 +64,7 @@ test('apply(): cold session cwd/title via Host services, send spawns fake relay 
       get(name) { return services[name] },
       effect(fn) { cleanup = fn(); return cleanup },
     }
-    apply(ctx, { bridgeDir: root, groupDir: path.join(root, 'employee-center'), relayPath: fakeRelay })
+    apply(ctx, { bridgeDir: root, groupDir: path.join(root, 'employee-center'), ...isolated(root,log) })
     const route = routes.find(r => r.path === '/agy-panel')
     assert.ok(route, 'route registered')
     assert.equal(route.kind, 'prefix')
@@ -85,7 +97,7 @@ test('apply(): cold session cwd/title via Host services, send spawns fake relay 
     assert.equal(sendRes.status, 200)
     assert.deepEqual(await sendRes.json(), { ok: true, accepted: true })
 
-    // Wait for the fake relay to finish writing its record.
+    // Wait for the fake agy to finish writing its record.
     let lines = []
     for (let i = 0; i < 50; i++) {
       try {
@@ -96,9 +108,10 @@ test('apply(): cold session cwd/title via Host services, send spawns fake relay 
     }
     assert.equal(lines.length, 1)
     const rec = JSON.parse(lines[0])
-    assert.deepEqual(rec.argv, ['-', '--caller-session', 'session-cold', '--source', 'employee-center'])
-    assert.ok(rec.stdin.startsWith('[个人人设]\n'))
-    assert.equal(rec.stdin.split('\n\n[本轮用户消息]\n').at(-1), '  冷会话原文\n第二行  ')
+    assert.deepEqual(rec.argv, ['-p','--output-format','stream-json','--dangerously-skip-permissions'])
+    const dmPrefix='[个人人设]\n'+fs.readFileSync(path.join(root,'employee-center/personas/gemini.md'),'utf8')+'\n\n'
+    assert.ok(rec.stdin.startsWith(dmPrefix))
+    assert.equal(rec.stdin.slice(dmPrefix.length), '  冷会话原文\n第二行  ')
     assert.equal(path.resolve(rec.cwd).toLowerCase(), path.resolve(work).toLowerCase())
 
     const missing = await route.resource(fakeReq('POST', 'http://x/agy-panel/api/gemini/send', {
@@ -135,9 +148,9 @@ test('apply(): cold session cwd/title via Host services, send spawns fake relay 
       await new Promise(resolve => setTimeout(resolve, 50))
     }
     const rec2 = JSON.parse(lines2[lines2.length - 1])
-    assert.ok(rec2.stdin.startsWith('[个人人设]\n'))
-    assert.equal(rec2.stdin.split('\n\n[本轮用户消息]\n').at(-1), '来自 Node handler 的原文')
-    assert.deepEqual(rec2.argv, ['-', '--caller-session', 'session-cold', '--source', 'employee-center'])
+    assert.ok(rec2.stdin.startsWith(dmPrefix))
+    assert.equal(rec2.stdin.slice(dmPrefix.length), '来自 Node handler 的原文')
+    assert.deepEqual(rec2.argv, ['-p','--output-format','stream-json','--dangerously-skip-permissions'])
 
     // Cross-origin POST through the Node handler is rejected before spawning relay.
     const evilReq = Readable.from([Buffer.from('{"dsh_session_id":"session-cold","text":"x"}', 'utf8')])
@@ -168,13 +181,11 @@ test('apply(): cold session cwd/title via Host services, send spawns fake relay 
       await new Promise(resolve => setTimeout(resolve, 50))
     }
     const rec3 = JSON.parse(lines3[lines3.length - 1])
-    assert.ok(rec3.stdin.startsWith('[个人人设]\n'))
-    assert.equal(rec3.stdin.split('\n\n[本轮用户消息]\n').at(-1), '桌面端桥接原文')
-    assert.deepEqual(rec3.argv, ['-', '--caller-session', 'session-cold', '--source', 'employee-center'])
+    assert.ok(rec3.stdin.startsWith(dmPrefix))
+    assert.equal(rec3.stdin.slice(dmPrefix.length), '桌面端桥接原文')
+    assert.deepEqual(rec3.argv, ['-p','--output-format','stream-json','--dangerously-skip-permissions'])
   } finally {
     await cleanup?.()
-    if (oldLog === undefined) delete process.env.FAKE_RELAY_LOG
-    else process.env.FAKE_RELAY_LOG = oldLog
     fs.rmSync(root, { recursive: true, force: true })
     fs.rmSync(work, { recursive: true, force: true })
   }
@@ -183,15 +194,6 @@ test('apply(): cold session cwd/title via Host services, send spawns fake relay 
 test('apply(): cold session with missing/invalid cwd keeps title in snapshot; send stays 400 SESSION_UNAVAILABLE', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-ec-index2-'))
   const log = path.join(root, 'fake-relay-log.jsonl')
-  const fakeRelay = path.join(root, 'fake-relay.py')
-  fs.writeFileSync(fakeRelay, [
-    'import json, os, sys',
-    'open(os.environ["FAKE_RELAY_LOG"], "a", encoding="utf-8").write(json.dumps({"argv": sys.argv[1:]}) + "\\n")',
-    '',
-  ].join('\n'), 'utf8')
-  fs.writeFileSync(path.join(root, 'relay-state.json'), JSON.stringify({ version: 1, conversation_id: null, active_turn: null, turns: [], bindings: {} }))
-  const oldLog = process.env.FAKE_RELAY_LOG
-  process.env.FAKE_RELAY_LOG = log
   let cleanup
   try {
     const missingDir = path.join(root, 'no-such-workdir')
@@ -215,7 +217,7 @@ test('apply(): cold session with missing/invalid cwd keeps title in snapshot; se
       get(name) { return services[name] },
       effect(fn) { cleanup = fn(); return cleanup },
     }
-    apply(ctx, { bridgeDir: root, groupDir: path.join(root, 'employee-center'), relayPath: fakeRelay })
+    apply(ctx, { bridgeDir: root, groupDir: path.join(root, 'employee-center'), ...isolated(root,log) })
     const route = routes.find(r => r.path === '/agy-panel')
     assert.ok(route, 'route registered')
     for (const sid of ['session-nocwd', 'session-baddir', 'session-throws']) {
@@ -239,8 +241,6 @@ test('apply(): cold session with missing/invalid cwd keeps title in snapshot; se
     assert.equal(fs.existsSync(log), false, 'invalid cwd never spawns the relay')
   } finally {
     await cleanup?.()
-    if (oldLog === undefined) delete process.env.FAKE_RELAY_LOG
-    else process.env.FAKE_RELAY_LOG = oldLog
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
@@ -259,7 +259,7 @@ test('apply(): top-level resource forwards /api/employees and employee write rou
       get() { return undefined },
       effect(fn) { cleanup = fn(); return cleanup },
     }
-    apply(ctx, { bridgeDir: root, groupDir: path.join(root, 'employee-center') })
+    apply(ctx, { ...isolated(root), bridgeDir: root, groupDir: path.join(root, 'employee-center') })
     const route = routes.find(r => r.path === '/agy-panel' && r.kind === 'prefix')
     assert.ok(route && typeof route.resource === 'function')
     for (const p of ['/agy-panel/api/employees/save', '/agy-panel/api/employees/delete']) {
@@ -318,6 +318,7 @@ test('apply(): Codex private-chat wiring: write routes registered once, /api/cod
       effect(fn) { const d = fn(); if (typeof d === 'function') disposers.push(d); return d },
     }
     apply(ctx, {
+      ...isolated(root),
       bridgeDir: path.join(root, 'agy-bridge'),
       groupDir: path.join(root, 'employee-center'),
       codexBridgeDir: path.join(root, 'codex-bridge'),
@@ -407,4 +408,39 @@ test('apply(): Codex private-chat wiring: write routes registered once, /api/cod
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('gateway proxy: isolated callback auth, no token forwarding, body cap and SSE cancellation', async t => {
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'proxy-test-'))
+  const routes=[]
+  let cleanup, callback, app
+  const config=isolated(root)
+  const factory=config.gatewayFactory
+  const ctx={webServer:{port:PORT,protocol:'http:',register:r=>{routes.push(r)}},
+    effect(fn){cleanup=fn()}}
+  apply(ctx,{...config,bridgeDir:root,groupDir:path.join(root,'employee-center'),
+    gatewayFactory:async opts=>{
+      callback=opts.callback
+      app=await factory(opts)
+      return app
+    }})
+  t.after(async()=>{await cleanup();fs.rmSync(root,{recursive:true,force:true})})
+  const proxy=routes.find(r=>r.kind==='prefix').resource
+  const headers={host:HOST,origin:ORIGIN,'content-type':'application/json'}
+  const send=(method,sub,extra={},body)=>proxy(fakeReq(method,ORIGIN+'/agy-panel'+sub,{...headers,...extra},body))
+  assert.equal((await send('GET','/api/employees',{host:'other.test'})).status,403)
+  assert.equal((await send('POST','/api/group/update',{referer:'http://other.test'})).status,403)
+  assert.equal((await send('POST','/api/group/update',{},'x'.repeat(1048577))).status,413)
+  const employees=await send('GET','/api/employees')
+  assert.equal(employees.status,200)
+  const raw=await employees.text()
+  assert.ok(!raw.includes(callback.token)&&!raw.includes(app.token))
+  assert.equal((await fetch(callback.url+'/session/default-cwd',{method:'POST'})).status,403)
+  assert.equal((await fetch('http://127.0.0.1:'+app.port+'/health')).status,403)
+  assert.equal((await send('GET','/internal/host/inbox/remote')).status,404)
+  const stream=await send('GET','/api/events/stream?roomId=a')
+  assert.match(stream.headers.get('content-type'),/event-stream/)
+  const reader=stream.body.getReader()
+  assert.match(new TextDecoder().decode((await reader.read()).value),/ready/)
+  await reader.cancel()
 })

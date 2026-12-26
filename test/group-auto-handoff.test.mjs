@@ -4,9 +4,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { createGroupStore } from '../group-store.js'
-import { createGroupRunner } from '../group-runner.js'
-import { createGroupResource, GROUP_WRITE_PATHS } from '../group-routes.js'
+import { createGroupStore } from '../gateway/repo-rooms.mjs'
+import { createGroupRunner } from '../gateway/runner.mjs'
+import { createGroupResource, GROUP_WRITE_PATHS } from '../gateway/routes-group.mjs'
 
 
 const reply = to => ({ text: '已完成当前步骤，结论已记录。' + (to ? '\n<!-- GROUP_HANDOFF ' +

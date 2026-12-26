@@ -4,8 +4,8 @@ import path from 'node:path'
 import os from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { resolveRelayPath, pythonCandidates, DEFAULT_RELAY_PATH } from '../host.js'
-import { resolveCodexEntry, buildChildEnv } from '../bridge/codex-runner.mjs'
+import {DatabaseSync} from 'node:sqlite'
+import { resolveCodexEntry, buildChildEnv } from '../gateway/adapters/codex-adapter.mjs'
 import '../index.js'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -26,11 +26,12 @@ function valid(name) {
 }
 check('Windows', process.platform === 'win32')
 check('Node >= 24', Number(process.versions.node.split('.')[0]) >= 24)
-for (const name of ['package.json', 'cordis.patch.yml', 'locale/zh.json', 'locale/en.json', 'bridge/relay.py', 'client.js']) check(name, valid(name))
-check('Python >= 3.10', pythonCandidates().some(bin => run(bin, ['-B', '-c', 'import sys; sys.exit(sys.version_info < (3,10))'])))
-check('使用仓内 Gemini 桥接脚本（检查 DSH_GEMINI_RELAY_PATH）', path.resolve(resolveRelayPath()) === path.resolve(DEFAULT_RELAY_PATH))
+for (const name of ['package.json', 'cordis.patch.yml', 'locale/zh.json', 'locale/en.json', 'gateway/server.mjs', 'client.js']) check(name, valid(name))
+check('node:sqlite',typeof DatabaseSync==='function')
+check('gateway syntax',run(process.execPath,['--check',path.join(root,'gateway/server.mjs')]))
 const agy = process.env.DSH_AGY_CLI || process.env.DSH_AGY_BIN || path.join(process.env.LOCALAPPDATA || '', 'agy', 'bin', 'agy.exe')
 check('Antigravity CLI', run(agy, ['--version']))
+check('agy acp',run(agy,['acp','--help']))
 const codex = resolveCodexEntry()
 const invoke = args => run(codex.command, [...codex.prefixArgs, ...args], buildChildEnv({}, codex))
 check('Codex CLI', invoke(['--version']))

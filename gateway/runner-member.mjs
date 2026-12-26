@@ -1,13 +1,5 @@
 import { buildEffortRecord, sleepAbortable, roomSessionIdOf, groupRequestId, safeErrorMessage, parseGroupHandoffTail } from './runner-prompt.mjs'
-import {
-  MAX_USER_TEXT_CHARS,
-  DEFAULT_MEMBER_TIMEOUT_SEC,
-  makeId,
-  resolveRoute,
-  detectSensitiveContent,
-  redactSensitiveText,
-  DEFAULT_INTRANET_KEYWORDS,
-} from './repo-rooms.mjs'
+import { DEFAULT_MEMBER_TIMEOUT_SEC, redactSensitiveText } from './repo-rooms.mjs'
 import { isQuotaExhaustedError } from './cooldown.mjs'
 export function createRunnerMember({ lifecycle, store, adapters, currentAdapters, now, geminiBusyWaitMs, geminiBusyRetryMs, memberTimeoutMsOverride, cooldown, distiller, codexPanel, storeCode, clearCode, getActiveCodes }) {
   function updateMemberState(groupId, runId, memberId, patch) {

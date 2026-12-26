@@ -4,10 +4,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { createGroupStore } from '../group-store.js'
-import { createGroupRunner, parseAssignmentDraft, buildAssignmentGenerationPrompt } from '../group-runner.js'
-import { createGroupResource } from '../group-routes.js'
-import { roomMemberFromEmployee } from '../group-employees.js'
+import { createGroupStore } from '../gateway/repo-rooms.mjs'
+import { createGroupRunner, parseAssignmentDraft, buildAssignmentGenerationPrompt } from '../gateway/runner.mjs'
+import { createGroupResource } from '../gateway/routes-group.mjs'
+import { roomMemberFromEmployee } from '../gateway/employees.mjs'
 
 function makeTempDir(prefix = 'dsh-phasec-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))

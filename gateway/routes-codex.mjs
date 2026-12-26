@@ -1,5 +1,5 @@
 import { isPlainObject, jsonResponse, fail, errorToResponse } from './codex-state.mjs'
-import { checkRequest, MAX_BODY_BYTES, MAX_MESSAGE_CHARS, ROUTE_PREFIX, SESSION_ID_RE } from './routes-dm.mjs'
+import { checkRequest, MAX_BODY_BYTES, ROUTE_PREFIX, SESSION_ID_RE } from './routes-dm.mjs'
 
 /**
  * Fetch-style resource for `/agy-panel/api/codex/*`.

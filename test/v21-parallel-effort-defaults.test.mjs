@@ -14,10 +14,10 @@ import {
   resolveRoute,
   DEFAULT_MEMBER_TIMEOUT_SEC,
   DEFAULT_SYNTHESIS_EXECUTOR,
-} from '../group-store.js'
-import { createGroupRunner, memberSlotsOfRun, parseGroupHandoffTail } from '../group-runner.js'
-import { createGroupResource } from '../group-routes.js'
-import { buildInboxItems } from '../group-inbox.js'
+} from '../gateway/repo-rooms.mjs'
+import { createGroupRunner, memberSlotsOfRun, parseGroupHandoffTail } from '../gateway/runner.mjs'
+import { createGroupResource } from '../gateway/routes-group.mjs'
+import { buildInboxItems } from '../gateway/inbox.mjs'
 
 function makeTempDir(prefix = 'dsh-v21-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))

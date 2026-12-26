@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
-import { createBridgeReader, createBridgeStore, createResource, MAX_MESSAGE_CHARS, freezeTimeline } from '../host.js'
+import { createBridgeReader, createBridgeStore, createResource, MAX_MESSAGE_CHARS, freezeTimeline } from '../gateway/routes-dm.mjs'
 
 const PORT = 52733
 const HOST = `127.0.0.1:${PORT}`
@@ -270,7 +270,7 @@ test('routes: GET compatibility, session snapshot, avatars, and strict POST chec
   try {
     writeState(root, { version: 1, conversation_id: null, active_turn: null, turns: [], bindings: {} })
     const store = createBridgeStore(root)
-    const resource = createResource(store, SERVER, { describeSession: async () => ({ title: '描述标题', cwd: 'C:\\work' }) })
+    const resource = createResource(store, SERVER, { assetsDir:path.resolve('assets'), describeSession: async () => ({ title: '描述标题', cwd: 'C:\\work' }) })
     const health = await resource(get('/agy-panel/api/health'))
     assert.equal(health.status, 200)
     assert.equal((await health.json()).ok, true)

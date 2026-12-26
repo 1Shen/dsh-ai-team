@@ -3,8 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { createGroupStore, deriveRoomId, MAX_GROUPS, MAX_ROOMS } from '../group-store.js'
-import { createGroupRunner } from '../group-runner.js'
+import { createGroupStore, deriveRoomId, MAX_GROUPS, MAX_ROOMS } from '../gateway/repo-rooms.mjs'
+import { createGroupRunner } from '../gateway/runner.mjs'
 
 function makeTmpDir(prefix = 'dsh-v12-b-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))

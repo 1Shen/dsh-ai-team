@@ -296,4 +296,3 @@ export function extractTurnInfo(records, { afterSeq = -1, requestId = '' } = {})
   }
   return out
 }
-

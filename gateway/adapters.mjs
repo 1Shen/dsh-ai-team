@@ -3,12 +3,7 @@ import { makeError, sleepAbortable } from './dsh-events.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { isQuotaExhaustedError } from './cooldown.mjs'
-import {
-  startCodexJob as realStartCodexJob,
-  waitCodexJob as realWaitCodexJob,
-  cancelCodexJob as realCancelCodexJob,
-  getCodexStatus as realGetCodexStatus,
-} from './adapters/codex-adapter.mjs'
+import { startCodexJob as realStartCodexJob, waitCodexJob as realWaitCodexJob, cancelCodexJob as realCancelCodexJob } from './adapters/codex-adapter.mjs'
 export * from './dsh-host.mjs'
 export { createGeminiAdapter } from './adapters/agy-adapter.mjs'
 const CODEX_TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled'])

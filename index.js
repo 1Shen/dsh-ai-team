@@ -1,30 +1,13 @@
-// Host half of the employee center + Antigravity observability panel.
-// One plugin, one cached BridgeStore: read-only snapshots for the main panel
-// and right sidebar, plus session-scoped write routes that delegate to relay.py
-// (the only writer of relay-state.json).
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import {
-  createBridgeStore,
-  createNodeHandler,
-  createResource,
-  resolveBridgeDir,
-  resolveRelayPath,
-  ROUTE_PREFIX,
-} from './host.js'
-import { createGroupStore, resolveGroupDir, resolveLegacyMemoriesPath } from './group-store.js'
-import { buildPersonalMemoryPrefix, createUserMemoryDistiller, resolveMemoryRepoDir } from './user-memory-distiller.js'
-import { createCodexAdapter, createDeepSeekAdapter, createGeminiAdapter, createRelayAdapter } from './group-adapters.js'
-import { createGroupRunner } from './group-runner.js'
-import { createGeminiWebBridge } from './gemini-web-bridge.js'
-import { createGroupResource, GROUP_WRITE_PATHS } from './group-routes.js'
-import { createDiagResource, createDiagStore, DIAG_WRITE_PATH } from './diag-store.js'
-import { createCodexPanelHost, createCodexPanelResource, defaultCodexBridgeDir } from './codex-panel-host.js'
-import { createCodexQuotaProbe } from './bridge/codex-quota.mjs'
-
-import { createMemberCooldown } from './member-cooldown.js'
-
+import http from 'node:http'
+import os from 'node:os'
+import {randomBytes,timingSafeEqual} from 'node:crypto'
+import {resolveBridgeDir} from './gateway/http.mjs'
+import {createDeepSeekAdapter,createRelayAdapter} from './gateway/dsh-host.mjs'
+import {createGatewayProxy,launchGateway,upstream,createNodeHandler,PROXY_WRITE_PATHS,ROUTE_PREFIX} from './gateway-proxy.js'
+import {createDiagResource,createDiagStore} from './diag-store.js'
 export const inject = ['webServer']
 
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url))
@@ -85,15 +68,6 @@ export function createDshDistillCaller(ctx, config = {}) {
 
 export function apply(ctx, config = {}) {
   const bridgeDir = resolveBridgeDir(config)
-  const relayPath = resolveRelayPath(config)
-  // ChatGPT (Codex) keeps its own bridge dir/state: never shared with Gemini's
-  // relay-state.json or the group room store. `config.codexBridgeDir` is a
-  // test/ops seam; the default mirrors codex-runner's ~/.dsh/codex-bridge.
-  const codexBridgeConfigured = typeof config.codexBridgeDir === 'string' && config.codexBridgeDir.trim().length > 0
-  const codexBridgeDir = codexBridgeConfigured
-    ? path.resolve(config.codexBridgeDir.trim())
-    : defaultCodexBridgeDir()
-  const store = createBridgeStore(bridgeDir)
   const cache = new Map()
 
   // Resolve a Session's legal working directory from Host state only; client
@@ -149,49 +123,7 @@ export function apply(ctx, config = {}) {
     }
     return result
   }
-
-  const groupDir = resolveGroupDir(config)
-  const groupStore = createGroupStore(groupDir, { layout: 'rooms' })
-  const memoryRepoDir = resolveMemoryRepoDir(groupDir)
-  const userMemoryDistiller = createUserMemoryDistiller({
-    repoDir: memoryRepoDir, legacyMemoriesPath: resolveLegacyMemoriesPath(groupDir),
-    callLlm: createDshDistillCaller(ctx, config),
-  })
-  function buildDmPrefix(memberId) {
-    const persona = groupStore.loadPersonaPrompt(memberId)
-    const memory = buildPersonalMemoryPrefix({ repoDir: memoryRepoDir, memberId })
-    return [persona ? '[个人人设]\n' + persona : '', memory].filter(Boolean).join('\n\n')
-  }
-  const onDmTurnCompleted = turn => userMemoryDistiller.recordTurn(turn)
-  const baseResource = createResource(store, {
-    getPort: () => ctx.webServer.port,
-    getProtocol: () => ctx.webServer.protocol,
-  }, {
-    buildDmPrefix, onDmTurnCompleted,
-    relayPath,
-    assetsDir: path.join(PLUGIN_DIR, 'assets'),
-    resolveSession: (sessionId) => resolveSessionInfo(sessionId, false),
-    describeSession: (sessionId) => resolveSessionInfo(sessionId, true),
-  })
-
-  // --- v3 Group Chat + Shared Memory + Auto-Call (optional services, never static inject) ---
-  // v8 rooms: rooms-index.json + rooms/ are the single runtime source of
-  // truth; the legacy groups-index.json is migrated once and sealed as backup.
   let currentRelayBridge = serviceOf(ctx, 'dshRelayGroupBridge') || null
-
-  // v20 Phase 2 + v22: on-demand read-only DM progress projector shared by the route
-  // (3s TTL cache) and the runner's cross-member [群聊同步] injection (no cache,
-  // <= 1500ms budget, silent degradation). Four read-only sources:
-  //  - DeepSeek: passive sessionController.events(S) tail (does not activate S)
-  //  - Gemini: bridgeStore.snapshotSession(S)
-  //  - 出差 DS: loopback GET /dsh-relay/api/snapshot?dsh_session_id=S
-  //  - ChatGPT: only the current anchor's panel history.
-  function getLoopbackOrigin() {
-    const { port, protocol } = ctx.webServer
-    if (!Number.isInteger(port) || port <= 0) return ''
-    return `${protocol || 'http:'}//127.0.0.1:${port}`
-  }
-
   async function resolveDefaultGroupCwd() {
     try {
       const wd = serviceOf(ctx, 'workingDirectory')
@@ -211,13 +143,6 @@ export function apply(ctx, config = {}) {
         }
       }
     } catch { /* fall through */ }
-    const existingGroups = groupStore.listGroupSummaries()
-    for (const g of existingGroups) {
-      const meta = groupStore.getGroupMeta(g.id)
-      if (meta?.cwd && path.isAbsolute(meta.cwd)) {
-        try { if (fs.statSync(meta.cwd).isDirectory()) return meta.cwd } catch { /* skip */ }
-      }
-    }
     try {
       const p = process.cwd()
       if (p && path.isAbsolute(p) && fs.statSync(p).isDirectory()) return p
@@ -232,69 +157,6 @@ export function apply(ctx, config = {}) {
     }
     return await sc.create({ cwd })
   }
-
-  // Shared Codex real-time quota probe for the peak/valley coding router and
-  // the ChatGPT panel quota endpoint (single-flight + 60s cache inside).
-  const codexQuota = createCodexQuotaProbe()
-
-  // --- ChatGPT (Codex) private-chat Host + resource ---
-  // State lives in <codexBridgeDir>/codex-panel-dm.json keyed by dm:<anchor>;
-  // the cwd is always resolved by the Host from the anchor DSH session.
-  const codexHost = createCodexPanelHost({
-    buildDmPrefix, onDmTurnCompleted,
-    bridgeDir: codexBridgeDir,
-    quotaProbe: codexQuota,
-    resolveCwdForSession: async (sessionId) => {
-      if (typeof sessionId !== 'string' || !sessionId) return null
-      try {
-        const info = await resolveSessionInfo(sessionId, true)
-        return info && typeof info.cwd === 'string' && info.cwd ? info.cwd : null
-      } catch { return null }
-    },
-  })
-  const memberCooldown = createMemberCooldown({
-    probeCodexQuota: () => codexQuota.getQuota({ force: true, forceRefresh: true }),
-    onEmitNotice({ type, memberId, resetAt, groupId, messageText }) {
-      const member = groupStore.getGroupMeta(groupId)?.members.find(m => m.id === memberId)
-      if (!member) return
-      groupStore.appendMessage(groupId, { role:'member', memberId, displayName:member.displayName,
-        text:messageText, channelId:'group', meta:{ kind:'quota_notice', event:type, resetAt } })
-      return groupStore.flushAll()
-    },
-  })
-  const groupRunner = createGroupRunner({
-    distiller: userMemoryDistiller, memoryRepoDir,
-    cooldown: memberCooldown,
-    codexPanel: codexHost,
-    store: groupStore,
-    adapters: {
-      // getLlm lets the adapter validate the session-local effort via
-      // llm.resolveCallConfig before agent.model.select (never selectModel,
-      // which would persist a global default selection).
-      deepseek: createDeepSeekAdapter(() => serviceOf(ctx, 'sessionController'), {
-        getSubagents: () => serviceOf(ctx, 'subagents'),
-        getLlm: () => serviceOf(ctx, 'llm'),
-        // v22 polish: detect running background child sessions so the group
-        // turn does not finalize early while the main agent is idle.
-        listSessions: async () => {
-          const sc = serviceOf(ctx, 'sessionController')
-          if (sc && typeof sc.list === 'function') return await sc.list()
-          const sessions = serviceOf(ctx, 'sessions')
-          if (sessions && typeof sessions.list === 'function') return await sessions.list()
-          return []
-        },
-      }),
-      relay: createRelayAdapter(() => currentRelayBridge),
-      gemini: createGeminiAdapter({ relayPath, bridgeStore: store }),
-      codex: createCodexAdapter({}),
-    },
-    createHub: createGroupHub,
-    resolveDefaultCwd: resolveDefaultGroupCwd,
-    // v8: no automatic standalone group seeding; legacy group is migrated to
-    // a room and native sessions are projected by the client.
-    autoSeed: false,
-  })
-
   try {
     if (typeof ctx.inject === 'function') {
       ctx.inject(['dshRelayGroupBridge'], (subCtx) => {
@@ -309,50 +171,61 @@ export function apply(ctx, config = {}) {
     }
   } catch { /* optional bridge */ }
 
-  const geminiWebBridge = createGeminiWebBridge({
-    store: groupStore, dir: resolveGroupDir(config), pluginVersion: readPluginVersion(), port: config?.geminiWebBridgePort,
+  const local=createDeepSeekAdapter(()=>serviceOf(ctx,'sessionController'),{
+    getSubagents:()=>serviceOf(ctx,'subagents'),getLlm:()=>serviceOf(ctx,'llm'),
+    listSessions:()=>serviceOf(ctx,'sessionController')?.list?.() || serviceOf(ctx,'sessions')?.list?.() || []
   })
-  const groupResource = createGroupResource({
-    distiller: userMemoryDistiller,
-    memberCooldown,
-    geminiWebBridge,
-    store: groupStore,
-    runner: groupRunner,
-    resolveCwdForSession: async (sessionId) => {
-      if (typeof sessionId !== 'string' || !sessionId) return null
-      try {
-        const info = await resolveSessionInfo(sessionId, true)
-        return info && typeof info.cwd === 'string' && info.cwd ? info.cwd : null
-      } catch { return null }
-    },
-    // Read-only accessor for the optional relay bridge (for GET /api/inbox).
-    // The method itself is optional: missing bridge/listPending degrades to
-    // skipping remote items without errors.
-    peekGemini: anchor => store.peekActivity(anchor),
-    peekCodex: anchor => codexHost.peekActivity(anchor),
-    getRelayBridge: () => currentRelayBridge,
-    server: {
-      getPort: () => ctx.webServer.port,
-      getProtocol: () => ctx.webServer.protocol,
-    },
+  const relay=createRelayAdapter(()=>currentRelayBridge)
+  const distill=createDshDistillCaller(ctx,config)
+  const root=process.env.DSH_HOME || path.join(os.homedir(),'.dsh')
+  const dir=config.gatewayDir || path.join(root,'team-gateway')
+  const groupDir=config.groupDir || path.join(root,'employee-center')
+  const token=randomBytes(32).toString('hex')
+  const prefix='/agy-panel/internal/host'
+  const callback=http.createServer(async(req,res)=>{
+    const key=Buffer.from(req.headers['x-gateway-host-token'] || '')
+    const reply=(data,status=200)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(data))}
+    if(req.socket.remoteAddress!=='127.0.0.1'||key.length!==token.length||!timingSafeEqual(key,Buffer.from(token)))return reply({},403)
+    if(!req.url.startsWith(prefix+'/'))return reply({},404)
+    const abort=new AbortController()
+    res.on('close',()=>abort.abort())
+    const send=event=>res.write(JSON.stringify(event)+ '\n')
+    try {
+      let raw=''
+      req.setEncoding('utf8')
+      for await(const chunk of req){raw+=chunk;if(Buffer.byteLength(raw)>1048576)return reply({},413)}
+      const data=JSON.parse(raw || '{}')
+      const route=req.url.slice(prefix.length)
+      if(route==='/inbox/remote')return reply(await currentRelayBridge?.listPending?.() || [])
+      if(req.method!=='POST')return reply({},405)
+      if(route==='/session/resolve')return reply(await resolveSessionInfo(data.sessionId))
+      if(route==='/session/default-cwd')return reply({cwd:await resolveDefaultGroupCwd()})
+      if(route==='/session/create'){
+        const session=await createGroupHub(data.cwd)
+        return reply({sessionId:session?.sessionId || session?.id || session,cwd:data.cwd})
+      }
+      if(route==='/llm/distill')return reply({text:await distill({...data,signal:abort.signal})})
+      if(!['/deepseek/turn','/intranet/turn'].includes(route))return reply({},404)
+      const intranet=route==='/intranet/turn'
+      if(intranet && (!currentRelayBridge || data.prompt.includes('[关于你的私下了解]')))return reply({},503)
+      const memberId=intranet?'ds_intranet':'deepseek'
+      res.writeHead(200,{'content-type':'application/x-ndjson'})
+      const options={...data,signal:abort.signal,onCode:(...verification)=>send({verification}),onStatus:(status,info)=>send({status,info})}
+      const result=await (intranet?relay.callIntranet(options):local.callLocal(options))
+      send({type:'text_delta',memberId,text:result.text})
+      send({type:'done',memberId,result})
+      res.end()
+    } catch {
+      if(!res.headersSent)return reply({},503)
+      send({type:'done',error:'Host turn failed'})
+      res.end()
+    }
   })
-
-  const codexResource = createCodexPanelResource({
-    host: codexHost,
-    server: {
-      getPort: () => ctx.webServer.port,
-      getProtocol: () => ctx.webServer.protocol,
-    },
-  })
-
-  // Read-only runtime diagnostic snapshot written atomically to
-  // `<bridgeDir>/desktop-diag.json` for local agent inspection.
-  const diagStore = createDiagStore(bridgeDir, { pluginVersion: readPluginVersion() })
-  function refreshHostDiag() {
-    let roomsCount = 0
-    try { roomsCount = groupStore.listGroupSummaries().length } catch { roomsCount = 0 }
-    let codexFlags = null
-    try { codexFlags = typeof codexHost.getDiagFlags === 'function' ? codexHost.getDiagFlags({ probe: false }) : null } catch { codexFlags = null }
+  const diagStore=createDiagStore(bridgeDir,{pluginVersion:readPluginVersion()})
+  let health={},closed=false,ready
+  function refreshHostDiag(){
+    const roomsCount=health.rooms_count || 0
+    const codexFlags=health
     diagStore.updateHost({
       web_protocol: typeof ctx.webServer?.protocol === 'string' ? ctx.webServer.protocol : 'http:',
       web_port: Number.isInteger(ctx.webServer?.port) ? ctx.webServer.port : null,
@@ -381,38 +254,23 @@ export function apply(ctx, config = {}) {
     },
   })
 
-  const resource = async (request) => {
-    try {
-      const u = new URL(request.url)
-      const sub = u.pathname.startsWith(ROUTE_PREFIX) ? u.pathname.slice(ROUTE_PREFIX.length) : u.pathname
-      if (sub === '/api/diag' || sub === '/api/diag/report') return await diagResource(request)
-      if (sub.startsWith('/api/codex/')) return await codexResource(request)
-      if (sub.startsWith('/api/gemini-web/') || sub.startsWith('/api/group/') || sub.startsWith('/api/rooms/') || sub.startsWith('/api/employees/') || sub === '/api/employees'
-        || sub === '/api/personas'
-      || sub.startsWith('/api/memory-repo/')
-        || sub === '/api/inbox') return await groupResource(request)
-    } catch { /* let baseResource handle malformed URL */ }
-    return await baseResource(request)
-  }
-
-  // DSH webServer only sends GET/HEAD to `resource` routes; POST write
-  // endpoints are exact `handler` routes backed by the same resource logic.
-  const nodeHandler = createNodeHandler(resource)
-  const WRITE_PATHS = [
-    ROUTE_PREFIX + '/api/gemini/send',
-    ROUTE_PREFIX + '/api/gemini/cancel',
-    ROUTE_PREFIX + '/api/gemini/new',
-    ROUTE_PREFIX + '/api/codex/send',
-    ROUTE_PREFIX + '/api/codex/cancel',
-    ROUTE_PREFIX + '/api/codex/reset',
-    DIAG_WRITE_PATH,
-    ...GROUP_WRITE_PATHS,
-  ]
-  // GROUP_WRITE_PATHS also lists the Codex writes; register each path once.
-  const UNIQUE_WRITE_PATHS = Array.from(new Set(WRITE_PATHS))
-  ctx.effect(() => {
-    void userMemoryDistiller.ensureInit().catch(() => {})
+  const resource=createGatewayProxy({server:ctx.webServer,diag:diagResource,gateway:()=>{
+    if(closed)throw Error('disposed')
+    return ready
+  }})
+  const nodeHandler=createNodeHandler(resource)
+  ctx.effect(()=>{
+    const listening=new Promise((resolve,reject)=>callback.once('error',reject).listen(0,'127.0.0.1',resolve))
+    ready=listening.then(()=>launchGateway({dir,groupDir,entry:path.join(PLUGIN_DIR,'gateway','server.mjs'),
+      factory:config.gatewayFactory,callback:{url:'http://127.0.0.1:'+callback.address().port+prefix,token}}))
+    const poll=async()=>{
+      try { health=await (await upstream(await ready,'/health',{signal:AbortSignal.timeout(2000)})).json() } catch {health={}}
+      if(!closed)refreshHostDiag()
+    }
     refreshHostDiag()
+    void poll()
+    const timer=setInterval(poll,15000)
+    timer.unref()
     const disposers = []
     disposers.push(ctx.webServer.register({
       kind: 'prefix',
@@ -420,7 +278,7 @@ export function apply(ctx, config = {}) {
       auth: 'required',
       resource,
     }))
-    for (const routePath of UNIQUE_WRITE_PATHS) {
+    for (const routePath of PROXY_WRITE_PATHS) {
       disposers.push(ctx.webServer.register({
         kind: 'exact',
         path: routePath,
@@ -428,20 +286,14 @@ export function apply(ctx, config = {}) {
         handler: nodeHandler,
       }))
     }
-    void geminiWebBridge.start()
-    return () => {
-      const drained = userMemoryDistiller.dispose()
-      geminiWebBridge.close()
-      memberCooldown.dispose()
-      groupRunner.stop()
-      try {
-        const p = codexHost.dispose()
-        if (p && typeof p.catch === 'function') p.catch(() => {})
-      } catch { /* releasing Codex tasks is best effort */ }
-      for (const dispose of disposers.reverse()) {
-        try { if (typeof dispose === 'function') dispose() } catch { /* ignore */ }
-      }
-      return drained
+
+    return async ()=>{
+      closed=true
+      clearInterval(timer)
+      for(const dispose of disposers.reverse())try{dispose?.()}catch{}
+      try {await (await ready).close?.()} catch {}
+      callback.close()
+      callback.closeAllConnections()
     }
-  }, 'agy-panel: employee center + observability routes')
+  },'team gateway proxy')
 }

@@ -6,10 +6,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { createGroupStore, deriveRoomId } from '../group-store.js'
-import { createGroupRunner } from '../group-runner.js'
-import { createGroupResource, GROUP_WRITE_PATHS } from '../group-routes.js'
-import { createBridgeStore, createResource } from '../host.js'
+import { createGroupStore, deriveRoomId } from '../gateway/repo-rooms.mjs'
+import { createGroupRunner } from '../gateway/runner.mjs'
+import { createGroupResource, GROUP_WRITE_PATHS } from '../gateway/routes-group.mjs'
+import { createBridgeStore, createResource } from '../gateway/routes-dm.mjs'
 
 function makeTempDir(prefix = 'dsh-grp-routes-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))

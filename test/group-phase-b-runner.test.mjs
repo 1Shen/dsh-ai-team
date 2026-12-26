@@ -8,8 +8,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { createGroupStore } from '../group-store.js'
-import { createGroupRunner } from '../group-runner.js'
+import { createGroupStore } from '../gateway/repo-rooms.mjs'
+import { createGroupRunner } from '../gateway/runner.mjs'
 
 function makeTempDir(prefix = 'dsh-phaseb-runner-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createMemberCooldown, parseAgyUsageReset, parseCodexQuotaReset, DEFAULT_COOLDOWN_MS } from '../member-cooldown.js'
-import { createGroupStore } from '../group-store.js'
-import { createGroupRunner, buildMemberDeltaSection } from '../group-runner.js'
+import { createMemberCooldown, parseAgyUsageReset, parseCodexQuotaReset, DEFAULT_COOLDOWN_MS } from '../gateway/cooldown.mjs'
+import { createGroupStore } from '../gateway/repo-rooms.mjs'
+import { createGroupRunner, buildMemberDeltaSection } from '../gateway/runner.mjs'
 
 // The local probe lives outside tracked release files. Keep the two public bucket shapes for clean checkouts.
 const path = new URL('../docs/refactor/probes/agy-usage.json', import.meta.url)
@@ -88,7 +88,7 @@ test('single Gemini bucket can exhaust and recover independently', async () => {
   }
 })
 test('agy probe resolves binary per call and limits inherited environment', async () => {
-  const {agyProbeOptions} = await import('../member-cooldown.js')
+  const {agyProbeOptions} = await import('../gateway/cooldown.mjs')
   const source = {DSH_AGY_BIN:'one',Path:'bin',AGY_HOME:'home',LC_ALL:'C',XDG_CONFIG_HOME:'cfg',OTHER:'omit',PATH_EXTRA:'omit'}
   assert.equal(agyProbeOptions(source).bin,'one')
   source.DSH_AGY_CLI = 'two'

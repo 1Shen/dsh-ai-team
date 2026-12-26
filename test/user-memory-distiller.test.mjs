@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { createUserMemoryDistiller, buildPersonalMemoryPrefix } from '../user-memory-distiller.js'
+import { createUserMemoryDistiller, buildPersonalMemoryPrefix } from '../gateway/memory-distiller.mjs'
 
 test('real Git migration, batch, idle, isolation, cursor and revert', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-'))

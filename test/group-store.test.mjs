@@ -16,7 +16,7 @@ import {
   redactSensitiveText,
   resolveRoute,
   createGroupStore,
-} from '../group-store.js'
+} from '../gateway/repo-rooms.mjs'
 
 function makeTempDir(prefix = 'dsh-grp-store-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))

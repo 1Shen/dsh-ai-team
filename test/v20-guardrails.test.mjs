@@ -7,9 +7,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
-import { createGroupStore } from '../group-store.js'
-import { createGroupRunner } from '../group-runner.js'
-import { createDeepSeekAdapter, createGeminiAdapter, extractTurnInfo, EMPLOYEE_BUSY_MESSAGES } from '../group-adapters.js'
+import { createGroupStore } from '../gateway/repo-rooms.mjs'
+import { createGroupRunner } from '../gateway/runner.mjs'
+import { createDeepSeekAdapter, createGeminiAdapter, extractTurnInfo, EMPLOYEE_BUSY_MESSAGES } from '../gateway/adapters.mjs'
 
 function makeTempDir(prefix = 'dsh-v20-guard-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -220,63 +220,23 @@ test('DeepSeek attribution-aware cancel: removes only our queued item, cancels o
   }
 })
 
-test('Gemini adapter v20: busy gate on same session S, attribution-aware cancel by sinceMs, call returns its turnId', async () => {
-  const dir = makeTempDir()
-  try {
-    const turnsDir = path.join(dir, 'turns')
-    const now = Date.now()
-    const iso = (ms) => new Date(ms).toISOString()
-    let active = null
-    const bridgeStore = {
-      root: dir,
-      activeTurnInfo: () => active,
-      snapshotSession: (key) => ({ turns: [{ turn_id: 'turn-grp-1', dsh_session_id: key, started_at: iso(now), status: 'completed' }] }),
-    }
-    const adapter = createGeminiAdapter({ relayPath: 'relay.py', bridgeStore, pythonCandidates: () => ['py'] })
-
-    // Busy gate: a turn already running for S (private DM) blocks before spawning relay.
-    active = { turn_id: 'turn-dm', dsh_session_id: 'S', started_at: iso(now - 5000), status: 'running' }
-    await assert.rejects(
-      () => adapter.call({ callerKey: 'S', cwd: dir, prompt: 'q' }),
-      (e) => e.code === 'EMPLOYEE_BUSY_IN_DM' && e.message === EMPLOYEE_BUSY_MESSAGES.gemini,
-    )
-    // Attribution-aware cancel: DM turn started before this group call -> not flagged, foreign message.
-    const rForeign = adapter.cancel('S', { sinceMs: now })
-    assert.equal(rForeign.flagged, false)
-    assert.equal(rForeign.foreign, true)
-    assert.equal(rForeign.message, EMPLOYEE_BUSY_MESSAGES.cancelForeign)
-    assert.equal(fs.existsSync(path.join(turnsDir, 'turn-dm', 'cancel.flag')), false)
-
-    // Our own turn (started at/after sinceMs) is flagged.
-    const oursDir = path.join(turnsDir, 'turn-grp-1')
-    fs.mkdirSync(oursDir, { recursive: true })
-    active = { turn_id: 'turn-grp-1', dsh_session_id: 'S', started_at: iso(Date.now()), status: 'running' }
-    const rOurs = adapter.cancel('S', { sinceMs: now - 1000 })
-    assert.equal(rOurs.flagged, true)
-    assert.equal(rOurs.turnId, 'turn-grp-1')
-    assert.equal(fs.existsSync(path.join(oursDir, 'cancel.flag')), true)
-
-    // Successful call returns the turnId parsed from the bridge snapshot.
-    active = null
-    const fakeSpawn = () => {
-      const child = new EventEmitter()
-      child.stdout = new PassThrough()
-      child.stderr = new PassThrough()
-      child.stdin = new PassThrough()
-      setImmediate(() => {
-        child.stdout.write('Gemini 回答\n')
-        child.stdout.end()
-        child.emit('close', 0, null)
-      })
-      return child
-    }
-    const adapter2 = createGeminiAdapter({ relayPath: 'relay.py', bridgeStore, pythonCandidates: () => ['py'], spawn: fakeSpawn })
-    const res = await adapter2.call({ callerKey: 'S', cwd: dir, prompt: 'q' })
-    assert.equal(res.text, 'Gemini 回答')
-    assert.equal(res.turnId, 'turn-grp-1')
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true })
-  }
+test('Gemini same-key busy gate and cancellation ownership',async()=>{
+  let killed=false
+  const adapter=createGeminiAdapter({transport:'stream-json',spawn(){
+    const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough()})
+    child.kill=()=>{killed=true;child.emit('close',1)}
+    return child
+  }})
+  const data={callerKey:'S',cwd:process.cwd(),prompt:'q'}
+  const sinceMs=Date.now()
+  const pending=adapter.call(data)
+  await assert.rejects(adapter.call(data),{code:'GEMINI_BUSY'})
+  assert.equal(adapter.cancel('S',{sinceMs:sinceMs+60000}).foreign,true)
+  assert.equal(adapter.cancel('other').flagged,false)
+  assert.equal(killed,false)
+  assert.equal(adapter.cancel('S',{sinceMs}).flagged,true)
+  await assert.rejects(pending)
+  assert.equal(killed,true)
 })
 
 test('runner v20: DeepSeek/Gemini/intranet/synthesis all run on session S with ec-grp request ids; turnId/requestId recorded on members', async (t) => {

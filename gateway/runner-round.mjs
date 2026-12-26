@@ -1,14 +1,6 @@
 import { resolveAdapterEffort, HANDOFF_SKIP_ERROR, isPlainObject, TEXT_PROVIDER_KINDS, isTextCapableMember, buildEffortRecord, modelTaskTextOf, buildContextTrace, roomSessionIdOf, groupRequestId, memberSlotsOfRun, buildMemberDeltaSection, computeMemberPromptFingerprint, buildSlimMemberPrompt, buildSynthesisPrompt, safeErrorMessage } from './runner-prompt.mjs'
 import { buildPersonalMemoryPrefix } from './memory-distiller.mjs'
-import {
-  MAX_USER_TEXT_CHARS,
-  DEFAULT_MEMBER_TIMEOUT_SEC,
-  makeId,
-  resolveRoute,
-  detectSensitiveContent,
-  redactSensitiveText,
-  DEFAULT_INTRANET_KEYWORDS,
-} from './repo-rooms.mjs'
+import { redactSensitiveText } from './repo-rooms.mjs'
 export function createRunnerRound({ lifecycle, store, currentAdapters, now, cooldown, memoryRepoDir, handoffs, activeContexts, runCtxKey, activeIdsOfQueue, refreshGroupStatus, clearRunCodes, getActiveCodes, runGeminiWithBusyRetry, callCodexAdapter, executeSingleMember, resolveMemberTimeoutMs, pumpQueues, markQueuedRunCancelled }) {
 function resolveSynthesisExecutor(group) {
   const members = Array.isArray(group && group.members) ? group.members : []

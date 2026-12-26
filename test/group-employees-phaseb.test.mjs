@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createGroupStore, validateAndNormalizeMembers } from '../group-store.js'
-import { createGroupResource } from '../group-routes.js'
+import { createGroupStore, validateAndNormalizeMembers } from '../gateway/repo-rooms.mjs'
+import { createGroupResource } from '../gateway/routes-group.mjs'
 import {
   roomMemberFromEmployee,
   publicEmployee,
@@ -15,7 +15,7 @@ import {
   providerDefaultDisplayName,
   EMPLOYEE_PROVIDERS,
   BUILTIN_EMPLOYEE_IDS,
-} from '../group-employees.js'
+} from '../gateway/employees.mjs'
 
 function makeTempDir(prefix = 'dsh-employees-phaseb-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))

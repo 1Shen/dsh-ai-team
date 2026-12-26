@@ -86,7 +86,7 @@ function createLegacyResource(reader, server) {
 
 /**
  * Build the Fetch resource registered at `/agy-panel`.
- * @param {ReturnType<typeof createBridgeStore>} store Cached bridge store.
+ * @param {ReturnType<typeof import('./bridge-history.mjs').createBridgeStore>} store Cached bridge store.
  * @param {{getPort: () => number | undefined, getProtocol?: () => string}} server Bound webServer facts.
  * @param {object} [options] Test seams / runtime configuration.
  */

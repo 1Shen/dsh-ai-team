@@ -6,9 +6,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { createGroupStore } from '../group-store.js'
-import { createDeepSeekAdapter, extractAssistantText } from '../group-adapters.js'
-import { createGroupRunner } from '../group-runner.js'
+import { createGroupStore } from '../gateway/repo-rooms.mjs'
+import { createDeepSeekAdapter, extractAssistantText } from '../gateway/adapters.mjs'
+import { createGroupRunner } from '../gateway/runner.mjs'
 
 function makeTempDir(prefix = 'dsh-grp-runner-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -677,13 +677,13 @@ test('manual synthesis holds the per-group lock, rejects concurrent synthesis, c
 
 
 test('DM channels are isolated from group messages', async t => {
-  const { buildMemberDeltaSection } = await import('../group-runner.js')
+  const { buildMemberDeltaSection } = await import('../gateway/runner.mjs')
   const messages = ['dm:gemini','dm:codex',undefined].map(channelId => ({channelId, role:'member', memberId:channelId || 'gemini', text:channelId || 'visible'}))
   assert.equal(await buildMemberDeltaSection({messages,memberId:'deepseek'}), '- gemini：visible')
 })
 
 test('adapter effort matrix and normal manual handoff to Codex', async t => {
-  const { resolveAdapterEffort } = await import('../group-runner.js')
+  const { resolveAdapterEffort } = await import('../gateway/runner.mjs')
   for (const [raw,expected] of [[null,[null,null,null]],['',[null,null,null]],['auto',[null,null,null]],
     ['normal',['low','medium','medium']],['low',['low','medium','low']],['medium',[null,'medium','medium']],['high',['high','high','high']]]) {
     assert.deepEqual(['deepseek','gemini','codex'].map(p => resolveAdapterEffort(p,raw)), expected)

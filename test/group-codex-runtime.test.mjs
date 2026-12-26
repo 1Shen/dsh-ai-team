@@ -15,9 +15,9 @@ import {
   resolveRoute,
   ROOM_MODE_RE,
   ALLOWED_PROVIDERS,
-} from '../group-store.js'
-import { createCodexAdapter } from '../group-adapters.js'
-import { createGroupRunner, memberSlotsOfRun, parseGroupHandoffTail } from '../group-runner.js'
+} from '../gateway/repo-rooms.mjs'
+import { createCodexAdapter } from '../gateway/adapters.mjs'
+import { createGroupRunner, memberSlotsOfRun, parseGroupHandoffTail } from '../gateway/runner.mjs'
 
 function makeTempDir(prefix = 'dsh-grp-codex-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -358,7 +358,7 @@ function makeRunner(store, dir, options = {}) {
 // ---------------------------------------------------------------------------
 // Runner: codex member execution, effort, session resume, usage, capabilities
 test('anchored group migrates a legacy thread, persists the turn and respects panel reset', async t => {
-  const { createCodexPanelHost } = await import('../codex-panel-host.js')
+  const { createCodexPanelHost } = await import('../gateway/codex-panel.mjs')
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)

@@ -1,14 +1,5 @@
-import { buildPersonalMemoryPrefix } from './memory-distiller.mjs'
 import { createHash } from 'node:crypto'
-import {
-  MAX_USER_TEXT_CHARS,
-  DEFAULT_MEMBER_TIMEOUT_SEC,
-  makeId,
-  resolveRoute,
-  detectSensitiveContent,
-  redactSensitiveText,
-  DEFAULT_INTRANET_KEYWORDS,
-} from './repo-rooms.mjs'
+import { detectSensitiveContent } from './repo-rooms.mjs'
 export function resolveAdapterEffort(provider, raw) {
   if (raw === 'normal') return provider === 'deepseek' ? 'low' : 'medium'
   if (raw === 'low') return provider === 'gemini' ? 'medium' : 'low'
@@ -19,9 +10,6 @@ export function resolveAdapterEffort(provider, raw) {
 export function normalizeEffortOverride(v) {
   return ['normal','low','medium','high'].includes(v) ? v : null
 }
-import { isQuotaExhaustedError } from './cooldown.mjs'
-import { createAutoHandoff } from './handoff.mjs'
-import { EMPLOYEE_BUSY_MESSAGES } from './adapters.mjs'
 
 export const MAX_GLOBAL_CONCURRENT_RUNS = 4
 export const DEFAULT_GEMINI_BUSY_WAIT_MS = 120_000
@@ -506,4 +494,3 @@ export function parseGroupHandoffTail(rawText, { group = null, memberId = '', ac
     matched: true,
   }
 }
-

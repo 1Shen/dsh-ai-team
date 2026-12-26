@@ -9,10 +9,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { createGroupStore } from '../group-store.js'
-import { createGroupRunner } from '../group-runner.js'
-import { createGroupResource } from '../group-routes.js'
-import { buildInboxItems } from '../group-inbox.js'
+import { createGroupStore } from '../gateway/repo-rooms.mjs'
+import { createGroupRunner } from '../gateway/runner.mjs'
+import { createGroupResource } from '../gateway/routes-group.mjs'
+import { buildInboxItems } from '../gateway/inbox.mjs'
 
 function makeTempDir(prefix = 'dsh-p0-inbox-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))

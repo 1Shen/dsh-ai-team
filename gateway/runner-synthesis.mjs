@@ -1,13 +1,5 @@
 import { resolveAdapterEffort, isTextCapableMember, buildEffortRecord, roomSessionIdOf, groupRequestId, buildSynthesisPrompt, ASSIGNMENT_PROMPT_MAX_CHARS, buildAssignmentGenerationPrompt, parseAssignmentDraft, safeErrorMessage } from './runner-prompt.mjs'
-import {
-  MAX_USER_TEXT_CHARS,
-  DEFAULT_MEMBER_TIMEOUT_SEC,
-  makeId,
-  resolveRoute,
-  detectSensitiveContent,
-  redactSensitiveText,
-  DEFAULT_INTRANET_KEYWORDS,
-} from './repo-rooms.mjs'
+import { makeId, redactSensitiveText } from './repo-rooms.mjs'
 export function createRunnerSynthesis({ lifecycle, store, currentAdapters, now, cooldown, activeContexts, synthCtxKey, activeCtxsOfGroup, busySlotsOfGroup, getActiveCodes, ensureRoomAnchor, runGeminiWithBusyRetry, callCodexAdapter, resolveMemberTimeoutMs, resolveSynthesisExecutor, callSynthesisModel, synthesisEffort, pumpQueues }) {
   async function synthesizeRun({ groupId, runId } = {}) {
     const gid = typeof groupId === 'string' ? groupId.trim() : ''

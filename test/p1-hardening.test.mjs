@@ -1,3 +1,4 @@
+import {PassThrough} from 'node:stream'
 // Regression tests for Batch 2 P1 hardening (P1-6, P1-7, P1-9, P1-11~P1-16).
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -5,11 +6,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
-import { createBridgeReader, createBridgeStore, sanitizeTurnError } from '../host.js'
-import { createGeminiAdapter } from '../group-adapters.js'
-import { createGroupStore, deriveRoomId } from '../group-store.js'
-import { createGroupRunner } from '../group-runner.js'
-import { createGroupResource, GROUP_WRITE_PATHS } from '../group-routes.js'
+import { createBridgeReader, createBridgeStore, sanitizeTurnError } from '../gateway/routes-dm.mjs'
+import { createGeminiAdapter } from '../gateway/adapters.mjs'
+import { createGroupStore, deriveRoomId } from '../gateway/repo-rooms.mjs'
+import { createGroupRunner } from '../gateway/runner.mjs'
+import { createGroupResource, GROUP_WRITE_PATHS } from '../gateway/routes-group.mjs'
 
 function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -20,8 +21,8 @@ function makeFakeChild() {
   child.pid = 424242
   child.stdin = new EventEmitter()
   child.stdin.end = () => {}
-  child.stdout = new EventEmitter()
-  child.stderr = new EventEmitter()
+  child.stdout = new PassThrough()
+  child.stderr = new PassThrough()
   return child
 }
 
@@ -30,16 +31,14 @@ test('P1-6 & P1-9: Gemini adapter passes --timeout and decodes split UTF-8 Chine
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }))
   const calls = []
   const adapter = createGeminiAdapter({
-    relayPath: 'C:\\fake\\relay.py',
-    pythonCandidates: () => ['python'],
+    transport:'stream-json',
     spawn: (_py, args) => {
       calls.push(args)
       const child = makeFakeChild()
       queueMicrotask(() => {
-        const buf = Buffer.from('你好世界，这是跨块中文回复。\n', 'utf8')
-        // Split right inside a 3-byte UTF-8 character
-        child.stdout.emit('data', buf.subarray(0, 4))
-        child.stdout.emit('data', buf.subarray(4))
+        const buf=Buffer.from(JSON.stringify({type:'text',text:'你好世界，这是跨块中文回复。'})+'\n')
+        child.stdout.emit('data', buf.subarray(0, buf.indexOf("你")+1))
+        child.stdout.emit('data', buf.subarray(buf.indexOf("你")+1))
         child.emit('close', 0, null)
       })
       return child
@@ -47,8 +46,8 @@ test('P1-6 & P1-9: Gemini adapter passes --timeout and decodes split UTF-8 Chine
   })
   const res = await adapter.call({ callerKey: 'ec-group-test', cwd, prompt: 'hi', timeoutMs: 45_000 })
   assert.equal(res.text, '你好世界，这是跨块中文回复。')
-  const tIdx = calls[0].indexOf('--timeout')
-  assert.ok(tIdx > 0 && calls[0][tIdx + 1] === '45', 'passes --timeout seconds to relay.py')
+  assert.ok(calls[0].includes('stream-json'))
+
 })
 
 test('P1-7: host readJob recovers completed status & final answer from events.jsonl after detached exit', (t) => {

@@ -2,12 +2,7 @@ export * from './routing.mjs'
 import { GROUP_ID_RE, ROOM_MODE_RE, ALLOWED_PROVIDERS, GROUP_INDEX_VERSION, defaultMembersTemplate, isPlainObject, deepClone } from './routing.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
-import {
-  EMPLOYEES_VERSION, BUILTIN_EMPLOYEE_IDS,
-  defaultEmployeeSeed, validateAndNormalizeEmployee, publicEmployee,
-  roomMemberFromEmployee, providerDefaultChannel, providerAllowedChannels,
-  providerDefaultDisplayName,
-} from './employees.mjs'
+import { EMPLOYEES_VERSION, BUILTIN_EMPLOYEE_IDS, defaultEmployeeSeed, validateAndNormalizeEmployee, publicEmployee } from './employees.mjs'
 import { createPersonaStore } from './personas.mjs'
 import { createRoomSettings } from './room-settings.mjs'
 import { createRepoMessages } from './repo-messages.mjs'

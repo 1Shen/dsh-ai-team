@@ -9,8 +9,8 @@ import {
   createCodexPanelHost,
   createCodexPanelResource,
   defaultCodexBridgeDir,
-} from '../codex-panel-host.js'
-import { createGroupStore } from '../group-store.js'
+} from '../gateway/codex-panel.mjs'
+import { createGroupStore } from '../gateway/repo-rooms.mjs'
 
 const PORT = 52880
 const HOST = `127.0.0.1:${PORT}`

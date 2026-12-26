@@ -8,8 +8,8 @@ import {
   isCodexQuotaAvailable,
   createCodexQuotaProbe,
   readLatestRolloutRateLimits,
-} from '../bridge/codex-quota.mjs'
-import { buildExecArgs } from '../bridge/codex-runner.mjs'
+} from '../gateway/adapters/codex-quota.mjs'
+import { buildExecArgs } from '../gateway/adapters/codex-adapter.mjs'
 
 test('parseCodexRateLimits parses app-server camelCase payload and strips accountId', () => {
   const res = parseCodexRateLimits({

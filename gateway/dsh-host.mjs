@@ -1,5 +1,4 @@
 import { DEFAULT_TIMEZONE, WAIT_SLICE_MS, makeError, sleepAbortable, extractTextFromAssistantEvent, extractAssistantText, applySessionEffort, EMPLOYEE_BUSY_MESSAGES, eventOfRecord, turnEndKindOfEvent, extractTurnInfo } from './dsh-events.mjs'
-import path from 'node:path'
 export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
   const getSc = typeof sessionControllerOrGetter === 'function'
     ? sessionControllerOrGetter

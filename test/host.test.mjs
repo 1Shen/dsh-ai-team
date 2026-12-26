@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { checkRequest, createBridgeReader, createResource, normalizeTurn } from '../host.js'
+import { checkRequest, createBridgeReader, createResource, normalizeTurn } from '../gateway/routes-dm.mjs'
 
 const PORT = 52731
 

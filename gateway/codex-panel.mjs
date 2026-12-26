@@ -4,7 +4,7 @@ import { CODEX_PANEL_STATE_VERSION, CODEX_PANEL_MAX_TURNS, CODEX_MODEL_ID_RE, CO
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { checkRequest, MAX_BODY_BYTES, MAX_MESSAGE_CHARS, ROUTE_PREFIX, SESSION_ID_RE } from './routes-dm.mjs'
+import { MAX_MESSAGE_CHARS, SESSION_ID_RE } from './routes-dm.mjs'
 import {
   cancelCodexJob as runnerCancelCodexJob,
   getCodexStatus as runnerGetCodexStatus,
@@ -12,11 +12,7 @@ import {
   startCodexJob as runnerStartCodexJob,
   waitCodexJob as runnerWaitCodexJob,
 } from './adapters/codex-adapter.mjs'
-import {
-  ERROR_MESSAGES as CODEX_QUOTA_ERROR_MESSAGES,
-  createCodexQuotaProbe,
-  isCodexQuotaAvailable,
-} from './adapters/codex-quota.mjs'
+import { createCodexQuotaProbe, isCodexQuotaAvailable } from './adapters/codex-quota.mjs'
 export function createCodexPanelHost(options = {}) {
   const expanded = expandHome(options.bridgeDir)
   const bridgeDir = path.resolve(expanded || defaultCodexBridgeDir())
