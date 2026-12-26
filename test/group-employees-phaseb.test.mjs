@@ -47,7 +47,7 @@ test('global employees: builtin seeds, builtin save/persist/public shape; remove
   assert.equal(codexSeed.builtin, true)
   assert.equal(codexSeed.defaultRoleName, '编码/实现/调试（峰期主力）')
   assert.equal(codexSeed.defaultPrompt, '负责编码实现、调试排错与工程交付；在 DeepSeek 峰期且配额充足时作为优先编码主力单人承接，仅在明确要求时参与交叉评审。')
-  assert.deepEqual(codexSeed.personaIds, { work: 'codex-work', casual: 'codex-casual' })
+  assert.equal(codexSeed.personaFile, 'codex.md')
   // v20: HTTP employees are removed; saving one is rejected with a controlled error.
   assert.throws(() => store.saveEmployee({
     id: 'http-a', displayName: 'HTTP A', provider: 'openai-compatible', modelId: 'model-a',
@@ -271,7 +271,7 @@ test('codex employee: provider topology helpers, exact seed, validation/public/r
     builtin: true,
     defaultRoleName: '编码/实现/调试（峰期主力）',
     defaultPrompt: '负责编码实现、调试排错与工程交付；在 DeepSeek 峰期且配额充足时作为优先编码主力单人承接，仅在明确要求时参与交叉评审。',
-    personaIds: { work: 'codex-work', casual: 'codex-casual' },
+    personaFile: 'codex.md',
   })
 
   // New custom employee of provider codex: defaults and requested-but-invalid channels.
@@ -280,7 +280,7 @@ test('codex employee: provider topology helpers, exact seed, validation/public/r
   assert.equal(ok.employee.displayName, 'ChatGPT')
   assert.equal(ok.employee.defaultChannel, 'codex')
   assert.deepEqual(ok.employee.supportedChannels, ['codex'])
-  assert.deepEqual(ok.employee.personaIds, { work: 'codex-work', casual: 'codex-casual' })
+  assert.equal(ok.employee.personaFile, 'codex.md')
   assert.equal(ok.employee.builtin, false)
   const okChannels = validateAndNormalizeEmployee({ id: 'codex-3', provider: 'codex', supportedChannels: ['local', 'agy', 'codex'], defaultChannel: 'local' })
   assert.equal(okChannels.ok, true)
@@ -316,7 +316,7 @@ test('codex employee: provider topology helpers, exact seed, validation/public/r
   assert.equal(custom.provider, 'codex')
   assert.equal(custom.defaultChannel, 'codex')
   assert.deepEqual(custom.supportedChannels, ['codex'])
-  assert.deepEqual(custom.personaIds, { work: 'codex-work', casual: 'codex-casual' })
+  assert.equal(custom.personaFile, 'codex.md')
   const edited = store.saveEmployee({ id: 'codex', defaultRoleName: '峰期编码主力', modelId: 'gpt-5-codex', supportedChannels: ['local'], defaultChannel: 'local' })
   assert.equal(edited.builtin, true)
   assert.equal(edited.defaultRoleName, '峰期编码主力')

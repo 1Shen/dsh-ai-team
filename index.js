@@ -345,7 +345,7 @@ export function apply(ctx, config = {}) {
       if (sub === '/api/diag' || sub === '/api/diag/report') return await diagResource(request)
       if (sub.startsWith('/api/codex/')) return await codexResource(request)
       if (sub.startsWith('/api/gemini-web/') || sub.startsWith('/api/group/') || sub.startsWith('/api/rooms/') || sub.startsWith('/api/employees/') || sub === '/api/employees'
-        || sub === '/api/personas' || sub.startsWith('/api/personas/')
+        || sub === '/api/personas'
         || sub === '/api/inbox') return await groupResource(request)
     } catch { /* let baseResource handle malformed URL */ }
     return await baseResource(request)

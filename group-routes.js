@@ -16,9 +16,6 @@ export const GROUP_WRITE_PATHS = [
   ROUTE_PREFIX + '/api/rooms/delete',
   ROUTE_PREFIX + '/api/employees/save',
   ROUTE_PREFIX + '/api/employees/delete',
-  ROUTE_PREFIX + '/api/personas/save',
-  ROUTE_PREFIX + '/api/personas/restore',
-  ROUTE_PREFIX + '/api/personas/delete',
   ROUTE_PREFIX + '/api/group/assignment/generate',
   ROUTE_PREFIX + '/api/group/create',
   ROUTE_PREFIX + '/api/group/update',
@@ -126,7 +123,6 @@ export function createGroupResource({ memberCooldown = null, geminiWebBridge, st
       synthesisExecutor: 'gemini',
       autoMemory: true,
       autoHandoff: false, autoHandoffMaxHops: 5,
-      toneMode: 'work',
       memberTimeoutSec: null,
       messages: [],
       runs: [],
@@ -182,7 +178,7 @@ export function createGroupResource({ memberCooldown = null, geminiWebBridge, st
             store.ensureLibraryFiles()
             await store.flushAll().catch(() => {})
           }
-          return jsonResponse({ ok: true, personas: typeof store.listPersonas === 'function' ? store.listPersonas() : [] }, 200)
+          return jsonResponse({ ok: true, dir: store.personasDir, personas: store.listPersonaFiles() }, 200)
         } catch (err) {
           return errorToResponse(err, 'PERSONAS_READ_FAILED', '读取人设卡失败，请稍后重试。')
         }
@@ -384,37 +380,6 @@ export function createGroupResource({ memberCooldown = null, geminiWebBridge, st
         }
       }
 
-      if (sub === '/api/personas/save') {
-        try {
-          const persona = store.savePersona(body.persona && typeof body.persona === 'object' ? body.persona : body)
-          await store.flushAll().catch(() => {})
-          return jsonResponse({ ok: true, persona }, 200)
-        } catch (err) {
-          return errorToResponse(err, 'PERSONA_SAVE_FAILED', '保存人设卡失败。')
-        }
-      }
-
-      if (sub === '/api/personas/restore') {
-        try {
-          const id = typeof body.id === 'string' ? body.id.trim() : ''
-          const persona = store.restorePersonaDefault(id)
-          await store.flushAll().catch(() => {})
-          return jsonResponse({ ok: true, persona }, 200)
-        } catch (err) {
-          return errorToResponse(err, 'PERSONA_RESTORE_FAILED', '恢复默认人设卡失败。')
-        }
-      }
-
-      if (sub === '/api/personas/delete') {
-        try {
-          const id = typeof body.id === 'string' ? body.id.trim() : ''
-          const result = store.deletePersona(id)
-          await store.flushAll().catch(() => {})
-          return jsonResponse({ ok: true, ...result }, 200)
-        } catch (err) {
-          return errorToResponse(err, 'PERSONA_DELETE_FAILED', '删除人设卡失败。')
-        }
-      }
 
       if (sub === '/api/group/assignment/generate') {
         try {
@@ -493,7 +458,6 @@ export function createGroupResource({ memberCooldown = null, geminiWebBridge, st
           synthesisExecutor: body.synthesisExecutor,
           autoMemory: body.autoMemory,
           autoHandoffMaxHops: body.autoHandoffMaxHops,
-          toneMode: body.toneMode,
           approval: body.approval,
           memberTimeoutSec: body.memberTimeoutSec,
           members: body.members,

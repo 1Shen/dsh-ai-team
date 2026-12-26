@@ -643,7 +643,6 @@ function writeLegacyRoom(dir) {
       synthesisExecutor: 'gemini',
       autoMemory: true,
       clarifySessionId: null,
-      toneMode: 'work',
       autoEffort: true,
       geminiAppFallback: true,
       voiceCleanup: true,

@@ -9,7 +9,6 @@ import path from 'node:path'
 import { createGroupStore } from '../group-store.js'
 import { createDeepSeekAdapter, extractAssistantText } from '../group-adapters.js'
 import { createGroupRunner } from '../group-runner.js'
-import { getPersonaPrompt, INJECTION_SPEC } from '../group-personas.js'
 
 function makeTempDir(prefix = 'dsh-grp-runner-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -36,18 +35,6 @@ function parseProfileLines(section) {
   return { entries, total }
 }
 
-const PERSONA_PROMPTS = {
-  dsWork: getPersonaPrompt('deepseek', 'work'),
-  dsCasual: getPersonaPrompt('deepseek', 'casual'),
-  gemWork: getPersonaPrompt('gemini', 'work'),
-  gemCasual: getPersonaPrompt('gemini', 'casual'),
-}
-const TONE_TITLE = '【语气模式】'
-
-function toneSectionOf(prompt) {
-  const idx = String(prompt).lastIndexOf(TONE_TITLE)
-  return idx < 0 ? '' : String(prompt).slice(idx)
-}
 
 test('parallel multi-model run + DeepSeek local synthesis + auto memory + no auto loop', async (t) => {
   const dir = makeTempDir()
@@ -502,10 +489,14 @@ test('关于你 prompt: members only get confirmed about-you, never inferred obs
   assert.equal(memberPrompts[0].includes('超大画像'), false, 'config/memory block is not re-injected on unchanged later turns')
 })
 
-test('toneMode work (default): first-use [群聊设定] carries the verbatim DeepSeek/Gemini work persona; synthesis uses compact [群聊整合] without persona text', async (t) => {
+test('full Markdown per member, compact synthesis', async (t) => {
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
+  store.ensureLibraryFiles()
+  const ds = '长文'.repeat(1250) + '\n\n正文'
+  fs.writeFileSync(path.join(store.personasDir, 'deepseek.md'), ds)
+  const gem = store.loadPersonaPrompt('gemini')
   const g = store.createGroup({ name: '工作模式群', anchorSessionId: 'hub-tone-work', cwd: dir })
   store.updateGroup(g.id, { synthesis: true, synthesisExecutor: 'deepseek' })
   store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '交付规则', content: '交付文档默认中文', confidence: 'confirmed' })
@@ -537,243 +528,26 @@ test('toneMode work (default): first-use [群聊设定] carries the verbatim Dee
   })
   t.after(() => runner.stop())
   const { run } = await runner.enqueueMessage({ groupId: g.id, text: '请设计一个页面并写出实现代码', override: { members: ['deepseek', 'gemini'] } })
-  assert.equal(run.toneMode, 'work')
   await runner.waitIdle()
   assert.equal(store.getRun(g.id, run.id).status, 'done')
   assert.equal(dsPrompts.length, 2)
   assert.equal(gemPrompts.length, 1)
   const dsMember = dsPrompts.find(x => !x.requestId.endsWith(':synthesis')).prompt
   const synth = dsPrompts.find(x => x.requestId.endsWith(':synthesis')).prompt
-  // DeepSeek member: compact [群聊设定] line carries role + verbatim deepseek.work persona text.
   assert.ok(dsMember.startsWith('[群聊设定 · 工作模式群] 分工：架构/编码/调试/评审（'))
-  assert.ok(dsMember.includes(`语气：DeepSeek · 工作模式：${PERSONA_PROMPTS.dsWork}。规则：只答自己职责，不替他人发言，不泄密；长交付落盘 docs/reports/；需交接时末尾附单行 GROUP_HANDOFF。`))
-  for (const other of [PERSONA_PROMPTS.dsCasual, PERSONA_PROMPTS.gemWork, PERSONA_PROMPTS.gemCasual]) assert.equal(dsMember.includes(other), false)
-  assert.equal(dsMember.split(PERSONA_PROMPTS.dsWork).length - 1, 1)
+  assert.equal(dsMember.split(ds).length, 2)
+  assert.ok(!dsMember.includes(gem) && dsMember.includes('规则：只答自己职责'))
   assert.ok(dsMember.includes('[共享记忆]\n') && dsMember.includes('交付规则') && dsMember.includes('共享事实'))
   assert.ok(dsMember.endsWith('\n\n请设计一个页面并写出实现代码'))
   assert.equal(dsMember.includes('INFERRED_NOT_HARD_RULE'), false)
-  // Gemini member: verbatim gemini.work persona text.
-  assert.ok(gemPrompts[0].includes(`语气：Gemini · 工作模式：${PERSONA_PROMPTS.gemWork}。规则：`))
-  for (const other of [PERSONA_PROMPTS.dsWork, PERSONA_PROMPTS.gemCasual, PERSONA_PROMPTS.dsCasual]) assert.equal(gemPrompts[0].includes(other), false)
-  assert.equal(gemPrompts[0].split(PERSONA_PROMPTS.gemWork).length - 1, 1)
+  assert.equal(gemPrompts[0].split(gem).length, 2)
+  assert.ok(!gemPrompts[0].includes(ds))
   assert.ok(gemPrompts[0].includes('交付规则') && gemPrompts[0].includes('共享事实'))
-  // Synthesis (template D): compact header + replies only; never persona/profile text.
   assert.ok(synth.startsWith('[群聊整合] 汇总本轮各成员观点'))
   assert.ok(synth.includes('- DeepSeek：DeepSeek 回复：实现代码与方案说明。'))
   assert.ok(synth.includes('- Gemini：Gemini 回复：界面设计与调研建议。'))
-  for (const forbidden of [PERSONA_PROMPTS.dsWork, PERSONA_PROMPTS.dsCasual, PERSONA_PROMPTS.gemWork, PERSONA_PROMPTS.gemCasual, INJECTION_SPEC.priorityNote, '交付规则', '共享事实']) {
+  for (const forbidden of [ds, gem, '交付规则', '共享事实']) {
     assert.equal(synth.includes(forbidden), false, 'synthesis prompt must not carry persona/profile text: ' + forbidden)
-  }
-})
-
-test('toneMode casual: first-use [群聊设定] uses casual persona; forced-work keywords/intranet switch to work persona; synthesis stays compact [群聊整合]', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '闲聊模式群', anchorSessionId: 'hub-tone-casual', cwd: dir })
-  store.updateGroup(g.id, { toneMode: 'casual', synthesis: true, synthesisExecutor: 'deepseek' })
-  store.saveManualMemory({ group_id: g.id, kind: 'rule', title: '交付规则', content: '交付文档默认中文', confidence: 'confirmed' })
-  store.saveManualMemory({ group_id: g.id, kind: 'fact', title: '共享事实', content: '项目用 ESM 零依赖', pinned: true })
-  store.saveManualMemory({ group_id: g.id, kind: 'habit', title: '推断习惯', content: 'INFERRED_NOT_HARD_RULE', confidence: 'inferred', auto: true, source: { origin: 'auto' } })
-  let dsPrompts = []
-  let gemPrompts = []
-  let relayPrompts = []
-  const runner = createGroupRunner({
-    store, autoSeed: false,
-    createHub: async () => ({ sessionId: 'clarify-tone-1' }),
-    adapters: {
-      deepseek: {
-        isAvailable: () => true,
-        async callLocal({ prompt, requestId }) {
-          dsPrompts.push({ prompt, requestId })
-          return { text: requestId.endsWith(':synthesis') ? '整合结论：采用工作模式汇总。' : 'DeepSeek 回复：方案与实现。' }
-        },
-        cancelLocal() {},
-      },
-      gemini: {
-        isAvailable: () => true,
-        async call({ prompt }) {
-          gemPrompts.push(prompt)
-          return { text: 'Gemini 回复：设计建议。' }
-        },
-        cancel() {},
-      },
-      relay: {
-        isAvailable: () => true,
-        async callIntranet({ prompt }) {
-          relayPrompts.push(prompt)
-          return { text: '内网检查完成：服务正常。', channel: 'intranet', requestId: 'r-in-1' }
-        },
-        cancelIntranet() {},
-      },
-    },
-  })
-  t.after(() => runner.stop())
-  const CASUAL_SENTENCE = '今天有点累，想摸会儿鱼，有什么轻松点的建议？别列清单'
-
-  // 1) Plain casual small talk (both members via override, so synthesis also runs).
-  const r1 = await runner.enqueueMessage({ groupId: g.id, text: CASUAL_SENTENCE, override: { members: ['deepseek', 'gemini'] } })
-  assert.equal(r1.run.toneMode, 'casual')
-  await runner.waitIdle()
-  assert.equal(dsPrompts.length, 2, 'deepseek member + synthesis')
-  assert.equal(gemPrompts.length, 1)
-  const dsMember = dsPrompts.find(x => !x.requestId.endsWith(':synthesis')).prompt
-  const synth = dsPrompts.find(x => x.requestId.endsWith(':synthesis')).prompt
-  assert.ok(dsMember.includes(`语气：DeepSeek · 闲聊模式：${PERSONA_PROMPTS.dsCasual}。规则：`), 'DeepSeek local in casual → deepseek.casual')
-  for (const other of [PERSONA_PROMPTS.dsWork, PERSONA_PROMPTS.gemWork, PERSONA_PROMPTS.gemCasual]) assert.equal(dsMember.includes(other), false)
-  assert.ok(dsMember.endsWith('\n\n' + CASUAL_SENTENCE))
-  assert.ok(dsMember.includes('交付规则') && dsMember.includes('共享事实'))
-  assert.equal(dsMember.includes('INFERRED_NOT_HARD_RULE'), false)
-  assert.ok(gemPrompts[0].includes(`语气：Gemini · 闲聊模式：${PERSONA_PROMPTS.gemCasual}。规则：`), 'Gemini in casual → gemini.casual')
-  for (const other of [PERSONA_PROMPTS.gemWork, PERSONA_PROMPTS.dsWork, PERSONA_PROMPTS.dsCasual]) assert.equal(gemPrompts[0].includes(other), false)
-  // Synthesis (template D): compact header only, never any persona text.
-  assert.ok(synth.startsWith('[群聊整合] 汇总本轮各成员观点'))
-  assert.ok(synth.includes('- DeepSeek：DeepSeek 回复：方案与实现。'))
-  assert.ok(synth.includes('- Gemini：Gemini 回复：设计建议。'))
-  for (const other of [PERSONA_PROMPTS.dsWork, PERSONA_PROMPTS.dsCasual, PERSONA_PROMPTS.gemWork, PERSONA_PROMPTS.gemCasual]) assert.equal(synth.includes(other), false)
-
-  // 2) DeepSeek intranet channel ALWAYS work in a casual group (fingerprint changes: channel + work persona).
-  relayPrompts = []
-  await runner.enqueueMessage({ groupId: g.id, text: '只读检查内网测试服状态', override: { members: ['deepseek'], deepseekChannel: 'intranet' } })
-  await runner.waitIdle()
-  assert.equal(relayPrompts.length, 1)
-  assert.ok(relayPrompts[0].includes(`语气：DeepSeek · 工作模式：${PERSONA_PROMPTS.dsWork}。规则：`), 'intranet channel → deepseek.work even when group casual')
-  for (const other of [PERSONA_PROMPTS.dsCasual, PERSONA_PROMPTS.gemWork, PERSONA_PROMPTS.gemCasual]) assert.equal(relayPrompts[0].includes(other), false)
-
-  // 3) Casual + conservative force-work keywords → members switch to work persona.
-  //    First forced-work run injects the work persona; later ones keep the same
-  //    work fingerprint (no casual persona leaks into their slim prompts).
-  let firstForcedDs = ''
-  let firstForcedGem = ''
-  let forcedIdx = 0
-  for (const kw of ['写代码', '对外文档', '评审', '正式报告', '发出去']) {
-    dsPrompts = []
-    gemPrompts = []
-    const rr = await runner.enqueueMessage({ groupId: g.id, text: '这轮帮我处理：' + kw, override: { members: ['deepseek', 'gemini'] } })
-    assert.equal(rr.run.toneMode, 'casual')
-    assert.deepEqual(rr.run.called, ['deepseek', 'gemini'])
-    await runner.waitIdle()
-    const dsMemberP = dsPrompts.find(x => !x.requestId.endsWith(':synthesis')).prompt
-    const gemP = gemPrompts[0]
-    if (forcedIdx === 0) { firstForcedDs = dsMemberP; firstForcedGem = gemP }
-    forcedIdx += 1
-    assert.equal(dsMemberP.includes(PERSONA_PROMPTS.dsCasual), false, kw + ' → never casual persona')
-    assert.equal(gemP.includes(PERSONA_PROMPTS.gemCasual), false, kw + ' → never casual persona')
-    assert.ok(dsMemberP.endsWith('这轮帮我处理：' + kw))
-  }
-  assert.ok(firstForcedDs.includes(`语气：DeepSeek · 工作模式：${PERSONA_PROMPTS.dsWork}。规则：`), 'first forced-work switch injects deepseek work persona')
-  assert.ok(firstForcedGem.includes(`语气：Gemini · 工作模式：${PERSONA_PROMPTS.gemWork}。规则：`), 'first forced-work switch injects gemini work persona')
-  for (const other of [PERSONA_PROMPTS.dsCasual, PERSONA_PROMPTS.gemWork, PERSONA_PROMPTS.gemCasual]) assert.equal(firstForcedDs.includes(other), false)
-  for (const other of [PERSONA_PROMPTS.dsWork, PERSONA_PROMPTS.gemCasual, PERSONA_PROMPTS.dsCasual]) assert.equal(firstForcedGem.includes(other), false)
-
-  // 4) Group is still casual: a plain chat line switches back to the casual persona (fingerprint changed).
-  dsPrompts = []
-  gemPrompts = []
-  await runner.enqueueMessage({ groupId: g.id, text: CASUAL_SENTENCE, override: { members: ['deepseek'] } })
-  await runner.waitIdle()
-  assert.equal(dsPrompts.length, 1)
-  assert.ok(dsPrompts[0].prompt.includes(`语气：DeepSeek · 闲聊模式：${PERSONA_PROMPTS.dsCasual}。规则：`))
-})
-
-test('toneMode run snapshot: enqueue-time mode survives mid-queue group switches; new runs use the new mode; history/store never contain persona prompts', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '快照群', anchorSessionId: 'hub-tone-snap', cwd: dir })
-  const prompts = []
-  const releases = []
-  let blockNext = false
-  const runner = createGroupRunner({
-    store, autoSeed: false,
-    adapters: {
-      deepseek: {
-        isAvailable: () => true,
-        async callLocal({ prompt, requestId }) {
-          prompts.push({ prompt, requestId })
-          if (blockNext) {
-            blockNext = false
-            return await new Promise(resolve => releases.push(() => resolve({ text: '阻断任务执行完成。' })))
-          }
-          return { text: requestId.endsWith(':synthesis') ? '整合完成。' : '普通回复内容。' }
-        },
-        cancelLocal() {},
-      },
-      gemini: { isAvailable: () => false },
-      relay: { isAvailable: () => false },
-    },
-  })
-  t.after(() => runner.stop())
-  const findPrompt = async (needle) => {
-    for (let i = 0; i < 300; i++) {
-      const hit = prompts.find(x => x.prompt.includes(needle))
-      if (hit) return hit
-      await new Promise(r => setTimeout(r, 10))
-    }
-    throw new Error('prompt not captured: ' + needle)
-  }
-
-  // (a) run enqueued while group is work, group switched to casual before it executes → prompt stays work (no casual persona).
-  blockNext = true
-  await runner.enqueueMessage({ groupId: g.id, text: 'BLOCK-A 先占住这个群', override: { members: ['deepseek'] } })
-  const blockerA = await findPrompt('BLOCK-A')
-  assert.ok(blockerA.prompt.includes(`语气：DeepSeek · 工作模式：${PERSONA_PROMPTS.dsWork}。规则：`), 'first work run injects the work persona')
-  const queuedWork = await runner.enqueueMessage({ groupId: g.id, text: '排队任务甲', override: { members: ['deepseek'] } })
-  assert.equal(queuedWork.run.toneMode, 'work')
-  store.updateGroup(g.id, { toneMode: 'casual' })
-  releases.shift()()
-  await runner.waitIdle()
-  const promptA = await findPrompt('排队任务甲')
-  assert.equal(promptA.prompt, '排队任务甲', 'same work fingerprint as before: slim prompt is plain user text')
-  assert.equal(promptA.prompt.includes(PERSONA_PROMPTS.dsCasual), false, 'snapshotted work run must not pick up the casual persona after a group switch')
-  assert.equal(store.getRun(g.id, queuedWork.run.id).toneMode, 'work')
-  assert.equal(store.getGroupMeta(g.id).toneMode, 'casual')
-
-  // (b) run enqueued while casual, group switched back to work before it executes → prompt stays casual.
-  blockNext = true
-  const blockerB = await runner.enqueueMessage({ groupId: g.id, text: 'BLOCK-B 占住闲聊', override: { members: ['deepseek'] } })
-  assert.equal(blockerB.run.toneMode, 'casual')
-  const blockerBPrompt = await findPrompt('BLOCK-B')
-  assert.ok(blockerBPrompt.prompt.includes(`语气：DeepSeek · 闲聊模式：${PERSONA_PROMPTS.dsCasual}。规则：`), 'tone switch to casual injects the casual persona')
-  const queuedCasual = await runner.enqueueMessage({ groupId: g.id, text: '今天有点累，想摸会儿鱼，有什么轻松点的建议？别列清单', override: { members: ['deepseek'] } })
-  assert.equal(queuedCasual.run.toneMode, 'casual')
-  store.updateGroup(g.id, { toneMode: 'work' })
-  releases.shift()()
-  await runner.waitIdle()
-  const promptB = await findPrompt('有什么轻松点的建议？别列清单')
-  assert.equal(promptB.prompt, '今天有点累，想摸会儿鱼，有什么轻松点的建议？别列清单')
-  assert.equal(promptB.prompt.includes(PERSONA_PROMPTS.dsWork), false, 'snapshotted casual run must not pick up the work persona after a group switch')
-  assert.equal(store.getRun(g.id, queuedCasual.run.id).toneMode, 'casual')
-
-  // (c) the next new run uses the group's current mode (work): fingerprint changed back to work → persona injected again.
-  const newRun = await runner.enqueueMessage({ groupId: g.id, text: '新任务丙', override: { members: ['deepseek'] } })
-  assert.equal(newRun.run.toneMode, 'work')
-  await runner.waitIdle()
-  const promptC = await findPrompt('新任务丙')
-  assert.ok(promptC.prompt.includes(`语气：DeepSeek · 工作模式：${PERSONA_PROMPTS.dsWork}。规则：`))
-  assert.equal(promptC.prompt.includes(PERSONA_PROMPTS.dsCasual), false)
-
-  // History runs/messages keep their snapshot + original text; no persona prompt is stored anywhere.
-  const oldRun = store.getRun(g.id, queuedWork.run.id)
-  assert.equal(oldRun.toneMode, 'work')
-  assert.equal(oldRun.text, '排队任务甲')
-  assert.equal(store.getRun(g.id, queuedCasual.run.id).toneMode, 'casual')
-  const detail = store.getGroupDetail(g.id)
-  const texts = detail.messages.map(m => m.text)
-  for (const t of ['BLOCK-A 先占住这个群', '排队任务甲', 'BLOCK-B 占住闲聊', '今天有点累，想摸会儿鱼，有什么轻松点的建议？别列清单', '新任务丙']) {
-    assert.ok(texts.includes(t), 'original message text preserved: ' + t)
-  }
-  const detailRaw = JSON.stringify(detail)
-  const memRaw = JSON.stringify(store.listMemories(g.id))
-  for (const forbidden of [PERSONA_PROMPTS.dsWork, PERSONA_PROMPTS.dsCasual, PERSONA_PROMPTS.gemWork, PERSONA_PROMPTS.gemCasual, INJECTION_SPEC.priorityNote, TONE_TITLE]) {
-    assert.equal(detailRaw.includes(forbidden), false, 'group detail/messages must not store persona prompt/tone section')
-    assert.equal(memRaw.includes(forbidden), false, 'memories must not store persona prompt/tone section')
-  }
-  await store.flushAll()
-  for (const file of ['groups-index.json', 'memories.json', path.join('groups', `${g.id}.json`)]) {
-    const raw = fs.readFileSync(path.join(dir, file), 'utf8')
-    for (const forbidden of [PERSONA_PROMPTS.dsWork, PERSONA_PROMPTS.dsCasual, PERSONA_PROMPTS.gemWork, PERSONA_PROMPTS.gemCasual, INJECTION_SPEC.priorityNote]) {
-      assert.equal(raw.includes(forbidden), false, file + ' must not persist persona prompt')
-    }
   }
 })
 

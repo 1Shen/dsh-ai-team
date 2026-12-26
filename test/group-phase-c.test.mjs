@@ -8,7 +8,6 @@ import { createGroupStore } from '../group-store.js'
 import { createGroupRunner, parseAssignmentDraft, buildAssignmentGenerationPrompt } from '../group-runner.js'
 import { createGroupResource } from '../group-routes.js'
 import { roomMemberFromEmployee } from '../group-employees.js'
-import { getBuiltinPersonaSeeds, defaultPersonaIdsForProvider, resolveToneMode } from '../group-personas.js'
 
 function makeTempDir(prefix = 'dsh-phasec-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -55,127 +54,6 @@ function makeRunner(store, dir, handlers = {}) {
   })
   return { runner, calls }
 }
-
-test('persona library: builtin seeds, CRUD/copy/edit/restore/disable/delete, validation and persistence; employee personaIds defaults', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir)
-  const seeds = getBuiltinPersonaSeeds()
-  assert.deepEqual(seeds.map(p => p.id), ['deepseek-work', 'deepseek-casual', 'gemini-work', 'gemini-casual', 'codex-work', 'codex-casual', 'generic-work', 'generic-casual'])
-  let list = store.listPersonas()
-  assert.equal(list.length, 8)
-  assert.equal(list.find(p => p.id === 'deepseek-work').builtin, true)
-  assert.equal(list.find(p => p.id === 'generic-work').systemPrompt.includes('协作成员'), true)
-  // Save new custom persona with generated id; copy from a seed-ish payload.
-  const base = list.find(p => p.id === 'deepseek-work')
-  const created = store.savePersona({ name: '自定义工作卡', nickname: '测试称呼', toneMode: 'work', systemPrompt: '自定义工作提示词。', description: '自定义说明' })
-  assert.match(created.id, /^custom-[0-9a-f]{6}$/)
-  assert.equal(created.builtin, false)
-  assert.equal(created.enabled, true)
-  // Explicit id custom work/casual allowed.
-  const customCasual = store.savePersona({ id: 'my-casual', name: '自定义闲聊卡', toneMode: 'casual', systemPrompt: '自定义闲聊提示词。' })
-  assert.equal(customCasual.toneMode, 'casual')
-  // Edit builtin name/prompt allowed; tone mode immutable; cannot disable or delete builtin.
-  const edited = store.savePersona({ id: 'deepseek-work', name: 'DS 工作卡改名', systemPrompt: '编辑后的工作提示词。' })
-  assert.equal(edited.builtin, true)
-  assert.equal(edited.systemPrompt, '编辑后的工作提示词。')
-  assert.throws(() => store.savePersona({ id: 'deepseek-work', toneMode: 'casual' }), e => e.status === 400 && e.code === 'PERSONA_TONE_IMMUTABLE')
-  assert.throws(() => store.savePersona({ id: 'deepseek-work', enabled: false }), e => e.status === 400 && e.code === 'PERSONA_BUILTIN_REQUIRED')
-  assert.throws(() => store.deletePersona('deepseek-work'), e => e.status === 400 && e.code === 'PERSONA_BUILTIN_PROTECTED')
-  assert.throws(() => store.restorePersonaDefault(created.id), e => e.status === 400 && e.code === 'PERSONA_NOT_BUILTIN')
-  // Custom can be disabled and deleted.
-  const disabled = store.savePersona({ id: created.id, enabled: false })
-  assert.equal(disabled.enabled, false)
-  assert.equal(store.deletePersona(customCasual.id).ok, true)
-  // Validation failures.
-  for (const [raw, code] of [
-    [{ id: 'Bad ID', name: 'X', systemPrompt: 'x' }, 'INVALID_PERSONA_ID'],
-    [{ name: '', toneMode: 'work', systemPrompt: 'x' }, 'INVALID_PERSONA_NAME'],
-    [{ name: 'X', toneMode: 'other', systemPrompt: 'x' }, 'INVALID_PERSONA_TONE'],
-    [{ name: 'X', toneMode: 'work', systemPrompt: '' }, 'INVALID_PERSONA_PROMPT'],
-    [{ name: 'X', toneMode: 'work', systemPrompt: 'x'.repeat(8001) }, 'INVALID_PERSONA_PROMPT'],
-    [{ name: 'X', toneMode: 'work', systemPrompt: 'x', enabled: 'yes' }, 'INVALID_PERSONA_ENABLED'],
-  ]) {
-    assert.throws(() => store.savePersona(raw), e => e.status === 400 && e.code === code, code)
-  }
-  // Restore builtin default returns verbatim seed.
-  const restored = store.restorePersonaDefault('deepseek-work')
-  assert.equal(restored.systemPrompt, base.systemPrompt)
-  assert.equal(restored.name, base.name)
-  assert.equal(restored.builtin, true)
-  await store.flushAll()
-  const file = JSON.parse(fs.readFileSync(path.join(dir, 'personas.json'), 'utf8'))
-  assert.equal(file.version, 1)
-  assert.ok(file.personas.some(p => p.id === created.id && p.enabled === false))
-  // Reopen persists edits/custom; builtin seeds are added when missing.
-  const store2 = createGroupStore(dir)
-  const reopened = store2.listPersonas()
-  assert.ok(reopened.some(p => p.id === created.id && p.enabled === false))
-  assert.equal(reopened.some(p => p.id === customCasual.id), false)
-  // files without BOM? JSON text starts with {
-  assert.equal(fs.readFileSync(path.join(dir, 'personas.json'), 'utf8').charCodeAt(0), 0x7b)
-  // Employee personaIds defaults by provider; explicit binding saved and immutable shape validated.
-  const emps = store2.listEmployees()
-  assert.deepEqual(emps.find(e => e.id === 'deepseek').personaIds, { work: 'deepseek-work', casual: 'deepseek-casual' })
-  assert.deepEqual(emps.find(e => e.id === 'gemini').personaIds, { work: 'gemini-work', casual: 'gemini-casual' })
-  store2.saveEmployee({ id: 'deepseek-extra', displayName: 'DeepSeek Extra', provider: 'deepseek', modelId: 'm' })
-  assert.deepEqual(store2.getEmployee('deepseek-extra').personaIds, { work: 'deepseek-work', casual: 'deepseek-casual' })
-  const bound = store2.saveEmployee({ id: 'deepseek-extra', personaIds: { work: created.id, casual: '' } })
-  assert.deepEqual(bound.personaIds, { work: created.id, casual: '' })
-  assert.throws(() => store2.saveEmployee({ id: 'deepseek-extra', personaIds: { work: 'BAD ID' } }), e => e.status === 400 && e.code === 'INVALID_PERSONA_IDS')
-  await store2.flushAll()
-})
-
-test('persona runtime injection: employee-level custom work/casual cards, forced work priority, generic fallback, intranet work; disabled custom falls back', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const store = createGroupStore(dir, { env: {} })
-  const { runner, calls } = makeRunner(store, dir)
-  t.after(() => runner.stop())
-  const customWork = store.savePersona({ id: 'custom-work', name: '自定义工作', toneMode: 'work', systemPrompt: 'CUSTOM_WORK_PROMPT_XYZ' })
-  const customCasual = store.savePersona({ id: 'custom-casual', name: '自定义闲聊', toneMode: 'casual', systemPrompt: 'CUSTOM_CASUAL_PROMPT_XYZ' })
-  void customWork
-  // Bind both cards to DeepSeek globally.
-  store.saveEmployee({ id: 'deepseek', personaIds: { work: 'custom-work', casual: 'custom-casual' } })
-  const g = store.createGroup({ name: '人设注入群', anchorSessionId: 'hub-persona', cwd: dir })
-  // Only deepseek is default-called.
-  const members = g.members.map(m => m.id === 'gemini' ? { ...m, enabled: false } : m)
-  store.updateGroup(g.id, { members, toneMode: 'casual' })
-  // Casual small talk -> custom casual card.
-  const r1 = (await runner.enqueueMessage({ groupId: g.id, text: '今天有点累，随便聊聊吧' })).run
-  await runner.waitIdle()
-  assert.equal(store.getRun(g.id, r1.id).status, 'done')
-  let prompt = calls.ds.slice(-1)[0].prompt
-  assert.ok(prompt.includes('CUSTOM_CASUAL_PROMPT_XYZ'))
-  assert.equal(prompt.includes('CUSTOM_WORK_PROMPT_XYZ'), false, 'only the hit card is injected')
-  assert.equal(prompt.includes('大肥鱼（闲聊模式）'), false)
-  // Forced work keyword -> work card even in casual group.
-  const r2 = (await runner.enqueueMessage({ groupId: g.id, text: '帮我写代码实现这个需求' })).run
-  await runner.waitIdle()
-  prompt = calls.ds.slice(-1)[0].prompt
-  assert.ok(prompt.includes('CUSTOM_WORK_PROMPT_XYZ'))
-  assert.equal(prompt.includes('CUSTOM_CASUAL_PROMPT_XYZ'), false)
-  // Disabled custom work card -> fallback to provider default builtin work card (not the disabled prompt).
-  store.savePersona({ id: 'custom-work', enabled: false })
-  await runner.enqueueMessage({ groupId: g.id, text: '帮我写代码再检查一次' })
-  await runner.waitIdle()
-  prompt = calls.ds.slice(-1)[0].prompt
-  assert.equal(prompt.includes('CUSTOM_WORK_PROMPT_XYZ'), false)
-  assert.ok(prompt.includes('你是员工中心的 DeepSeek 成员（工作模式'))
-  // Intranet channel always selects work mode (resolveToneMode), even in casual groups.
-  const intraTone = resolveToneMode({ group: { toneMode: 'casual' }, member: { provider: 'deepseek', defaultChannel: 'local' }, channel: 'intranet', context: 'member', taskText: '随便聊聊' })
-  assert.equal(intraTone.mode, 'work')
-  assert.equal(intraTone.forcedReason, 'intranet_channel')
-  store.savePersona({ id: 'custom-work', enabled: true })
-  // v20: removed HTTP provider is rejected as unsupported (always work tone, no persona identity injected).
-  const removedTone = resolveToneMode({ group: { toneMode: 'casual' }, member: { provider: 'openai-compatible', defaultChannel: 'http' }, channel: 'http', context: 'member', taskText: '随便聊聊' })
-  assert.equal(removedTone.mode, 'work')
-  assert.equal(removedTone.forcedReason, 'unsupported_provider')
-  // Gemini keeps its casual/work tone mapping.
-  const geminiTone = resolveToneMode({ group: { toneMode: 'casual' }, member: { provider: 'gemini', defaultChannel: 'agy' }, channel: 'agy', context: 'member', taskText: '随便聊聊' })
-  assert.equal(geminiTone.mode, 'casual')
-  assert.equal(geminiTone.provider, 'gemini')
-})
 
 test('assignment inheritance/override/restore: global defaults propagate to inherited rooms, custom overrides stay, restore re-inherits; old rooms inferred', async (t) => {
   const dir = makeTempDir()
@@ -335,24 +213,8 @@ test('Phase C routes: personas GET/save/restore/delete, role templates GET/apply
   assert.equal(r.status, 200)
   let body = await r.json()
   assert.equal(body.ok, true)
-  assert.equal(body.personas.length, 8)
-  assert.ok(fs.existsSync(path.join(dir, 'personas.json')), 'opening persona library materializes editable personas.json seed file')
-  // save custom persona
-  r = await resource(makeReq('POST', '/agy-panel/api/personas/save', { headers, body: { persona: { id: 'route-persona', name: '路由人设', toneMode: 'casual', systemPrompt: 'ROUTE_PERSONA_PROMPT' } } }))
-  assert.equal(r.status, 200)
-  assert.equal((await r.json()).persona.id, 'route-persona')
-  // invalid persona -> 400 controlled
-  r = await resource(makeReq('POST', '/agy-panel/api/personas/save', { headers, body: { persona: { id: 'route-persona', name: '路由人设', toneMode: 'casual', systemPrompt: '' } } }))
-  assert.equal(r.status, 400)
-  assert.equal((await r.json()).code, 'INVALID_PERSONA_PROMPT')
-  // builtin restore
-  r = await resource(makeReq('POST', '/agy-panel/api/personas/restore', { headers, body: { id: 'deepseek-work' } }))
-  assert.equal(r.status, 200)
-  // delete custom; builtin protected
-  r = await resource(makeReq('POST', '/agy-panel/api/personas/delete', { headers, body: { id: 'route-persona' } }))
-  assert.equal(r.status, 200)
-  r = await resource(makeReq('POST', '/agy-panel/api/personas/delete', { headers, body: { id: 'deepseek-work' } }))
-  assert.equal(r.status, 400)
+  assert.equal(body.personas.length, 4)
+  assert.ok(fs.existsSync(path.join(body.dir, 'deepseek.md')))
   // templates list + apply room + apply global
   // assignment generate route
   r = await resource(makeReq('POST', '/agy-panel/api/group/assignment/generate', { headers, body: { group_id: g.id, prompt: '做开发与审查' } }))

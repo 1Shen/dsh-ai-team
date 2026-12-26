@@ -21,10 +21,7 @@ import {
   roomMemberFromEmployee, providerDefaultChannel, providerAllowedChannels,
   providerDefaultDisplayName,
 } from './group-employees.js'
-import {
-  getBuiltinPersonaSeeds, defaultPersonaIdsForProvider,
-  validateAndNormalizePersona,
-} from './group-personas.js'
+import { createPersonaStore } from './group-personas.js'
 
 export const MAX_GROUPS = 30
 export const MAX_ROOMS = 500
@@ -85,8 +82,6 @@ export const MAX_SLOT_CHARS = 64
 export const MAX_EVIDENCE_QUOTE_CHARS = 200
 export const MEMORY_SLOT_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/
 export const PRIVATE_MEMORY_KINDS = new Set(['profile', 'habit', 'rule'])
-export const DEFAULT_TONE_MODE = 'work'
-export const ALLOWED_TONE_MODES = new Set(['work', 'casual'])
 // Slim defaults: a message is routed straight to the chosen/default member(s).
 // Clarification and automatic synthesis are opt-in.
 export const DEFAULT_SYNTHESIS = false
@@ -138,9 +133,6 @@ export const GROUP_INDEX_VERSION = 3
 // stored `false` turns it off. Missing (old groups) normalises to true.
 
 /** Normalize a stored/requested tone mode: only 'casual' is casual, anything else is 'work'. */
-export function normalizeToneMode(value) {
-  return value === 'casual' ? 'casual' : 'work'
-}
 
 
 export const DEFAULT_INTRANET_KEYWORDS = [
@@ -1278,12 +1270,7 @@ export function createGroupStore(baseDir, options = {}) {
 
   // v17 Phase C: persona cards + role assignment templates live beside
   // employees.json in user data; built-in seeds are only inserted when missing.
-  const personasFile = createJsonFile(
-    path.join(dir, 'personas.json'),
-    () => ({ version: 1, personas: getBuiltinPersonaSeeds() }),
-    (p) => isPlainObject(p) && Array.isArray(p.personas),
-    nowFn,
-  )
+  const personaStore = createPersonaStore({ baseDir: dir })
   function ensureEmployeeDefaults() {
     const data = employeesFile.get()
     let changed = false
@@ -1292,7 +1279,8 @@ export function createGroupStore(baseDir, options = {}) {
     for (const seed of defaultEmployeeSeed()) {
       const existing = data.employees.find(e => e && e.id === seed.id)
       if (existing) {
-        for (const key of ['defaultChannel','supportedChannels','capabilities','allowPersonalMemory','allowHandoffAuto','defaultModel','defaultEffort']) {
+        if ('personaIds' in existing) { delete existing.personaIds; changed = true }
+        for (const key of ['personaFile','defaultChannel','supportedChannels','capabilities','allowPersonalMemory','allowHandoffAuto','defaultModel','defaultEffort']) {
           if (key === 'defaultEffort' && existing.defaultEffort != null) continue
           if (JSON.stringify(existing[key]) !== JSON.stringify(seed[key])) { existing[key] = seed[key]; changed = true }
         }
@@ -1322,11 +1310,6 @@ export function createGroupStore(baseDir, options = {}) {
     const found = data.employees.find(e => e && e.id === employeeId)
     if (!found || !ALLOWED_PROVIDERS.has(found.provider)) return null
     const out = deepClone(found)
-    const defaults = defaultPersonaIdsForProvider(out.provider)
-    out.personaIds = {
-      work: out.personaIds && typeof out.personaIds.work === 'string' ? out.personaIds.work : defaults.work,
-      casual: out.personaIds && typeof out.personaIds.casual === 'string' ? out.personaIds.casual : defaults.casual,
-    }
     return out
   }
 
@@ -1362,110 +1345,7 @@ export function createGroupStore(baseDir, options = {}) {
     return { ok: true, id: employeeId }
   }
 
-  function ensurePersonaDefaults() {
-    const data = personasFile.get()
-    let changed = false
-    if (!Array.isArray(data.personas)) { data.personas = []; changed = true }
-    if (Number(data.version) !== 1) { data.version = 1; changed = true }
-    for (const seed of getBuiltinPersonaSeeds()) {
-      if (!data.personas.some(p => p && p.id === seed.id)) {
-        data.personas.push(JSON.parse(JSON.stringify(seed)))
-        changed = true
-      }
-    }
-    for (const p of data.personas) {
-      if (!p || typeof p !== 'object') continue
-      if (!p.createdAt) { p.createdAt = nowFn(); changed = true }
-      if (!p.updatedAt) { p.updatedAt = p.createdAt; changed = true }
-    }
-    if (changed) personasFile.touch()
-    return data
-  }
-
-  function listPersonas() {
-    const data = ensurePersonaDefaults()
-    const seedOrder = getBuiltinPersonaSeeds().map(p => p.id)
-    const rank = (p) => {
-      const i = seedOrder.indexOf(p && p.id)
-      return i >= 0 ? i : seedOrder.length
-    }
-    return data.personas
-      .filter(p => p && typeof p.id === 'string')
-      .slice()
-      .sort((a, b) => rank(a) - rank(b) || Number(a.createdAt || 0) - Number(b.createdAt || 0))
-      .map(p => deepClone(p))
-  }
-
-  function getPersona(personaId) {
-    if (typeof personaId !== 'string' || !personaId) return null
-    const found = ensurePersonaDefaults().personas.find(p => p && p.id === personaId)
-    return found ? deepClone(found) : null
-  }
-
-  function savePersona(raw) {
-    if (!isPlainObject(raw)) throw Object.assign(new Error('人设卡格式不正确。'), { status: 400, code: 'INVALID_PERSONA' })
-    const data = ensurePersonaDefaults()
-    let id = typeof raw.id === 'string' ? raw.id.trim() : ''
-    const idx0 = id ? data.personas.findIndex(p => p && p.id === id) : -1
-    if (!id && idx0 < 0) {
-      let generated = ''
-      for (let i = 0; i < 8; i++) {
-        generated = `custom-${randomBytes(3).toString('hex')}`
-        if (!data.personas.some(p => p && p.id === generated)) break
-      }
-      id = generated
-    }
-    const idx = data.personas.findIndex(p => p && p.id === id)
-    const existing = idx >= 0 ? data.personas[idx] : null
-    if (!existing && raw.builtin === true) {
-      throw Object.assign(new Error('内置人设卡只读种子，不能通过新增覆盖。'), { status: 400, code: 'PERSONA_BUILTIN_PROTECTED' })
-    }
-    const checked = validateAndNormalizePersona({ ...raw, id }, { existing, now: nowFn })
-    if (!checked.ok) throw Object.assign(new Error(checked.message), { status: 400, code: checked.code })
-    if (idx >= 0) data.personas[idx] = checked.persona
-    else data.personas.push(checked.persona)
-    personasFile.touch()
-    return deepClone(checked.persona)
-  }
-
-  function restorePersonaDefault(personaId) {
-    const data = ensurePersonaDefaults()
-    const idx = data.personas.findIndex(p => p && p.id === personaId)
-    if (idx < 0) throw Object.assign(new Error('找不到该人设卡。'), { status: 404, code: 'PERSONA_NOT_FOUND' })
-    const existing = data.personas[idx]
-    const seed = getBuiltinPersonaSeeds().find(p => p.id === personaId)
-    if (!seed || existing.builtin !== true) {
-      throw Object.assign(new Error('只有内置人设卡支持恢复默认。'), { status: 400, code: 'PERSONA_NOT_BUILTIN' })
-    }
-    const restored = {
-      ...deepClone(seed),
-      createdAt: existing.createdAt || nowFn(),
-      updatedAt: nowFn(),
-    }
-    data.personas[idx] = restored
-    personasFile.touch()
-    return deepClone(restored)
-  }
-
-  function deletePersona(personaId) {
-    const data = ensurePersonaDefaults()
-    const idx = data.personas.findIndex(p => p && p.id === personaId)
-    if (idx < 0) throw Object.assign(new Error('找不到该人设卡。'), { status: 404, code: 'PERSONA_NOT_FOUND' })
-    if (data.personas[idx].builtin === true) {
-      throw Object.assign(new Error('内置人设卡不可删除，只能编辑或恢复默认。'), { status: 400, code: 'PERSONA_BUILTIN_PROTECTED' })
-    }
-    data.personas.splice(idx, 1)
-    personasFile.touch()
-    return { ok: true, id: personaId }
-  }
-
-
-  /** Create the editable seed data files on disk when first opened in the UI. */
-  function ensureLibraryFiles() {
-    let touched = false
-    if (!fs.existsSync(path.join(dir, 'personas.json'))) { personasFile.touch(); touched = true }
-    return touched
-  }
+  function ensureLibraryFiles() { return personaStore.ensureFiles() }
 
 
   function normalizeMemberAssignmentFlags(g) {
@@ -1625,9 +1505,6 @@ export function createGroupStore(baseDir, options = {}) {
     return groups.findIndex(g => g && g.id === groupId)
   }
 
-  // Existing groups persisted before G4.0/G4.1 lack clarifySessionId /
-  // toneMode: normalize them in memory and write the
-  // defaults back on the next read/touch without touching messages/memories/
   // other fields. Missing opt-in switches normalize to OFF.
   function normalizeGroupMetaInPlace(g) {
     if (!isPlainObject(g)) return false
@@ -1647,10 +1524,6 @@ export function createGroupStore(baseDir, options = {}) {
     }
     if (typeof g.synthesisExecutor !== 'string' || !memberExistsInGroup(g, g.synthesisExecutor)) {
       g.synthesisExecutor = resolveDefaultExecutorId(g, DEFAULT_SYNTHESIS_EXECUTOR)
-      changed = true
-    }
-    if (g.toneMode !== 'work' && g.toneMode !== 'casual') {
-      g.toneMode = DEFAULT_TONE_MODE
       changed = true
     }
     // v21: missing memberTimeoutSec takes the new unlimited default; an
@@ -1763,7 +1636,6 @@ export function createGroupStore(baseDir, options = {}) {
       } : {}),
       createdAt: g.createdAt,
       updatedAt: g.updatedAt,
-      toneMode: g.toneMode === 'casual' ? 'casual' : DEFAULT_TONE_MODE,
       codexSessionId: typeof g.codexSessionId === 'string' && g.codexSessionId ? g.codexSessionId : null,
       members: (Array.isArray(g.members) ? g.members : []).map(m => ({
         id: m.id,
@@ -1880,7 +1752,6 @@ export function createGroupStore(baseDir, options = {}) {
       synthesisExecutor: DEFAULT_SYNTHESIS_EXECUTOR,
       autoMemory: true,
       autoHandoff: false, autoHandoffMaxHops: 5,
-      toneMode: DEFAULT_TONE_MODE,
       codexSessionId: null,
       intranetMemberSeeded: true, codexMemberSeeded: true,
       approval: 'local',
@@ -1980,7 +1851,6 @@ export function createGroupStore(baseDir, options = {}) {
       synthesisExecutor: DEFAULT_SYNTHESIS_EXECUTOR,
       autoMemory: true,
       autoHandoff: false, autoHandoffMaxHops: 5,
-      toneMode: DEFAULT_TONE_MODE,
       codexSessionId: null,
       intranetMemberSeeded: true, codexMemberSeeded: true,
       approval: 'local',
@@ -2012,7 +1882,6 @@ export function createGroupStore(baseDir, options = {}) {
       g.synthesis = DEFAULT_SYNTHESIS
       g.synthesisExecutor = DEFAULT_SYNTHESIS_EXECUTOR
       g.autoMemory = true
-      g.toneMode = DEFAULT_TONE_MODE
       g.approval = 'local'
       g.memberTimeoutSec = DEFAULT_MEMBER_TIMEOUT_SEC
       g.intranetKeywords = DEFAULT_INTRANET_KEYWORDS.slice()
@@ -2028,12 +1897,6 @@ export function createGroupStore(baseDir, options = {}) {
     if (patch.autoCall !== undefined) g.autoCall = Boolean(patch.autoCall)
     if (patch.synthesis !== undefined) g.synthesis = Boolean(patch.synthesis)
     if (patch.autoMemory !== undefined) g.autoMemory = Boolean(patch.autoMemory)
-    if (patch.toneMode !== undefined) {
-      if (patch.toneMode !== 'work' && patch.toneMode !== 'casual') {
-        throw Object.assign(new Error('语气模式只能是 work 或 casual。'), { status: 400, code: 'INVALID_TONE_MODE' })
-      }
-      g.toneMode = patch.toneMode
-    }
     if (patch.approval !== undefined) {
       if (!ALLOWED_APPROVALS.has(patch.approval)) {
         throw Object.assign(new Error('审批模式只能是 local 或 intranet。'), { status: 400, code: 'INVALID_APPROVAL' })
@@ -2981,7 +2844,7 @@ export function createGroupStore(baseDir, options = {}) {
   }
 
   async function flushAll() {
-    const tasks = [indexFile.flush(), memoriesFile.flush(), employeesFile.flush(), personasFile.flush()]
+    const tasks = [indexFile.flush(), memoriesFile.flush(), employeesFile.flush()]
     for (const f of groupDataFiles.values()) tasks.push(f.flush())
     await Promise.all(tasks)
   }
@@ -2997,11 +2860,9 @@ export function createGroupStore(baseDir, options = {}) {
     getEmployee,
     saveEmployee,
     deleteEmployee,
-    listPersonas,
-    getPersona,
-    savePersona,
-    restorePersonaDefault,
-    deletePersona,
+    personasDir: personaStore.dir,
+    listPersonaFiles: personaStore.list,
+    loadPersonaPrompt: id => personaStore.load(id)?.content || '',
     ensureLibraryFiles,
     syncTurnCards,
     getContextData,

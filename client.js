@@ -68,9 +68,6 @@ const GROUP_MEMORY_DELETE_URL = '/agy-panel/api/group/memory/delete'
 const EMPLOYEE_LIST_URL = '/agy-panel/api/employees'
 const EMPLOYEE_SAVE_URL = '/agy-panel/api/employees/save'
 const PERSONA_LIST_URL = '/agy-panel/api/personas'
-const PERSONA_SAVE_URL = '/agy-panel/api/personas/save'
-const PERSONA_RESTORE_URL = '/agy-panel/api/personas/restore'
-const PERSONA_DELETE_URL = '/agy-panel/api/personas/delete'
 const GROUP_ASSIGNMENT_GENERATE_URL = '/agy-panel/api/group/assignment/generate'
     // --- v5 Gemini App manual handoff (browser mode; group Gemini member only) ---
 const ROOMS_SNAPSHOT_URL = '/agy-panel/api/rooms/snapshot'
@@ -115,7 +112,6 @@ const GROUP_CITED_MAX = 8
     const GROUP_MEMORY_CONFIDENCES = ['confirmed', 'inferred']
     const GROUP_DEFAULT_INTRANET_KEYWORDS = ['内网', '内网库', '内网服务器', '内网数据库', '线上环境', '测试服', '跳板机', '发版', '部署到内网', '远程验证', '出差DS', '出差 DS', '内网DS', '内网 DS']
 const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
-    const GROUP_TONE_MODES = ['work', 'casual']
     const DEFAULT_MODEL = 'gemini-4-neon-high'
     const MODEL_OPTIONS = [
       { id: 'gemini-4-neon-xhigh', label: 'Neon XHigh' },
@@ -577,46 +573,7 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupEmployeesLoadFailed: '读取成员配置失败',
       groupEmployeesSaveFailed: '保存成员配置失败',
       groupEmployeesTabEmployees: 'AI们',
-      groupEmployeesTabPersonas: '人设卡',
-      groupEmployeesPersonasHint: '全局人设卡：工作/闲聊各一张，按成员级绑定；整合、代码/审批等强制工作场景优先工作卡。修改下一轮生效。',
-      groupPersonaAdd: '新建人设卡',
-      groupPersonaEdit: '编辑',
-      groupPersonaCopy: '复制',
-      groupPersonaRestore: '恢复默认',
-      groupPersonaDelete: '删除',
-      groupPersonaSave: '保存人设卡',
-      groupPersonaCancel: '取消',
-      groupPersonaBuiltin: '内置',
-      groupPersonaCustom: '自定义',
-      groupPersonaWork: '工作模式',
-      groupPersonaCasual: '闲聊模式',
-      groupPersonaDisabled: '已停用',
-      groupPersonaEnabled: '启用',
-      groupPersonaName: '卡片名称',
-      groupPersonaNickname: '称呼（可选）',
-      groupPersonaTone: '模式',
-      groupPersonaDescription: '说明（可选）',
-      groupPersonaSystemPrompt: '完整人设提示词',
-      groupPersonaSystemPromptHint: '只注入当前命中的一张卡；安全规则、工具规则与成员职责分开组装，优先于表达风格。',
-      groupPersonaSaved: '人设卡已保存',
-      groupPersonaCopied: '已复制为自定义卡，可继续编辑后保存',
-      groupPersonaRestored: '已恢复内置默认',
-      groupPersonaDeleted: '人设卡已删除',
-      groupPersonaDeletedHint: '引用已删除卡的成员会自动回退到通用内置卡',
-      groupPersonaLoadFailed: '读取人设卡失败',
-      groupPersonaSaveFailed: '保存人设卡失败',
-      groupPersonaRestoreFailed: '恢复默认失败',
-      groupPersonaDeleteFailed: '删除人设卡失败',
-      groupPersonaBuiltinNoDelete: '内置人设卡不可删除，可恢复默认',
-      groupPersonaBuiltinToneReadonly: '内置卡模式只读，复制后可调整',
-      groupPersonaPromptRequired: '请填写完整人设提示词。',
-      groupPersonaNameRequired: '请填写卡片名称。',
-      groupPersonaMissing: '已停用或不存在',
-      groupPersonaEmpty: '还没有人设卡。',
-      groupEmployeesWorkPersona: '工作人设卡',
-      groupEmployeesCasualPersona: '闲聊人设卡',
-      groupEmployeesPersonaAuto: '跟随通用回退',
-      groupEmployeesPersonaHint: '第一版仅成员级绑定，不做房间级覆盖。',
+      groupEmployeesTabPersonas: '人设文件',
       groupDistAssignmentBadgeInherited: '继承全局默认',
       groupDistAssignmentBadgeCustom: '本房已自定义',
       groupDistRestoreGlobal: '恢复全局默认',
@@ -757,17 +714,6 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupTextTooLong: '消息过长（超过 {max} 字符），请拆段发送。',
       groupComposerHint: 'Enter 发送 · Shift+Enter 换行',
       groupComposerTip: '未点名默认 DeepSeek；用 @ 或右下角下拉指定成员',
-      groupToneAria: '群聊语气模式',
-      groupToneWork: '工作',
-      groupToneCasual: '闲聊',
-      groupToneSwitchWork: '切换到工作模式',
-      groupToneSwitchCasual: '切换到闲聊模式',
-      groupToneHint: '工作模式：输出干净可直接交付；闲聊模式：大肥鱼/哈基米轻松聊天，正式产出仍自动切回专业口吻',
-      groupToneSwitching: '正在切换语气模式…',
-      groupToneSwitchedWork: '已切换到工作模式，仅对之后的任务生效。',
-      groupToneSwitchedCasual: '已切换到闲聊模式，仅对之后的任务生效。',
-      groupToneSwitchFailed: '切换语气模式失败，请稍后重试。',
-      groupToneCurrent: '当前：{mode}模式',
       groupPreviewLabel: '本轮呼叫：',
       groupRestoreAuto: '恢复自动',
       groupComposerPlaceholder: '@DeepSeek / @Gemini / @ChatGPT，或直接描述任务…',
@@ -1672,13 +1618,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-group-tag--confirmed{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 8%,transparent)}
 .ec-group-tag--inferred{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 9%,transparent)}
 /* ==== v4 G4.1 work / casual tone mode ==== */
-.ec-group-tone{display:inline-flex;align-items:center;gap:2px;flex:none;height:26px;padding:2px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1)}
-.ec-group-tone-btn{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary);height:20px;padding:0 9px;border-radius:999px;font:inherit;font-size:11px;line-height:20px;cursor:pointer;white-space:nowrap;box-sizing:border-box}
-.ec-group-tone-btn--active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 18%,transparent);color:var(--dsw-alias-brand-primary);font-weight:700}
-.ec-group-tone-btn:disabled{opacity:.6;cursor:default}
-.ec-group-tone-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
-.ec-group-tone .ec-spin{margin:0 2px}
-.ec-group-tone-composer{font-size:11px;line-height:1.45;color:var(--dsw-alias-label-tertiary);white-space:nowrap}
 @container ec (max-width: 599px){.ec-group .ec-chat-actions{flex:1 1 100%;justify-content:flex-start}}
 /* ==== v7 P0 unified inbox + memory exposure ==== */
 .ec-inbox-bar{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:none;min-height:30px;padding:2px 10px;box-sizing:border-box;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);min-width:0}
@@ -1784,16 +1723,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-employee-tabs{display:flex;gap:6px;margin-bottom:8px}
 .ec-employee-tab{padding:4px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer}
 .ec-employee-tab--active{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l1)}
-.ec-persona-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
-.ec-persona-card{padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;display:flex;flex-direction:column;gap:5px}
-.ec-persona-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.ec-persona-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.ec-persona-preview{border:1px dashed var(--dsw-alias-border-l2);border-radius:8px;padding:6px 8px}
-.ec-persona-prompt-preview{white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.55;max-height:160px;overflow:auto;color:var(--dsw-alias-label-secondary)}
-.ec-persona-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
-.ec-persona-form{margin-top:8px;padding:10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;display:flex;flex-direction:column;gap:6px}
-.ec-persona-add,.ec-persona-save,.ec-persona-cancel,.ec-persona-enabled{align-self:flex-start}
-.ec-persona-edit,.ec-persona-copy,.ec-persona-restore,.ec-persona-delete{font-size:12px}
 .ec-group-dist-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid var(--dsw-alias-border-l2);white-space:nowrap}
 .ec-group-dist-badge--inherited{color:var(--dsw-alias-label-secondary)}
 .ec-group-dist-badge--custom{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
@@ -1804,7 +1733,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-group-assign-gen-check{display:flex;align-items:center;gap:5px;font-size:12px}
 .ec-group-assign-gen-match{font-size:11.5px;color:var(--dsw-alias-label-tertiary)}
 .ec-group-assign-gen-note{margin:0}
-.ec-persona-select-work,.ec-persona-select-casual{margin-top:2px}
 .ec-group-memory-pinned-hint{margin-top:-3px}
 .ec-group-memory-skill-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .ec-group-memory-skill-template{font-size:11.5px;align-self:flex-start}
@@ -3345,9 +3273,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 
     // v4 G4.1: only the short mode token reaches the client; full system
     // instructions live solely on the Host and are never embedded/rendered here.
-    function groupToneModeOf(group) {
-      return group && group.toneMode === 'casual' ? 'casual' : 'work'
-    }
 
     function groupMemoryExposureOf(memory) {
       return memory && memory.groupExposure === 'block' ? 'block' : 'allow'
@@ -9040,7 +8965,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const t = props.t
       const group = props.group || null
       const groupId = group && typeof group.id === 'string' ? group.id : ''
-      const displayToneMode = (props.toneMode === 'casual' || props.toneMode === 'work') ? props.toneMode : groupToneModeOf(group)
       const draftPair = useState('')
       const draft = draftPair[0]
       const setDraftState = value => { groupDrafts.set(groupId, value); draftPair[1](value) }
@@ -9792,14 +9716,10 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const personaPair = useState([])
       const personaList = personaPair[0]
       const setPersonaList = personaPair[1]
-      const personaDraftPair = useState(null)
-      const personaDraft = personaDraftPair[0]
-      const setPersonaDraft = personaDraftPair[1]
-      const personaBusyPair = useState(false)
-      const personaBusy = personaBusyPair[0]
-      const setPersonaBusy = personaBusyPair[1]
+      const personaDir = useState('')
       const loadPersonas = function () {
         return Promise.resolve(getJsonSameOrigin(PERSONA_LIST_URL)).then(function (json) {
+          personaDir[1](json.dir || '')
           setPersonaList(Array.isArray(json && json.personas) ? json.personas : [])
         }, function () { /* persona list optional for employee tab; persona tab shows empty */ })
       }
@@ -9813,22 +9733,17 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       }
       useEffect(function () {
         if (!open) return
-        setError(''); setNotice(''); setDraft(null); setPersonaDraft(null); setManagerTab('employees')
+        setError(''); setNotice(''); setDraft(null); setManagerTab('employees')
         load()
       }, [open])
       if (!open) return null
       const startDraft = function (emp) {
         if (!emp) return
         const empProvider = emp.provider || 'deepseek'
-        const pids = emp.personaIds && typeof emp.personaIds === 'object' ? emp.personaIds : {}
-        const defaultWork = empProvider === 'gemini' ? 'gemini-work' : 'deepseek-work'
-        const defaultCasual = empProvider === 'gemini' ? 'gemini-casual' : 'deepseek-casual'
         setDraft({
           editing: true, id: emp.id, displayName: emp.displayName || '', provider: empProvider,
           builtin: emp.builtin === true, modelId: emp.modelId || '',
           defaultRoleName: emp.defaultRoleName || '', defaultPrompt: emp.defaultPrompt || '', enabled: emp.enabled !== false,
-          personaWork: typeof pids.work === 'string' && pids.work ? pids.work : defaultWork,
-          personaCasual: typeof pids.casual === 'string' && pids.casual ? pids.casual : defaultCasual,
         })
         setError(''); setNotice('')
       }
@@ -9839,7 +9754,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         return {
           id: d.id, displayName: d.displayName, provider: d.provider, modelId: d.modelId,
           enabled: d.enabled !== false, defaultRoleName: d.defaultRoleName || '', defaultPrompt: d.defaultPrompt || '',
-          personaIds: { work: d.personaWork || '', casual: d.personaCasual || '' },
         }
       }
       const saveDraft = function () {
@@ -9858,81 +9772,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           if (typeof props.onChanged === 'function') props.onChanged()
         }, function (err) { setBusy(false); setError(remoteErrorText(t, err, 'groupEmployeesSaveFailed')) })
       }
-      const personaName = function (id) {
-        if (!id) return ''
-        const found = (Array.isArray(personaList) ? personaList : []).find(function (p) { return p && p.id === id })
-        return found ? (found.name || found.id) : id
-      }
-      const startPersonaDraft = function (p, copy) {
-        setError(''); setNotice('')
-        if (copy && p) {
-          setPersonaDraft({
-            editing: false, id: '', name: (p.name || '人设卡') + ' 副本', nickname: p.nickname || '',
-            toneMode: p.toneMode === 'casual' ? 'casual' : 'work', description: p.description || '',
-            systemPrompt: p.systemPrompt || '', enabled: true, builtin: false,
-          })
-          setNotice(t('groupPersonaCopied'))
-          return
-        }
-        if (p) {
-          setPersonaDraft({
-            editing: true, id: p.id, name: p.name || '', nickname: p.nickname || '',
-            toneMode: p.toneMode === 'casual' ? 'casual' : 'work', description: p.description || '',
-            systemPrompt: p.systemPrompt || '', enabled: p.enabled !== false, builtin: p.builtin === true,
-          })
-        } else {
-          setPersonaDraft({ editing: false, id: '', name: '', nickname: '', toneMode: 'work', description: '', systemPrompt: '', enabled: true, builtin: false })
-        }
-      }
-      const patchPersonaDraft = function (patch) {
-        setPersonaDraft(function (prev) { return prev ? Object.assign({}, prev, patch) : prev })
-      }
-      const savePersonaDraft = function () {
-        if (!personaDraft || personaBusy) return
-        const d = personaDraft
-        if (!String(d.name || '').trim()) { setError(t('groupPersonaNameRequired')); return }
-        if (!String(d.systemPrompt || '').trim()) { setError(t('groupPersonaPromptRequired')); return }
-        setPersonaBusy(true); setError(''); setNotice('')
-        const payload = {
-          name: d.name, nickname: d.nickname || '', toneMode: d.toneMode === 'casual' ? 'casual' : 'work',
-          description: d.description || '', systemPrompt: d.systemPrompt, enabled: d.enabled !== false,
-        }
-        if (d.editing && d.id) payload.id = d.id
-        else if (d.editing && d.builtin) payload.builtin = true
-        Promise.resolve().then(function () { return postJsonRemote(PERSONA_SAVE_URL, { persona: payload }) }).then(function () {
-          setPersonaBusy(false)
-          setPersonaDraft(null)
-          setNotice(t('groupPersonaSaved'))
-          loadPersonas()
-          if (typeof props.onChanged === 'function') props.onChanged()
-        }, function (err) { setPersonaBusy(false); setError(remoteErrorText(t, err, 'groupPersonaSaveFailed')) })
-      }
-      const restorePersona = function (p) {
-        if (!p || personaBusy) return
-        setPersonaBusy(true); setError(''); setNotice('')
-        Promise.resolve().then(function () { return postJsonRemote(PERSONA_RESTORE_URL, { id: p.id }) }).then(function () {
-          setPersonaBusy(false); setNotice(t('groupPersonaRestored')); loadPersonas()
-          if (typeof props.onChanged === 'function') props.onChanged()
-        }, function (err) { setPersonaBusy(false); setError(remoteErrorText(t, err, 'groupPersonaRestoreFailed')) })
-      }
-      const deletePersona = function (p) {
-        if (!p || personaBusy) return
-        setPersonaBusy(true); setError(''); setNotice('')
-        Promise.resolve().then(function () { return postJsonRemote(PERSONA_DELETE_URL, { id: p.id }) }).then(function () {
-          setPersonaBusy(false); setNotice(t('groupPersonaDeleted') + '；' + t('groupPersonaDeletedHint')); loadPersonas()
-          if (typeof props.onChanged === 'function') props.onChanged()
-        }, function (err) { setPersonaBusy(false); setError(remoteErrorText(t, err, 'groupPersonaDeleteFailed')) })
-      }
-      const togglePersonaEnabled = function (p) {
-        if (!p || p.builtin || personaBusy) return
-        setPersonaBusy(true); setError(''); setNotice('')
-        Promise.resolve().then(function () {
-          return postJsonRemote(PERSONA_SAVE_URL, { persona: { id: p.id, name: p.name, nickname: p.nickname || '', toneMode: p.toneMode, description: p.description || '', systemPrompt: p.systemPrompt, enabled: p.enabled === false } })
-        }).then(function () {
-          setPersonaBusy(false); setNotice(t('groupPersonaSaved')); loadPersonas()
-          if (typeof props.onChanged === 'function') props.onChanged()
-        }, function (err) { setPersonaBusy(false); setError(remoteErrorText(t, err, 'groupPersonaSaveFailed')) })
-      }
       const rows = list.map(function (emp) {
         const provider = emp.provider || 'deepseek'
         return h('div', { key: 'emp-' + emp.id, className: 'ec-employee-card' },
@@ -9944,24 +9783,11 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
             h('span', { className: 'ec-note' }, emp.enabled === false ? t('groupMemberDisabled') : t('groupDistEnabled'))),
             h('div', { className: 'ec-employee-meta' },
               h('div', { className: 'ec-note' }, 'ID：' + emp.id + (emp.modelId ? ' · 模型：' + emp.modelId : '')),
-              h('div', { className: 'ec-note' }, t('groupEmployeesWorkPersona') + '：' + personaName(emp.personaIds && emp.personaIds.work) + ' · ' + t('groupEmployeesCasualPersona') + '：' + personaName(emp.personaIds && emp.personaIds.casual)),
             h('div', { className: 'ec-note' }, t('groupEmployeesReadonly')),
             (emp.defaultRoleName || emp.defaultPrompt) ? h('div', { className: 'ec-note' }, (emp.defaultRoleName || '') + (emp.defaultPrompt ? ' · ' + emp.defaultPrompt : '')) : null),
           h('div', { className: 'ec-employee-actions' },
             h('button', { type: 'button', className: 'ec-btn ec-employee-edit', disabled: busy, onClick: function () { startDraft(emp) } }, t('groupEmployeesEdit'))))
       })
-      const personaOptionNodes = function (mode, selected) {
-        const opts = [h('option', { key: 'persona-auto-' + mode, value: '' }, t('groupEmployeesPersonaAuto'))]
-        const found = []
-        ;(Array.isArray(personaList) ? personaList : []).forEach(function (p) {
-          if (!p || p.toneMode !== mode) return
-          if (p.enabled === false && p.id !== selected) return
-          found.push(p.id)
-          opts.push(h('option', { key: 'persona-' + p.id, value: p.id }, p.name || p.id))
-        })
-        if (selected && found.indexOf(selected) === -1) opts.push(h('option', { key: 'persona-missing-' + selected, value: selected }, selected + '（' + t('groupPersonaMissing') + '）'))
-        return opts
-      }
       const draftForm = draft ? h('div', { className: 'ec-employee-form' },
         h('div', { className: 'ec-group-dist-section-title' }, t('groupEmployeesEdit')),
         h('label', { className: 'ec-group-field' }, h('span', null, t('groupEmployeesId')),
@@ -9973,11 +9799,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         h('label', { className: 'ec-group-field' }, h('span', null, t('groupEmployeesModel')),
           h('input', { type: 'text', className: 'ec-group-input', value: draft.modelId, disabled: busy, maxLength: 80, onChange: function (e) { patchDraft({ modelId: e && e.target ? e.target.value : '' }) } })),
         h('div', { className: 'ec-note' }, t('groupEmployeesModelBuiltinHint')),
-        h('label', { className: 'ec-group-field' }, h('span', null, t('groupEmployeesWorkPersona')),
-          h('select', { className: 'ec-group-select ec-persona-select-work', value: draft.personaWork || '', disabled: busy, onChange: function (e) { patchDraft({ personaWork: e && e.target ? e.target.value : '' }) } }, personaOptionNodes('work', draft.personaWork || ''))),
-        h('label', { className: 'ec-group-field' }, h('span', null, t('groupEmployeesCasualPersona')),
-          h('select', { className: 'ec-group-select ec-persona-select-casual', value: draft.personaCasual || '', disabled: busy, onChange: function (e) { patchDraft({ personaCasual: e && e.target ? e.target.value : '' }) } }, personaOptionNodes('casual', draft.personaCasual || ''))),
-        h('div', { className: 'ec-note' }, t('groupEmployeesPersonaHint')),
         h('label', { className: 'ec-group-field' }, h('span', null, t('groupEmployeesRole')),
           h('input', { type: 'text', className: 'ec-group-input', value: draft.defaultRoleName, disabled: busy, maxLength: 60, onChange: function (e) { patchDraft({ defaultRoleName: e && e.target ? e.target.value : '' }) } })),
         h('label', { className: 'ec-group-field' }, h('span', null, t('groupEmployeesPrompt')),
@@ -9986,56 +9807,20 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         h('div', { className: 'ec-employee-actions' },
           h('button', { type: 'button', className: 'ec-btn ec-employee-cancel', disabled: busy, onClick: function () { setDraft(null); setError(''); setNotice('') } }, t('groupEmployeesCancel')),
           h('button', { type: 'button', className: 'ec-btn ec-btn--primary ec-employee-save', disabled: busy, onClick: saveDraft }, busy ? t('groupDistSaving') : t('groupEmployeesSave')))) : null
-      const personaRows = (Array.isArray(personaList) ? personaList : []).map(function (p) {
-        const builtin = p && p.builtin === true
-        const tone = p && p.toneMode === 'casual' ? t('groupPersonaCasual') : t('groupPersonaWork')
-        return h('div', { key: 'persona-' + p.id, className: 'ec-persona-card' },
-          h('div', { className: 'ec-persona-head' },
-            h('span', { className: 'ec-group-dist-member-name' }, p.name || p.id),
-            h('span', { className: 'ec-group-tag' }, tone),
-            h('span', { className: 'ec-group-tag' }, builtin ? t('groupPersonaBuiltin') : t('groupPersonaCustom')),
-            p.nickname ? h('span', { className: 'ec-note' }, p.nickname) : null,
-            p.enabled === false ? h('span', { className: 'ec-group-tag' }, t('groupPersonaDisabled')) : null),
-          p.description ? h('div', { className: 'ec-note' }, p.description) : null,
-          h('div', { className: 'ec-persona-preview' }, h('div', { className: 'ec-persona-prompt-preview' }, p.systemPrompt || '')),
-          h('div', { className: 'ec-persona-actions' },
-            h('button', { type: 'button', className: 'ec-btn ec-persona-edit', disabled: personaBusy, onClick: function () { startPersonaDraft(p, false) } }, t('groupPersonaEdit')),
-            h('button', { type: 'button', className: 'ec-btn ec-persona-copy', disabled: personaBusy, onClick: function () { startPersonaDraft(p, true) } }, t('groupPersonaCopy')),
-            builtin
-              ? h('button', { type: 'button', className: 'ec-btn ec-persona-restore', disabled: personaBusy, onClick: function () { restorePersona(p) } }, t('groupPersonaRestore'))
-              : h('button', { type: 'button', className: 'ec-btn ec-persona-enabled', disabled: personaBusy, onClick: function () { togglePersonaEnabled(p) } }, p.enabled === false ? t('groupPersonaEnabled') : t('groupPersonaDisabled')),
-            builtin ? null : h('button', { type: 'button', className: 'ec-btn ec-persona-delete', disabled: personaBusy, onClick: function () { deletePersona(p) } }, t('groupPersonaDelete'))))
-      })
-      const personaDraftForm = personaDraft ? h('div', { className: 'ec-persona-form' },
-        h('div', { className: 'ec-group-dist-section-title' }, personaDraft.editing ? t('groupPersonaEdit') : t('groupPersonaAdd')),
-        h('label', { className: 'ec-group-field' }, h('span', null, t('groupPersonaName')),
-          h('input', { type: 'text', className: 'ec-group-input', value: personaDraft.name, maxLength: 80, disabled: personaBusy, onChange: function (e) { patchPersonaDraft({ name: e && e.target ? e.target.value : '' }) } })),
-        h('label', { className: 'ec-group-field' }, h('span', null, t('groupPersonaNickname')),
-          h('input', { type: 'text', className: 'ec-group-input', value: personaDraft.nickname, maxLength: 30, disabled: personaBusy, onChange: function (e) { patchPersonaDraft({ nickname: e && e.target ? e.target.value : '' }) } })),
-        h('label', { className: 'ec-group-field' }, h('span', null, t('groupPersonaTone')),
-          h('select', { className: 'ec-group-select', value: personaDraft.toneMode, disabled: personaBusy || (personaDraft.editing && personaDraft.builtin), onChange: function (e) { patchPersonaDraft({ toneMode: e && e.target && e.target.value === 'casual' ? 'casual' : 'work' }) } },
-            h('option', { key: 'tone-work', value: 'work' }, t('groupPersonaWork')),
-            h('option', { key: 'tone-casual', value: 'casual' }, t('groupPersonaCasual')))),
-        personaDraft.editing && personaDraft.builtin ? h('div', { className: 'ec-note' }, t('groupPersonaBuiltinToneReadonly')) : null,
-        h('label', { className: 'ec-group-field' }, h('span', null, t('groupPersonaDescription')),
-          h('input', { type: 'text', className: 'ec-group-input', value: personaDraft.description, maxLength: 300, disabled: personaBusy, onChange: function (e) { patchPersonaDraft({ description: e && e.target ? e.target.value : '' }) } })),
-        h('label', { className: 'ec-group-field' }, h('span', null, t('groupPersonaSystemPrompt')),
-          h('textarea', { className: 'ec-textarea ec-group-dist-prompt', rows: 6, value: personaDraft.systemPrompt, maxLength: 8000, disabled: personaBusy, onChange: function (e) { patchPersonaDraft({ systemPrompt: e && e.target ? e.target.value : '' }) } })),
-        h('div', { className: 'ec-note' }, t('groupPersonaSystemPromptHint')),
-        h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: personaDraft.enabled !== false, disabled: personaBusy || (personaDraft.editing && personaDraft.builtin), onChange: function (e) { patchPersonaDraft({ enabled: !!(e && e.target && e.target.checked) }) } }), h('span', null, t('groupPersonaEnabled'))),
-        h('div', { className: 'ec-employee-actions' },
-          h('button', { type: 'button', className: 'ec-btn ec-persona-cancel', disabled: personaBusy, onClick: function () { setPersonaDraft(null); setError(''); setNotice('') } }, t('groupPersonaCancel')),
-          h('button', { type: 'button', className: 'ec-btn ec-btn--primary ec-persona-save', disabled: personaBusy, onClick: savePersonaDraft }, personaBusy ? t('groupDistSaving') : t('groupPersonaSave')))) : null
       const employeesTabUi = [
         rows.length ? h('div', { className: 'ec-employee-list' }, rows) : (!loading ? h('div', { className: 'ec-note' }, t('groupEmployeesEmpty')) : null),
         draftForm,
       ]
       const personasTabUi = [
-        h('div', { className: 'ec-note' }, t('groupEmployeesPersonasHint')),
-        !loading && !personaDraft ? h('div', { className: 'ec-employee-actions' },
-          h('button', { type: 'button', className: 'ec-btn ec-btn--primary ec-persona-add', disabled: personaBusy, onClick: function () { startPersonaDraft(null, false) } }, t('groupPersonaAdd'))) : null,
-        personaRows.length ? h('div', { className: 'ec-persona-list' }, personaRows) : (!loading ? h('div', { className: 'ec-note' }, t('groupPersonaEmpty')) : null),
-        personaDraftForm,
+        h('code', { key: 'dir' }, personaDir[0]),
+        h('button', { key: 'copy', type: 'button', onClick: function () {
+          copyText(personaDir[0]).then(function () { setNotice('已复制路径') }, function () { setError(t('clipboardFailed')) })
+        } }, '复制路径'),
+        h('button', { key: 'refresh', type: 'button', onClick: loadPersonas }, '刷新'),
+        personaList.map(function (p) {
+          return h('details', { key: p.file }, h('summary', null, p.file),
+            h('pre', { style: { whiteSpace: 'pre-wrap' } }, p.content))
+        }),
       ]
       return h('div', { className: 'ec-drawer-layer' },
         h('div', { className: 'ec-drawer-mask', onClick: function () { if (!busy) props.onClose() } }),
@@ -10481,27 +10266,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const actionErrPair = useState('')
       const actionError = actionErrPair[0]
       const setActionError = actionErrPair[1]
-      // v4 G4.1 toneMode (work/casual) local UI state. The selected group prop
-      // stays the source of truth after the refreshed snapshot arrives; the
-      // short-lived override only bridges the gap on successful switch so an
-      // in-flight old snapshot can never visually roll the active mode back.
-      const toneSwitchingPair = useState(false)
-      const toneSwitching = toneSwitchingPair[0]
-      const setToneSwitching = toneSwitchingPair[1]
-      const toneOverridePair = useState('')
-      const toneOverride = toneOverridePair[0]
-      const setToneOverride = toneOverridePair[1]
-      const toneErrPair = useState('')
-      const toneError = toneErrPair[0]
-      const setToneError = toneErrPair[1]
-      const toneNoticePair = useState('')
-      const toneNotice = toneNoticePair[0]
-      const setToneNotice = toneNoticePair[1]
-      const toneSeqRef = useRef(0)
-      const toneLockRef = useRef(false)
-      const toneGidRef = useRef(groupId)
-      toneGidRef.current = groupId
-      const toneMode = toneOverride || groupToneModeOf(group)
       const lookupPair = useState({ groupId: '', list: null, loading: false, error: '' })
       const lookup = lookupPair[0]
       const setLookup = lookupPair[1]
@@ -10549,24 +10313,8 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         setShowJump(false)
         scrollGroupToBottom()
         setDistOpen(false); setMemOpen(false); setRememberSeed(null); setComposerFill(null); setCanceling(false); setActionError('')
-        toneSeqRef.current += 1
-        toneLockRef.current = false
-        setToneSwitching(false)
-        setToneOverride('')
-        setToneError('')
-        setToneNotice('')
         setAnchorHighlight(null)
       }, [groupId])
-      useEffect(function () {
-        return function () {
-          toneSeqRef.current += 1
-          toneLockRef.current = false
-        }
-      }, [])
-      useEffect(function () {
-        if (!toneOverride) return
-        if (groupToneModeOf(group) === toneOverride) setToneOverride('')
-      }, [group && group.toneMode, toneOverride])
       useEffect(function () {
         if (!nearBottomRef.current) return
         scrollGroupToBottom()
@@ -10636,53 +10384,8 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           setCanceling(false); setActionError(remoteErrorText(t, err, 'groupCancelFailed'))
         })
       }
-      const switchTone = function (target) {
-        if (!group || !groupId) return
-        if (GROUP_TONE_MODES.indexOf(target) === -1) return
-        if (toneMode === target) return
-        if (toneLockRef.current || toneSwitching) return
-        const gid = groupId
-        const seq = toneSeqRef.current
-        toneLockRef.current = true
-        setToneSwitching(true)
-        setToneError(''); setToneNotice('')
-        Promise.resolve().then(function () {
-          // Topbar switch is a partial update with exactly these two keys;
-          // the page handler keeps group_id/toneMode only (no other fields).
-          return props.onUpdateGroup({ group_id: gid, toneMode: target })
-        }).then(function () {
-          if (toneSeqRef.current !== seq || toneGidRef.current !== gid) return
-          toneLockRef.current = false
-          setToneSwitching(false)
-          setToneOverride(target)
-          setToneNotice(t(target === 'casual' ? 'groupToneSwitchedCasual' : 'groupToneSwitchedWork'))
-        }, function (err) {
-          if (toneSeqRef.current !== seq || toneGidRef.current !== gid) return
-          toneLockRef.current = false
-          setToneSwitching(false)
-          // Keep the old active mode and all room data/draft unchanged.
-          setToneError(remoteErrorText(t, err, 'groupToneSwitchFailed'))
-        })
-      }
       const saveDistribution = function (payload) {
-        return Promise.resolve().then(function () { return props.onUpdateGroup(payload) }).then(function (updated) {
-          // resetDefaults restores the Host default toneMode='work'. Mirror the
-          // returned authoritative group (or work when the field is omitted)
-          // right away so the topbar stays consistent even before the next
-          // snapshot lands. The override clears once group prop matches.
-          if (payload && payload.resetDefaults) {
-            const updatedGroup = updated && updated.group && typeof updated.group === 'object' ? updated.group : updated
-            // A reset wins over any still-pending topbar tone switch: invalidate
-            // its response so it cannot flip the reset default back.
-            toneSeqRef.current += 1
-            toneLockRef.current = false
-            setToneSwitching(false)
-            setToneOverride(groupToneModeOf(updatedGroup))
-            setToneError('')
-            setToneNotice('')
-          }
-          return updated
-        })
+        return props.onUpdateGroup(payload)
       }
       const openRemember = function (msg) {
         const text = typeof msg.text === 'string' ? msg.text : ''
@@ -10737,25 +10440,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
               }),
               h('span', { className: 'ec-group-queue' }, t('groupQueueCount', { n: Math.max(0, Number(group.pendingQueueCount) || 0) }))))),
         h('div', { className: 'ec-chat-actions' },
-          h('div', {
-            key: 'tone', className: 'ec-group-tone', role: 'group',
-            'aria-label': toneSwitching ? t('groupToneSwitching') : t('groupToneAria'),
-            'aria-busy': toneSwitching, title: t('groupToneHint'),
-          },
-            toneSwitching ? h(Spinner, { small: true }) : null,
-            GROUP_TONE_MODES.map(function (mode) {
-              const active = toneMode === mode
-              const label = mode === 'casual' ? t('groupToneCasual') : t('groupToneWork')
-              return h('button', {
-                key: 'tone-' + mode, type: 'button',
-                className: 'ec-group-tone-btn' + (active ? ' ec-group-tone-btn--active' : ''),
-                'aria-pressed': active,
-                'aria-label': t(mode === 'casual' ? 'groupToneSwitchCasual' : 'groupToneSwitchWork'),
-                title: t('groupToneHint'),
-                disabled: toneSwitching,
-                onClick: function () { switchTone(mode) },
-              }, label)
-            })),
           h('button', { key: 'dist', type: 'button', className: 'ec-btn ec-group-dist-btn', onClick: function () { setDistOpen(true) } }, t('groupDistributionBtn')),
           h('button', { key: 'employees', type: 'button', className: 'ec-btn ec-group-emp-btn', onClick: function () { setEmpOpen(true) } }, t('groupEmployeesBtn')),
             h('button', { key: 'cancel', type: 'button', className: 'ec-btn ec-group-cancel-btn', disabled: (!activeRuns.length && !(terminalRun && terminalRun.synthesis && terminalRun.synthesis.status === 'running')) || canceling, onClick: function () { doCancel() } }, canceling ? t('groupCancelling') : t('groupCancelBtn'))))
@@ -10831,15 +10515,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           h('span', null, actionError),
           h('button', { type: 'button', className: 'ec-link', onClick: function () { setActionError('') } }, t('dismiss'))))
       }
-      if (toneError) {
-        body.push(h('div', { key: 'tone-err', className: 'ec-errorbar', role: 'alert', style: { margin: '8px 16px 0' } },
-          h('span', null, toneError),
-          h('button', { type: 'button', className: 'ec-link', onClick: function () { setToneError('') } }, t('dismiss'))))
-      }
-      if (toneNotice) {
-        body.push(h('div', { key: 'tone-notice', className: 'ec-handoff-note', role: 'status', style: { margin: '8px 16px 0' } },
-          h('span', null, toneNotice)))
-      }
       citeNotice ? body.push(h('div', { key: 'cite-notice', className: 'ec-note ec-group-cite-notice', role: 'status' }, citeNotice)) : null
       body.push(h(GroupTurnCards, {
         key: 'turn-cards', t: t, turns: Array.isArray(group.turns) ? group.turns : [], messages: messages,
@@ -10853,7 +10528,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
             h('div', { className: 'ec-errorbar', role: 'alert' }, h('span', null, t('groupComposerError', { msg: String((err && err.message) || err || '') })), typeof retry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: retry }, t('retry')) : null))
         },
       }, h(GroupComposer, {
-        t: t, group: group, toneMode: toneMode, onSend: props.onSendGroup,
+        t: t, group: group, onSend: props.onSendGroup,
           citedMessages: citedMessages, onRemoveCitation: removeCitation, onClearCitations: function () { setCitedMessages([]); setCiteNotice('') },
         fillDraft: composerFill,
         voiceTranscribe: props.voiceTranscribe, voiceAvailable: props.voiceAvailable,

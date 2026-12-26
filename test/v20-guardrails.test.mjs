@@ -440,7 +440,7 @@ test('v20 slim prompt templates A/B/C/D and fingerprint-only-once injection', as
   await runner.waitIdle()
   for (const prompt of [prompts.ds[0], prompts.gem[0]]) {
     assert.ok(prompt.startsWith('[群聊设定 · 模板演示群] 分工：'), 'scene A config line')
-    assert.ok(prompt.includes('；语气：'))
+    assert.ok(prompt.includes('[人设]'))
     assert.ok(prompt.includes('。规则：只答自己职责，不替他人发言，不泄密；长交付落盘 docs/reports/；需交接时末尾附单行 GROUP_HANDOFF。'))
     assert.ok(prompt.includes('[共享记忆]\n'))
     assert.ok(prompt.includes('交付规则') && prompt.includes('交付文档默认中文'))
@@ -477,7 +477,7 @@ test('v20 slim prompt templates A/B/C/D and fingerprint-only-once injection', as
   await runner.enqueueMessage({ groupId: g.id, text: '第三轮：评审方案', override: { members: ['deepseek', 'gemini'] } })
   await runner.waitIdle()
   const dsMember3 = prompts.ds.find(p => !p.includes('[群聊整合]'))
-  assert.ok(dsMember3.startsWith('[群聊设定 · 模板演示群] 分工：架构师（负责架构设计与评审。）；'))
+  assert.ok(dsMember3.startsWith('[群聊设定 · 模板演示群] 分工：架构师（负责架构设计与评审。）。'))
   assert.ok(dsMember3.includes('[共享记忆]\n'))
   assert.equal(dsMember3.includes('[群聊同步]'), false, 'DeepSeek spoke last (its synthesis), so no other-member delta for it')
   assert.ok(dsMember3.endsWith('\n\n第三轮：评审方案'))
@@ -495,7 +495,7 @@ test('v20 slim prompt templates A/B/C/D and fingerprint-only-once injection', as
   await runner.enqueueMessage({ groupId: g.id, text: '第四轮：按评审意见收敛', override: { members: ['deepseek', 'gemini'] } })
   await runner.waitIdle()
   const gem4 = prompts.gem[0]
-  assert.ok(gem4.startsWith('[群聊设定 · 模板演示群] 分工：设计评审（负责评审与验收建议。）；'))
+  assert.ok(gem4.startsWith('[群聊设定 · 模板演示群] 分工：设计评审（负责评审与验收建议。）。'))
   assert.ok(gem4.includes('[共享记忆]\n'))
   assert.ok(gem4.includes('[群聊同步]\n- DeepSeek：DeepSeek 整合结论：先实现再验证。'), 'delta + config coexist in scene A')
   assert.ok(gem4.endsWith('\n\n第四轮：按评审意见收敛'))

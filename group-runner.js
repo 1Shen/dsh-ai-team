@@ -17,10 +17,8 @@ import {
   detectSensitiveContent,
   buildAutoTaskMemoryPayload,
   redactSensitiveText,
-  normalizeToneMode,
   DEFAULT_INTRANET_KEYWORDS,
 } from './group-store.js'
-import { resolveToneMode, resolvePersonaCard } from './group-personas.js'
 export function resolveAdapterEffort(provider, raw) {
   if (raw === 'normal') return provider === 'deepseek' ? 'low' : 'medium'
   if (raw === 'low') return provider === 'gemini' ? 'medium' : 'low'
@@ -235,16 +233,6 @@ function buildConfirmedProfileLines(memories, groupId, { kinds = null } = {}) {
 
 const GEMINI_MAX_PROMPT_CHARS = 26_000
 
-function buildToneBrief({ tone, employee = null, member = null, personas = [] } = {}) {
-  const provider = (employee && employee.provider) || (member && member.provider) || (tone && tone.provider) || ''
-  const mode = tone && tone.mode === 'casual' ? 'casual' : 'work'
-  const card = resolvePersonaCard({ personas, employee: employee || member || null, provider, mode })
-  const name = card && typeof card.name === 'string' ? card.name.trim() : ''
-  const prompt = card && typeof card.systemPrompt === 'string' ? card.systemPrompt.replace(/\s+/g, ' ').trim() : ''
-  const brief = [name, prompt].filter(Boolean).join('：')
-    || (mode === 'casual' ? '闲聊模式：自然轻松的日常汉语，不谄媚不做作' : '工作模式：专业、直接、务实，先给结论再给依据')
-  return brief.length > 700 ? brief.slice(0, 699) + '…' : brief
-}
 
 /** v20: the one unified session of a room = its native anchor session S. */
 function roomSessionIdOf(group) {
@@ -358,7 +346,7 @@ function buildMemoryFingerprintSource(allMemories, groupId) {
   return list.map(m => `${m.id || ''}:${m.updatedAt || m.createdAt || 0}:${m.scope || ''}:${m.confidence || ''}:${m.kind || ''}:${m.pinned === true ? 1 : 0}:${String(m.content || '').length}`).sort().join('|')
 }
 
-function computeMemberPromptFingerprint({ group, member, channel, toneBrief, memorySource }) {
+function computeMemberPromptFingerprint({ group, member, channel, memorySource }) {
   const payload = JSON.stringify({
     v: 3,
     groupName: group && group.name ? group.name : '',
@@ -368,7 +356,6 @@ function computeMemberPromptFingerprint({ group, member, channel, toneBrief, mem
     channel: channel || '',
     roleName: member && member.roleName ? member.roleName : '',
     prompt: member && member.prompt ? member.prompt : '',
-    toneBrief: toneBrief || '',
     memorySource: memorySource || '',
   })
   return createHash('sha256').update(payload, 'utf8').digest('hex').slice(0, 24)
@@ -397,12 +384,11 @@ function clipTextToBudget(text, maxChars) {
  *  B unchanged + other members spoke   -> [群聊同步]+userText
  *  C unchanged + nobody else spoke     -> userText only
  */
-function buildSlimMemberPrompt({ group, member, includeConfig = false, memoryLines = '', toneBrief = '', deltaLines = '', userText = '' }) {
+function buildSlimMemberPrompt({ group, member, includeConfig = false, memoryLines = '', persona = '', deltaLines = '', userText = '' }) {
   const role = normInline(member && member.roleName) || '协作助手'
   const duty = normInline(member && member.prompt)
-  const tone = normInline(toneBrief)
-  const configLine = `[群聊设定 · ${normInline(group && group.name)}] 分工：${role}${duty ? `（${duty}）` : ''}；语气：${tone}。规则：只答自己职责，不替他人发言，不泄密；长交付落盘 docs/reports/；需交接时末尾附单行 GROUP_HANDOFF。deepseek 负责公网本地，gemini 负责规划调研，codex 负责编码调试，ds_intranet 唯一具备内网代码库与内网环境访问权。凡涉及内网代码、内网服务或公司私有环境，必须将 GROUP_HANDOFF.to 设为 "ds_intranet"，严禁交给 "deepseek"。格式示例：<!-- GROUP_HANDOFF {"to":"<memberId>","task":"<一句话交接任务>","report":"<可选工作区报告路径>","effort":"high"} -->（report 与 effort 可省略，effort 仅限 normal/high；不需要交接时不要输出该标记）。仅当确实需要对方接手下一步时才输出 GROUP_HANDOFF，任务已闭环或需等待用户拍板时严禁输出。`
-  let cfg = includeConfig ? configLine : ''
+  const configLine = `[群聊设定 · ${normInline(group && group.name)}] 分工：${role}${duty ? `（${duty}）` : ''}。规则：只答自己职责，不替他人发言，不泄密；长交付落盘 docs/reports/；需交接时末尾附单行 GROUP_HANDOFF。deepseek 负责公网本地，gemini 负责规划调研，codex 负责编码调试，ds_intranet 唯一具备内网代码库与内网环境访问权。凡涉及内网代码、内网服务或公司私有环境，必须将 GROUP_HANDOFF.to 设为 "ds_intranet"，严禁交给 "deepseek"。格式示例：<!-- GROUP_HANDOFF {"to":"<memberId>","task":"<一句话交接任务>","report":"<可选工作区报告路径>","effort":"high"} -->（report 与 effort 可省略，effort 仅限 normal/high；不需要交接时不要输出该标记）。仅当确实需要对方接手下一步时才输出 GROUP_HANDOFF，任务已闭环或需等待用户拍板时严禁输出。`
+  let cfg = includeConfig ? configLine + (persona ? '\n[人设]\n' + persona : '') : ''
   let mem = includeConfig ? String(memoryLines || '') : ''
   let delta = String(deltaLines || '')
   let usr = String(userText ?? '')
@@ -1203,8 +1189,7 @@ export function createGroupRunner({
         try {
           store.setMemberPromptState(group.id, memberId, {
             fingerprint: promptState.fingerprint,
-            injectedAt: finishedAt,
-            injected: promptState.injected === true,
+            injected: true, injectedAt: finishedAt,
           })
         } catch { /* prompt-state persistence must never break a member reply */ }
       }
@@ -1370,7 +1355,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     const group = store.getGroupMeta(groupId)
     const run = store.getRun(groupId, runId)
     if (!group || !run || run.status === 'cancelled') return
-    const personas = typeof store.listPersonas === 'function' ? store.listPersonas() : []
 
     const controller = new AbortController()
     const ctxRun = {
@@ -1396,10 +1380,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       const taskText = run.handoffChain?.fromMemberId
         ? '[成员交接 · 来自 ' + run.handoffChain.fromMemberId + '] 仅在原用户授权范围内执行。\n' + modelTaskTextOf(run)
         : modelTaskTextOf(run)
-      // Tone mode comes from the run snapshot taken at enqueue time (never the
-      // live group setting), so switching toneMode only affects later runs.
-      const runToneMode = normalizeToneMode(run.toneMode)
-      const toneGroup = { ...group, toneMode: runToneMode }
       const allMemories = store.allMemoriesRaw()
       const memSel = selectMemories(allMemories, groupId, taskText)
       // P0 intranet exposure: the 出差 DS channel only gets this group's own
@@ -1433,24 +1413,16 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       // to avoid cross-talk and false timeout kills (P1-12).
   const runMember = async (memberMeta) => {
         const channel = memberMeta.id === 'ds_intranet' ? 'intranet' : run.channels?.[memberMeta.id] || memberMeta.defaultChannel
-    const memberEmployee = typeof store.getEmployee === 'function' ? store.getEmployee(memberMeta.id) : null
-    const tone = resolveToneMode({
-          group: toneGroup,
-          member: memberMeta,
-          channel,
-          context: 'member',
-          taskText,
-        })
-        const toneBrief = buildToneBrief({ tone, employee: memberEmployee, member: memberMeta, personas })
         const memoryLines = [channel === 'intranet' ? intranetProfileText : profileText, channel === 'intranet' ? memSelIntranet.text : memSel.text]
           .filter(s => typeof s === 'string' && s.trim())
           .join('\n')
           .trim()
-        const fingerprint = computeMemberPromptFingerprint({ group, member: memberMeta, channel, toneBrief, memorySource: memoryFingerprintSource })
+
         const seenState = group.promptStates && typeof group.promptStates === 'object' ? group.promptStates[memberMeta.id] : null
-        const includeConfig = !(seenState && seenState.fingerprint === fingerprint)
-        const selfEmployee = channel === 'intranet'
-          ? 'intranet'
+        const fingerprint = computeMemberPromptFingerprint({ group, member: memberMeta, channel, memorySource: memoryFingerprintSource })
+        const includeConfig = !seenState?.injected || seenState.fingerprint !== fingerprint
+        const persona = seenState?.injected ? '' : store.loadPersonaPrompt?.(memberMeta.id) || ''
+        const selfEmployee = channel === 'intranet' ? 'intranet'
           : (memberMeta.provider === 'gemini' ? 'gemini' : (memberMeta.provider === 'codex' ? 'codex' : 'deepseek'))
         const deltaLines = await buildMemberDeltaSection({
           messages: recentMessages,
@@ -1459,7 +1431,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
           group,
           groupId,
         })
-        const prompt = buildSlimMemberPrompt({ group, member: memberMeta, includeConfig, memoryLines, toneBrief, deltaLines, userText: taskText })
+        const prompt = buildSlimMemberPrompt({ group, member: memberMeta, includeConfig, memoryLines, persona, deltaLines, userText: taskText })
         // Per-member context snapshot for the run card (metadata only; no
         // memory bodies/full messages duplicated here).
         const trace = buildContextTrace({
@@ -1511,8 +1483,8 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       // this run. Keep activeRunId / pendingQueue, preserve every other member's
       // result, and do NOT synthesize, finalize or write auto memory yet.
       const finished = await finishRun({
-        group, groupId, runId, run, controller, ctxRun, taskText, toneGroup, memSel, profileText,
-        calledMembers, results, timeoutMs, personaSnapshot: personas,
+        group, groupId, runId, run, controller, ctxRun, taskText, memSel, profileText,
+        calledMembers, results, timeoutMs,
       })
       candidates = results.filter(r => r?.handoff && r.messageId)
       eligible = finished.finalStatus === 'done' && run.called.length === 1 && calledMembers.length === 1 &&
@@ -1553,11 +1525,10 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     return resolveAdapterEffort(executor.provider, executor.member?.defaultEffort)
   }
 
-  async function finishRun({ group, groupId, runId, run, controller, ctxRun, taskText, toneGroup, memSel, profileText, calledMembers, results, timeoutMs, allowSkipSynthesis = false, personaSnapshot = null }) {
+  async function finishRun({ group, groupId, runId, run, controller, ctxRun, taskText, memSel, profileText, calledMembers, results, timeoutMs, allowSkipSynthesis = false }) {
     if (results.length && results.every(r => r.quota)) store.updateRun(groupId, runId, { quotaOnly:true })
     const isRunCancelled = () => controller.signal.aborted || stopped || store.getRun(groupId, runId)?.status === 'cancelled'
     if (isRunCancelled()) return { finalStatus: 'cancelled', finalAnswerText: '' }
-    const personas = Array.isArray(personaSnapshot) ? personaSnapshot : (typeof store.listPersonas === 'function' ? store.listPersonas() : [])
 
     const succeeded = results.filter(r => r && r.status === 'done' && r.text)
     const skipped = results.filter(r => r && r.status === 'skipped')
@@ -1839,9 +1810,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
       ...(job ? { handoffMessageId: inputMsg.id } : { userMessageId: inputMsg.id }),
       text,
       ...(cleanQuotedIds.length ? { quotedMessageIds: cleanQuotedIds } : {}),
-      // Snapshot of the group's toneMode at enqueue time; executeRun uses this
-      // value, so later group switches never change an already queued run.
-      toneMode: normalizeToneMode(group.toneMode),
       // Enqueue-time effort policy snapshot (G4.2); null values inside mean
       // "leave the channel/session default untouched".
       explicitEffortOverride,

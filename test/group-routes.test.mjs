@@ -10,7 +10,6 @@ import { createGroupStore, deriveRoomId } from '../group-store.js'
 import { createGroupRunner } from '../group-runner.js'
 import { createGroupResource, GROUP_WRITE_PATHS } from '../group-routes.js'
 import { createBridgeStore, createResource } from '../host.js'
-import { getPersonaPrompt as personaPromptFor, INJECTION_SPEC as PERSONA_SPEC } from '../group-personas.js'
 
 function makeTempDir(prefix = 'dsh-grp-routes-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
@@ -455,98 +454,6 @@ test('group routes G4: legacy clarifyBeforeStart ignored, send clarification ign
   await runner.waitIdle()
   assert.equal(dsPrompts.length, 1)
   assert.equal(dsPrompts[0].includes('【开工前已确认】'), false)
-})
-
-test('group routes G4.1: toneMode partial update/validation/reset/snapshot; persona prompts never exposed via API or stored', async (t) => {
-  const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  let hubSeq = 0
-  const store = createGroupStore(path.join(dir, 'ec'))
-  const runner = createGroupRunner({
-    store,
-    autoSeed: false,
-    resolveDefaultCwd: async () => dir,
-    createHub: async () => { hubSeq += 1; return { sessionId: `sess-tone-${hubSeq}` } },
-    adapters: {
-      deepseek: { isAvailable: () => true, async callLocal() { return { text: 'DeepSeek 回复。' } }, cancelLocal() {} },
-      gemini: { isAvailable: () => false },
-      relay: { isAvailable: () => false },
-    },
-  })
-  t.after(() => runner.stop())
-  const groupResource = createGroupResource({ store, runner, server: { getPort: () => 18080, getProtocol: () => 'http:' } })
-  const postHeaders = { 'content-type': 'application/json', 'x-dsh-employee-center': '1' }
-  const snapshot = async (gid) => (await (await groupResource(makeReq('GET', `/agy-panel/api/group/snapshot?group_id=${gid}`))).json())
-  const prompts = [personaPromptFor('deepseek', 'work'), personaPromptFor('deepseek', 'casual'), personaPromptFor('gemini', 'work'), personaPromptFor('gemini', 'casual')]
-  const assertNoPersona = (raw, where) => {
-    assert.equal(raw.includes('systemPrompt'), false, where + ' must not expose systemPrompt')
-    assert.equal(raw.includes(PERSONA_SPEC.priorityNote), false, where + ' must not expose priorityNote')
-    for (const p of prompts) assert.equal(raw.includes(p), false, where + ' must not expose persona prompt text')
-  }
-
-  // Create → default toneMode work in snapshot detail & groups summary.
-  const created = (await (await groupResource(makeReq('POST', '/agy-panel/api/group/create', { headers: postHeaders, body: { name: '语气路由群' } }))).json()).group
-  const gid = created.id
-  let snap = await snapshot(gid)
-  assert.equal(snap.group.toneMode, 'work')
-  assert.equal(snap.groups.find(x => x.id === gid).toneMode, 'work')
-  assertNoPersona(JSON.stringify(snap), 'snapshot')
-  assert.equal(JSON.stringify(snap.group).includes('persona'), false)
-
-  // Customize other settings; the toneMode-only update below must keep them.
-  const preUpdate = (await (await groupResource(makeReq('POST', '/agy-panel/api/group/update', {
-    headers: postHeaders,
-    body: { group_id: gid, autoCall: false, synthesis: false, autoMemory: false, approval: 'intranet', memberTimeoutSec: 120, intranetKeywords: ['内网X'] },
-  }))).json()).group
-  assert.equal(preUpdate.clarifyBeforeStart, undefined)
-  assert.equal(preUpdate.toneMode, 'work')
-
-  // Partial update {group_id, toneMode:'casual'} → {ok:true, group}, everything else kept.
-  const upRes = await groupResource(makeReq('POST', '/agy-panel/api/group/update', { headers: postHeaders, body: { group_id: gid, toneMode: 'casual' } }))
-  assert.equal(upRes.status, 200)
-  const upJson = await upRes.json()
-  assert.equal(upJson.ok, true)
-  assert.equal(upJson.group.toneMode, 'casual')
-  for (const key of ['id', 'name', 'hubSessionId', 'cwd', 'clarifySessionId', 'autoCall', 'synthesis', 'autoMemory', 'approval', 'memberTimeoutSec', 'intranetKeywords']) {
-    assert.deepEqual(upJson.group[key], preUpdate[key], 'toneMode-only update keeps ' + key)
-  }
-  assert.deepEqual(upJson.group.members, preUpdate.members)
-  snap = await snapshot(gid)
-  assert.equal(snap.group.toneMode, 'casual')
-  assert.equal(snap.groups.find(x => x.id === gid).toneMode, 'casual')
-  assertNoPersona(JSON.stringify(snap), 'snapshot after casual')
-
-  // Invalid toneMode → controlled 400 INVALID_TONE_MODE; state unchanged; no leak.
-  for (const bad of ['Work', 'auto', 0, 1, true, null, {}, []]) {
-    const r = await groupResource(makeReq('POST', '/agy-panel/api/group/update', { headers: postHeaders, body: { group_id: gid, toneMode: bad } }))
-    assert.equal(r.status, 400, 'invalid toneMode ' + JSON.stringify(bad))
-    const body = await r.json()
-    assert.equal(body.ok, false)
-    assert.equal(body.code, 'INVALID_TONE_MODE')
-    assert.equal(body.message, '语气模式只能是 work 或 casual。')
-  }
-  assert.equal(store.getGroupMeta(gid).toneMode, 'casual')
-  assert.equal(store.getGroupMeta(gid).autoCall, false)
-
-  // resetDefaults → work (clarifyBeforeStart back to true as before).
-  const reset = (await (await groupResource(makeReq('POST', '/agy-panel/api/group/update', { headers: postHeaders, body: { group_id: gid, resetDefaults: true } }))).json()).group
-  assert.equal(reset.toneMode, 'work')
-  assert.equal(reset.clarifyBeforeStart, undefined)
-  snap = await snapshot(gid)
-  assert.equal(snap.group.toneMode, 'work')
-  assert.equal(snap.groups.find(x => x.id === gid).toneMode, 'work')
-
-  // Memory list API never contains persona text either.
-  await groupResource(makeReq('POST', '/agy-panel/api/group/memory/save', { headers: postHeaders, body: { group_id: gid, kind: 'rule', title: '交付规则', content: '交付文档默认中文' } }))
-  const memRaw = await (await groupResource(makeReq('GET', `/agy-panel/api/group/memory/list?group_id=${gid}`))).text()
-  assertNoPersona(memRaw, 'memory/list')
-  // On disk the group/memories/index files never persist persona prompts.
-  await store.flushAll()
-  for (const file of ['groups-index.json', 'memories.json', path.join('groups', `${gid}.json`)]) {
-    const raw = fs.readFileSync(path.join(dir, 'ec', file), 'utf8')
-    for (const p of prompts) assert.equal(raw.includes(p), false, file + ' must not contain persona prompt')
-    assert.equal(raw.includes(PERSONA_SPEC.priorityNote), false, file + ' must not contain priorityNote')
-  }
 })
 
 test('group route POST /api/group/synthesize: on-demand only, CSRF-protected, returns saved synthesis, idempotent, validates', async (t) => {

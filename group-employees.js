@@ -4,7 +4,6 @@
 //   - deepseek: built-in DSH local/intranet channels (seed)
 //   - gemini: built-in Antigravity CLI (seed)
 //   - codex: built-in OpenAI Codex CLI / ChatGPT account (seed)
-import { defaultPersonaIdsForProvider } from './group-personas.js'
 
 export const EMPLOYEES_VERSION = 1
 export const EMPLOYEE_PROVIDERS = new Set(['deepseek', 'gemini', 'codex'])
@@ -49,14 +48,14 @@ export function defaultEmployeeSeed() {
       builtin: true,
       defaultRoleName: '架构/编码/调试/评审',
       defaultPrompt: '负责系统架构设计、编码实现、调试排错、代码评审、测试验证与逻辑推理。',
-      personaIds: { work: 'deepseek-work', casual: 'deepseek-casual' },
+      personaFile: 'deepseek.md',
     },
     {
       id: 'ds_intranet', displayName: '出差DS', provider: 'deepseek', modelId: '',
       defaultChannel: 'intranet', supportedChannels: ['intranet'], defaultEffort: 'auto',
       capabilities: ['intranet_code','intranet_env','intranet_docs'], allowPersonalMemory: false, allowHandoffAuto: false,
       builtin: true, enabled: true, defaultRoleName: '内网开发', defaultPrompt: '',
-      personaIds: { work: 'deepseek-work', casual: 'deepseek-work' },
+      personaFile: 'ds_intranet.md',
     },
     {
       id: 'gemini',
@@ -69,7 +68,7 @@ export function defaultEmployeeSeed() {
       builtin: true,
       defaultRoleName: '规划/调研/设计/整合',
       defaultPrompt: '负责任务拆解与规划、资料调研与检索、方案对比评估、UI/UX 与视觉设计、长文档理解、文案润色，以及多模型结果整合与总结。',
-      personaIds: { work: 'gemini-work', casual: 'gemini-casual' },
+      personaFile: 'gemini.md',
     },
     {
       id: 'codex',
@@ -82,7 +81,7 @@ export function defaultEmployeeSeed() {
       builtin: true,
       defaultRoleName: '编码/实现/调试（峰期主力）',
       defaultPrompt: '负责编码实现、调试排错与工程交付；在 DeepSeek 峰期且配额充足时作为优先编码主力单人承接，仅在明确要求时参与交叉评审。',
-      personaIds: { work: 'codex-work', casual: 'codex-casual' },
+      personaFile: 'codex.md',
     },
   ]
 }
@@ -150,22 +149,11 @@ export function validateAndNormalizeEmployee(raw, { existing = null } = {}) {
 
   const enabledRaw = raw.enabled !== undefined ? raw.enabled : (existing ? existing.enabled !== false : true)
   if (typeof enabledRaw !== 'boolean') return fail('INVALID_EMPLOYEE_ENABLED', '启用状态只能是 true 或 false。')
-  const defaultPersonaIds = defaultPersonaIdsForProvider(provider)
-  const rawPersonaIds = raw.personaIds !== undefined ? raw.personaIds : (existing && isPlainObject(existing.personaIds) ? existing.personaIds : null)
-  if (rawPersonaIds !== null && !isPlainObject(rawPersonaIds)) return fail('INVALID_PERSONA_IDS', '人设卡绑定格式不正确。')
-  const personaIds = {}
-  for (const mode of ['work', 'casual']) {
-    const val = rawPersonaIds && rawPersonaIds[mode] !== undefined ? rawPersonaIds[mode] : defaultPersonaIds[mode]
-    if (typeof val !== 'string') return fail('INVALID_PERSONA_IDS', `人设卡绑定（${mode}）必须是字符串。`)
-    const trimmed = val.trim()
-    if (trimmed && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(trimmed)) return fail('INVALID_PERSONA_IDS', '人设卡标识不合法。')
-    personaIds[mode] = trimmed
-  }
   const employee = {
     ...defaultEmployeeSeed().find(e => e.id === idRaw),
     id: idRaw, defaultEffort: existing?.defaultEffort || ({ deepseek: 'auto', gemini: 'high', codex: 'medium' })[provider],
     displayName,
-    provider,
+    provider, personaFile: provider + '.md',
     modelId,
     defaultChannel,
     supportedChannels,
@@ -173,7 +161,6 @@ export function validateAndNormalizeEmployee(raw, { existing = null } = {}) {
     builtin: existing ? existing.builtin === true : false,
     defaultRoleName: defaultRoleName || providerDefaultDisplayName(provider),
     defaultPrompt,
-    personaIds,
     ...(existing && existing.createdAt ? { createdAt: existing.createdAt } : {}),
     updatedAt: existing && Number(existing.updatedAt) ? existing.updatedAt : 0,
   }
@@ -188,11 +175,7 @@ export function publicEmployee(employee) {
   if (!isPlainObject(employee)) return null
   if (!EMPLOYEE_PROVIDERS.has(employee.provider)) return null
   const out = JSON.parse(JSON.stringify(employee))
-  const defaults = defaultPersonaIdsForProvider(out.provider)
-  out.personaIds = {
-    work: out.personaIds && typeof out.personaIds.work === 'string' ? out.personaIds.work : defaults.work,
-    casual: out.personaIds && typeof out.personaIds.casual === 'string' ? out.personaIds.casual : defaults.casual,
-  }
+  delete out.personaIds
   delete out.http
   return out
 }

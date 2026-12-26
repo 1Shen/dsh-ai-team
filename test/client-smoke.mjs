@@ -52,7 +52,7 @@ const exportNames = [
   'GroupDistributionDrawerInner', 'GroupMemoryDrawerInner',
   'GroupMessageActions',
   'groupHandoffTarget', 'groupHandoffInstruction', 'GroupHandoffCard', 'groupMemoryConfidence', 'groupMemoryKindIsProfile', 'groupMemoryOriginKey',
-  'groupToneModeOf', 'Spinner',
+  'Spinner',
   'PendingInboxBar', 'PendingInboxDrawer', 'groupMemoryExposureOf', 'groupMemorySlotOf', 'groupMemoryExposureLabel',
   'groupInboxTypeKey', 'groupInboxTypeLabel', 'groupInboxWhere', 'groupInboxWhen', 'groupInboxSummaryOf',
   'geminiComposerMetrics', 'GeminiStatsDock', 'formatCompactTokens', 'formatCacheHitPercentNative', 'resizeNativeTextarea', 'ecVoiceEncodeWave', 'ecVoiceAudioBase64', 'EcVoiceButton',
@@ -3497,7 +3497,7 @@ await (async function () {
   // fillDraft prop from handoff card fills textarea with @mention + handoff text.
   const sent2 = []
   const host = mountManual(T.GroupComposer, {
-    t: t, group: gGroup, toneMode: 'work', onSend: function (p) { sent2.push(p); return Promise.resolve({ ok: true }) },
+    t: t, group: gGroup,  onSend: function (p) { sent2.push(p); return Promise.resolve({ ok: true }) },
     fillDraft: { seq: 7, text: '@Gemini 请接手：请复核实现（参考报告：docs/reports/r.md）' },
   })
   host.flush()
@@ -3534,180 +3534,6 @@ await (async function () {
 // ===========================================================================
 // task-13 (v4 G4.1 tone mode + group-scoped About-you visibility fix)
 // ===========================================================================
-expect('task13 groupToneModeOf defaults missing/unknown to work and preserves casual', T.groupToneModeOf({}) === 'work' && T.groupToneModeOf(null) === 'work' && T.groupToneModeOf({ toneMode: 'weird' }) === 'work' && T.groupToneModeOf({ toneMode: 'work' }) === 'work' && T.groupToneModeOf({ toneMode: 'casual' }) === 'casual')
-
-// --- GroupWorkspace tone control -------------------------------------------
-const gToneWorkGroup = Object.assign({}, gGroup, { toneMode: 'work', messages: gMessages })
-const gToneMissingGroup = JSON.parse(JSON.stringify(gToneWorkGroup))
-delete gToneMissingGroup.toneMode
-const gToneTopBtn = function (host, label) { return findEls(host.output.props.topbar, function (el) { return el.type === 'button' && textOf(el) === label })[0] }
-const gToneTopBtnByClass = function (host, cls) { return findEls(host.output.props.topbar, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.split(' ').indexOf(cls) !== -1 })[0] }
-const gToneSegment = function (host) { return findEls(host.output.props.topbar, function (el) { return el.props && el.props.role === 'group' && typeof el.props.className === 'string' && el.props.className.split(' ').indexOf('ec-group-tone') !== -1 })[0] }
-const gToneBody = function (host) { return host.output.props.children }
-const gToneBoundaryCount = function (host) { return findEls(host.output.props.children, function (el) { return el.type === T.EcErrorBoundary }).length }
-const gToneBodyText = function (host) { return treeText(host.output.props.children) }
-const gToneCaptureMissing = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: gToneMissingGroup })))
-const gToneMissingWorkBtn = findEls(gToneCaptureMissing.hosts, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-tone-btn') !== -1 && textOf(el) === '工作' })[0]
-const gToneMissingCasualBtn = findEls(gToneCaptureMissing.hosts, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-tone-btn') !== -1 && textOf(el) === '闲聊' })[0]
-check2('task13 tone control renders 工作/闲聊 segmented buttons with missing toneMode defaulting to work active', !!gToneMissingWorkBtn && !!gToneMissingCasualBtn && gToneMissingWorkBtn.props['aria-pressed'] === true && gToneMissingCasualBtn.props['aria-pressed'] === false && gToneCaptureMissing.text.indexOf('工作') >= 0 && gToneCaptureMissing.text.indexOf('闲聊') >= 0)
-
-await (async function () {
-  const calls = []
-  let behavior = null
-  const onUpdate = function (payload) { calls.push(payload); return behavior ? behavior(payload) : Promise.resolve({ ok: true, group: { toneMode: 'casual' } }) }
-  const host = mountManual(T.GroupWorkspace, gWorkspaceProps({ group: gToneWorkGroup, onUpdateGroup: onUpdate }))
-  await g4After(host, 2)
-  const seg = gToneSegment(host)
-  const workBtn = gToneTopBtn(host, '工作')
-  const casualBtn = gToneTopBtn(host, '闲聊')
-  check2('task13 tone control: role=group/aria-label/title hint; work active aria-pressed + active class; work/casual switch labels + aria names; no persona prompt leaked in UI', !!seg && seg.props.role === 'group' && seg.props['aria-label'] === '群聊语气模式' && seg.props.title === t('groupToneHint') && !!workBtn && !!casualBtn && workBtn.props['aria-pressed'] === true && casualBtn.props['aria-pressed'] === false && workBtn.props.className.indexOf('ec-group-tone-btn--active') !== -1 && casualBtn.props.className.indexOf('ec-group-tone-btn--active') === -1 && workBtn.props['aria-label'] === '切换到工作模式' && casualBtn.props['aria-label'] === '切换到闲聊模式' && workBtn.props.title.indexOf('工作模式：输出干净可直接交付') >= 0 && casualBtn.props.title.indexOf('闲聊模式：大肥鱼/哈基米轻松聊天') >= 0 && JSON.stringify(host.output).indexOf('systemPrompt') === -1 && JSON.stringify(host.output).indexOf('嘴硬心软') === -1)
-  const boundariesBefore = gToneBoundaryCount(host)
-  // Clicking active mode is a no-op.
-  if (workBtn) workBtn.props.onClick()
-  await g4After(host, 1)
-  check2('task13 clicking currently active work mode does not call update', calls.length === 0)
-  // Start work -> casual with a deferred update.
-  const def = g4Deferred()
-  behavior = function () { return def.promise }
-  if (casualBtn) casualBtn.props.onClick()
-  await g4After(host, 2)
-  check2('task13 clicking 闲聊 sends partial payload {group_id,toneMode:"casual"} ONLY, loading state visible (disabled buttons/spinner/aria-busy), old work stays active until response', calls.length === 1 && Object.keys(calls[0]).sort().join(',') === 'group_id,toneMode' && calls[0].group_id === gGroup.id && calls[0].toneMode === 'casual' && gToneTopBtn(host, '工作').props['aria-pressed'] === true && gToneTopBtn(host, '闲聊').props['aria-pressed'] === false && gToneTopBtn(host, '工作').props.disabled === true && gToneTopBtn(host, '闲聊').props.disabled === true && gToneSegment(host).props['aria-busy'] === true && gToneSegment(host).props['aria-label'] === '正在切换语气模式…' && findEls(host.output.props.topbar, function (el) { return el.type === T.Spinner }).length >= 1 && gToneBodyText(host).indexOf('已切换到') === -1)
-  // Duplicate clicks while switching are ignored.
-  if (gToneTopBtn(host, '闲聊')) gToneTopBtn(host, '闲聊').props.onClick()
-  if (gToneTopBtn(host, '工作')) gToneTopBtn(host, '工作').props.onClick()
-  await g4After(host, 1)
-  check2('task13 duplicate clicks during tone switch send only one update request', calls.length === 1 && gToneBoundaryCount(host) === boundariesBefore)
-  def.resolve({ ok: true, group: { toneMode: 'casual' } })
-  await g4After(host, 3)
-  check2('task13 tone switch success: casual active, work inactive, buttons re-enabled, success notice, messages/activeRun boundaries preserved', gToneTopBtn(host, '闲聊').props['aria-pressed'] === true && gToneTopBtn(host, '工作').props['aria-pressed'] === false && gToneTopBtn(host, '闲聊').props.disabled === false && gToneSegment(host).props['aria-busy'] === false && gToneBodyText(host).indexOf('已切换到闲聊模式，仅对之后的任务生效。') >= 0 && gToneBoundaryCount(host) === boundariesBefore && host.props.group.messages === gMessages)
-  // A stale old snapshot (work) must not visually roll the successful override back.
-  host.update(Object.assign({}, host.props, { group: Object.assign({}, gToneWorkGroup, { toneMode: 'work' }) }))
-  host.flush()
-  check2('task13 stale old snapshot after success does not roll active mode back (override wins until fresh snapshot)', gToneTopBtn(host, '闲聊').props['aria-pressed'] === true && gToneTopBtn(host, '工作').props['aria-pressed'] === false)
-  // Fresh snapshot matching target clears the bridge and stays casual.
-  host.update(Object.assign({}, host.props, { group: Object.assign({}, gToneWorkGroup, { toneMode: 'casual' }) }))
-  await g4After(host, 2)
-  check2('task13 fresh snapshot casual keeps casual active after override sync', gToneTopBtn(host, '闲聊').props['aria-pressed'] === true && gToneTopBtn(host, '工作').props['aria-pressed'] === false)
-  // Switch back to work and verify notice/payload.
-  const def2 = g4Deferred()
-  behavior = function () { return def2.promise }
-  if (gToneTopBtn(host, '工作')) gToneTopBtn(host, '工作').props.onClick()
-  await g4After(host, 2)
-  check2('task13 clicking 工作 sends ONLY {group_id,toneMode:"work"}', calls.length === 2 && Object.keys(calls[1]).sort().join(',') === 'group_id,toneMode' && calls[1].group_id === gGroup.id && calls[1].toneMode === 'work')
-  def2.resolve({ ok: true, group: { toneMode: 'work' } })
-  await g4After(host, 3)
-  check2('task13 switch back to work succeeds with work active + work notice', gToneTopBtn(host, '工作').props['aria-pressed'] === true && gToneTopBtn(host, '闲聊').props['aria-pressed'] === false && gToneBodyText(host).indexOf('已切换到工作模式，仅对之后的任务生效。') >= 0)
-  host.unmount()
-})()
-
-await (async function () {
-  // Failure keeps old mode, releases loading, shows controlled error; dismiss works.
-  const calls = []
-  const failGroup = Object.assign({}, gToneWorkGroup, { toneMode: 'casual' })
-  const host = mountManual(T.GroupWorkspace, gWorkspaceProps({ group: failGroup, onUpdateGroup: function (p) { calls.push(p); const e = new Error('fail'); e.serverMessage = '语气模式切换受控失败'; return Promise.reject(e) } }))
-  await g4After(host, 2)
-  check2('task13 failure setup: initial casual is active', gToneTopBtn(host, '闲聊').props['aria-pressed'] === true && gToneTopBtn(host, '工作').props['aria-pressed'] === false)
-  const boundariesBefore = gToneBoundaryCount(host)
-  gToneTopBtn(host, '工作').props.onClick()
-  await g4After(host, 3)
-  const errEl = findEls(gToneBody(host), function (el) { return el.props && el.props.role === 'alert' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-errorbar') !== -1 && textOf(el).indexOf('语气模式切换受控失败') >= 0 })[0]
-  check2('task13 tone switch failure: old casual stays active, loading released, controlled error shown, no success notice/message loss', calls.length === 1 && gToneTopBtn(host, '闲聊').props['aria-pressed'] === true && gToneTopBtn(host, '工作').props['aria-pressed'] === false && gToneTopBtn(host, '工作').props.disabled === false && gToneSegment(host).props['aria-busy'] === false && !!errEl && gToneBodyText(host).indexOf('已切换到') === -1 && gToneBoundaryCount(host) === boundariesBefore)
-  const dismiss = errEl ? findEls(errEl, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-link') !== -1 })[0] : null
-  if (dismiss) dismiss.props.onClick()
-  host.flush()
-  check2('task13 tone failure error can be dismissed', !findEls(gToneBody(host), function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-errorbar') !== -1 && textOf(el).indexOf('语气模式切换受控失败') >= 0 }).length)
-  host.unmount()
-})()
-
-await (async function () {
-  // Group switch while tone switch is pending: stale response ignored.
-  let calls = 0
-  const def = g4Deferred()
-  const host = mountManual(T.GroupWorkspace, gWorkspaceProps({ group: gToneWorkGroup, onUpdateGroup: function () { calls++; return def.promise } }))
-  await g4After(host, 2)
-  gToneTopBtn(host, '闲聊').props.onClick()
-  await g4After(host, 2)
-  const otherGroup = Object.assign({}, gToneWorkGroup, { id: 'g-tone-other', name: '另一个语气群', toneMode: 'work' })
-  host.update(Object.assign({}, host.props, { group: otherGroup }))
-  await g4After(host, 2)
-  def.resolve({ ok: true, group: { toneMode: 'casual' } })
-  await g4After(host, 3)
-  check2('task13 group switch while switching ignores old response: new group stays work, no stale notice/spinner', calls === 1 && gToneTopBtn(host, '工作').props['aria-pressed'] === true && gToneTopBtn(host, '闲聊').props['aria-pressed'] === false && gToneTopBtn(host, '工作').props.disabled === false && gToneBodyText(host).indexOf('已切换到') === -1 && gToneSegment(host).props['aria-busy'] === false)
-  host.unmount()
-  // Unmount while pending: old response ignored and no state update/throw.
-  let umCalls = 0
-  const umDef = g4Deferred()
-  const umHost = mountManual(T.GroupWorkspace, gWorkspaceProps({ group: gToneWorkGroup, onUpdateGroup: function () { umCalls++; return umDef.promise } }))
-  await g4After(umHost, 2)
-  gToneTopBtn(umHost, '闲聊').props.onClick()
-  await g4After(umHost, 2)
-  umHost.unmount()
-  umDef.resolve({ ok: true, group: { toneMode: 'casual' } })
-  await settle(0)
-  check2('task13 unmount while tone switch pending ignores old response (no throw/state flip)', umCalls === 1 && gToneTopBtn(umHost, '工作').props['aria-pressed'] === true && gToneBodyText(umHost).indexOf('已切换到') === -1)
-})()
-
-await (async function () {
-  // resetDefaults from distribution drawer must sync topbar to work, even before snapshot prop catches up.
-  const resetGroup = Object.assign({}, gToneWorkGroup, { toneMode: 'casual' })
-  const calls = []
-  const host = mountManual(T.GroupWorkspace, gWorkspaceProps({ group: resetGroup, onUpdateGroup: function (payload) {
-    calls.push(payload)
-    if (payload && payload.resetDefaults) return Promise.resolve({ ok: true, group: Object.assign({}, gGroup, { toneMode: 'work', members: gGroup.members }) })
-    return Promise.resolve({ ok: true, group: resetGroup })
-  } }))
-  await g4After(host, 2)
-  check2('task13 reset-defaults sync setup: initial casual active', gToneTopBtn(host, '闲聊').props['aria-pressed'] === true && gToneTopBtn(host, '工作').props['aria-pressed'] === false)
-  const distBtn = gToneTopBtnByClass(host, 'ec-group-dist-btn')
-  if (distBtn) distBtn.props.onClick()
-  await g4After(host, 2)
-  const drawerEl = findOne(gToneBody(host), function (el) { return el.type === T.GroupDistributionDrawer })
-  check2('task13 distribution drawer opens with its onSave wrapper', !!drawerEl && typeof drawerEl.props.onSave === 'function')
-  if (drawerEl) await drawerEl.props.onSave({ group_id: gGroup.id, resetDefaults: true })
-  await g4After(host, 3)
-  check2('task13 resetDefaults response restores work in topbar immediately; reset payload unchanged (group_id+resetDefaults only)', calls.length === 1 && Object.keys(calls[0]).sort().join(',') === 'group_id,resetDefaults' && calls[0].resetDefaults === true && gToneTopBtn(host, '工作').props['aria-pressed'] === true && gToneTopBtn(host, '闲聊').props['aria-pressed'] === false)
-  host.update(Object.assign({}, host.props, { group: Object.assign({}, resetGroup, { toneMode: 'work' }) }))
-  await g4After(host, 2)
-  check2('task13 after reset and fresh snapshot prop work stays active', gToneTopBtn(host, '工作').props['aria-pressed'] === true && gToneTopBtn(host, '闲聊').props['aria-pressed'] === false)
-  host.unmount()
-})()
-
-// Composer short mode hint (no persona prompt).
-const gToneCompWorkProps = { t: t, group: gToneWorkGroup, onSend: function () { return Promise.resolve({ ok: true }) }, onPreflight: function () { return Promise.resolve({ ok: true, needsClarification: false, questions: [], assumptions: [] }) } }
-const gToneCompWork = capture(h(T.GroupComposer, gToneCompWorkProps))
-const gToneCompCasual = capture(h(T.GroupComposer, Object.assign({}, gToneCompWorkProps, { group: Object.assign({}, gToneWorkGroup, { toneMode: 'casual' }) })))
-const gToneCompMissing = capture(h(T.GroupComposer, Object.assign({}, gToneCompWorkProps, { group: gToneMissingGroup })))
-check2('task13 Composer slim bar hides tone hints (tone stays in topbar); no persona prompt text, single-line preview remains', gToneCompWork.text.indexOf('当前：') === -1 && gToneCompCasual.text.indexOf('当前：') === -1 && gToneCompMissing.text.indexOf('当前：') === -1 && gToneCompWork.text.indexOf('本轮呼叫：') >= 0 && gToneCompCasual.text.indexOf('本轮呼叫：') >= 0 && gToneCompWork.text.indexOf('systemPrompt') === -1 && gToneCompCasual.text.indexOf('嘴硬心软') === -1)
-
-// --- Page-level tone mode POST {group_id,toneMode} + snapshot refresh -------
-await (async function () {
-  const pageGroup = JSON.parse(JSON.stringify(gGroup))
-  pageGroup.toneMode = 'work'
-  pageGroup.clarifyBeforeStart = true
-  const pm = gPageMock({ state: { groups: [Object.assign({}, gSummary, { toneMode: 'work' })], details: { 'g-abc123': pageGroup } } })
-  pm.state.update = function (body) {
-    if (body && (body.toneMode === 'work' || body.toneMode === 'casual')) {
-      if (Object.keys(body).sort().join(',') !== 'anchor_session_id,group_id,title,toneMode') return vmJsonResponse(400, { ok: false, error: 'BAD_TEST_PAYLOAD', message: 'bad payload' })
-      const gid = body.group_id
-      if (!pm.state.details[gid]) pm.state.details[gid] = Object.assign({}, pm.state.details['g-abc123'], { id: gid })
-      pm.state.details[gid].toneMode = body.toneMode
-      pm.state.groups[0].toneMode = body.toneMode
-      return vmJsonResponse(200, { ok: true, group: Object.assign({}, pm.state.details[gid], { toneMode: body.toneMode }) })
-    }
-    return vmJsonResponse(200, { ok: true, group: JSON.parse(JSON.stringify(pm.state.details['g-abc123'])) })
-  }
-  const ph = await mountPageHarness({ width: 1200, employee: 'deepseek', fetch: pm.fetch })
-  await gPageEnterGroup(ph, 14)
-  const ws = gPws(ph)
-  const roomId = gRoomBar(ph) ? gRoomBar(ph).props.roomId : ''
-  const snapBefore = pm.calls.filter(function (c) { return c.url.indexOf('/group/snapshot') !== -1 }).length
-  if (ws) await ws.props.onUpdateGroup({ group_id: roomId, toneMode: 'casual' })
-  await vmDrain(ph.host, 5)
-  const updCall = pm.calls.filter(function (c) { return c.url.indexOf('/group/update') !== -1 })[0]
-  const wsAfter = gPws(ph)
-  check2('v8 page tone update: POST anchored tone update with JSON+DSH headers; snapshot reloaded; selected room toneMode updated', !!roomId && updCall && gIsPost(updCall) && Object.keys(updCall.body).sort().join(',') === 'anchor_session_id,group_id,title,toneMode' && !!updCall.body.anchor_session_id && updCall.body.group_id === roomId && updCall.body.toneMode === 'casual' && pm.calls.filter(function (c) { return c.url.indexOf('/group/snapshot') !== -1 }).length > snapBefore && !!wsAfter && wsAfter.props.group && wsAfter.props.group.toneMode === 'casual')
-  ph.unmount()
-})()
 
 // --- Group-scoped About-you entries visible in 本群 (G4.1 fix) --------------
 const g41PrevFetch = globalThis.fetch
@@ -3976,7 +3802,7 @@ await (async function () {
 await (async function () {
   const sends = []
   const host = mountManual(T.GroupComposer, {
-    t: t, group: Object.assign({}, gGroup, { clarifyBeforeStart: true }), toneMode: 'work',
+    t: t, group: Object.assign({}, gGroup, { clarifyBeforeStart: true }), 
     onSend: function (payload) { sends.push(payload); return Promise.resolve({ ok: true }) },
     onPreflight: function () { return Promise.reject(new Error('must not call preflight')) },
     pendingPreflight: { preflightId: 'pf-legacy', groupId: gGroup.id, questions: [{ id: 'q1', question: '不应出现' }], assumptions: [] }, restoreTick: 1,
@@ -4078,7 +3904,7 @@ await (async function () {
     await g4After(qHost, 8)
     const qText = treeText(qHost.output)
     check2('v22 polish: group chat with a Gemini member never requests /api/gemini/quota and renders no ec-group-quota chip', quotaCalls.length === 0 && !qBtnOf(qHost) && qText.indexOf('Antigravity：') === -1 && qText.indexOf('额度未知') === -1 && qText.indexOf('额度读取中') === -1)
-    check2('v22 polish: group topbar keeps tone/分工/成员/取消 actions after removing the quota chip', hasCls(qHost, 'ec-group-tone') && hasCls(qHost, 'ec-group-dist-btn') && hasCls(qHost, 'ec-group-emp-btn') && hasCls(qHost, 'ec-group-cancel-btn'))
+    check2('v22 polish: group topbar keeps 分工/成员/取消 actions after removing the quota chip', !hasCls(qHost, 'ec-group-tone') && hasCls(qHost, 'ec-group-dist-btn') && hasCls(qHost, 'ec-group-emp-btn') && hasCls(qHost, 'ec-group-cancel-btn'))
     await g4After(qHost, 10)
     check2('v22 polish: repeated group renders still never call the removed AGY quota endpoint', quotaCalls.length === 0 && !qBtnOf(qHost))
     qHost.unmount()
@@ -4230,7 +4056,7 @@ if (v13MoreBtns[0]) v13MoreBtns[0].props.onClick({ stopPropagation: function () 
 if (v13RowDivs[0] && typeof v13RowDivs[0].props.onContextMenu === 'function') v13RowDivs[0].props.onContextMenu({ clientX: 88, clientY: 166, preventDefault: function () {} })
 check2('v13 SessionsPane archive + more (...) buttons + right-click native session context menu', v13ArcBtns.length > 0 && v13MoreBtns.length > 0 && v13ArchivedCalls.length === 1 && v13MenuCalls.length === 2 && v13MenuCalls[1].pt.x === 88 && v13MenuCalls[1].pt.y === 166)
 
-const v9GroupCapture = capture(h(T.GroupComposer, {...gToneCompWorkProps,group:fourGroup}))
+const v9GroupCapture = capture(h(T.GroupComposer, {t: t,group:fourGroup}))
 const v9GroupSelHost = v9GroupCapture.hosts.filter(function (el) { return el.type === 'select' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-model-select') !== -1 })[0]
 const v9GroupDockHost = v9GroupCapture.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-native-composer-dock') !== -1 })[0]
 const v9GroupSendHost = v9GroupCapture.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-send-btn') !== -1 })[0]
@@ -4240,7 +4066,7 @@ check2('v9 group composer: bottom-right model seat offers auto/DeepSeek/intranet
 await (async function () {
   const sends = []
   const host = mountManual(T.GroupComposer, {
-    t: t, group: Object.assign({}, fourGroup, { clarifyBeforeStart: false }), toneMode: 'work',
+    t: t, group: Object.assign({}, fourGroup, { clarifyBeforeStart: false }), 
     onSend: function (payload) { sends.push(payload); return Promise.resolve({ ok: true }) },
     onPreflight: function () { return Promise.resolve({ ok: true, needsClarification: false, questions: [], assumptions: [] }) },
     onPreflightDone: function () {}, onDismissPreflight: function () { return Promise.resolve({ ok: true }) }, pendingPreflight: null, restoreTick: 0,
@@ -4661,7 +4487,7 @@ await (async function () {
   const sent = []
   let cleared = 0
   const host = mountManual(T.GroupComposer, {
-    t: t, group: gGroup, toneMode: 'work',
+    t: t, group: gGroup, 
     onSend: function (p) { sent.push(p); return Promise.resolve({ ok: true }) },
     onPreflight: function () { return Promise.reject(new Error('unexpected preflight')) },
     citedMessages: [{ id: 'm-old', displayName: 'DeepSeek', excerpt: '旧结论摘要' }],
@@ -4758,11 +4584,7 @@ await (async function () {
   const prevFetch = globalThis.fetch
   const calls = []
   const personas = [
-    { id: 'deepseek-work', name: 'DeepSeek · 工作模式', nickname: '大肥鱼', toneMode: 'work', systemPrompt: 'BUILTIN_WORK_PROMPT', description: '内置工作', builtin: true, enabled: true },
-    { id: 'deepseek-casual', name: 'DeepSeek · 闲聊模式', toneMode: 'casual', systemPrompt: 'BUILTIN_CASUAL_PROMPT', description: '内置闲聊', builtin: true, enabled: true },
-    { id: 'generic-work', name: '通用成员 · 工作模式', toneMode: 'work', systemPrompt: 'GENERIC_WORK_PROMPT', description: '通用', builtin: true, enabled: true },
-    { id: 'generic-casual', name: '通用成员 · 闲聊模式', toneMode: 'casual', systemPrompt: 'GENERIC_CASUAL_PROMPT', description: '通用', builtin: true, enabled: true },
-    { id: 'custom-work', name: '自定义工作卡', toneMode: 'work', systemPrompt: 'CUSTOM_WORK_BODY', description: '自定义', builtin: false, enabled: true },
+    { file: 'deepseek.md', content: 'CUSTOM_WORK_BODY' },
   ]
   const employees = [
     { id: 'deepseek', displayName: 'DeepSeek', provider: 'deepseek', builtin: true, enabled: true, modelId: '', defaultRoleName: '规划/架构/编码/整合', defaultPrompt: '负责规划与编码。', personaIds: { work: 'deepseek-work', casual: 'deepseek-casual' } },
@@ -4780,27 +4602,7 @@ await (async function () {
       if (i >= 0) employees[i] = Object.assign({}, employees[i], emp); else employees.push(emp)
       return json({ ok: true, employee: i >= 0 ? employees[i] : emp })
     }
-    if (u.indexOf('/agy-panel/api/personas/save') !== -1) {
-      const p = body.persona || {}
-      if (p.id) {
-        const i = personas.findIndex(function (x) { return x.id === p.id })
-        if (i >= 0) personas[i] = Object.assign({}, personas[i], p); else personas.push(Object.assign({ id: p.id, builtin: false }, p))
-        return json({ ok: true, persona: personas.find(function (x) { return x.id === p.id }) })
-      }
-      const created = Object.assign({ id: 'custom-new', builtin: false, enabled: true }, p)
-      personas.push(created)
-      return json({ ok: true, persona: created })
-    }
-    if (u.indexOf('/agy-panel/api/personas/restore') !== -1) {
-      const p = personas.find(function (x) { return x.id === body.id })
-      if (p && body.id === 'deepseek-work') { p.systemPrompt = 'BUILTIN_WORK_PROMPT'; p.name = 'DeepSeek · 工作模式' }
-      return json({ ok: true, persona: p })
-    }
-    if (u.indexOf('/agy-panel/api/personas/delete') !== -1) {
-      const i = personas.findIndex(function (x) { return x.id === body.id }); if (i >= 0) personas.splice(i, 1)
-      return json({ ok: true, id: body.id })
-    }
-    if (u.indexOf('/agy-panel/api/employees') !== -1) return json({ ok: true, employees: employees.slice() })
+    if (u.includes('/api/employees')) return json({ ok: true, employees })
     if (u.indexOf('/agy-panel/api/personas') !== -1) return json({ ok: true, personas: personas.slice() })
     return json({ ok: true })
   }
@@ -4811,46 +4613,7 @@ await (async function () {
   if (tabs[1]) tabs[1].props.onClick()
   host.flush()
   let text = treeText(host.output)
-  check2('v17C persona tab: shows builtin/custom badges, full prompt preview, copy/restore/delete actions', text.indexOf('自定义工作卡') >= 0 && text.indexOf('CUSTOM_WORK_BODY') >= 0 && text.indexOf('内置') >= 0 && text.indexOf('恢复默认') >= 0 && findEls(host.output, function (el) { return el.type === 'button' && el.props.className === 'ec-btn ec-persona-copy' }).length >= 4)
-  const addPersona = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-persona-add') !== -1 })
-  check2('v17C persona tab: has 新建人设卡 button', !!addPersona)
-  if (addPersona) addPersona.props.onClick()
-  host.flush()
-  const setPersonaText = function (index, value) {
-    const inputs = findEls(host.output, function (el) { return el.type === 'input' && el.props && el.props.type === 'text' })
-    if (inputs[index]) inputs[index].props.onChange({ target: { value: value } })
-    host.flush()
-  }
-  setPersonaText(0, '新测试卡')
-  setPersonaText(1, '小测')
-  setPersonaText(2, '测试用说明')
-  const toneSelect = findOne(host.output, function (el) { return el.type === 'select' && Array.isArray(el.props.children) && el.props.children.some(function (o) { return o && o.props && o.props.value === 'casual' }) })
-  if (toneSelect) toneSelect.props.onChange({ target: { value: 'casual' } })
-  host.flush()
-  const pTextarea = findOne(host.output, function (el) { return el.type === 'textarea' })
-  if (pTextarea) pTextarea.props.onChange({ target: { value: 'NEW_PERSONA_PROMPT_BODY' } })
-  host.flush()
-  const savePersona = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-persona-save') !== -1 })
-  if (savePersona) savePersona.props.onClick()
-  await settle(0); host.flush(); await settle(0); host.flush()
-  const savePersonaCall = calls.find(function (c) { return c.url.indexOf('/personas/save') !== -1 })
-  check2('v17C persona save: posts name/nickname/toneMode/description/systemPrompt; custom card appears after reload and parent notified', !!savePersonaCall && savePersonaCall.body.persona.name === '新测试卡' && savePersonaCall.body.persona.nickname === '小测' && savePersonaCall.body.persona.toneMode === 'casual' && savePersonaCall.body.persona.description === '测试用说明' && savePersonaCall.body.persona.systemPrompt === 'NEW_PERSONA_PROMPT_BODY' && savePersonaCall.body.persona.builtin === undefined && changed === 1 && treeText(host.output).indexOf('新测试卡') >= 0)
-  const copyBtn = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-persona-copy') !== -1 })
-  if (copyBtn) copyBtn.props.onClick()
-  host.flush()
-  const nameInputs = findEls(host.output, function (el) { return el.type === 'input' && el.props && el.props.type === 'text' })
-  check2('v17C persona copy: creates editable custom draft named 副本 with copied prompt, not yet persisted', !!nameInputs[0] && String(nameInputs[0].props.value).indexOf('副本') >= 0 && treeText(host.output).indexOf('已复制为自定义卡') >= 0 && calls.filter(function (c) { return c.url.indexOf('/personas/save') !== -1 }).length === 1)
-  const cancelPersona = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-persona-cancel') !== -1 })
-  if (cancelPersona) cancelPersona.props.onClick()
-  host.flush()
-  const restoreBtn = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-persona-restore') !== -1 })
-  if (restoreBtn) restoreBtn.props.onClick()
-  await settle(0); host.flush(); await settle(0); host.flush()
-  check2('v17C persona restore: posts builtin id and announces restored default', calls.some(function (c) { return c.url.indexOf('/personas/restore') !== -1 && c.body.id === 'deepseek-work' }) && treeText(host.output).indexOf('已恢复内置默认') >= 0)
-  const deleteBtn = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-persona-delete') !== -1 })
-  if (deleteBtn) deleteBtn.props.onClick()
-  await settle(0); host.flush(); await settle(0); host.flush()
-  check2('v17C persona delete: custom card delete posts id and explains fallback; builtin cards have no delete button', calls.some(function (c) { return c.url.indexOf('/personas/delete') !== -1 && c.body.id === 'custom-work' }) && treeText(host.output).indexOf('人设卡已删除') >= 0)
+  check2('Markdown preview and refresh', text.includes('deepseek.md') && text.includes('CUSTOM_WORK_BODY') && text.includes('复制路径') && text.includes('刷新'))
   // Switch back to employees and bind custom work persona to DeepSeek.
   const tabs2 = findEls(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-employee-tab') !== -1 })
   if (tabs2[0]) tabs2[0].props.onClick()
@@ -4859,19 +4622,11 @@ await (async function () {
   if (editEmpBtn) editEmpBtn.props.onClick()
   host.flush()
   check2('v0.22.1 builtin employee edit shows model ID hint: blank follows native model and automatic effort selection', treeText(host.output).indexOf('留空即跟随原生模型与自动强度切换，一般无需填写') >= 0)
-  const workSelect = findOne(host.output, function (el) { return el.type === 'select' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-persona-select-work') !== -1 })
-  const casualSelect = findOne(host.output, function (el) { return el.type === 'select' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-persona-select-casual') !== -1 })
-  check2('v17C employee edit: work/casual persona selectors list cards by mode with generic fallback option', !!workSelect && workSelect.props.children.some(function (o) { return o.props.value === 'generic-work' }) && workSelect.props.children.some(function (o) { return o.props.value === '' }) && !!casualSelect && casualSelect.props.children.some(function (o) { return o.props.value === 'generic-casual' }))
-  if (workSelect) workSelect.props.onChange({ target: { value: 'generic-work' } })
-  host.flush()
-  const casualSelect2 = findOne(host.output, function (el) { return el.type === 'select' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-persona-select-casual') !== -1 })
-  if (casualSelect2) casualSelect2.props.onChange({ target: { value: 'generic-casual' } })
-  host.flush()
   const saveEmpBtn = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-employee-save') !== -1 })
   if (saveEmpBtn) saveEmpBtn.props.onClick()
   await settle(0); host.flush(); await settle(0); host.flush()
   const empSaveCall = calls.filter(function (c) { return c.url.indexOf('/employees/save') !== -1 }).slice(-1)[0]
-  check2('v17C employee save: sends employee-level personaIds work/casual bindings with employee profile', !!empSaveCall && empSaveCall.body.employee.personaIds && empSaveCall.body.employee.personaIds.work === 'generic-work' && empSaveCall.body.employee.personaIds.casual === 'generic-casual' && empSaveCall.body.employee.id === 'deepseek')
+  check2('employee save without card bindings', empSaveCall.body.employee.id === 'deepseek' && !empSaveCall.body.employee.personaIds)
   host.unmount()
   globalThis.fetch = prevFetch
 })()
@@ -4966,7 +4721,7 @@ await (async function () {
   if (saveDistBtn) saveDistBtn.props.onClick()
   await settle(0); host.flush(); await settle(0); host.flush()
   const distSave = saved.slice(-1)[0] || {}
-  check2('v18 distribution save: no habitFeedback/clarify/preflight fields; toneMode never sent; no extra reload while editing', !Object.prototype.hasOwnProperty.call(distSave, 'habitFeedback') && !Object.prototype.hasOwnProperty.call(distSave, 'clarifyBeforeStart') && !Object.prototype.hasOwnProperty.call(distSave, 'preflightExecutor') && distSave.toneMode === undefined && reloaded === 0)
+  check2('v18 distribution save: no habitFeedback/clarify/preflight fields; no extra reload while editing', !Object.prototype.hasOwnProperty.call(distSave, 'habitFeedback') && !Object.prototype.hasOwnProperty.call(distSave, 'clarifyBeforeStart') && !Object.prototype.hasOwnProperty.call(distSave, 'preflightExecutor') && reloaded === 0)
   host.unmount()
   globalThis.fetch = prevFetch
 })()
