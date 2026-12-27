@@ -187,6 +187,13 @@ export function createGroupResource({ distiller = null, memberCooldown = null, g
           return errorToResponse(err, 'PERSONAS_READ_FAILED', '读取人设卡失败，请稍后重试。')
         }
       }
+      if (sub === '/api/rooms/list') {
+        try {
+          return jsonResponse({ ok: true, rooms: store.listGroupSummaries() }, 200)
+        } catch (err) {
+          return errorToResponse(err, 'ROOMS_LIST_FAILED', '读取房间列表失败，请稍后重试。')
+        }
+      }
       if (sub === '/api/rooms/snapshot') {
         try {
           const roomId = url.searchParams.get('room_id') || url.searchParams.get('group_id') || ''

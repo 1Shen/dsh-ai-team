@@ -27,15 +27,36 @@ function publishRuntime(file,info){
   const tmp=file+'.'+randomBytes(12).toString('hex')
   fs.writeFileSync(tmp,'',{flag:'wx',mode:0o600})
   try {
-    if(process.platform==='win32'){
-      const run=(name,args)=>execFileSync(path.join(process.env.SystemRoot,'System32',name+'.exe'),args,{windowsHide:true,encoding:'utf8'})
-      const sid=run('whoami',['/user','/fo','csv','/nh']).match(/S-1-[\d-]+/)?.[0]
-      if(!sid)throw Error('Missing user SID')
-      run('icacls',[tmp,'/inheritance:r','/grant:r','*'+sid+':F'])
+    try {
+      if(process.platform==='win32'){
+        const sysRoot=process.env.SystemRoot||process.env.windir||'C:\\Windows'
+        const run=(name,args)=>execFileSync(path.join(sysRoot,'System32',name+'.exe'),args,{windowsHide:true,encoding:'utf8'})
+        const sid=run('whoami',['/user','/fo','csv','/nh']).match(/S-1-[\d-]+/)?.[0]
+        if(!sid)throw Error('Missing user SID')
+        run('icacls',[tmp,'/inheritance:r','/grant:r','*'+sid+':F'])
+      }
+    } catch(err) {
+      try{console.warn('publishRuntime ACL warning: '+(err?.message||err))}catch{}
     }
     fs.writeFileSync(tmp,JSON.stringify(info))
     fs.renameSync(tmp,file)
   } finally {fs.rmSync(tmp,{force:true})}
+}
+
+function pidAlive(pid) {
+  if(!Number.isInteger(pid)||pid<=0)return false
+  try {process.kill(pid,0);return true} catch(err) {return err?.code==='EPERM'}
+}
+
+async function runtimeHealthy(file) {
+  try {
+    const info=JSON.parse(fs.readFileSync(file,'utf8'))
+    if(!Number.isInteger(Number(info?.port))||!info?.token)return false
+    const res=await fetch('http://127.0.0.1:'+Number(info.port)+'/health',{
+      headers:{authorization:'Bearer '+info.token},signal:AbortSignal.timeout(800)})
+    if(!res.ok)return false
+    return (await res.json())?.ok===true
+  } catch {return false}
 }
 
 export function groupGemini(agy,dm){
@@ -48,19 +69,29 @@ export function groupGemini(agy,dm){
   }}
 }
 
-export async function startGateway({root=path.join(os.homedir(),'.dsh'),dir=process.env.TEAM_GATEWAY_DIR || path.join(root,'team-gateway'),
+export async function startGateway({root=process.env.DSH_HOME || path.join(os.homedir(),'.dsh'),dir=process.env.TEAM_GATEWAY_DIR || path.join(root,'team-gateway'),
   groupDir=process.env.TEAM_GROUP_DIR || path.join(root,'employee-center'),port=47820,chrome=true,agyOptions={},
   callback={url:process.env.TEAM_GATEWAY_HOST_CALLBACK_URL,token:process.env.TEAM_GATEWAY_HOST_TOKEN}}={}) {
   fs.mkdirSync(dir,{recursive:true,mode:0o700})
   const lock=path.join(dir,'gateway.lock'),runtime=path.join(dir,'runtime.json')
   if(fs.existsSync(lock)){
-    const pid=Number(fs.readFileSync(lock,'utf8'))
-    try {process.kill(pid,0)} catch(err){if(err.code==='ESRCH')fs.unlinkSync(lock)}
+    let pid=0
+    try{pid=Number(fs.readFileSync(lock,'utf8').trim())}catch{pid=0}
+    const alive=pidAlive(pid)
+    let sameHealthy=false
+    if(alive){
+      try{
+        const rt=JSON.parse(fs.readFileSync(runtime,'utf8'))
+        sameHealthy=rt?.pid===pid && await runtimeHealthy(runtime)
+      }catch{}
+    }
+    if(alive&&sameHealthy)throw Error('gateway already running')
+    try{fs.unlinkSync(lock)}catch(err){if(err?.code!=='ENOENT')throw err}
   }
-  fs.writeFileSync(lock,String(process.pid),{flag:'wx'})
+  try{fs.writeFileSync(lock,String(process.pid),{flag:'wx'})}catch(err){if(err?.code==='EEXIST')throw Error('gateway lock busy');throw err}
   const token=randomBytes(32).toString('hex')
   const db=openDb(path.join(dir,'gateway.db'))
-  migrate(db,root,groupDir)
+  try{migrate(db,root,groupDir)}catch(err){try{console.warn('gateway migration warning: '+(err?.message||err))}catch{}}
   const {subscribe,emit}=createBus()
   const store=createGroupStore(groupDir,{layout:'rooms',db})
   delete process.env.TEAM_GATEWAY_HOST_TOKEN
@@ -150,8 +181,8 @@ export async function startGateway({root=path.join(os.homedir(),'.dsh'),dir=proc
     } catch(err){reply(err.status || 400,{ok:false,error:err.code==='HOST_BRIDGE_UNAVAILABLE'?err.code:'Gateway request failed'})}
   })
   async function close(){
-    listener.close()
-    listener.closeAllConnections()
+    try{listener.close()}catch{}
+    try{listener.closeAllConnections()}catch{}
     web.close()
     runner.stop()
     cooldown.dispose()
@@ -161,7 +192,19 @@ export async function startGateway({root=path.join(os.homedir(),'.dsh'),dir=proc
     fs.rmSync(runtime,{force:true})
     fs.rmSync(lock,{force:true})
   }
-  await new Promise((resolve,reject)=>listener.once('error',reject).listen(port,'127.0.0.1',resolve)).catch(async err=>{await close();throw err})
+  const listen=p=>new Promise((resolve,reject)=>{
+    const onError=err=>{listener.off('listening',onListening);reject(err)}
+    const onListening=()=>{listener.off('error',onError);resolve()}
+    listener.once('error',onError)
+    listener.once('listening',onListening)
+    listener.listen(p,'127.0.0.1')
+  })
+  try {await listen(port)} catch(err) {
+    if(err?.code!=='EADDRINUSE'){await close();throw err}
+    if(await runtimeHealthy(runtime)){await close();throw Object.assign(Error('gateway already running'),{code:'EADDRINUSE'})}
+    port=0
+    try {await listen(0)} catch(err2){await close();throw err2}
+  }
   port=listener.address().port
   const info={pid:process.pid,port,token}
   try {publishRuntime(runtime,info)} catch(err){await close();throw err}

@@ -13,6 +13,11 @@ export const inject = ['webServer']
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url))
 const SESSION_CACHE_MS = 3000
 
+export function isLoopbackAddress(address) {
+  const value = String(address || '').toLowerCase()
+  return value === '127.0.0.1' || value === '::1' || value === '::ffff:127.0.0.1'
+}
+
 function readPluginVersion() {
   try {
     const raw = fs.readFileSync(path.join(PLUGIN_DIR, 'package.json'), 'utf8')
@@ -185,7 +190,7 @@ export function apply(ctx, config = {}) {
   const callback=http.createServer(async(req,res)=>{
     const key=Buffer.from(req.headers['x-gateway-host-token'] || '')
     const reply=(data,status=200)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(data))}
-    if(req.socket.remoteAddress!=='127.0.0.1'||key.length!==token.length||!timingSafeEqual(key,Buffer.from(token)))return reply({},403)
+    if(!isLoopbackAddress(req.socket.remoteAddress)||key.length!==token.length||!timingSafeEqual(key,Buffer.from(token)))return reply({},403)
     if(!req.url.startsWith(prefix+'/'))return reply({},404)
     const abort=new AbortController()
     res.on('close',()=>abort.abort())
@@ -224,7 +229,7 @@ export function apply(ctx, config = {}) {
     }
   })
   const diagStore=createDiagStore(bridgeDir,{pluginVersion:readPluginVersion()})
-  let health={},closed=false,ready
+  let health={},closed=false,gatewayPromise=null,gatewayError='',lastGatewayFailureAt=0,callbackListening=null
   function refreshHostDiag(){
     const roomsCount=health.rooms_count || 0
     const codexFlags=health
@@ -236,6 +241,7 @@ export function apply(ctx, config = {}) {
       codex_available: codexFlags ? codexFlags.codex_available : null,
       codex_logged_in: codexFlags ? codexFlags.codex_logged_in : null,
       codex_quota_ok: codexFlags ? codexFlags.codex_quota_ok : null,
+      gateway_error: gatewayError || null,
       services: {
         webServer: !!serviceOf(ctx, 'webServer'),
         sessions: !!serviceOf(ctx, 'sessions'),
@@ -256,17 +262,61 @@ export function apply(ctx, config = {}) {
     },
   })
 
+  const retryMs = Number.isFinite(Number(config.gatewayRetryMs)) ? Math.max(0, Number(config.gatewayRetryMs)) : 2000
+  function noteGatewayError(err) {
+    lastGatewayFailureAt = Date.now()
+    const detail = String(err?.detail || err?.message || 'gateway unavailable').slice(-320)
+    gatewayError = detail
+    try { diagStore.updateHost({ gateway_error: detail }) } catch { /* telemetry is best effort */ }
+  }
+  async function ensureGateway() {
+    if (closed) throw Error('disposed')
+    if (gatewayPromise) return gatewayPromise
+    if (lastGatewayFailureAt && Date.now() - lastGatewayFailureAt < retryMs) throw Error('gateway unavailable: retry cooldown')
+    const attempt = (async () => {
+      try {
+        if (callbackListening) await callbackListening
+        const app = await launchGateway({ dir, groupDir, entry: path.join(PLUGIN_DIR, 'gateway', 'server.mjs'),
+          factory: config.gatewayFactory, callback: { url: 'http://127.0.0.1:' + callback.address().port + prefix, token } })
+        gatewayError = ''
+        lastGatewayFailureAt = 0
+        try { diagStore.updateHost({ gateway_error: null }) } catch { /* best effort */ }
+        return app
+      } catch (err) {
+        noteGatewayError(err)
+        throw err
+      }
+    })()
+    gatewayPromise = attempt
+    attempt.catch(() => { if (gatewayPromise === attempt) gatewayPromise = null })
+    return attempt
+  }
+
   const resource=createGatewayProxy({server:ctx.webServer,diag:diagResource,gateway:()=>{
     if(closed)throw Error('disposed')
-    return ready
+    return ensureGateway()
   }})
   const nodeHandler=createNodeHandler(resource)
   ctx.effect(()=>{
-    const listening=new Promise((resolve,reject)=>callback.once('error',reject).listen(0,'127.0.0.1',resolve))
-    ready=listening.then(()=>launchGateway({dir,groupDir,entry:path.join(PLUGIN_DIR,'gateway','server.mjs'),
-      factory:config.gatewayFactory,callback:{url:'http://127.0.0.1:'+callback.address().port+prefix,token}}))
+    callbackListening=new Promise((resolve,reject)=>callback.once('error',reject).listen(0,'127.0.0.1',resolve))
+    callbackListening.catch(()=>{})
+    void ensureGateway().catch(()=>{})
     const poll=async()=>{
-      try { health=await (await upstream(await ready,'/health',{signal:AbortSignal.timeout(2000)})).json() } catch {health={}}
+      try {
+        const app=await ensureGateway()
+        const res=await upstream(app,'/health',{signal:AbortSignal.timeout(2000)})
+        if(!res.ok)throw Error('health '+res.status)
+        health=await res.json()
+      } catch {
+        health={}
+        if(!closed&&gatewayPromise){
+          const stale=gatewayPromise
+          gatewayPromise=null
+          gatewayError='gateway unavailable: health check failed'
+          lastGatewayFailureAt=Date.now()
+          stale.then(app=>{try{return app?.close?.()}catch{return null}}).catch(()=>{})
+        }
+      }
       if(!closed)refreshHostDiag()
     }
     refreshHostDiag()
@@ -293,7 +343,9 @@ export function apply(ctx, config = {}) {
       closed=true
       clearInterval(timer)
       for(const dispose of disposers.reverse())try{dispose?.()}catch{}
-      try {await (await ready).close?.()} catch {}
+      const pending=gatewayPromise
+      gatewayPromise=null
+      if(pending){try{const app=await pending;await app?.close?.()}catch{/* already gone */}}
       callback.close()
       callback.closeAllConnections()
     }

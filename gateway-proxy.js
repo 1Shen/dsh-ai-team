@@ -25,11 +25,21 @@ export async function launchGateway({dir,groupDir,callback,entry,factory}) {
     if(!result.ok)throw Error('cannot attach gateway')
     return existing
   }
-  const child=spawn(process.execPath,[entry],{windowsHide:true,stdio:['ignore','ignore','ignore','ipc'],
+  const logFile=path.join(dir,'gateway-startup.log')
+  let stderrTail=''
+  const capture=chunk=>{
+    const text=String(chunk)
+    if(!text)return
+    stderrTail=(stderrTail+text).slice(-2048)
+    try{fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(logFile,stderrTail,'utf8')}catch{/* best-effort log */}
+  }
+  const child=spawn(process.execPath,[entry],{windowsHide:true,stdio:['ignore','ignore','pipe','ipc'],
     env:{...process.env,ELECTRON_RUN_AS_NODE:'1',TEAM_GATEWAY_DIR:dir,TEAM_GROUP_DIR:groupDir,
       TEAM_GATEWAY_HOST_CALLBACK_URL:callback.url,TEAM_GATEWAY_HOST_TOKEN:callback.token}})
+  child.stderr?.setEncoding?.('utf8')
+  child.stderr?.on?.('data',capture)
   let error
-  child.on('error',err=>{error=err})
+  child.on('error',err=>{error=err;capture(err?.message||String(err))})
   async function close(){
     if(!child.connected)return
     const exited=once(child,'exit')
@@ -44,7 +54,10 @@ export async function launchGateway({dir,groupDir,callback,entry,factory}) {
     if(error || child.exitCode!==null)break
   }
   await close()
-  throw Error('gateway unavailable')
+  const detail=[error?.message,stderrTail.trim()].filter(Boolean).join('\n').slice(-2048)
+  const failure=Error('gateway unavailable'+(detail?': '+detail.slice(-600):''))
+  failure.detail=detail
+  throw failure
 }
 export function upstream({port,token},route,options={}) {
   return fetch('http://127.0.0.1:'+Number(port)+route,{...options,redirect:'error',

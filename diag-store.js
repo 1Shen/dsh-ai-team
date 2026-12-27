@@ -181,7 +181,7 @@ export function createDiagStore(bridgeDir, { pluginVersion = null, now = Date.no
   const state = {
     version: 1, updated_at: new Date(now()).toISOString(), host: {
       plugin_version: shortStr(pluginVersion, 32), pid: process.pid, node_version: process.version, started_at: new Date(now()).toISOString(),
-      updated_at: new Date(now()).toISOString(), web_protocol: null, web_port: null, services: {}, rooms_count: 0, codex_available: null, codex_logged_in: null, codex_quota_ok: null,
+      updated_at: new Date(now()).toISOString(), web_protocol: null, web_port: null, services: {}, rooms_count: 0, codex_available: null, codex_logged_in: null, codex_quota_ok: null, gateway_error: null,
     },
     client: null,
   }
@@ -199,6 +199,9 @@ export function createDiagStore(bridgeDir, { pluginVersion = null, now = Date.no
     if (Number.isInteger(patch.rooms_count) && patch.rooms_count >= 0) state.host.rooms_count = patch.rooms_count
     for (const key of ['codex_available', 'codex_logged_in', 'codex_quota_ok']) {
       if (typeof patch[key] === 'boolean' || patch[key] === null) state.host[key] = patch[key]
+    }
+    if (typeof patch.gateway_error === 'string' || patch.gateway_error === null) {
+      state.host.gateway_error = patch.gateway_error === null ? null : sanitizeText(patch.gateway_error, 320)
     }
     if (patch.services && typeof patch.services === 'object') {
       const clean = {}

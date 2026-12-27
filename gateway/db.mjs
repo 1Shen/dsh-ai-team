@@ -230,22 +230,25 @@ function message(db,id,room,m) {
 export function saveDm(db,member,data) {
   transaction(db,()=>{
     meta(db,'dm:'+member,data)
+    const dataBindings=data.bindings && typeof data.bindings==='object' ? data.bindings : {}
+    const dataTurns=data.turns && typeof data.turns==='object' ? data.turns : {}
     for (const row of db.prepare("SELECT id,anchor_id FROM channels WHERE type='dm' AND member_id=?").all(member)) {
       const key='dm:'+row.anchor_id
-      if (!data.bindings?.[key] && !data.turns?.[key]?.length) {
+      if (!dataBindings[key] && !dataTurns[key]?.length) {
         db.prepare('DELETE FROM sessions WHERE key=?').run(row.id)
         db.prepare('DELETE FROM channels WHERE id=?').run(row.id)
       }
     }
-    for (const k of new Set([...Object.keys(data.bindings || {}),...Object.keys(data.turns || {})])) {
-      if(!data.bindings?.[k] && !data.turns?.[k]?.length)continue
+    for (const k of new Set([...Object.keys(dataBindings),...Object.keys(dataTurns)])) {
+      if(!dataBindings[k] && !dataTurns[k]?.length)continue
       const anchor = k.replace(/^dm:/,'')
       const id = 'dm:'+anchor+':'+member
-      const b = data.bindings?.[k] || {}
+      const b = dataBindings[k] && typeof dataBindings[k]==='object' ? dataBindings[k] : {}
       channel(db,id,null,'dm',member,anchor)
       const external = b.codex_session_id || b.thread_id || b.conversation_id
       session(db,id,member,id,external,{...b,...data.prefs?.[k]},!!external)
-      for (const t of data.turns?.[k] || []) {
+      for (const t of Array.isArray(dataTurns[k]) ? dataTurns[k] : []) {
+        if (!t || typeof t !== 'object') continue
         const key = id+':'+(t.id || t.turn_id)
         message(db,id,'',{id:key+':user',text:t.user_text,role:'user',createdAt:t.created_at})
         message(db,id,'',{id:key,text:t.reply_text || t.response,memberId:member,timeline:t.timeline,createdAt:t.finished_at})
@@ -272,7 +275,8 @@ export function saveDocument(db,key,data) {
         db.prepare('DELETE FROM rooms WHERE id=?').run(id)
         db.prepare('DELETE FROM kv_meta WHERE key=?').run('doc:'+id)
       }
-      for (const g of data.groups) {
+      for (const g of Array.isArray(data.groups) ? data.groups : []) {
+        if (!g || typeof g !== 'object' || !g.id) continue
         const id = g.id+':group'
         upsert(db,'rooms',{id:g.id,name:g.name || g.id,kind:g.kind || 'group',anchor_session_id:g.anchorSessionId || '',
           cwd:g.cwd || '',last_mode:g.lastMode || 'group',archived:+!!g.archived,hidden:+!!g.hidden,
@@ -292,8 +296,9 @@ export function saveDocument(db,key,data) {
       channel(db,id,key,'group',null,'')
       db.prepare('DELETE FROM messages WHERE channel_id=?').run(id)
       db.prepare('DELETE FROM runs WHERE room_id=?').run(key)
-      for (const m of data.messages || []) if (m?.id) message(db,id,key,m)
-      for (const r of Object.values(data.runs || {})) if (r?.id) upsert(db,'runs',{id:r.id,room_id:key,channel_id:id,
+      for (const m of Array.isArray(data.messages) ? data.messages : []) if (m && typeof m === 'object' && typeof m.id === 'string' && m.id) message(db,id,key,m)
+      const runValues = Array.isArray(data.runs) ? data.runs : (data.runs && typeof data.runs === 'object' ? Object.values(data.runs) : [])
+      for (const r of runValues) if (r && typeof r === 'object' && typeof r.id === 'string' && r.id) upsert(db,'runs',{id:r.id,room_id:key,channel_id:id,
         request_id:r.requestId || '',status:r.status || 'done',payload_json:json(r),created_at:String(r.createdAt || now()),updated_at:now()})
     }
   })

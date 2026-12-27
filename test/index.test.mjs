@@ -5,8 +5,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
-import { apply } from '../index.js'
+import { apply, isLoopbackAddress } from '../index.js'
 import {startGateway} from '../gateway/server.mjs'
+import { launchGateway } from '../gateway-proxy.js'
 import {PassThrough} from 'node:stream'
 import {EventEmitter} from 'node:events'
 
@@ -453,4 +454,98 @@ test('gateway proxy: isolated callback auth, no token forwarding, body cap and S
   const reader=stream.body.getReader()
   assert.match(new TextDecoder().decode((await reader.read()).value),/ready/)
   await reader.cancel()
+})
+
+test('callback loopback accepts IPv4-mapped IPv6 and rejects non-loopback addresses', () => {
+  for (const addr of ['127.0.0.1', '::1', '::ffff:127.0.0.1', '::FFFF:127.0.0.1']) assert.equal(isLoopbackAddress(addr), true, addr)
+  for (const addr of ['192.168.1.2', '10.0.0.1', '::ffff:192.168.1.2', '127.0.0.2', '', null]) assert.equal(isLoopbackAddress(addr), false, String(addr))
+})
+
+test('launchGateway captures startup stderr into gateway-startup.log and error detail', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gw-log-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const dir = path.join(root, 'gw'); fs.mkdirSync(dir, { recursive: true })
+  const entry = path.join(root, 'crash.mjs')
+  fs.writeFileSync(entry, "console.error('boom-startup-detail'); process.exit(3)")
+  let caught = null
+  try {
+    await launchGateway({ dir, groupDir: path.join(root, 'group'), entry, callback: { url: 'http://127.0.0.1:1/agy-panel/internal/host', token: 'x' } })
+  } catch (err) { caught = err }
+  assert.ok(caught)
+  assert.match(caught.message, /gateway unavailable/)
+  assert.match(caught.detail || '', /boom-startup-detail/)
+  const log = fs.readFileSync(path.join(dir, 'gateway-startup.log'), 'utf8')
+  assert.match(log, /boom-startup-detail/)
+})
+
+test('apply(): failed first gateway launch retries on a later request and clears diag error', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gw-retry-'))
+  const routes = []
+  let cleanup = null, attempts = 0
+  const config = isolated(root)
+  const realFactory = config.gatewayFactory
+  const ctx = { webServer: { port: PORT, protocol: 'http:', register(r) { routes.push(r); return () => {} } },
+    effect(fn) { cleanup = fn(); return cleanup } }
+  try {
+    apply(ctx, { ...config, bridgeDir: root, groupDir: path.join(root, 'employee-center'), gatewayRetryMs: 20,
+      gatewayFactory: async opts => {
+        attempts += 1
+        if (attempts === 1) { await new Promise(resolve => setTimeout(resolve, 10)); throw Object.assign(Error('simulated gateway crash'), { detail: 'simulated gateway crash' }) }
+        return realFactory(opts)
+      } })
+    const proxy = routes.find(r => r.kind === 'prefix').resource
+    const health = () => proxy(fakeReq('GET', ORIGIN + '/agy-panel/api/health', { host: HOST }))
+    const first = await health()
+    assert.equal(first.status, 503)
+    assert.equal(attempts, 1)
+    const diag = JSON.parse(fs.readFileSync(path.join(root, 'desktop-diag.json'), 'utf8'))
+    assert.match(diag.host.gateway_error || '', /simulated gateway crash/)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    const second = await health()
+    assert.equal(second.status, 200)
+    assert.equal(attempts, 2)
+    const diagAfter = JSON.parse(fs.readFileSync(path.join(root, 'desktop-diag.json'), 'utf8'))
+    assert.equal(diagAfter.host.gateway_error, null)
+  } finally {
+    if (cleanup) await cleanup().catch(() => {})
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('simulated DSH apply loads real gateway child and proxies health, rooms/list, avatar then exits cleanly', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gw-load-'))
+  const oldHome = process.env.DSH_HOME
+  process.env.DSH_HOME = root
+  const routes = []
+  let cleanup = null
+  const ctx = { webServer: { port: PORT, protocol: 'http:', register(r) { routes.push(r); return () => {} } },
+    get() { return undefined }, effect(fn) { cleanup = fn(); return cleanup } }
+  try {
+    apply(ctx, { bridgeDir: root, groupDir: path.join(root, 'employee-center'), gatewayDir: path.join(root, 'team-gateway') })
+    const proxy = routes.find(r => r.kind === 'prefix').resource
+    const get = sub => proxy(fakeReq('GET', ORIGIN + '/agy-panel' + sub, { host: HOST }))
+    const health = await get('/api/health')
+    assert.equal(health.status, 200)
+    assert.equal((await health.json()).ok, true)
+    const list = await get('/api/rooms/list')
+    assert.equal(list.status, 200)
+    const listBody = await list.json()
+    assert.equal(listBody.ok, true)
+    assert.ok(Array.isArray(listBody.rooms))
+    const avatar = await get('/avatar/gemini.png')
+    assert.equal(avatar.status, 200)
+    assert.match(avatar.headers.get('content-type') || '', /image\/png/)
+    const png = Buffer.from(await avatar.arrayBuffer())
+    assert.equal(png.length, 182049)
+    assert.ok(png.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])))
+    const runtimeFile = path.join(root, 'team-gateway', 'runtime.json')
+    const runtime = JSON.parse(fs.readFileSync(runtimeFile, 'utf8'))
+    assert.ok(runtime.port > 0 && runtime.pid > 0)
+    await cleanup(); cleanup = null
+    assert.equal(fs.existsSync(runtimeFile), false)
+  } finally {
+    if (cleanup) await cleanup().catch(() => {})
+    if (oldHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = oldHome
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })
