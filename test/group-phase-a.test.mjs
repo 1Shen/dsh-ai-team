@@ -146,7 +146,9 @@ test('turn cards persist locally (zero extra model calls); v20 slim prompt injec
   assert.equal(fifthPrompt.includes('【引用原文】'), false)
   const r5Trace = r5Run.contextTraces.deepseek
   assert.equal(r5Trace.recent.expanded.length, 0)
-  assert.equal(r5Run.cleanup, undefined)
+  assert.equal(r5Run.cleanup.enabled, true)
+  assert.equal(r5Run.cleanup.changed, false)
+  assert.equal(r5Run.modelText, '第五轮：按引用修改')
   assert.equal(calls.ds.length, 5, 'still no extra model calls for turn cards/context')
   assert.equal(store.getGroupDetail(g.id).turns.length, 5)
 })

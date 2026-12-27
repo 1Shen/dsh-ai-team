@@ -5,7 +5,7 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
   function normalizeGroupMetaInPlace(g) {
     if (!isPlainObject(g)) return false
     let changed = false
-    for (const key of ['autoMemory', 'hubSessionId', 'clarifySessionId', 'effortMode', 'autoEffort', 'effortLocks', 'voiceCleanup', 'peakCodingRouting', 'geminiAppFallback']) {
+    for (const key of ['autoMemory', 'hubSessionId', 'clarifySessionId', 'effortMode', 'autoEffort', 'effortLocks', 'peakCodingRouting', 'geminiAppFallback']) {
       if (key in g) { delete g[key]; changed = true }
     }
     for (const member of g.members || []) {
@@ -33,7 +33,9 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       g.codexSessionId = null
       changed = true
     }
-    if (g.autoHandoff !== false) { g.autoHandoff = false; changed = true }
+    if (typeof g.autoHandoff !== 'boolean') { g.autoHandoff = false; changed = true }
+    if (!Number.isSafeInteger(g.autoHandoffEpoch)) { g.autoHandoffEpoch = 0; changed = true }
+    if (typeof g.voiceCleanup !== 'boolean') { g.voiceCleanup = true; changed = true }
     if (g.lastMode === 'dm:intranet') { g.lastMode = 'dm:ds_intranet'; changed = true }
     if (Array.isArray(g.members) && !g.intranetMemberSeeded) {
       if (!g.members.some(m => m.id === 'ds_intranet')) g.members.push(defaultMembersTemplate().find(m => m.id === 'ds_intranet'))
@@ -228,7 +230,8 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       autoCall: true,
       synthesis: DEFAULT_SYNTHESIS,
       synthesisExecutor: DEFAULT_SYNTHESIS_EXECUTOR,
-      autoHandoff: false, autoHandoffMaxHops: 5,
+      autoHandoff: false, autoHandoffMaxHops: 5, autoHandoffEpoch: 0,
+      voiceCleanup: true,
       codexSessionId: null,
       intranetMemberSeeded: true, codexMemberSeeded: true,
       approval: 'local',
@@ -324,7 +327,8 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       autoCall: true,
       synthesis: DEFAULT_SYNTHESIS,
       synthesisExecutor: DEFAULT_SYNTHESIS_EXECUTOR,
-      autoHandoff: false, autoHandoffMaxHops: 5,
+      autoHandoff: false, autoHandoffMaxHops: 5, autoHandoffEpoch: 0,
+      voiceCleanup: true,
       codexSessionId: null,
       intranetMemberSeeded: true, codexMemberSeeded: true,
       approval: 'local',
@@ -346,9 +350,16 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
     if (patch.autoHandoffMaxHops !== undefined && !Number.isInteger(patch.autoHandoffMaxHops)) {
       throw Object.assign(new Error('自动交接设置无效。'), { status: 400, code: 'INVALID_AUTO_HANDOFF' })
     }
+    if (patch.autoHandoff !== undefined && typeof patch.autoHandoff !== 'boolean') {
+      throw Object.assign(new Error('自动交接开关只能是 true 或 false。'), { status: 400, code: 'INVALID_AUTO_HANDOFF' })
+    }
+    if (patch.voiceCleanup !== undefined && typeof patch.voiceCleanup !== 'boolean') {
+      throw Object.assign(new Error('语音清理开关只能是 true 或 false。'), { status: 400, code: 'INVALID_VOICE_CLEANUP' })
+    }
     const idx = findGroupIndex(groupId)
     if (idx < 0) throw Object.assign(new Error('找不到该群聊。'), { status: 404, code: 'GROUP_NOT_FOUND' })
     const g = indexFile.get().groups[idx]
+    const wasAutoHandoff = g.autoHandoff === true
     if (patch.resetDefaults === true) {
       g.autoCall = true
       g.synthesis = DEFAULT_SYNTHESIS
@@ -357,6 +368,9 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       g.memberTimeoutSec = DEFAULT_MEMBER_TIMEOUT_SEC
       g.intranetKeywords = DEFAULT_INTRANET_KEYWORDS.slice()
       g.members = defaultMembersTemplateFromGlobal()
+      g.autoHandoff = false
+      g.autoHandoffMaxHops = 5
+      g.voiceCleanup = true
     }
     if (patch.name !== undefined) {
       const trimmed = typeof patch.name === 'string' ? patch.name.replace(/\s+/g, ' ').trim() : ''
@@ -405,8 +419,10 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       }
       g.synthesisExecutor = id
     }
-    if (patch.resetDefaults === true) { g.autoHandoff = false; g.autoHandoffMaxHops = 5 }
+    if (patch.autoHandoff !== undefined) g.autoHandoff = patch.autoHandoff
     if (patch.autoHandoffMaxHops !== undefined) g.autoHandoffMaxHops = Math.max(2, Math.min(6, patch.autoHandoffMaxHops))
+    if (patch.voiceCleanup !== undefined) g.voiceCleanup = patch.voiceCleanup
+    if (wasAutoHandoff && !g.autoHandoff) g.autoHandoffEpoch = (g.autoHandoffEpoch || 0) + 1
     g.updatedAt = nowFn()
     indexFile.touch()
     return deepClone(g)

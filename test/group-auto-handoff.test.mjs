@@ -8,16 +8,16 @@ import { createGroupStore } from '../gateway/repo-rooms.mjs'
 import { createGroupRunner } from '../gateway/runner.mjs'
 import { createGroupResource, GROUP_WRITE_PATHS } from '../gateway/routes-group.mjs'
 
-
 const reply = to => ({ text: '已完成当前步骤，结论已记录。' + (to ? '\n<!-- GROUP_HANDOFF ' +
   JSON.stringify({to, task:'继续完成交接任务', report:'docs/reports/check.md', effort:'high'}) + ' -->' : '') })
 async function until(check) {
-  for (let i = 0; i < 300; i++) {
+  for (let i = 0; i < 400; i++) {
     if (check()) return
     await delay(5)
   }
   assert.fail('condition not reached: ' + check)
 }
+const defaultTargetFor = provider => provider === 'relay' ? 'deepseek' : 'ds_intranet'
 
 function setup(t, options = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-auto-'))
@@ -25,7 +25,8 @@ function setup(t, options = {}) {
   const { id } = store.createGroup({ name:'test', anchorSessionId:'test-anchor', cwd:dir })
   assert.equal(store.getGroupMeta(id).autoHandoff, false)
   assert.equal(store.getGroupMeta(id).autoHandoffMaxHops, 5)
-  store.updateGroup(id, {autoHandoff:true, ...options.settings})
+  assert.equal(store.getGroupMeta(id).voiceCleanup, true)
+  store.updateGroup(id, {autoHandoff: options.auto !== false, ...options.settings})
   const calls = []
   const timers = new Map()
   let tick = 1000
@@ -34,15 +35,17 @@ function setup(t, options = {}) {
     clearTimeout(fn) { timers.delete(fn) },
     advance(ms) {
       tick += ms
-      for (const [fn, due] of timers) if (due <= tick) { timers.delete(fn); fn() }
+      for (const [fn, due] of [...timers]) if (due <= tick) { timers.delete(fn); fn() }
     },
   }
   const call = provider => async args => {
     calls.push({provider, ...args})
-    return options[provider] ? options[provider](args) : reply(provider === 'gemini' ? 'deepseek' : 'gemini')
+    if (options[provider]) return options[provider](args)
+    return calls.length === 1 ? reply(defaultTargetFor(provider)) : { text: '已接手完成。' }
   }
+  const cooldown = options.cooldown || null
   const runner = createGroupRunner({
-    store, autoSeed:false, now:() => tick, handoffClock:clock, dmProgress:options.dmProgress,
+    store, autoSeed:false, now:() => tick, handoffClock:clock, cooldown,
     autoHandoffQuotaCheck: options.check || (async () => 'available'),
     adapters: {
       deepseek:{isAvailable:()=>true, callLocal:call('deepseek')},
@@ -60,9 +63,9 @@ function setup(t, options = {}) {
   const detail = () => store.getGroupDetail(id)
   const cards = () => detail().messages.filter(m => m.handoff)
   const send = (members=['deepseek'], extra={}) => runner.enqueueMessage({ groupId:id, text:'核对任务和设计方案', override:{members}, ...extra })
-  const start = async () => {
-    await send()
-    await until(() => cards()[0]?.autoHandoff.state === 'ready')
+  const start = async (members=['deepseek']) => {
+    await send(members)
+    await until(() => cards()[0] && cards()[0].autoHandoff?.state === 'countdown')
     return cards()[0].id
   }
   const api = createGroupResource({store,runner,server:{getPort:()=>18080,getProtocol:()=>'http:'}})
@@ -80,12 +83,33 @@ function setup(t, options = {}) {
 
 for (const from of ['deepseek','gemini','codex','ds_intranet']) {
   const to = from === 'ds_intranet' ? 'deepseek' : 'ds_intranet'
-  test('manual only: ' + from + ' → ' + to, async t => {
-    const f = setup(t, { [from === 'ds_intranet' ? 'relay' : from]: () => reply(to) })
-    await f.send([from])
-    await f.runner.waitIdle()
+  test('auto countdown 5s then handoff: ' + from + ' → ' + to, async t => {
+    const f = setup(t)
+    await f.start([from])
     const card = f.cards()[0]
-    assert.equal(card.autoHandoff.state, 'ready')
+    assert.equal(card.autoHandoff.state, 'countdown')
+    assert.equal(card.autoHandoff.hop, 1)
+    assert.equal(f.timers.size, 1)
+    f.clock.advance(4999)
+    assert.equal(f.calls.length, 1)
+    f.clock.advance(1)
+    await until(() => f.cards()[0].autoHandoff.state === 'dispatched')
+    await f.runner.waitIdle()
+    assert.equal(f.calls.length, 2)
+    assert.equal(f.detail().runs.at(-1).origin, 'auto-handoff')
+    assert.deepEqual(f.detail().runs.at(-1).called, [to])
+    assert.equal(f.cards()[0].autoHandoff.auto, true)
+  })
+}
+
+for (const from of ['deepseek','ds_intranet']) {
+  const to = from === 'ds_intranet' ? 'deepseek' : 'ds_intranet'
+  test('manual handoff works when autoHandoff is off: ' + from + ' → ' + to, async t => {
+    const f = setup(t, { auto: false })
+    await f.send([from])
+    await until(() => f.cards().length === 1 && f.cards()[0].autoHandoff?.state === 'fallback_manual')
+    const card = f.cards()[0]
+    assert.equal(card.autoHandoff.reason, 'disabled')
     assert.equal(f.timers.size, 0)
     f.clock.advance(6000)
     assert.equal(f.calls.length, 1)
@@ -97,20 +121,75 @@ for (const from of ['deepseek','gemini','codex','ds_intranet']) {
     assert.deepEqual(f.detail().runs.at(-1).called,[to])
   })
 }
-test('reject self and hop overflow', async t => {
-  const f = setup(t, {relay: () => reply('ds_intranet')})
+
+test('cancel-auto stops a countdown and manual handoff remains available', async t => {
+  const f = setup(t)
+  const id = await f.start(['deepseek'])
+  const res = await f.post('handoff/cancel-auto', {sourceMessageId:id})
+  assert.equal(res.status, 200)
+  assert.equal(res.state, 'cancelled')
+  assert.equal(f.cards()[0].autoHandoff.state, 'cancelled')
+  assert.equal(f.timers.size, 0)
+  f.clock.advance(6000)
+  await delay(20)
+  assert.equal(f.calls.length, 1)
+  const manual = await f.post('handoff/trigger', {sourceMessageId:id})
+  assert.equal(manual.status, 200)
+  await until(() => f.cards()[0].autoHandoff.state === 'dispatched')
+  await f.runner.waitIdle()
+  assert.equal(f.calls.length, 2)
+})
+
+test('immediate trigger during countdown dispatches once', async t => {
+  const f = setup(t)
+  const id = await f.start(['gemini'])
+  const res = await f.post('handoff/trigger', {sourceMessageId:id, immediate:true})
+  assert.equal(res.status, 200)
+  assert.ok(res.childRunId)
+  assert.equal(f.cards()[0].autoHandoff.state, 'dispatched')
+  assert.equal(f.timers.size, 0)
+  f.clock.advance(6000)
+  await f.runner.waitIdle()
+  assert.equal(f.calls.length, 2)
+  const again = await f.post('handoff/trigger', {sourceMessageId:id})
+  assert.equal(again.status, 200)
+  assert.equal(again.childRunId, res.childRunId)
+  assert.equal(f.calls.length, 2)
+})
+
+test('resting target falls back to manual and never auto-dispatches', async t => {
+  const resting = new Set(['ds_intranet'])
+  const cooldown = { isResting: id => resting.has(id), getState: id => ({ state: resting.has(id) ? 'resting' : 'online' }) }
+  const f = setup(t, { cooldown })
+  await f.send(['deepseek'])
+  await until(() => f.cards()[0]?.autoHandoff?.state === 'fallback_manual')
+  const id = f.cards()[0].id
+  const card = f.cards()[0]
+  assert.equal(card.autoHandoff.state, 'fallback_manual')
+  assert.equal(card.autoHandoff.reason, 'resting')
+  assert.equal(f.timers.size, 0)
+  f.clock.advance(6000)
+  await delay(20)
+  assert.equal(f.calls.length, 1)
+  assert.equal(id, card.id)
+})
+
+test('self target is ignored and hop overflow rejects manual trigger', async t => {
+  const f = setup(t, {auto:false, relay: () => reply('ds_intranet'), deepseek: () => reply('ds_intranet')})
   await f.send(['ds_intranet'])
   await f.runner.waitIdle()
   assert.equal(f.cards().length,0)
-  const id = await f.start()
-  const runId = f.cards()[0].runId
-  f.store.updateRun(f.id,runId,{handoffChain:{hop:5,maxHops:5}})
-  await assert.rejects(f.runner.triggerHandoff(f.id,id),{status:409})
+  await f.send(['deepseek'])
+  await until(() => f.cards().length === 1)
+  const card = f.cards()[0]
+  f.store.updateRun(f.id,card.runId,{handoffChain:{hop:5,maxHops:5}})
+  await assert.rejects(f.runner.triggerHandoff(f.id,card.id),{status:409})
 })
 
 test('room status projects cached activity without invoking providers', async t => {
   const f = setup(t)
-  await f.start()
+  const id = await f.start()
+  assert.ok(id)
   const api = createGroupResource({store:f.store, runner:f.runner, server:{getPort:()=>18080,getProtocol:()=>'http:'},
     peekCodex:()=>({available:null,loggedIn:null,running:true})})
   const res = await api(new Request('http://127.0.0.1:18080/agy-panel/api/rooms/status-summary?anchor=test-anchor&room_id='+f.id,{headers:{host:'127.0.0.1:18080'}}))

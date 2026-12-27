@@ -19,6 +19,7 @@ export const GROUP_WRITE_PATHS = [
   ROUTE_PREFIX + '/api/group/update',
   ROUTE_PREFIX + '/api/group/send',
   ROUTE_PREFIX + '/api/group/handoff/trigger',
+  ROUTE_PREFIX + '/api/group/handoff/cancel-auto',
   ROUTE_PREFIX + '/api/group/synthesize',
   ROUTE_PREFIX + '/api/group/claim-code',
   ROUTE_PREFIX + '/api/group/cancel',
@@ -112,7 +113,8 @@ export function createGroupResource({ distiller = null, memberCooldown = null, g
       autoCall: true,
       synthesis: false,
       synthesisExecutor: 'gemini',
-      autoHandoff: false, autoHandoffMaxHops: 5,
+      autoHandoff: false, autoHandoffMaxHops: 5, autoHandoffEpoch: 0,
+      voiceCleanup: true,
       memberTimeoutSec: null,
       messages: [],
       runs: [],
@@ -434,7 +436,9 @@ export function createGroupResource({ distiller = null, memberCooldown = null, g
           autoCall: body.autoCall,
           synthesis: body.synthesis,
           synthesisExecutor: body.synthesisExecutor,
+          autoHandoff: body.autoHandoff,
           autoHandoffMaxHops: body.autoHandoffMaxHops,
+          voiceCleanup: body.voiceCleanup,
           approval: body.approval,
           memberTimeoutSec: body.memberTimeoutSec,
           members: body.members,
@@ -445,11 +449,13 @@ export function createGroupResource({ distiller = null, memberCooldown = null, g
         return jsonResponse({ ok: true, group: updated }, 200)
       }
 
-      if (sub === '/api/group/handoff/trigger') {
+      if (sub === '/api/group/handoff/trigger' || sub === '/api/group/handoff/cancel-auto') {
         const groupId = typeof body.group_id === 'string' ? body.group_id.trim() : ''
         const source = typeof body.sourceMessageId === 'string' ? body.sourceMessageId.trim() : ''
         if (!groupId || !source) return fail(400, 'INVALID_HANDOFF_REQUEST', '缺少交接来源。')
-        const result = await runner.triggerHandoff(groupId, source)
+        const result = sub.endsWith('/trigger')
+          ? await runner.triggerHandoff(groupId, source, body.immediate === true)
+          : runner.cancelAutoHandoff(groupId, source)
         await store.flushAll()
         return jsonResponse({ ok: true, ...result }, 200)
       }
@@ -464,6 +470,7 @@ export function createGroupResource({ distiller = null, memberCooldown = null, g
           requestId: body.request_id,
           override: body.override,
           quotedMessageIds: body.quotedMessageIds,
+          useRawText: body.useRawText,
         })
         return jsonResponse({ ok: true, group_id: res.group_id, run: res.run }, 200)
       }

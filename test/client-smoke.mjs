@@ -3930,7 +3930,7 @@ await (async function () {
   if (sendBtn) sendBtn.props.onClick()
   await settle(0); host.flush()
   const p = sent[0] || {}
-  check2('v17 composer: send payload carries quotedMessageIds + useRawText; success clears citations via callback', p.text === '@DeepSeek 新的任务' && Array.isArray(p.quotedMessageIds) && p.quotedMessageIds.join(',') === 'm-old' && p.useRawText === undefined && cleared === 1)
+  check2('v17 composer: send payload carries quotedMessageIds + useRawText; success clears citations via callback', p.text === '@DeepSeek 新的任务' && Array.isArray(p.quotedMessageIds) && p.quotedMessageIds.join(',') === 'm-old' && p.useRawText === true && cleared === 1)
   host.unmount()
 })()
 
@@ -4365,14 +4365,15 @@ check2('handoff sends only the source and intent, Host resolves effort',
       msg: { ...v18Msg, autoHandoff: { state, ...extra } }, now: 1000,
       onHandoffCancel: id => actions.push(id), onHandoffSend: (id, immediate) => actions.push([id, immediate]) }))
   }
-  const card = renderCard('ready')
-  const button = card.hosts.find(el => el.type === 'button' && textOf(el).includes('确认交接给'))
+  const card = renderCard('fallback_manual', { reason: 'disabled' })
+  const button = card.hosts.find(el => el.type === 'button' && textOf(el).includes('交接给'))
   check2('manual handoff only', !!button && !actions.length && !card.text.includes('秒后'))
   button?.props.onClick()
   await settle(0)
   check2('manual source id', actions.length === 1 && actions[0][0] === v18Msg.id)
-  check2('dispatched no repeat', !renderCard('dispatched').text.includes('确认交接给'))
-  check2('hop limit', renderCard('limit').text.includes('上限'))
+  const dispatchedCard = renderCard('dispatched')
+  check2('dispatched no repeat', !dispatchedCard.hosts.some(el => el.type === 'button' && typeof el.props?.className === 'string' && el.props.className.includes('ec-group-handoff-go')))
+  check2('hop limit', renderCard('fallback_manual', { reason: 'limit', maxHops: 5 }).text.includes('上限'))
   const sys = capture(h(T.GroupMessageItem, {t, group:gGroup, msg:{role:'system',handoffRecord:{auto:true,from:'A',to:'B',hop:1,maxHops:2}}}))
   check2('system handoff record', sys.text.includes('由 A 自动交接给 B（第 1/2 跳）'))
 }

@@ -1,4 +1,5 @@
 import { buildTurnCardsFromData, MAX_MESSAGES_PER_GROUP, MAX_RUNS_PER_GROUP, MAX_USER_TEXT_CHARS, isPlainObject, deepClone, makeId } from './routing.mjs'
+import { normalizeCleanupMeta } from './text-clean.mjs'
 export function createRepoMessages({ indexFile, nowFn, getGroupDataFile, normalizeQueueData, computeActiveRunStatusFromData, refreshActiveRunStatus, findGroupIndex, getGroupMeta }) {
   function appendMessage(groupId, msg) {
     const idx = findGroupIndex(groupId)
@@ -23,6 +24,8 @@ export function createRepoMessages({ indexFile, nowFn, getGroupDataFile, normali
       ...(msg.thinkingText ? {thinkingText:msg.thinkingText} : {}),
       ...(msg.toolEvents?.length ? {toolEvents:msg.toolEvents} : {}),
       text: String(msg.text ?? '').slice(0, MAX_USER_TEXT_CHARS),
+      ...(typeof msg.modelText === 'string' ? { modelText: msg.modelText.slice(0, MAX_USER_TEXT_CHARS) } : {}),
+      ...(normalizeCleanupMeta(msg.cleanup) ? { cleanup: normalizeCleanupMeta(msg.cleanup) } : {}),
       ...(msg.runId ? { runId: String(msg.runId) } : {}),
       ...(msg.status ? { status: String(msg.status) } : {}),
       ...(Array.isArray(msg.mentions) ? { mentions: msg.mentions.slice(0, 10) } : {}),
@@ -161,7 +164,7 @@ export function createRepoMessages({ indexFile, nowFn, getGroupDataFile, normali
       }
       for (const item of [...data.messages, ...data.runs]) {
         const card = item.autoHandoff
-        if (card && interrupted.has(card.childRunId)) {
+        if (card && (card.state === 'countdown' || card.state === 'checking_quota' || interrupted.has(card.childRunId))) {
           item.autoHandoff = { state: 'fallback_manual', reason: 'restart' }
           changed = true
         }

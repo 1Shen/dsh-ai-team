@@ -104,6 +104,7 @@ export function sleepAbortable(ms, signal) {
 export function modelTaskTextOf(run) {
   if (!run || typeof run !== 'object') return ''
   if (typeof run.modelAugmentedText === 'string' && run.modelAugmentedText) return run.modelAugmentedText
+  if (typeof run.modelText === 'string' && run.modelText) return run.modelText
   if (typeof run.augmentedText === 'string' && run.augmentedText) return run.augmentedText
   return typeof run.text === 'string' ? run.text : ''
 }

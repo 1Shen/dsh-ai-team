@@ -19,6 +19,9 @@ export function createGroupRunner({
   memberTimeoutMsOverride = null,
   autoSeed = true,
   cooldown = null,
+  handoffClock = globalThis,
+  autoHandoffQuotaCheck = null,
+  autoHandoffDelayMs = undefined,
 }) {
   const currentAdapters = {
     deepseek: adapters.deepseek || null,
@@ -31,9 +34,13 @@ export function createGroupRunner({
 
   const lifecycle = { stopped: false }
   const pendingInputs = new Set()
+  let cancelQueuedForHandoff = () => {}
   const handoffs = createAutoHandoff({
     store,
     enqueue: (...args) => enqueueMessage(...args), error: handoffError,
+    now, clock: handoffClock, cooldown, quotaCheck: autoHandoffQuotaCheck,
+    cancelQueued: (...args) => cancelQueuedForHandoff(...args),
+    ...(autoHandoffDelayMs ? { delayMs: autoHandoffDelayMs } : {}),
   })
 
   let seedPromise = null
@@ -335,6 +342,18 @@ export function createGroupRunner({
   })
   function handoffError(status, code, message) {
     return Object.assign(new Error(message), { status, code })
+  }
+  cancelQueuedForHandoff = (groupId, chainId) => {
+    try {
+      const q = store.getGroupQueueState(groupId)
+      for (const id of [...(q.pendingQueue || []), ...activeIdsOfQueue(q)]) {
+        const run = store.getRun(groupId, id)
+        if (run && run.origin === 'auto-handoff' && run.status === 'queued' &&
+          run.handoffChain?.chainId === chainId) {
+          void cancelGroupRun(groupId, id).catch(() => {})
+        }
+      }
+    } catch { /* cancellation is best-effort */ }
   }
 
   async function waitIdle() {

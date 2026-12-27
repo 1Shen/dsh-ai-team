@@ -534,6 +534,35 @@ const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
       groupDistSynthesisExecutor: '整合执行者',
       groupRelayRecord: '由 {from} 自动交接给 {to}（第 {hop}/{maxHops} 跳）',
       groupRelayConfirm: '由 {from} 手动交接给 {to}',
+      groupRelayAuto: '自动交接（5 秒后执行，切换房间仍继续）',
+      groupRelayHops: '最多自动交接次数',
+      groupRelayNow: '立即执行',
+      groupRelayChecking: '正在检查额度…',
+      groupRelayCountdown: '{n} 秒后自动交接 · 第 {hop}/{maxHops} 跳',
+      groupRelaySent: '已自动交接',
+      groupRelayManual: '已手动交接',
+      groupRelayCancelled: '已取消自动交接，可手动接手',
+      groupRelayQueue: '已排队，等待执行',
+      groupRelayDisabled: '未开启自动交接',
+      groupRelayToggle: '自动交接',
+      groupRelayLimit: '已达 {maxHops} 跳上限，请手动确认',
+      groupRelayVisited: '目标已在本链发言，请手动确认',
+      groupRelayUnknown: '额度未知，请手动确认',
+      groupRelayExhausted: '额度已用完，已停止自动交接',
+      groupRelayRestart: '服务重启，请手动确认',
+      groupRelayObsolete: '任务已更新，请手动确认',
+      groupRelaySingle: '仅单人成功回复可自动交接',
+      groupRelayIntranet: '内网通道仅支持手动交接',
+      groupRelayResting: '目标正在休假，请手动确认',
+      groupRelayTarget: '目标不可用',
+      groupRelayFailed: '自动交接失败，请手动确认',
+      groupDistVoiceCleanup: '语音清理（去语气词与口吃重复）',
+      groupDistVoiceCleanupHint: '默认开启：只在发给模型前保守清理句首填充词、紧邻口吃重复和多余空白；聊天记录保留原文，可查看对比。',
+      groupVoiceCleanupBadge: '已精简 {n} 字（对比原文）',
+      groupVoiceCleanupHide: '收起对比',
+      groupVoiceCleanupSent: '实际发送给模型的精简文本',
+      groupVoiceRawToggle: '本次用原文',
+      groupVoiceRawHint: '本次发送不做语音清理',
       groupDistApproval: '默认内网审批',
       groupDistApprovalLocal: '本机确认（local）',
       groupDistApprovalIntranet: '需内网验证码批准（intranet）',
@@ -1578,6 +1607,10 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-group-turn-row-name{font-weight:600}
 .ec-group-turn-row-summary{color:var(--dsw-alias-label-secondary)}
 .ec-group-turn-expand,.ec-group-turn-cite,.ec-group-cleanup-badge{align-self:flex-start}
+.ec-group-cleanup{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+.ec-group-cleanup-diff{padding:6px 8px;border:1px dashed var(--dsw-alias-border-l2);border-radius:8px;white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:auto}
+.ec-group-cleanup-sent{font-size:12px;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;word-break:break-word}
+.ec-group-raw-toggle{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;color:var(--dsw-alias-label-tertiary);margin-right:6px;white-space:nowrap}
 .ec-group-turn-cite--active{font-weight:600}
 .ec-group-turn-original{margin-top:4px;padding:6px 8px;border-left:2px solid var(--dsw-alias-border-l2);white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;color:var(--dsw-alias-label-secondary)}
 .ec-group-cite-action--active{font-weight:600}
@@ -8612,13 +8645,26 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       if (!info) return null
       const name = info.target.displayName || info.to
       const card = props.card || {}
+      const countdown = card.state === 'countdown'
+      const checking = card.state === 'checking_quota'
       const dispatched = card.state === 'dispatched'
-      const running = props.running === true || card.state === 'limit'
-      const status = card.state === 'limit' ? '已达交接跳数上限' : dispatched ? '已交接' : ''
+      const canCancel = countdown || checking || props.queued
+      const running = props.running === true && !canCancel && !dispatched
+      const remaining = Math.max(0, Math.ceil((card.dueAt - (props.now || Date.now())) / 1000))
+      const status = countdown && remaining ? t('groupRelayCountdown', Object.assign({}, card, { n: remaining }))
+        : checking || countdown ? t('groupRelayChecking')
+        : props.queued ? t('groupRelayQueue')
+        : dispatched ? t(card.auto ? 'groupRelaySent' : 'groupRelayManual')
+        : card.state === 'cancelled' ? t('groupRelayCancelled')
+        : card.reason ? t({
+          disabled: 'groupRelayDisabled', single: 'groupRelaySingle', obsolete: 'groupRelayObsolete', limit: 'groupRelayLimit', visited: 'groupRelayVisited',
+          intranet: 'groupRelayIntranet', restart: 'groupRelayRestart', unknown: 'groupRelayUnknown', exhausted: 'groupRelayExhausted',
+          resting: 'groupRelayResting', target: 'groupRelayTarget',
+        }[card.reason] || 'groupRelayFailed', card) : ''
       const doSend = function () {
         if (busy || running) return
         setBusy(true); setError('')
-        Promise.resolve().then(function () { return props.onHandoffSend(props.sourceMessageId) }).then(function () {
+        Promise.resolve().then(function () { return props.onHandoffSend(props.sourceMessageId, countdown) }).then(function () {
           setBusy(false)
         }, function () {
           setBusy(false); setError(t('groupHandoffFailed'))
@@ -8632,12 +8678,16 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         info.report ? h('div', { className: 'ec-group-handoff-report' }, t('groupHandoffReport', { path: info.report })) : null,
         status ? h('div', { className: 'ec-group-handoff-hint', role: 'status' }, status) : null,
         h('div', { className: 'ec-group-handoff-actions' },
-          dispatched ? null : h('button', {
+          canCancel ? h('button', { type: 'button', className: 'ec-btn', onClick: function () {
+            Promise.resolve().then(function () { return props.onHandoffCancel(props.sourceMessageId) })
+              .catch(function () { setError(t('groupHandoffFailed')) })
+          } }, t('cancel')) : null,
+          checking || dispatched ? null : h('button', {
             type: 'button', className: 'ec-btn ec-btn--primary ec-group-handoff-go',
             disabled: busy || running, title: running ? t('groupHandoffRunningHint') : undefined,
             onClick: doSend,
-          }, busy ? t('groupHandoffSending') : '确认交接给 ' + name),
-          dispatched ? null : h('button', {
+          }, busy ? t('groupHandoffSending') : countdown ? t('groupRelayNow') : t('groupHandoffGo', { name: name })),
+          canCancel || dispatched ? null : h('button', {
             type: 'button', className: 'ec-btn ec-group-handoff-fill',
             disabled: busy, onClick: function () { if (typeof props.onHandoffFill === 'function') props.onHandoffFill(info, name) },
           }, t('groupHandoffFill'))),
@@ -8650,6 +8700,9 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const msg = props.msg || {}
       const role = msg.role === 'user' ? 'user' : msg.role === 'system' ? 'system' : 'member'
       const text = typeof msg.text === 'string' ? msg.text : ''
+      const cleanupPair = useState(false)
+      const cleanupOpen = cleanupPair[0]
+      const setCleanupOpen = cleanupPair[1]
       if (msg.meta?.kind === 'quota_notice') return h('div', { className:'ec-assistant' },
         h(Avatar, { kind:groupMemberAvatarKind({id:msg.memberId}), size:28 }),
         h('div', { className:'ec-group-msg-card' }, h('strong', null, msg.displayName || msg.memberId),
@@ -8664,9 +8717,18 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         return h('div', { className: 'ec-group-sys' }, h('span', null, rec ? t(rec.auto ? 'groupRelayRecord' : 'groupRelayConfirm', rec) : text))
       }
       if (role === 'user') {
+        const cleanup = msg.cleanup && msg.cleanup.changed === true && typeof msg.modelText === 'string' && msg.modelText !== text ? msg.cleanup : null
         return h('div', { className: 'ec-user-row ec-group-user-row' },
           h('div', { className: 'ec-group-user-col' },
             h('div', { className: 'ec-user-bubble ec-group-user-bubble' }, h(CollapsibleText, { t: t, text: text, className: 'ec-group-msg-text', mentionMembers: (props.group && Array.isArray(props.group.members)) ? props.group.members : [] })),
+            cleanup ? h('div', { className: 'ec-group-cleanup' },
+              h('button', {
+                type: 'button', className: 'ec-link ec-group-cleanup-badge', 'aria-expanded': cleanupOpen ? 'true' : 'false',
+                onClick: function () { setCleanupOpen(!cleanupOpen) },
+              }, cleanupOpen ? t('groupVoiceCleanupHide') : t('groupVoiceCleanupBadge', { n: Number(cleanup.removedChars) || 0 })),
+              cleanupOpen ? h('div', { className: 'ec-group-cleanup-diff' },
+                h('div', { className: 'ec-note' }, t('groupVoiceCleanupSent')),
+                h('div', { className: 'ec-group-cleanup-sent' }, msg.modelText)) : null) : null,
             h(GroupMessageActions, {
               t: t, text: text, onReload: props.onReload,
               cited: props.cited === true,
@@ -8802,6 +8864,9 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const voiceActivePair = useState(false)
       const voiceActive = voiceActivePair[0]
       const setVoiceActive = voiceActivePair[1]
+      const rawTextPair = useState(false)
+      const useRawText = rawTextPair[0]
+      const setUseRawText = rawTextPair[1]
       const taRef = useRef(null)
       const composingRef = useRef(false)
       const sendingRef = useRef(false)
@@ -8826,6 +8891,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         setManualMembers([])
         setSending(false)
         setError('')
+        setUseRawText(false)
       }, [groupId])
       useEffect(function () {
         return function () {
@@ -8939,6 +9005,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const buildSendPayload = function (text, gid, override) {
         const payload = { group_id: gid, text: text, request_id: groupMakeRequestId() }
         if (override) payload.override = { members: override.members.slice() }
+        if (useRawText) payload.useRawText = true
         const cited = Array.isArray(props.citedMessages) ? props.citedMessages.filter(function (x) { return x && typeof x.id === 'string' && x.id }) : []
         if (cited.length) payload.quotedMessageIds = cited.map(function (x) { return x.id })
         return payload
@@ -9148,6 +9215,11 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           h('div', { className: 'ec-composer-bottom ec-native-row' + (voiceActive ? ' ec-native-row--voice' : '') },
             hint ? h('div', { className: 'ec-composer-tools ec-composer-hint' }, hint) : h('div', { className: 'ec-composer-tools' }),
         h('div', { className: 'ec-native-trailing' },
+          group.voiceCleanup === false ? null : h('label', { className: 'ec-group-raw-toggle', title: t('groupVoiceRawHint') },
+            h('input', {
+              type: 'checkbox', checked: useRawText, disabled: sending,
+              onChange: function (e) { setUseRawText(!!(e && e.target && e.target.checked)) },
+            }), h('span', null, t('groupVoiceRawToggle'))),
           groupModelSeat,
               h(EcVoiceButton, { t: t, sessionId: groupId, disabled: groupVoiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertGroupVoiceText, onActiveChange: setVoiceActive }),
               h('button', { type: 'button', className: 'ec-send-btn ec-native-primary', title: sendTitle, 'aria-label': sendTitle, 'aria-busy': sending ? 'true' : undefined, disabled: !canSend, onClick: submit }, EC_SEND_SVG)))),
@@ -9166,7 +9238,9 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         autoCall: g.autoCall !== false,
         synthesis: g.synthesis === true,
         synthesisExecutor: executorValue(g.synthesisExecutor, 'gemini'),
+        autoHandoff: g.autoHandoff === true,
         autoHandoffMaxHops: g.autoHandoffMaxHops || 5,
+        voiceCleanup: g.voiceCleanup !== false,
     approval: g.approval === 'intranet' ? 'intranet' : 'local',
         memberTimeoutSec: String(g.memberTimeoutSec !== null && g.memberTimeoutSec !== undefined && Number.isFinite(Number(g.memberTimeoutSec)) ? Number(g.memberTimeoutSec) : 600),
         memberTimeoutUnlimited: g.memberTimeoutSec === null || g.memberTimeoutSec === undefined,
@@ -9284,7 +9358,9 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           group_id: group.id, autoCall: !!src.autoCall, synthesis: !!src.synthesis, synthesisExecutor: src.synthesisExecutor || 'gemini',
           approval: src.approval === 'intranet' ? 'intranet' : 'local', memberTimeoutSec: timeoutUnlimited ? null : Math.round(timeout),
           intranetKeywords: intranetKeywords, members: members,
+          autoHandoff: src.autoHandoff === true,
           autoHandoffMaxHops: src.autoHandoffMaxHops || 5,
+          voiceCleanup: src.voiceCleanup !== false,
         } }
       }
       const save = function () {
@@ -9306,7 +9382,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
         Promise.resolve().then(function () { return props.onSave({ group_id: group.id, resetDefaults: true }) }).then(function (updated) {
           setBusy(false)
           setForm(groupDistributionForm(updated && Array.isArray(updated.members) ? updated : Object.assign({}, group, {
-            autoCall: true, synthesis: false, synthesisExecutor: 'gemini', autoHandoffMaxHops: 5, approval: 'local', memberTimeoutSec: null, memberTimeoutUnlimited: true,
+            autoCall: true, synthesis: false, synthesisExecutor: 'gemini', autoHandoff: false, autoHandoffMaxHops: 5, voiceCleanup: true, approval: 'local', memberTimeoutSec: null, memberTimeoutUnlimited: true,
             intranetKeywords: GROUP_DEFAULT_INTRANET_KEYWORDS.slice(),
           })))
           setNotice(t('groupDistResetDone'))
@@ -9426,6 +9502,14 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
               h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistSynthesisExecutor')),
                 h('select', { className: 'ec-group-select', value: form.synthesisExecutor, disabled: busy, onChange: function (e) { patchForm({ synthesisExecutor: e && e.target ? e.target.value : 'deepseek' }) } }, synthExecutorOptions)),
               h('div', { className: 'ec-note' }, t('groupDistSynthesisExecutorHint')),
+              h('label', { className: 'ec-group-check' },
+                h('input', { type: 'checkbox', checked: form.autoHandoff, 'data-auto-handoff': '1', disabled: busy, onChange: function (e) { patchForm({ autoHandoff: !!(e && e.target && e.target.checked) }) } }),
+                h('span', null, t('groupRelayAuto'))),
+              form.autoHandoff ? h('label', { className: 'ec-group-field' }, h('span', null, t('groupRelayHops')),
+                h('select', { className: 'ec-group-select', 'data-handoff-limit': '1', value: form.autoHandoffMaxHops, disabled: busy, onChange: function (e) { patchForm({ autoHandoffMaxHops: Number(e && e.target ? e.target.value : 5) || 5 }) } },
+                  [2, 3, 5].map(function (n) { return h('option', { value: n, key: n }, String(n)) }))) : null,
+              h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: form.voiceCleanup !== false, disabled: busy, onChange: function (e) { patchForm({ voiceCleanup: !!(e && e.target && e.target.checked) }) } }), h('span', null, t('groupDistVoiceCleanup'))),
+              h('div', { className: 'ec-note' }, t('groupDistVoiceCleanupHint')),
               h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistApproval')),
                 h('select', { className: 'ec-group-select', value: form.approval, disabled: busy, onChange: function (e) { patchForm({ approval: e && e.target && e.target.value === 'intranet' ? 'intranet' : 'local' }) } },
                   h('option', { value: 'local' }, t('groupDistApprovalLocal')),
@@ -9687,7 +9771,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const modelMembers = groupModelMembers(group)
       const groupCodes = props.groupCodes && typeof props.groupCodes.get === 'function' ? props.groupCodes : new Map()
       const claimErrors = props.groupClaimErrors && typeof props.groupClaimErrors.get === 'function' ? props.groupClaimErrors : new Map()
-      const needsTick = !!activeRun || groupCodes.size > 0
+      const needsTick = !!activeRun || groupCodes.size > 0 || messages.some(function (m) { return m && m.autoHandoff && m.autoHandoff.state === 'countdown' })
       const tickNow = useNow(!!needsTick)
       const now = needsTick ? tickNow : Date.now()
       const distPair = useState(false)
@@ -9843,6 +9927,9 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
       const sendHandoff = function (sourceMessageId, immediate) {
         return props.onCardAction('trigger', { group_id: groupId, sourceMessageId: sourceMessageId, immediate: immediate === true })
       }
+      const cancelHandoff = function (sourceMessageId) {
+        return props.onCardAction('cancel-auto', { group_id: groupId, sourceMessageId: sourceMessageId })
+      }
       if (!group) {
         const top = h('div', { className: 'ec-chat-head ec-shell-bar ec-group-bar' },
           h('div', { className: 'ec-chat-id' },
@@ -9900,7 +9987,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
           t: t, msg: msg, group: group, onReload: props.onRetry,
           groupRunning: activeRuns.length > 0,
           busyMemberIds: activeBusyMembers,
-          onHandoffSend: sendHandoff, now: now,
+          onHandoffSend: sendHandoff, onHandoffCancel: cancelHandoff, now: now,
           onHandoffFill: fillHandoff,
           cited: !!(msg && msg.id && citedIds.indexOf(msg.id) !== -1), onCite: toggleCitation,
         })))
@@ -12019,7 +12106,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
             loading: groupState.loading, error: groupState.error, onRetry: reloadGroups,
             groupCodes: groupCodesRef.current, groupClaimErrors: groupClaimErrorsRef.current,
             onCardAction: function (action, payload) {
-        const url = '/agy-panel/api/group/handoff/trigger'
+              const url = action === 'trigger' ? '/agy-panel/api/group/handoff/trigger' : '/agy-panel/api/group/handoff/cancel-auto'
               return postJsonRemote(url, payload).finally(function () { reloadGroups(); reloadRooms() })
             },
             onOpenHub: openGroupHub, onOpenMemberDm: openGroupMemberDm, onSendGroup: sendGroupMessage, onCancelGroup: cancelGroupRun,

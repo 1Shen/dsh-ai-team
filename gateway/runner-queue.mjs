@@ -1,5 +1,6 @@
 import { normalizeEffortOverride, sanitizeQuotedMessageIds, roomSessionIdOf, memberSlotsOfRun } from './runner-prompt.mjs'
 import { MAX_USER_TEXT_CHARS, makeId, resolveRoute } from './repo-rooms.mjs'
+import { cleanVoiceText } from './text-clean.mjs'
 export function createRunnerQueue({ lifecycle, store, currentAdapters, now, maxGlobalConcurrent, pendingInputs, handoffs, activeContexts, enqueueChainByGroup, runCtxKey, synthCtxKey, activeIdsOfQueue, activeCtxsOfGroup, busySlotsOfGroup, refreshGroupStatus, clearRunCodes, ensureRoomAnchor, executeRun, handoffError }) {
   function pumpQueues() {
     if (lifecycle.stopped) return
@@ -74,7 +75,7 @@ export function createRunnerQueue({ lifecycle, store, currentAdapters, now, maxG
     }
   }
 
-  async function enqueueMessageSerialized({ groupId, text, handoffJob: job, originEpoch, requestId = null, override = null, quotedMessageIds = [] }) {
+  async function enqueueMessageSerialized({ groupId, text, handoffJob: job, originEpoch, requestId = null, override = null, quotedMessageIds = [], useRawText = false }) {
     const group = store.getGroupMeta(groupId)
     if (!group) throw Object.assign(new Error('找不到该群聊。'), { status: 404, code: 'GROUP_NOT_FOUND' })
     if (typeof text !== 'string' || !text.trim()) {
@@ -92,6 +93,18 @@ export function createRunnerQueue({ lifecycle, store, currentAdapters, now, maxG
     }
 
     const cleanQuotedIds = sanitizeQuotedMessageIds(quotedMessageIds)
+    // v17 Phase A：只在发给模型前保守清理；聊天记录 `text` 始终保留原文。
+    const cleanupEnabled = group.voiceCleanup !== false && useRawText !== true
+    const cleanupResult = cleanVoiceText(text, { enabled: cleanupEnabled })
+    const modelText = cleanupResult.modelText
+    const cleanupMeta = {
+      enabled: cleanupEnabled,
+      changed: cleanupResult.changed === true,
+      removedChars: cleanupResult.removedChars,
+      originalChars: cleanupResult.originalChars,
+      cleanedChars: cleanupResult.cleanedChars,
+      version: cleanupResult.version,
+    }
 
     const route = resolveRoute(group, text, override)
     if (route.error) {
@@ -123,6 +136,8 @@ export function createRunnerQueue({ lifecycle, store, currentAdapters, now, maxG
         hop: job.next.hop, maxHops: job.next.maxHops, auto: job.auto,
       } } : {}),
       text,
+      modelText,
+      cleanup: cleanupMeta,
       mentions: route.called,
       createdAt: nowTs,
     })
@@ -143,6 +158,8 @@ export function createRunnerQueue({ lifecycle, store, currentAdapters, now, maxG
       },
       ...(job ? { handoffMessageId: inputMsg.id } : { userMessageId: inputMsg.id }),
       text,
+      modelText,
+      cleanup: cleanupMeta,
       ...(cleanQuotedIds.length ? { quotedMessageIds: cleanQuotedIds } : {}),
       explicitEffortOverride,
       createdAt: nowTs,
