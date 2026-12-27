@@ -31,6 +31,7 @@ export function createAutoHandoff({ store, enqueue, error, now = Date.now, clock
   function blocked(ctx) {
     const { group, run, chain, msg, target, maxHops } = ctx
     if (group.autoHandoff !== true) return 'disabled'
+    if (msg.autoHandoff?.epoch !== undefined && msg.autoHandoff.epoch !== (group.autoHandoffEpoch || 0)) return 'obsolete'
     if (run.status !== 'done' || run.called.length !== 1 || run.called[0] !== msg.memberId) return 'single'
     if (!target || target.id === msg.memberId) return 'target'
     if (cooldown?.isResting?.(target.id)) return 'resting'

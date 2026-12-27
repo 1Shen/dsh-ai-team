@@ -43,6 +43,10 @@ test('SQLite migration, batch, idle, isolation, cursor, rollback, FTS5 and expor
   t.after(async () => { await d.dispose() })
   await d.ensureInit()
   await createUserMemoryDistiller(options).ensureInit()
+  const objects = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','trigger')").all().map(r => r.name))
+  for (const name of ['user_memories', 'user_memories_fts', 'memory_revisions', 'distill_cursors', 'user_memories_fts_ai', 'user_memories_fts_ad', 'user_memories_fts_au']) {
+    assert.ok(objects.has(name), 'missing schema object ' + name)
+  }
   assert.equal(fs.readFileSync(legacyMemoriesPath, 'utf8'), JSON.stringify({ memories }))
   const count = db.prepare('SELECT COUNT(*) n FROM user_memories').get().n
   assert.equal(count, 6) // entry0..2 + repo-core + repo-bond + repo-journal；group/inferred/占位行被过滤
@@ -195,4 +199,29 @@ test('ds_intranet never reads or writes personal memory', async () => {
   assert.equal((await d.flushNow()).ran, false)
   assert.equal(llmCalls, 0)
   await d.dispose()
+})
+
+test('silent idle timer flushes async distillation and FTS stays in sync on update/delete', async t => {
+  const { db } = tempDb(t)
+  let calls = 0, timer
+  const clock = { setTimeout(fn, ms) { timer = { fn, ms }; return fn }, clearTimeout() {} }
+  const d = createUserMemoryDistiller({ db, clock, callLlm: async () => {
+    calls++
+    return JSON.stringify({ summary: 'idle', userCoreAppend: ['quiet preference'], journalEntries: [], bondAppend: [] })
+  } })
+  t.after(async () => { await d.dispose() })
+  await d.ensureInit()
+  d.recordTurn({ memberId: 'deepseek', sourceKey: 'dm:deepseek:idle', turnId: 't1', userText: 'hello', assistantText: 'hi' })
+  assert.equal(calls, 0)
+  assert.equal(timer.ms, 600000)
+  timer.fn()
+  await d.flushNow()
+  assert.equal(calls, 1)
+  assert.equal(searchMemories({ db, memberId: 'deepseek', query: 'quiet' }).length, 1)
+  const row = db.prepare("SELECT id FROM user_memories WHERE summary='quiet preference'").get()
+  db.prepare("UPDATE user_memories SET summary='renamed preference' WHERE id=?").run(row.id)
+  assert.equal(searchMemories({ db, memberId: 'deepseek', query: 'quiet' }).length, 0)
+  assert.equal(searchMemories({ db, memberId: 'deepseek', query: 'renamed' }).length, 1)
+  db.prepare('DELETE FROM user_memories WHERE id=?').run(row.id)
+  assert.equal(searchMemories({ db, memberId: 'deepseek', query: 'renamed' }).length, 0)
 })

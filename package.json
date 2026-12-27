@@ -21,6 +21,7 @@
     "locale/*.json",
     "icon.svg",
     "assets/*.png",
+    "assets/codex-avatar-NOTICE.txt",
     "README.md",
     "LICENSE",
     "THIRD-PARTY-NOTICES.md",
