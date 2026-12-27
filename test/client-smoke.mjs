@@ -725,6 +725,16 @@ if (handoffBtn) handoffBtn.props.onClick()
 check2('handoff button passes final reply text', !!handoffBtn && handoffGot === turnDone.response)
 const runningTurnCap = capture(h(T.GeminiTurnBlock, Object.assign({ turn: turnRunning, now: Date.now(), onHandoffToDeepSeek: function () {} }, baseProps)))
 check2('running turn has no handoff button', runningTurnCap.hosts.every(function (el) { return !(typeof el.props.className === 'string' && el.props.className.indexOf('ec-handoff-btn') !== -1) }))
+const responseOnlyTurnCap = capture(h(T.GeminiTurnBlock, Object.assign({
+  turn: {
+    turn_id: 'turn-response-only', status: 'completed', user_text: '只回复 OK，不使用工具', response: 'OK\n',
+    timeline: [], started_at: nowIso, finished_at: nowIso, duration_seconds: 1, usage: { total_tokens: 5 },
+  },
+  now: Date.now(),
+}, baseProps)))
+check2('completed turn with response only (empty timeline) renders response text instead of emptyReply',
+  responseOnlyTurnCap.text.indexOf('OK') >= 0 && responseOnlyTurnCap.text.indexOf('（Gemini 没有返回文本）') === -1
+  && responseOnlyTurnCap.hosts.some(function (el) { return el.props && el.props.className === 'ec-reply-text' }))
 const busyHeaderCap = capture(h(T.ChatHeader, Object.assign({ data: snapshotIdle, status: snapshotIdle.status, binding: snapshotIdle.binding, session: null, fallbackModel: 'gemini-4-neon-high', runningHere: false, busyOther: true, newDisabled: true, newing: false, onNew: function () {}, onOpenProcess: function () {}, onEnterNative: function () {} }, baseProps)))
 const newBtn = busyHeaderCap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-btn--new') !== -1 })[0]
 check2('v12 ChatHeader omits topbar new-chat button (single sidebar entry) + keeps unified native action label', !newBtn && busyHeaderCap.text.indexOf('原生详情 / 轨迹 ↗') >= 0)

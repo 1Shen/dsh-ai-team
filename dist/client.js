@@ -9091,6 +9091,7 @@ function GeminiTurnBlock(props) {
   }
   const text = assistantTexts.join("\n\n");
   const finalText = typeof turn.response === "string" && turn.response.trim() ? turn.response : text;
+  const displayText = finalText;
   const status = turn.status || "";
   const running = status === "running";
   const failed = status === "failed";
@@ -9103,12 +9104,12 @@ function GeminiTurnBlock(props) {
   errors.forEach(function(it, i) {
     body.push(h7("div", { key: "tlerr-" + i, className: "ec-error-item", role: "alert" }, String(it.text || "")));
   });
-  if (text) body.push(h7("div", { key: "text", className: "ec-reply-text" }, text));
+  if (displayText) body.push(h7("div", { key: "text", className: "ec-reply-text" }, displayText));
   if (text && textTruncated) body.push(h7("div", { key: "trunc", className: "ec-note" }, t("truncated")));
-  if (running && !text && !hasRunningTool) {
+  if (running && !displayText && !hasRunningTool) {
     body.push(h7("div", { key: "thinking", className: "ec-thinking" }, h7(Spinner), h7("span", null, t("thinking"))));
   }
-  if (!running && !failed && !cancelled && !text && !tools.length && !errors.length) {
+  if (!running && !failed && !cancelled && !displayText && !tools.length && !errors.length) {
     body.push(h7("div", { key: "empty", className: "ec-note" }, t("emptyReply")));
   }
   if (failed || cancelled) {
