@@ -24,12 +24,24 @@ dsh plugin --profile desktop add (Get-Location).Path
 
 本地目录安装可能直接链接源码，安装后保留目录。需要卸载时先用 list_bundles 核对来源，再仅对本包使用 remove_bundle，不清空用户数据。
 
+## 前端构建与开发
+
+前端源码位于 `src/client/`（i18n、api、primitives、navigation、turn-stream、voice、composer-shell、workspaces、group、drawers、deepseek-embed、index 与 styles.css），由 `build.mjs` 使用 esbuild 打包为仓库内的 `dist/client.js`（插件 `exports["./client"]` 指向它）。改动 `src/client/` 后执行：
+
+```powershell
+npm install        # 首次安装，仅 devDependency esbuild；运行时依赖仍为 0
+npm run build      # 重新生成 dist/client.js（UTF-8 无 BOM、可重现）
+```
+
+`dist/client.js` 随源码一同提交；DSH 加载时不会自动构建。旧单文件 `client.js` 已删除，不要手改 `dist/client.js`。
+
 ## 人设、分工和记忆
 
 - **改群聊人设**。进入「AI们 → 群聊」，点顶部「AI们」打开「成员管理 → 人设卡」。编辑或新建后点「保存人设卡」。新卡还要回到「AI们」标签，编辑成员，选择「工作人设卡」或「闲聊人设卡」，点「保存成员」。绑定对该成员全局生效，群聊顶部可切换「工作 / 闲聊」。原生私聊人格由各自渠道管理。
 - **改当前房间**。在「群聊 → 分工」调整成员、职责、自动交接、峰谷路由和「自动沉淀任务记忆」，点「保存分工」。直接 @ 成员可指定本轮由谁回答。
 - **加记忆**。点房间顶部「共享记忆 → 新增记忆」，填标题和内容，选「本群」或「全局」，检查「允许在群聊中使用」，再保存。也可在消息上点「记住」。跨群偏好在「关于你」管理。置顶全局记忆会持续进入上下文，建议先用本群试一条，例如「这个项目的测试命令是 npm test」。
 - **隐私**。数据默认保存在用户目录的 `.dsh/employee-center`、`.dsh/agy-bridge` 和 `.dsh/codex-bridge`。群消息、选中的记忆和相关工作区内容可能随请求发给对应服务。不要写入凭据或不允许共享的资料。默认 Codex 为 workspace-write（可写工作区），Gemini 沿用 CLI 权限机制。先用没有敏感文件的测试目录。
+- **SQLite 记忆架构**。个人知己记忆（关于你 / 羁绊 / 日志 / 规则）唯一真源是 SQLite：`~/.dsh/team-gateway/gateway.db` 的 `user_memories`、`user_memories_fts`（FTS5 触发器同步）、`memory_revisions`（批次审计，可回滚）、`distill_cursors`；后台静默或每满 6 轮异步蒸馏，只读 Markdown 镜像导出到 `~/.dsh/employee-center/memory-export`。旧 `memories.json`/`memory-repo/` 已一次性只读导入，不再写入。房间、消息、会话、冷却等也保存在该库（WAL）。
 
 ## 常见问题
 
@@ -52,9 +64,11 @@ dsh plugin --profile desktop add (Get-Location).Path
 在 Windows 仓库根目录逐条运行。使用模拟 CLI，不要求真实发送消息。
 
 ```powershell
+npm run build
 node --test "test/*.test.mjs"
 node test/client-check.mjs
 node test/client-smoke.mjs
+node scripts/check.mjs
 python -B test/test_relay_contract.py
 ```
 

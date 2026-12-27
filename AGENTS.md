@@ -19,7 +19,7 @@ Phase 3A 将业务从 DSH 插件移到独立常驻网关，波次 1 的基线为
 `gateway/adapters/` 对接 agy（ACP/stream-json）、Codex 与 DSH 回调；`gateway/mcp-server.mjs` 提供本地 stdio MCP。
 `gateway/runner*.mjs` 调度成员，按房间/会话隔离上下文与队列槽位。
 `index.js` 注册插件、管理网关生命周期及 Host 回调；`gateway-proxy.js` 薄代理 `/agy-panel` 请求。
-`diag-store.js` 只处理脱敏诊断；`client.js` 为单文件前端（波次 2 再做无损模块化）。
+`diag-store.js` 只处理脱敏诊断；前端源码在 `src/client/`（`index/i18n/api/primitives/navigation/turn-stream/voice/composer-shell/workspaces/group/drawers/deepseek-embed` + `styles.css`），`build.mjs` 用 esbuild 打包为 `dist/client.js` 并提交入库（唯一加载入口）。共享底座：`SharedComposerShell`、`SharedTurnStream`/`SharedTurnBubble`、`MemberStatsDock`、状态点 `resolveStatusTone`/`statusDotNode`。
 
 ## 契约 1 · 成员与路由
 
@@ -77,8 +77,9 @@ MCP 按 `trace_id` 检查重复任务，最多两跳。
 
 ## 构建与验证
 
-直接运行 Node ESM（Node ≥ 24），无前端构建步骤；`engines.dsh: ^0.4.0-rc.1`。
+直接运行 Node ESM（Node ≥ 24）；前端唯一构建步骤为 `npm run build`（`src/client/index.js` → `dist/client.js`，无 BOM、可重现），`esbuild` 只在 `devDependencies`，运行时依赖 0；`engines.dsh: ^0.4.0-rc.1`。
 测试仅用临时目录、假时钟与模拟 CLI，不触碰真实 `~/.dsh/`；
+- `npm run build`（改动 `src/client/` 后重新生成并同步提交 `dist/client.js`）
 - `node --test test/*.test.mjs`
 - `node test/client-check.mjs`
 - `node test/client-smoke.mjs`
