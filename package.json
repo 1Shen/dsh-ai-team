@@ -6,7 +6,7 @@
   "description": "AI们支持私聊和群聊。DeepSeek 走 DSH 原生会话，Gemini 走 Antigravity CLI（agy），ChatGPT 走 Codex CLI（codex）。",
   "exports": {
     ".": "./index.js",
-    "./client": "./client.js",
+    "./client": "./dist/client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
@@ -16,7 +16,9 @@
     "gateway/",
     "gemini-web-bridge/",
     "diag-store.js",
-    "client.js",
+    "dist/client.js",
+    "src/client/",
+    "build.mjs",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
@@ -31,6 +33,12 @@
   ],
   "engines": {
     "dsh": "^0.4.0-rc.1"
+  },
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
   },
   "dsh": {
     "bundle": {
