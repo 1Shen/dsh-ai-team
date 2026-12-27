@@ -147,6 +147,14 @@ export function createGroupResource({ distiller = null, memberCooldown = null, g
         try { return jsonResponse({ ok: true, ...await distiller.getSummary({ limitCommits: 10 }) }, 200) }
         catch { return fail(503, 'MEMORY_UNAVAILABLE', '记忆库暂不可用') }
       }
+      if (sub === '/api/memory-repo/search' && distiller) {
+        try {
+          const memberId = url.searchParams.get('member_id') || ''
+          const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit')) || 8))
+          const memories = distiller.searchMemories({ memberId, query: url.searchParams.get('q') || '', limit })
+          return jsonResponse({ ok: true, memories }, 200)
+        } catch { return fail(503, 'MEMORY_UNAVAILABLE', '记忆库暂不可用') }
+      }
       if (sub === '/api/gemini-web/status' && geminiWebBridge) return jsonResponse(geminiWebBridge.status())
       if (sub === '/api/rooms/status-summary') {
         const anchor = url.searchParams.get('anchor') || ''

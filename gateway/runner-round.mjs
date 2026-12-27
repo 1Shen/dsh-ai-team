@@ -1,7 +1,7 @@
 import { resolveAdapterEffort, HANDOFF_SKIP_ERROR, isPlainObject, TEXT_PROVIDER_KINDS, isTextCapableMember, buildEffortRecord, modelTaskTextOf, buildContextTrace, roomSessionIdOf, groupRequestId, memberSlotsOfRun, buildMemberDeltaSection, computeMemberPromptFingerprint, buildSlimMemberPrompt, buildSynthesisPrompt, safeErrorMessage } from './runner-prompt.mjs'
 import { buildPersonalMemoryPrefix } from './memory-distiller.mjs'
 import { redactSensitiveText } from './repo-rooms.mjs'
-export function createRunnerRound({ lifecycle, store, currentAdapters, now, cooldown, memoryRepoDir, handoffs, activeContexts, runCtxKey, activeIdsOfQueue, refreshGroupStatus, clearRunCodes, getActiveCodes, runGeminiWithBusyRetry, callCodexAdapter, executeSingleMember, resolveMemberTimeoutMs, pumpQueues, markQueuedRunCancelled }) {
+export function createRunnerRound({ lifecycle, store, currentAdapters, now, cooldown, db, handoffs, activeContexts, runCtxKey, activeIdsOfQueue, refreshGroupStatus, clearRunCodes, getActiveCodes, runGeminiWithBusyRetry, callCodexAdapter, executeSingleMember, resolveMemberTimeoutMs, pumpQueues, markQueuedRunCancelled }) {
 function resolveSynthesisExecutor(group) {
   const members = Array.isArray(group && group.members) ? group.members : []
   const usable = members.filter(m => m && isTextCapableMember(m))
@@ -130,7 +130,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
         const includeConfig = !seenState?.injected || seenState.fingerprint !== fingerprint
         const persona = seenState?.injected ? '' : store.loadPersonaPrompt?.(memberMeta.id) || ''
         const personal = seenState?.injected || memberMeta.id === 'ds_intranet' || channel === 'intranet'
-          ? '' : buildPersonalMemoryPrefix({ repoDir: memoryRepoDir, memberId: memberMeta.id, now })
+          ? '' : buildPersonalMemoryPrefix({ db, memberId: memberMeta.id, now })
         const selfEmployee = channel === 'intranet' ? 'intranet'
           : (memberMeta.provider === 'gemini' ? 'gemini' : (memberMeta.provider === 'codex' ? 'codex' : 'deepseek'))
         const deltaLines = await buildMemberDeltaSection({

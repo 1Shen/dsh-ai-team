@@ -6,7 +6,7 @@ import { createRunnerQueue } from './runner-queue.mjs'
 import { createRunnerRound } from './runner-round.mjs'
 import { createRunnerMember } from './runner-member.mjs'
 export function createGroupRunner({
-  distiller = null, memoryRepoDir = null,
+  distiller = null, db = null,
   codexPanel = null,
   store,
   adapters = {},
@@ -328,7 +328,7 @@ export function createGroupRunner({
  * the first enabled text member.
 */
   const { resolveSynthesisExecutor, callSynthesisModel, executeRun, synthesisEffort, finishRun } = createRunnerRound({ lifecycle,
-    store, currentAdapters, now, cooldown, memoryRepoDir, handoffs, activeContexts, runCtxKey: (...args) => runCtxKey(...args), activeIdsOfQueue: (...args) => activeIdsOfQueue(...args), refreshGroupStatus: (...args) => refreshGroupStatus(...args), clearRunCodes: (...args) => clearRunCodes(...args), getActiveCodes: (...args) => getActiveCodes(...args), runGeminiWithBusyRetry: (...args) => runGeminiWithBusyRetry(...args), callCodexAdapter: (...args) => callCodexAdapter(...args), executeSingleMember: (...args) => executeSingleMember(...args), resolveMemberTimeoutMs: (...args) => resolveMemberTimeoutMs(...args), pumpQueues: (...args) => pumpQueues(...args), markQueuedRunCancelled: (...args) => markQueuedRunCancelled(...args)
+    store, currentAdapters, now, cooldown, db, handoffs, activeContexts, runCtxKey: (...args) => runCtxKey(...args), activeIdsOfQueue: (...args) => activeIdsOfQueue(...args), refreshGroupStatus: (...args) => refreshGroupStatus(...args), clearRunCodes: (...args) => clearRunCodes(...args), getActiveCodes: (...args) => getActiveCodes(...args), runGeminiWithBusyRetry: (...args) => runGeminiWithBusyRetry(...args), callCodexAdapter: (...args) => callCodexAdapter(...args), executeSingleMember: (...args) => executeSingleMember(...args), resolveMemberTimeoutMs: (...args) => resolveMemberTimeoutMs(...args), pumpQueues: (...args) => pumpQueues(...args), markQueuedRunCancelled: (...args) => markQueuedRunCancelled(...args)
   })
   const { pumpQueues, enqueueMessage, enqueueMessageSerialized, cancelRunMembers, cancelActiveContext, markQueuedRunCancelled, cancelGroupRun } = createRunnerQueue({ lifecycle,
     store, currentAdapters, now, maxGlobalConcurrent, pendingInputs, handoffs, activeContexts, enqueueChainByGroup, runCtxKey: (...args) => runCtxKey(...args), synthCtxKey: (...args) => synthCtxKey(...args), activeIdsOfQueue: (...args) => activeIdsOfQueue(...args), activeCtxsOfGroup: (...args) => activeCtxsOfGroup(...args), busySlotsOfGroup: (...args) => busySlotsOfGroup(...args), refreshGroupStatus: (...args) => refreshGroupStatus(...args), clearRunCodes: (...args) => clearRunCodes(...args), ensureRoomAnchor: (...args) => ensureRoomAnchor(...args), executeRun: (...args) => executeRun(...args), handoffError: (...args) => handoffError(...args)

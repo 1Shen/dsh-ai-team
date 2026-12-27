@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import { openDb } from '../gateway/db.mjs'
 import { createGroupStore } from '../gateway/repo-rooms.mjs'
 import { createGroupRunner } from '../gateway/runner.mjs'
 import { createResource } from '../gateway/routes-dm.mjs'
@@ -25,8 +26,9 @@ function temp(t) {
   return dir
 }
 
-test('stable group prefix, isolated intranet, asynchronous distillation and guarded routes', async t => {
-  const dir = temp(t), repoDir = path.join(dir, 'repo')
+test('stable group prefix, isolated intranet, asynchronous SQLite distillation and guarded routes', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ec-phase2-'))
+  const db = openDb(path.join(dir, 'gateway.db')), exportDir = path.join(dir, 'memory-export')
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: 'private', anchorSessionId: 'hub-a', cwd: dir })
   store.ensureLibraryFiles()
@@ -34,20 +36,21 @@ test('stable group prefix, isolated intranet, asynchronous distillation and guar
   fs.writeFileSync(path.join(store.personasDir, 'deepseek.md'), persona)
   let release
   const gate = new Promise(resolve => { release = resolve })
-  const distiller = createUserMemoryDistiller({ repoDir, batchThreshold: 2, callLlm: async () => {
+  const distiller = createUserMemoryDistiller({ db, exportDir, batchThreshold: 2, callLlm: async () => {
     await gate
     return JSON.stringify({ summary: 'new', userCoreAppend: ['new preference'], journalEntries: [], bondAppend: [] })
   } })
   await distiller.ensureInit()
-  const core = path.join(repoDir, 'user_core.md')
-  fs.writeFileSync(core, 'original preference')
+  db.prepare(`INSERT INTO user_memories (id,layer,member_id,category,summary,importance,status,superseded_by,source_channel,source_turn_id,event_date,created_at,updated_at)
+    VALUES ('m-orig','core','','preference','original preference',3,'active','','','','','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')`).run()
+  const core = path.join(exportDir, 'user_core.md')
   const prompts = [], collected = []
   const call = async ({ prompt }) => { prompts.push(prompt); return { text: '好的' } }
-  const runner = createGroupRunner({ store, memoryRepoDir: repoDir, autoSeed: false,
+  const runner = createGroupRunner({ store, db, autoSeed: false,
     distiller: { recordTurn(turn) { collected.push(turn); distiller.recordTurn(turn) } },
     adapters: { deepseek: { isAvailable: () => true, callLocal: call },
       relay: { isAvailable: () => true, callIntranet: call } } })
-  t.after(async () => { release(); runner.stop(); await distiller.dispose() })
+  t.after(async () => { release(); runner.stop(); await distiller.dispose(); try { db.close() } catch {}; try { fs.rmSync(dir, { recursive: true, force: true }) } catch {} })
   const send = async text => {
     await runner.enqueueMessage({ groupId: g.id, text })
     await runner.waitIdle()
@@ -69,23 +72,29 @@ test('stable group prefix, isolated intranet, asynchronous distillation and guar
   release()
   await distiller.flushNow()
   assert.match(fs.readFileSync(core, 'utf8'), /new preference/)
-  const reads = []
-  const read = fs.readFileSync
-  fs.readFileSync = function (f, ...args) {
-    if (String(f).startsWith(repoDir)) reads.push(f)
-    return read(f, ...args)
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM user_memories WHERE summary='new preference' AND status='active'").get().n, 1)
+  const memoryQueries = []
+  const prepare = db.prepare.bind(db)
+  db.prepare = function (sql, ...args) {
+    if (String(sql).includes('user_memories')) memoryQueries.push(sql)
+    return prepare(sql, ...args)
   }
-  try { await send('@出差DS 查询内网服务') } finally { fs.readFileSync = read }
+  try { await send('@出差DS 查询内网服务') } finally { db.prepare = prepare }
   assert.equal(prompts.length, 4)
   assert.doesNotMatch(prompts[3], /preference|私下了解/)
-  assert.deepEqual(reads, [])
+  assert.deepEqual(memoryQueries, [])
   assert.equal(collected.length, 3)
   const route = createGroupResource({ store, runner, server, distiller })
   const summary = 'memory-repo/summary', revert = 'memory-repo/revert'
   assert.equal((await route(req(summary, undefined, true))).status, 403)
   const data = await (await route(req(summary))).json()
+  assert.equal(data.storage, 'sqlite')
   const hash = data.commits[0].hash
   assert.match(data.commits[0].message, /^distill\(deepseek\)/)
+  const searched = await (await route(req('memory-repo/search?q=new&member_id=deepseek'))).json()
+  assert.equal(searched.memories.length, 1)
+  const blocked = await (await route(req('memory-repo/search?q=new&member_id=ds_intranet'))).json()
+  assert.deepEqual(blocked.memories, [])
   assert.equal((await route(req(revert, { hash }, true))).status, 403)
   assert.equal((await route(req(revert, { hash: '--help' }))).status, 400)
   assert.equal((await route(req(revert, { hash }))).status, 200)

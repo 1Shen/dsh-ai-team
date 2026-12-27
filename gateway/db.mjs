@@ -129,6 +129,66 @@ CREATE TABLE IF NOT EXISTS hops (
   created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_hops_trace ON hops(trace_id);
+
+CREATE TABLE IF NOT EXISTS user_memories (
+  id              TEXT PRIMARY KEY,
+  layer           TEXT NOT NULL,          -- core | bond | journal | rule
+  member_id       TEXT NOT NULL DEFAULT '', -- '' 为本地三成员共享；deepseek/gemini/codex 为专属 bond
+  category        TEXT NOT NULL DEFAULT '', -- schedule | life | habit | goal | preference | mood | banter
+  summary         TEXT NOT NULL,
+  importance      INTEGER NOT NULL DEFAULT 3,
+  status          TEXT NOT NULL DEFAULT 'active', -- active | superseded | archived
+  superseded_by   TEXT NOT NULL DEFAULT '',
+  source_channel  TEXT NOT NULL DEFAULT '',
+  source_turn_id  TEXT NOT NULL DEFAULT '',
+  event_date      TEXT NOT NULL DEFAULT '', -- 本地 YYYY-MM-DD
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_user_memories_active
+  ON user_memories(status, layer, member_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_memories_date
+  ON user_memories(layer, event_date DESC);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS user_memories_fts USING fts5(
+  summary, category,
+  content='user_memories', content_rowid='rowid',
+  tokenize='unicode61'
+);
+CREATE TRIGGER IF NOT EXISTS user_memories_fts_ai AFTER INSERT ON user_memories BEGIN
+  INSERT INTO user_memories_fts(rowid, summary, category) VALUES (new.rowid, new.summary, new.category);
+END;
+CREATE TRIGGER IF NOT EXISTS user_memories_fts_ad AFTER DELETE ON user_memories BEGIN
+  INSERT INTO user_memories_fts(user_memories_fts, rowid, summary, category)
+    VALUES ('delete', old.rowid, old.summary, old.category);
+END;
+CREATE TRIGGER IF NOT EXISTS user_memories_fts_au AFTER UPDATE ON user_memories BEGIN
+  INSERT INTO user_memories_fts(user_memories_fts, rowid, summary, category)
+    VALUES ('delete', old.rowid, old.summary, old.category);
+  INSERT INTO user_memories_fts(rowid, summary, category) VALUES (new.rowid, new.summary, new.category);
+END;
+
+CREATE TABLE IF NOT EXISTS memory_revisions (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  batch_id    TEXT NOT NULL,              -- 12 位十六进制随机 ID（兼容前端 /^[0-9a-f]{7,40}$/）
+  memory_id   TEXT NOT NULL,
+  action      TEXT NOT NULL,              -- insert | update | supersede | archive | revert
+  before_json TEXT,
+  after_json  TEXT,
+  reason      TEXT NOT NULL DEFAULT '',
+  member_id   TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_memory_revisions_batch
+  ON memory_revisions(batch_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS distill_cursors (
+  source_key      TEXT PRIMARY KEY,
+  last_turn_id    TEXT NOT NULL DEFAULT '',
+  last_message_at TEXT NOT NULL DEFAULT '',
+  pending_count   INTEGER NOT NULL DEFAULT 0,
+  updated_at      TEXT NOT NULL
+);
 `)
   return db
 }

@@ -67,13 +67,13 @@ export async function startGateway({root=path.join(os.homedir(),'.dsh'),dir=proc
   const {host,deepseek,relay}=hostAdapter(callback,emit)
   const resolve=async sessionId=>host('/session/resolve',{sessionId}).catch(()=>({cwd:store.listGroupSummaries().find(r=>r.anchorSessionId===sessionId)?.cwd}))
   const server={getPort:()=>port,getProtocol:()=>'http:'}
-  const memoryRepoDir=resolveMemoryRepoDir(groupDir)
-  const distiller=createUserMemoryDistiller({repoDir:memoryRepoDir,legacyMemoriesPath:resolveLegacyMemoriesPath(groupDir),
+  const exportDir=path.join(groupDir,'memory-export')
+  const distiller=createUserMemoryDistiller({db,exportDir,legacyRepoDir:resolveMemoryRepoDir(groupDir),legacyMemoriesPath:resolveLegacyMemoriesPath(groupDir),
     callLlm:async({system,input,signal})=>(await host('/llm/distill',{system,input,signal})).text})
   void distiller.ensureInit().catch(()=>{})
   function prefix(memberId){
     const persona=store.loadPersonaPrompt(memberId)
-    return ['[个人人设]\n'+persona,buildPersonalMemoryPrefix({repoDir:memoryRepoDir,memberId})].filter(Boolean).join('\n\n')
+    return ['[个人人设]\n'+persona,buildPersonalMemoryPrefix({db,memberId})].filter(Boolean).join('\n\n')
   }
   const quota=createCodexQuotaProbe()
   const onEvent=(channelId,raw)=>{
@@ -95,7 +95,7 @@ export async function startGateway({root=path.join(os.homedir(),'.dsh'),dir=proc
     }})
   const dm=geminiDm({db,agy,resolve,prefix,cooldown,complete:distiller.recordTurn,
     assets:createResource(createBridgeStore(path.join(root,'agy-bridge')),server,{assetsDir:fileURLToPath(new URL('../assets',import.meta.url))})})
-  const runner=createGroupRunner({store,distiller,memoryRepoDir,cooldown,codexPanel:panel,autoSeed:false,
+  const runner=createGroupRunner({store,distiller,db,cooldown,codexPanel:panel,autoSeed:false,
     adapters:{deepseek,relay,codex,gemini:groupGemini(agy,dm)},
     createHub:async cwd=>host('/session/create',{cwd:cwd?.cwd || cwd}),
     resolveDefaultCwd:async()=>(await host('/session/default-cwd',{})).cwd})

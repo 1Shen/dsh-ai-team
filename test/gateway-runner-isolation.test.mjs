@@ -14,10 +14,11 @@ test('four members, stable SQLite prefixes, intranet isolation and cooldown reco
   const store=createGroupStore(dir,{db,layout:'rooms'})
   const g=store.createGroup({name:'test',anchorSessionId:'hub-a',cwd:dir})
   assert.equal(new Set(g.members.map(m=>m.id)).size,4)
-  fs.writeFileSync(path.join(dir,'user_core.md'),'private-marker')
+  db.prepare(`INSERT INTO user_memories (id,layer,member_id,category,summary,importance,status,superseded_by,source_channel,source_turn_id,event_date,created_at,updated_at)
+    VALUES ('m1','core','','preference','private-marker',3,'active','','','','','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')`).run()
   const prompts=[]
   const call=async({prompt})=>{prompts.push(prompt);return {text:'ok'}}
-  const runner=createGroupRunner({store,memoryRepoDir:dir,autoSeed:false,adapters:{
+  const runner=createGroupRunner({store,db,autoSeed:false,adapters:{
     deepseek:{isAvailable:()=>true,callLocal:call},relay:{isAvailable:()=>true,callIntranet:call}}})
   t.after(()=>{runner.stop();db.close();fs.rmSync(dir,{recursive:true,force:true})})
   for(const text of ['@DeepSeek hello','@DeepSeek again','@出差DS 内网查询']){
