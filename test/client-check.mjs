@@ -1,14 +1,21 @@
-// Static self-check for tools/dsh-agy-panel/client.js (employee center client UI).
+// Static self-check for the bundled client (dist/client.js) and split sources.
 // Run: node test/client-check.mjs
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const file = path.resolve(here, '..', 'client.js')
+const file = path.resolve(here, '..', 'dist', 'client.js')
+const stylesFile = path.resolve(here, '..', 'src', 'client', 'styles.css')
+const clientDir = path.resolve(here, '..', 'src', 'client')
 // Normalize CRLF -> LF for the static string assertions below. The source file
 // itself keeps its original line endings (no whole-file rewrite).
-const src = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')
+const distSrc = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')
+const moduleOrder = ['i18n', 'api', 'primitives', 'navigation', 'turn-stream', 'voice', 'deepseek-embed', 'workspaces', 'group', 'drawers', 'index', 'composer-shell']
+const src = moduleOrder.map(name => fs.readFileSync(path.join(clientDir, name + '.js'), 'utf8').replace(/\r\n/g, '\n')).join('\n')
+const workspacesText = fs.readFileSync(path.join(clientDir, 'workspaces.js'), 'utf8').replace(/\r\n/g, '\n')
+const composerShellText = fs.readFileSync(path.join(clientDir, 'composer-shell.js'), 'utf8').replace(/\r\n/g, '\n')
+const cssSource = fs.readFileSync(stylesFile, 'utf8').replace(/\r\n/g, '\n')
 const results = []
 let failed = 0
 function check(name, ok, detail) {
@@ -16,12 +23,10 @@ function check(name, ok, detail) {
   if (!ok) failed++
 }
 
-// --- split CSS template literal from JS body -------------------------------
-const cssStart = src.indexOf('const CSS = `')
-const cssEnd = cssStart >= 0 ? src.indexOf('`', cssStart + 'const CSS = `'.length) : -1
-check('CSS template literal found', cssStart >= 0 && cssEnd > cssStart)
-const css = cssStart >= 0 && cssEnd > cssStart ? src.slice(cssStart + 'const CSS = `'.length, cssEnd) : ''
-const jsNoCss = src.slice(0, cssStart) + src.slice(cssEnd + 1)
+// --- CSS lives in src/client/styles.css (text-loaded by the bundle) ---------
+const css = cssSource
+const jsNoCss = src
+check('CSS template literal extracted to src/client/styles.css (no CSS left in JS sources)', cssSource.length > 80000 && /^\.ec-root\{--ec-gemini-accent:#6d4fd6;/.test(cssSource.trimStart()) && src.indexOf('.ec-root{') === -1, 'css chars=' + cssSource.length)
 
 // --- 1. openTab only in the conversation-header OpenButton path ------------
 const openTabMatches = [...src.matchAll(/sidebarRight\.openTab/g)]
@@ -76,11 +81,14 @@ check('local accent variables are scoped to .ec-root',
 
 // --- 5. every ec-* class token referenced in JS exists in CSS --------------
 const usedEc = new Set()
-for (const m of jsNoCss.matchAll(/['"]([^'"]*)['"]/g)) {
-  for (const tok of m[1].match(/\bec-[a-z0-9-]+/g) || []) {
-    if (tok === 'ec-gemini-accent' || tok === 'ec-emp-accent') continue
-    if (tok.endsWith('-')) continue // dynamic modifier prefix, checked separately below
-    usedEc.add(tok)
+for (const line of jsNoCss.split('\n')) {
+  for (const m of line.matchAll(/'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"/g)) {
+    const literal = m[1] !== undefined ? m[1] : m[2]
+    for (const tok of literal.match(/\bec-[a-z0-9-]+/g) || []) {
+      if (tok === 'ec-gemini-accent' || tok === 'ec-emp-accent') continue
+      if (tok.endsWith('-')) continue // dynamic modifier prefix, checked separately below
+      usedEc.add(tok)
+    }
   }
 }
 const missingEc = [...usedEc].filter(tok => !new RegExp('\\.' + tok + '(?![a-z0-9-])').test(css))
@@ -95,9 +103,9 @@ for (const v of ['ec-pill--running', 'ec-pill--failed', 'ec-pill--idle', 'ec-pil
 
 // --- 6. dictionaries: zh keys cover every t('literal') / translate('literal')
 const zhStart = src.indexOf('const zhNative = {')
-const zhEnd = src.indexOf('const en = zhNative')
+const zhEnd = src.indexOf('en = zhNative')
 const zhBlock = src.slice(zhStart, zhEnd)
-const dictKeys = new Set([...zhBlock.matchAll(/^\s{6}([A-Za-z][A-Za-z0-9_]*):/gm)].map(m => m[1]))
+const dictKeys = new Set([...zhBlock.matchAll(/^\s{2}([A-Za-z][A-Za-z0-9_]*):/gm)].map(m => m[1]))
 const usedKeys = new Set()
 for (const m of src.matchAll(/\b(?:t|translate)\('([A-Za-z][A-Za-z0-9_]*)'/g)) usedKeys.add(m[1])
 for (const k of ['starter1', 'starter2', 'dsIdle', 'dsWorking', 'dsApproval', 'dsAnswer', 'gsIdle', 'gsThinking', 'gsTool', 'gsFailed', 'gsBusy', 'dsState', 'dsCwd', 'dsWorkspace', 'dsModel', 'dsLastActive']) usedKeys.add(k)
@@ -143,7 +151,7 @@ check('native workspace view key is read-only (never written)',
   && /readLocal\(LS_NATIVE_WORKSPACE_VIEW\)/.test(src)
   && !/write(Local)?\([^\n]*LS_NATIVE_WORKSPACE_VIEW/.test(src)
   && !/setItem\(\s*['"]dsh\.workspace\.view\.v5/.test(src)
-  && (src.match(/LS_NATIVE_WORKSPACE_VIEW/g) || []).length === 2)
+  && (src.replace(/^import[^\n]*\n/gm, '').match(/LS_NATIVE_WORKSPACE_VIEW/g) || []).length === 2)
 check('three session view modes + tree default', /VIEW_MODES = \['workspace-tree', 'workspace', 'flat'\]/.test(src) && /DEFAULT_VIEW_MODE = 'workspace-tree'/.test(src))
 check('native stored groupBy parsed then own key wins',
   /function parseStoredGroupBy\(raw\)/.test(src) && /function readInitialSessionView\(\)/.test(src)
@@ -343,7 +351,9 @@ check('v21 Avatar globe badge is inline SVG at bottom-left with dynamic sizes',
   /emp\.badge === 'globe'[\s\S]{0,760}h\('svg'[\s\S]{0,420}h\('circle'/.test(src)
   && /\.ec-avatar-badge\{position:absolute;left:-4px;bottom:-4px/.test(css) && /badgePx = Math\.max\(12, Math\.round\(size \* 0\.4\)\)/.test(src))
 check('v21 StatusDot supports ok/offline/busy/spinning (existing idle stays green)',
-  /const cls = \(level === 'busy' \|\| props\.spinning === true\) \? 'busy'[\s\S]{0,260}level === 'ok' \? 'ok'[\s\S]{0,160}level === 'offline' \? 'offline' : 'idle'/.test(src)
+  /function resolveStatusTone\(level, opts\)[\s\S]{0,900}\(level === 'busy' \|\| o\.spinning === true\) \? 'busy'[\s\S]{0,260}level === 'ok' \? 'ok'[\s\S]{0,160}level === 'offline' \? 'offline' : 'idle'/.test(src)
+  && /const cls = resolveStatusTone\(level, props\)/.test(src)
+  && /const level = resolveStatusTone\(props\.level, \{ panel: true \}\)/.test(src)
   && /\.ec-statusdot--ok\{background:var\(--dsw-alias-state-success-primary\)\}/.test(css)
   && /\.ec-statusdot--offline\{background:var\(--dsw-alias-state-idle-primary\)\}/.test(css)
   && /dark-theme\] \.ec-root:not\(\.ec-light\),\.ec-root\.ec-dark\{--ec-gemini-accent:#b39bff\}/.test(css)
@@ -523,10 +533,10 @@ check('v21 new-session marker: session flag or optimistic per-session map; reset
   && /t\('remoteNewMarker'\)/.test(src) && /t\('remoteNewResetAt', \{ time: fmtTime\(resetAt\) \}\)/.test(src)
   && /delete next\[sid\]/.test(src) && /pendingNew\.sessionId === sessionId/.test(src))
 check('v21 RemoteComposer: no model select, auto-grow, Enter/Shift+Enter/IME, approval checkbox, over-limit/offline/sending disabled, inline error dismiss',
-  (function () { const b = src.slice(src.indexOf('function RemoteComposer(props) {'), src.indexOf('function RemoteRecordCard(props) {')); return /onChange: function \(e\) \{ if \(typeof props\.onChange === 'function'\) props\.onChange/.test(b) && /native\.isComposing \|\| e\.keyCode === 229 \|\| composingRef\.current/.test(b) && /onCompositionStart/.test(b) && /onCompositionEnd/.test(b) && /type: 'checkbox'/.test(b) && /disabled: sending/.test(b) && /draft\.length > MAX_MESSAGE_CHARS/.test(b) && /disabled: !canSend/.test(b) && /resizeNativeTextarea\(taRef\.current, draft\)/.test(b) && !/MODEL_OPTIONS|ec-model-select|modelLabel|props\.model/.test(b) && !/onStop|runningHere|busyOther/.test(b) })( ))
+  (function () { const b = workspacesText.slice(workspacesText.indexOf('export function RemoteComposer(props) {'), workspacesText.indexOf('export function RemoteWorkspace(props) {')); return /onChange: function \(e\) \{ if \(typeof props\.onChange === 'function'\) props\.onChange/.test(b) && /native\.isComposing \|\| e\.keyCode === 229 \|\| composingRef\.current/.test(b) && /onCompositionStart/.test(b) && /onCompositionEnd/.test(b) && /type: 'checkbox'/.test(b) && /disabled: sending/.test(b) && /draft\.length > MAX_MESSAGE_CHARS/.test(b) && /disabled: !canSend/.test(b) && /resizeNativeTextarea\(taRef\.current, draft\)/.test(b) && !/MODEL_OPTIONS|ec-model-select|modelLabel|props\.model/.test(b) && !/onStop|runningHere|busyOther/.test(b) })( ))
 check('v21 RemoteComposer extras: 工作区 label + 需内网验证码批准 toggle + controlled error role=alert + clear error; no stop',
   (function () {
-    const b = src.slice(src.indexOf('function RemoteComposer(props) {'), src.indexOf('function RemoteRecordCard(props) {'))
+    const b = composerShellText + workspacesText.slice(workspacesText.indexOf('export function RemoteComposer(props) {'), workspacesText.indexOf('export function RemoteWorkspace(props) {'))
     return b.indexOf("t('remoteComposerWorkspace', { name: props.workspaceName || t('remoteComposerNoWorkspace') })") >= 0
       && b.indexOf("h('span', null, t('remoteApprovalToggle'))") >= 0
       && b.indexOf("className: 'ec-composer-error', role: 'alert'") >= 0
@@ -620,20 +630,24 @@ check('task8 fix4 RemotePendingBar hasTaskCode filters p.caller_session_id === p
   return b.indexOf("p && p.type === 'task' && p.caller_session_id === props.sessionId && codes && typeof codes.has === 'function' && codes.has(p.id)") >= 0
     && /h\(RemotePendingBar, \{ t: t, sessionId: sessionId,/.test(src)
 })())
-check('task8 fix5 remote stream auto-follow: stable ref + onScroll near<48 + content/session effects + ec-jump', (function () {
-  const b = src.slice(src.indexOf('function RemoteWorkspace(props) {'), src.indexOf('function buildRows('))
-  return b.indexOf('const streamRef = useRef(null)') >= 0
-    && b.indexOf('const nearBottomRef = useRef(true)') >= 0
-    && b.indexOf('const contentSig = tasks.map(function (t) {') >= 0
-    && b.indexOf('const onStreamScroll = function (e) {') >= 0
-    && b.indexOf('(height - top - client) < 48') >= 0
-    && b.indexOf("el.scrollTo({ top: top, behavior: 'auto' })") >= 0
-    && /useEffect\(function \(\) \{\s*nearBottomRef\.current = true\s*setShowJump\(false\)\s*scrollRemoteToBottom\(\)\s*\}, \[sessionId\]\)/.test(b)
-    && /useEffect\(function \(\) \{\s*if \(!nearBottomRef\.current\) return\s*scrollRemoteToBottom\(\)\s*\}, \[contentSig\]\)/.test(b)
-    && b.indexOf("ref: streamRef, className: 'ec-remote-stream', onScroll: onStreamScroll") >= 0
-    && b.indexOf("key: 'jump', type: 'button', className: 'ec-jump'") >= 0
-    && b.indexOf("'↓ ' + t('backToLatest')") >= 0
-    && b.indexOf("className: 'ec-remote-stream-wrap'") >= 0
+check('task8 fix5 remote stream auto-follow: shared stable ref + onScroll near<48 + content/session effects + ec-jump', (function () {
+  const b = src.slice(src.indexOf('export function RemoteWorkspace(props) {'), src.indexOf('function buildRows('))
+  const sb = src.slice(src.indexOf('export function SharedTurnStream(props) {'), src.indexOf('export function GeminiTurnBlock(props) {'))
+  return b.indexOf('const contentSig = tasks.map(function (t) {') >= 0
+    && b.indexOf('SharedTurnStream({') >= 0
+    && b.indexOf('wrapClassName: \'ec-remote-stream-wrap\'') >= 0
+    && b.indexOf("streamClassName: 'ec-remote-stream'") >= 0
+    && b.indexOf('resetDeps: [sessionId]') >= 0
+    && b.indexOf('followDeps: [contentSig]') >= 0
+    && sb.indexOf('const scrollRef = useRef(null)') >= 0
+    && sb.indexOf('const nearRef = useRef(true)') >= 0
+    && sb.indexOf('const onScroll = function (e) {') >= 0
+    && sb.indexOf('dist < 48') >= 0
+    && sb.indexOf("el.scrollTo({ top: top, behavior: 'auto' })") >= 0
+    && /useEffect\(function \(\) \{\s*if \(!props\.resetDeps\) return\s*nearRef\.current = true\s*setShowJump\(false\)\s*scrollToBottom\(false\)\s*\}, props\.resetDeps \|\| \[\]\)/.test(sb)
+    && /useEffect\(function \(\) \{\s*if \(followAlways\) \{[\s\S]{0,300}if \(!nearRef\.current\) return\s*scrollToBottom\(false\)\s*\}, props\.followDeps \|\| \[\]\)/.test(sb)
+    && sb.indexOf("className: 'ec-jump'") >= 0
+    && sb.indexOf("'↓ ' + t('backToLatest')") >= 0
     && /\.ec-remote-stream-wrap\{position:relative;flex:1 1 auto;min-height:0;display:flex;flex-direction:column\}/.test(css)
 })())
 check('task8 fix6 remote short-id copy feedback resets on sessionId/remoteSessionId change', (function () {
@@ -661,7 +675,7 @@ check('task8 fix6 connectivity-related send failures + offline/not-configured gu
 const groupJs = src.slice(src.indexOf('function GroupRunPill('), src.indexOf('function buildRows('))
 const pageJs = src.slice(src.indexOf('function EmployeeCenterPage('), src.indexOf('function EmployeeCenterRoot('))
 const groupPollJs = src.slice(src.indexOf('function useGroupSnapshot('), src.indexOf('function snapshotUrl('))
-const composerJs = src.slice(src.indexOf('function GroupComposer('), src.indexOf('function groupDistributionForm('))
+const composerJs = src.slice(src.indexOf('export function GroupComposer('), src.indexOf('function groupDistributionForm(')) + '\n' + composerShellText
   const distributionJs = src.slice(src.indexOf('function groupDistributionForm('), src.indexOf('function EmployeeManagerDrawerInner('))
 const workspaceJs = src.slice(src.indexOf('function GroupWorkspace('), src.indexOf('function buildRows('))
 check('repo panel: read-only Markdown and Git revert', src.includes('function MemoryRepoDrawer') && src.includes('/api/memory-repo/summary') && src.includes('/api/memory-repo/revert') && src.includes('visibleDmText'))
@@ -693,9 +707,9 @@ check('task9 composer predicted chips never render intranet as a member: only en
   check('task9 distribution: local basic validation (timeout/keyword counts/lengths), backend errors controlled and preserve form; saved only affects future runs; no enabled/default warning semantics via preview', distributionJs.indexOf('const timeoutUnlimited = src.memberTimeoutUnlimited === true') >= 0 && distributionJs.indexOf('if (!timeoutUnlimited && (!Number.isFinite(timeout) || timeout < 30 || timeout > 1800)) return { error: t(\'groupDistTimeoutInvalid\') }') >= 0 && distributionJs.indexOf("checked: form.memberTimeoutUnlimited === true") >= 0 && distributionJs.indexOf("t('groupDistTimeoutUnlimitedHint')") >= 0 && distributionJs.indexOf('if (intranetKeywords.length > 30)') >= 0 && distributionJs.indexOf('if (kws.length > 30)') >= 0 && distributionJs.indexOf('if (kws.some(function (k) { return k.length > 40 }))') >= 0 && distributionJs.indexOf('setNotice(t(\'groupDistSaved\'))') >= 0 && distributionJs.indexOf('setNotice(\'\'); setError(remoteErrorText(t, err, \'groupDistSaveFailed\'))') >= 0 && distributionJs.indexOf('setNotice(t(\'groupDistResetDone\'))') >= 0 && src.indexOf('仅对之后的任务生效。') >= 0)
 check('task9 timeline/runs: messages and activeRun dedupe helpers, channel badge, synthesis statuses, terminal run fallback, status labels, needs_user openSession hub', src.indexOf('function groupRunHasMemberMessage(') >= 0 && src.indexOf('function groupRunHasSynthesisMessage(') >= 0 && src.indexOf('!isGroupSynthesisRoleName(m.roleName)') >= 0 && groupJs.indexOf('isGroupSynthesisRoleName(msg.roleName)') >= 0 && groupJs.indexOf("t('groupChannelIntranet')") >= 0 && groupJs.indexOf("t('groupIntegrationTag')") >= 0 && groupJs.indexOf("status === 'pending_approval'") >= 0 && groupJs.indexOf("status === 'needs_user'") >= 0 && groupJs.indexOf('if (canOpenDm) props.onOpenMemberDm') >= 0 && groupJs.indexOf("synth.status === 'done'") >= 0 && groupJs.indexOf("synth.status === 'failed'") >= 0 && workspaceJs.indexOf("latestRun.status === 'failed' || latestRun.status === 'cancelled' || latestRun.status === 'partial'") >= 0)
 check('task9 error boundary/state handling: stale group error bar + retry, empty rooms, loading states, action error dismiss; local groupError fallbacks', workspaceJs.indexOf("t('groupRefreshFailed', { msg: props.error || t('groupLoadErrorGeneric') })") >= 0 && workspaceJs.indexOf('if (props.error) {') >= 0 && workspaceJs.indexOf('onClick: props.onRetry') >= 0 && workspaceJs.indexOf("t('groupMessageRenderFailed'") >= 0 && workspaceJs.indexOf("t('groupRunRenderFailed'") >= 0 && workspaceJs.indexOf("t('groupEmptyRoomTitle')") >= 0 && groupJs.indexOf("t('groupDistError'") >= 0)
-const gZhBlock = src.slice(src.indexOf('const zhNative = {'), src.indexOf('const en = zhNative'))
+const gZhBlock = src.slice(src.indexOf('const zhNative = {'), src.indexOf('en = zhNative'))
 const gGroupKeys = [...new Set([...src.matchAll(/'(group[A-Z][A-Za-z0-9]*)'/g)].map(function (m) { return m[1] }))]
-check('task9 locale: every group* literal key exists in both zhNative (no key fallback), incl. helper-returned keys', gGroupKeys.length >= 170 && gGroupKeys.every(function (k) { return gZhBlock.indexOf('      ' + k + ": '") >= 0 && gZhBlock.indexOf('      ' + k + ": '") >= 0 }), gGroupKeys.length + ' group keys')
+check('task9 locale: every group* literal key exists in both zhNative (no key fallback), incl. helper-returned keys', gGroupKeys.length >= 170 && gGroupKeys.every(function (k) { return gZhBlock.indexOf('  ' + k + ": '") >= 0 && gZhBlock.indexOf('  ' + k + ": '") >= 0 }), gGroupKeys.length + ' group keys')
 check('task9 locale: groupEntry/groupMemory footer/errors/status/callMode keys present in both dictionaries; no leftover untranslated key-name fallback for group keys', ['groupEntry', 'groupLoadFailed', 'groupSendFailed', 'groupClaimUnavailable', 'groupCallModeAuto', 'groupStatusPendingApproval', 'groupDistributionTitle', ].every(function (k) { return gGroupKeys.indexOf(k) !== -1 && gZhBlock.indexOf(k + ':') >= 0 && gZhBlock.indexOf(k + ':') >= 0 }))
 check('task9 shared styles: group CSS uses only existing tokens/accent vars (no new hex); classes defined; group has local --ec-gemini-accent brand override', /\.ec-group\{--ec-gemini-accent:var\(--dsw-alias-brand-primary\)\}/.test(css) && /\.ec-group-drawer\{/.test(css) && /\.ec-group-run-card\{/.test(css) && /\.ec-group-chip\{/.test(css) && !/#[0-9a-fA-F]{3,8}/.test(css.slice(css.indexOf('/* ==== v3 G2 group chat'), css.indexOf('`', css.indexOf('/* ==== v3 G2 group chat')))))
 
@@ -710,7 +724,7 @@ check('task11/v18 Composer guards: canSend only checks sending/overLimit/route; 
 check('v18 Composer cleanup: no preflight warning/hint/error state or rendering; only controlled send error; no HTML injection', composerJs.indexOf('preflightWarning') === -1 && composerJs.indexOf('preflightHintNotice') === -1 && composerJs.indexOf('preflightError') === -1 && composerJs.indexOf('pendingClarify') === -1 && composerJs.indexOf("className: 'ec-composer-error', role: 'alert'") >= 0 && composerJs.indexOf("setError(remoteErrorText(t, err, 'groupSendFailed'))") >= 0 && composerJs.indexOf('dangerouslySetInnerHTML') === -1 && composerJs.indexOf('innerHTML') === -1 && composerJs.indexOf('err.stack') === -1)
 check('v8 Host hiddenSessionIds includes clarify + hub; client also collects lazy group refs and excludes all from the unified room list', pageJs.indexOf('const hiddenSet = new Set(hidden)') >= 0 && pageJs.indexOf('if (hubs && hubs.size && hubs.has(s.id)) return false') >= 0 && pageJs.indexOf('if (hiddenSet.has(s.id)) return false') >= 0)
 const g4LocaleKeys = ['groupHandoffSuggestion', 'groupHandoffBadge', 'groupHandoffReport', 'groupHandoffSending', 'groupHandoffFill', 'groupHandoffRunningHint', 'groupHandoffFailed']
-check('task11/v18 locale: About-you/confidence/confirm + pinned/skill/handoff keys exist in zhNative; no preflight/habit dist keys remain', gGroupKeys.length >= 180 && g4LocaleKeys.every(function (k) { return gGroupKeys.indexOf(k) !== -1 && gZhBlock.indexOf('      ' + k + ": '") >= 0 && gZhBlock.indexOf('      ' + k + ": '") >= 0 }) && ['groupDistClarifyBeforeStart', 'groupDistClarifyHint', 'groupDistPreflightExecutor', 'groupDistPreflightExecutorHint', 'groupDistHabitFeedback', 'groupDistHabitFeedbackHint', 'groupPreflightTitle', 'groupInboxTypePreflight'].every(function (k) { return gGroupKeys.indexOf(k) === -1 }), gGroupKeys.length + ' group keys')
+check('task11/v18 locale: About-you/confidence/confirm + pinned/skill/handoff keys exist in zhNative; no preflight/habit dist keys remain', gGroupKeys.length >= 180 && g4LocaleKeys.every(function (k) { return gGroupKeys.indexOf(k) !== -1 && gZhBlock.indexOf('  ' + k + ": '") >= 0 && gZhBlock.indexOf('  ' + k + ": '") >= 0 }) && ['groupDistClarifyBeforeStart', 'groupDistClarifyHint', 'groupDistPreflightExecutor', 'groupDistPreflightExecutorHint', 'groupDistHabitFeedback', 'groupDistHabitFeedbackHint', 'groupPreflightTitle', 'groupInboxTypePreflight'].every(function (k) { return gGroupKeys.indexOf(k) === -1 }), gGroupKeys.length + ' group keys')
 check('task11 security/ownership: no codes/keys stored or rendered by About-you; no HTML injection; composer sends exact clean payload shape without legacy clarification/preflight fields', !/verification_code|verificationCode|localStorage|sessionStorage|writeLocal/.test(composerJs) && !/dangerouslySetInnerHTML|innerHTML\s*=/.test(composerJs) && !/err\.stack/.test(composerPreflightJs) && composerPreflightJs.indexOf('const payload = { group_id: gid, text: text, request_id: groupMakeRequestId() }') >= 0 && composerPreflightJs.indexOf("if (override) payload.override = { members: override.members.slice() }") >= 0 && composerPreflightJs.indexOf('clarification') === -1 && composerPreflightJs.indexOf('preflightId') === -1)
 
 check('task13 page group update helper includes selected room anchor; page reloads snapshot; topbar only uses this handler', pageJs.indexOf('const payload = Object.assign({ group_id: selectedGroupId, anchor_session_id: selectedId') >= 0 && pageJs.indexOf('return postJsonRemote(url, payload).then(function (json) {') >= 0 && pageJs.indexOf('reloadGroups()') >= 0 && pageJs.indexOf('onUpdateGroup: updateGroupSettings') >= 0 && pageJs.indexOf('onUpdateGroup: preflightGroup') === -1 && workspaceJs.indexOf('clarifyBeforeStart') === -1)
@@ -746,7 +760,7 @@ check('v7 inbox drawer: 3 type labels + where/member/summary/time, native-button
 check('v8 inbox jump targets: needs-user/handoff select room + group mode and restore focus anchors; private remote selects room + dm:ds_intranet with callerSessionId; no preflight jump or restoreTick', pageJs.indexOf('const jumpFromInbox = function (item) {') >= 0 && pageJs.indexOf('setInboxOpen(false)') >= 0 && pageJs.indexOf('const meta = roomMetaById.get(gid)') >= 0 && pageJs.indexOf("const anchor = meta && typeof meta.anchorSessionId === 'string' ? meta.anchorSessionId : ''") >= 0 && pageJs.indexOf("applyRoomMode(gid, 'group', anchor, false).then(function () {") >= 0 && pageJs.indexOf("setInboxFocus({ kind: 'preflight'") === -1 && pageJs.indexOf("kind: 'run', groupId: gid,") >= 0 && pageJs.indexOf("runId: typeof item.runId === 'string' ? item.runId : ''") >= 0 && pageJs.indexOf("memberId: typeof item.memberId === 'string' ? item.memberId : ''") >= 0 && pageJs.indexOf("remoteRequestId: typeof item.remoteRequestId === 'string' ? item.remoteRequestId : ''") >= 0 && pageJs.indexOf('const rid = roomIdForAnchor(sid)') >= 0 && pageJs.indexOf("applyRoomMode(rid, 'dm:ds_intranet', sid, false)") >= 0 && pageJs.indexOf("setInboxNotice(t('groupInboxJumpMissing'))") >= 0 && pageJs.indexOf("setInboxNotice(t('groupInboxRemoteOffline'))") >= 0 && pageJs.indexOf("setInboxNotice(t('groupInboxRemoteNoSession'))") >= 0 && src.indexOf("'data-run-id': run.id") >= 0 && src.indexOf("'data-member-id': memberId") >= 0 && src.indexOf("'data-remote-request-id'") >= 0 && src.indexOf("'[data-member-id=\"' + mid + '\"]'") >= 0 && src.indexOf("'[data-remote-request-id=\"' + rid + '\"]'") >= 0 && src.indexOf("scrollIntoView({ block: 'center', behavior: 'smooth' })") >= 0 && src.indexOf("' ec-group-highlight'") >= 0 && src.indexOf("' ec-group-member-highlight'") >= 0 && src.indexOf('setAnchorHighlight({ runId: ft.runId || \'\', memberId: ft.memberId || \'\', remoteRequestId: ft.remoteRequestId || \'\', stamp: jumpSeq })') >= 0 && pageJs.indexOf('focusTarget: inboxFocus && inboxFocus.groupId === selectedGroupId ? inboxFocus : null') >= 0 && pageJs.indexOf('restoreTick:') === -1 && pageJs.indexOf('pendingPreflight:') === -1)
 check('v18 preflight removed: no preflight endpoints/state/handlers/pendingClarify in client; composer has single send path and fillDraft support', src.indexOf('GROUP_PREFLIGHT_URL') === -1 && src.indexOf('GROUP_PREFLIGHT_DISMISS_URL') === -1 && pageJs.indexOf('preflightGroup') === -1 && pageJs.indexOf('groupPendingPreflight') === -1 && composerJs.indexOf('runPreflight') === -1 && composerJs.indexOf('pendingClarify') === -1 && composerJs.indexOf('preflightChecking') === -1 && composerJs.indexOf('const buildSendPayload = function (text, gid, override) {') >= 0 && composerJs.indexOf('const doSend = function (payload, text, gid, seq) {') >= 0 && composerJs.indexOf('const submit = function () {') >= 0 && composerJs.indexOf('doSend(buildSendPayload(text, gid, override), text, gid, seq)') >= 0 && composerJs.indexOf('const fillSeqRef = useRef(0)') >= 0 && composerJs.indexOf('draftRef.current = text') >= 0 && composerJs.indexOf('setDraftState(text)') >= 0 && composerJs.indexOf('clarification') === -1 && composerJs.indexOf('preflightId') === -1 && workspaceJs.indexOf('onPreflight') === -1 && workspaceJs.indexOf('pendingPreflight') === -1 && workspaceJs.indexOf('fillDraft: composerFill') >= 0)
 const v7LocaleKeys = ['groupInboxTitle', 'groupInboxTitleN', 'groupInboxHint', 'groupInboxEmpty', 'groupInboxLoading', 'groupInboxLoadFailed', 'groupInboxLoadFailedShort', 'groupInboxStaleNotice', 'groupInboxRetry', 'groupInboxOpenAria', 'groupInboxCountUnknown', 'groupInboxTypeRemote', 'groupInboxTypeNeedsUser', 'groupInboxTypeHandoff', 'groupInboxWhereRemote', 'groupInboxWhereGroup', 'groupInboxMember', 'groupInboxCodeHint', 'groupInboxWaitMinutes', 'groupInboxWaitUnderMinute', 'groupInboxExpiresIn', 'groupInboxExpired', 'groupInboxExpiresSoon', 'groupInboxGo', 'groupInboxJumpMissing', 'groupInboxRemoteOffline', 'groupInboxRemoteNoSession', ]
-check('v7 locale: all inbox/memory-exposure/slot/honest-forget keys exist in zhNative (no fallback), group literal count grown', v7LocaleKeys.every(function (k) { return gGroupKeys.indexOf(k) !== -1 && gZhBlock.indexOf('      ' + k + ": '") >= 0 && gZhBlock.indexOf('      ' + k + ": '") >= 0 }) && gGroupKeys.length >= 180, gGroupKeys.length + ' group keys')
+check('v7 locale: all inbox/memory-exposure/slot/honest-forget keys exist in zhNative (no fallback), group literal count grown', v7LocaleKeys.every(function (k) { return gGroupKeys.indexOf(k) !== -1 && gZhBlock.indexOf('  ' + k + ": '") >= 0 && gZhBlock.indexOf('  ' + k + ": '") >= 0 }) && gGroupKeys.length >= 180, gGroupKeys.length + ' group keys')
 check('v7 CSS: inbox bar/badge/drawer/item + exposure tags + highlight rules defined in v7 block; only real tokens, no hex', v7Css.length > 0
   && /\.ec-inbox-bar\{/.test(v7Css) && /\.ec-inbox-bar-btn\{/.test(v7Css) && /\.ec-inbox-badge\{/.test(v7Css) && /\.ec-inbox-badge--zero\{/.test(v7Css) && /\.ec-inbox-badge--unknown\{/.test(v7Css)
   && /\.ec-inbox-drawer\{/.test(v7Css) && /\.ec-inbox-item\{/.test(v7Css) && /\.ec-inbox-item:focus-visible\{/.test(v7Css) && /\.ec-inbox-empty\{/.test(v7Css) && /\.ec-inbox-code-hint\{/.test(v7Css)
@@ -778,7 +792,7 @@ check('v8 unified list: no group list/rail/mobile strip UI; buildWorkspaceTree a
 check('v8 room/meta merge: native rows derive r- id, legacy room rows dedupe by claimed anchor, internal ids excluded before tree', pageJs.indexOf('const roomMetaById = new Map()') >= 0 && pageJs.indexOf('const roomMetaByAnchor = new Map()') >= 0 && pageJs.indexOf('const derivedId = roomIdForAnchor(s.id)') >= 0 && pageJs.indexOf('const meta = roomMetaById.get(derivedId) || roomMetaByAnchor.get(s.id) || null') >= 0 && pageJs.indexOf('if (meta.anchorSessionId && visible.some(function (s) { return s.id === meta.anchorSessionId })) continue') >= 0 && pageJs.indexOf('const summary = (meta && meta.lastMessagePreview)') >= 0 && pageJs.indexOf('if (hiddenSet.has(s.id)) return false') >= 0)
 check('v8 selection stays inside room: sync selectedGroupId from anchor/claimed meta; legacy group without anchor not hijacked by default private picker', pageJs.indexOf('const byAnchor = roomMetaByAnchor.get(selectedId)') >= 0 && pageJs.indexOf('if (rid && selectedGroupId !== rid) setSelectedGroupId(rid)') >= 0 && pageJs.indexOf('if (groupMode && selectedGroupId) return') >= 0 && pageJs.indexOf("else if (normalized === 'group') setSelectedId('')") >= 0 && pageJs.indexOf('const applyRoomMode = function (roomId, mode, anchorId, persist)') >= 0 && pageJs.indexOf('const selectSession = function (id) {') >= 0 && pageJs.indexOf("String(id).indexOf('room:') === 0") >= 0)
 check('v8 native-room group writes carry anchor only for r- rooms via withRoomAnchor; update includes anchor; no preflight endpoint', pageJs.indexOf('const withRoomAnchor = function (payload) {') >= 0 && pageJs.indexOf("body.group_id.indexOf('r-') === 0 && !body.anchor_session_id") >= 0 && pageJs.indexOf('postJsonRemote(GROUP_SEND_URL, withRoomAnchor(payload))') >= 0 && pageJs.indexOf('GROUP_PREFLIGHT_URL') === -1 && pageJs.indexOf('const payload = Object.assign({ group_id: selectedGroupId, anchor_session_id: selectedId') >= 0 && pageJs.indexOf('postJsonRemote(url, payload)') >= 0 && pageJs.indexOf('const payload = Object.assign({}, payload || {})') === -1)
-check('v8 room locale keys exist in zhNative; CSS classes for room bar/modes/shared memory defined with real tokens', ['roomModeGroup', 'roomModeGroupTitle', 'roomModeLabel', 'roomAnchorFailed', 'roomModeFailed'].every(function (k) { return gZhBlock.indexOf('      ' + k + ": '") >= 0 && gZhBlock.indexOf('      ' + k + ": '") >= 0 }) && /\.ec-room-bar\{/.test(css) && /\.ec-room-modes\{/.test(css) && /\.ec-room-mode\{/.test(css) && /\.ec-room-mode--active\{/.test(css) && /\.ec-ws--room\{/.test(css) && /\.ec-room-bar\{[^}]*var\(--dsw-alias-/.test(css))
+check('v8 room locale keys exist in zhNative; CSS classes for room bar/modes/shared memory defined with real tokens', ['roomModeGroup', 'roomModeGroupTitle', 'roomModeLabel', 'roomAnchorFailed', 'roomModeFailed'].every(function (k) { return gZhBlock.indexOf('  ' + k + ": '") >= 0 && gZhBlock.indexOf('  ' + k + ": '") >= 0 }) && /\.ec-room-bar\{/.test(css) && /\.ec-room-modes\{/.test(css) && /\.ec-room-mode\{/.test(css) && /\.ec-room-mode--active\{/.test(css) && /\.ec-ws--room\{/.test(css) && /\.ec-room-bar\{[^}]*var\(--dsw-alias-/.test(css))
 
 // --- 9. no leftover markers / debug ---------------------------------------
 // --- 11. v9 workspace UX, embedded new room, native-aligned composers, voice ---
@@ -790,19 +804,19 @@ check('v9 native-like composer: shared embedded geometry variables, reserved 22p
 check('v9 model seats: Gemini uses native-styled select in trailing row; group select maps auto/deepseek/intranet/gemini/custom onto actual manual override payloads', src.indexOf("className: 'ec-model-select ec-native-model-select'") >= 0 && src.indexOf('MODEL_OPTIONS.map') >= 0 && src.indexOf('const selectGroupModel = function (value) {') >= 0 && src.includes('setManualMembers([picked.id])') && src.includes('groupSeatValue = only') && src.indexOf("className: 'ec-model-select ec-native-model-select ec-group-model-select'") >= 0 && src.indexOf('groupModelAuto') >= 0 && src.indexOf('groupModelIntranet') >= 0)
 check('v9 composer metrics: Gemini aggregates only relay-provided usage fields; fixed dock stays empty when absent; no invented cache/round figures', src.indexOf('function geminiComposerMetrics(data)') >= 0 && src.indexOf('cacheHitPct: (hasInput && hasCacheField && (inputSum + cacheReadSum) > 0) ?') >= 0 && src.indexOf('inputSum + cacheReadSum') >= 0 && src.indexOf('hasAny: hasAny,') >= 0 && src.indexOf('const metrics = geminiComposerMetrics(props.data)') >= 0 && src.indexOf("className: 'ec-native-composer-dock', 'data-composer-dock': ''") >= 0 && src.indexOf('data: props.data, voiceTranscribe: props.voiceTranscribe') >= 0 && src.indexOf('data-native-composer') >= 0)
 check('v9 voice input: uses enabled DSH remote.speech.transcribe, captures 16k mono PCM16 WAV, inserts transcript into draft only (never submits), disabled when locked, cancel/cleanup', src.indexOf('function createEcVoiceCapture()') >= 0 && src.indexOf('view.setUint32(24, 16000, true)') >= 0 && src.indexOf("ctx.get('remote.speech')") >= 0 && src.indexOf('speech.transcribe(req, signal)') >= 0 && src.indexOf('const transcribeSpeech = async function (request, signal) {') >= 0 && src.indexOf('voiceTranscribe: transcribeSpeech') >= 0 && src.indexOf('function EcVoiceButton(props)') >= 0 && src.indexOf('typeof onTextRef.current === \'function\'') >= 0 && src.slice(src.indexOf('function EcVoiceButton(props)'), src.indexOf('function ComposerBox(props)')).indexOf('onSend') === -1 && src.indexOf('const insertVoiceText = function (text) {') >= 0 && src.indexOf('const insertGroupVoiceText = function (text) {') >= 0 && pageJs.indexOf('voiceTranscribe: props.voiceTranscribe') >= 0)
-check('v9 composer locale keys exist in zhNative', ['roomNewConversation', 'roomNewCreating', 'roomNewFailed', 'voiceInputTitle', 'voiceInput', 'voiceRequesting', 'voiceRecording', 'voiceTranscribing', 'voiceStop', 'voiceUnavailable', 'voiceStartFailed', 'voiceFailed', 'voiceEmpty', 'composerUsageTitle', 'composerRoundTokens', 'composerTotalTokens', 'composerCacheHit', 'groupModelSeat', 'groupModelAuto', 'groupModelIntranet', 'groupModelMulti'].every(function (k) { return gZhBlock.indexOf('      ' + k + ": '") >= 0 && gZhBlock.indexOf('      ' + k + ": '") >= 0 }))
+check('v9 composer locale keys exist in zhNative', ['roomNewConversation', 'roomNewCreating', 'roomNewFailed', 'voiceInputTitle', 'voiceInput', 'voiceRequesting', 'voiceRecording', 'voiceTranscribing', 'voiceStop', 'voiceUnavailable', 'voiceStartFailed', 'voiceFailed', 'voiceEmpty', 'composerUsageTitle', 'composerRoundTokens', 'composerTotalTokens', 'composerCacheHit', 'groupModelSeat', 'groupModelAuto', 'groupModelIntranet', 'groupModelMulti'].every(function (k) { return gZhBlock.indexOf('  ' + k + ": '") >= 0 && gZhBlock.indexOf('  ' + k + ": '") >= 0 }))
 check('v9 backend embedded new room: runner createRoomSession creates a native session via createHub with validated fallback cwd; route resolves cwd from room or source session first', fs.readFileSync(path.join(here, '..', 'gateway/runner.mjs'), 'utf8').indexOf('async function createRoomSession({ cwd = null } = {})') >= 0 && fs.readFileSync(path.join(here, '..', 'gateway/runner.mjs'), 'utf8').indexOf('created = await createHub(targetCwd)') >= 0 && fs.readFileSync(path.join(here, '..', 'gateway/routes-group.mjs'), 'utf8').indexOf("if (sub === '/api/rooms/new') {") >= 0 && fs.readFileSync(path.join(here, '..', 'gateway/routes-group.mjs'), 'utf8').indexOf('const created = await runner.createRoomSession({ cwd })') >= 0)
   check('v13.1 package manifest is UTF-8 without BOM (BOM makes DSH bundle loading silently drop the plugin) and declares 0.26.0', (function () { const b = fs.readFileSync(path.join(here, '..', 'package.json')); return !(b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF) && JSON.parse(b.toString('utf8')).version === '0.26.0' })())
 check('v9/v22 blank-anchor keepalive: visible filter keeps known employee-center room anchors, bound Gemini sessions, remote callers, ChatGPT-bound sessions, selected and pending anchors; newRoom never adopts an occupied anchor', pageJs.indexOf('if (rm && typeof rm.anchorSessionId === \'string\' && rm.anchorSessionId) keepIds.push(rm.anchorSessionId)') >= 0 && pageJs.indexOf('if (id && kb && kb.bound) keepIds.push(id)') >= 0 && pageJs.indexOf('remoteKnownRef.current.forEach(function (value, id) { if (id) keepIds.push(id) })') >= 0 && pageJs.indexOf('knownCodexBindings.forEach(function (value, id) { if (id) keepIds.push(id) })') >= 0 && pageJs.indexOf('}, [sessionsState, workspaces, selectedId, mainViewId, groupHubVersion, roomsState.hiddenSessionIds, roomsState.rooms, known, knownBindingsVersion, codexBindingsVersion, pendingNewAnchor])') >= 0 && src.indexOf('knownBindingsVersion += 1') >= 0 && pageJs.indexOf('const occupied = !sid || sid === selectedId || roomMetaByAnchor.has(sid)') >= 0 && pageJs.indexOf('if (occupied) {') >= 0 && pageJs.indexOf('postJsonRemote(ROOM_NEW_URL, payload).then(function (json) {') >= 0)
-check('v9 voice boundary guard: 120s auto stop, 4 MiB WAV precheck, service availability precheck before microphone, phaseRef, visibility cancel, voiceTooLarge locale', src.indexOf('timerRef.current = setTimeout(function () { void stop() }, 120000)') >= 0 && src.indexOf('bytes.byteLength > 4 * 1024 * 1024') >= 0 && src.indexOf("if (availableNow() === false) { setMessage(t('voiceUnavailable')); setPhase('error'); return }") >= 0 && src.indexOf('const phaseRef = useRef(\'idle\')') >= 0 && src.indexOf('if (document.hidden && phaseRef.current === \'recording\') reset()') >= 0 && src.indexOf('const voiceAvailable = function () {') >= 0 && src.indexOf('voiceAvailable: voiceAvailable') >= 0 && src.indexOf('const voiceAvailable = function () {') >= 0 && src.indexOf('available: props.voiceAvailable, transcribe: props.voiceTranscribe') >= 0 && gZhBlock.indexOf('      voiceTooLarge: \'') >= 0 && gZhBlock.indexOf('      voiceTooLarge: \'') >= 0)
+check('v9 voice boundary guard: 120s auto stop, 4 MiB WAV precheck, service availability precheck before microphone, phaseRef, visibility cancel, voiceTooLarge locale', src.indexOf('timerRef.current = setTimeout(function () { void stop() }, 120000)') >= 0 && src.indexOf('bytes.byteLength > 4 * 1024 * 1024') >= 0 && src.indexOf("if (availableNow() === false) { setMessage(t('voiceUnavailable')); setPhase('error'); return }") >= 0 && src.indexOf('const phaseRef = useRef(\'idle\')') >= 0 && src.indexOf('if (document.hidden && phaseRef.current === \'recording\') reset()') >= 0 && src.indexOf('const voiceAvailable = function () {') >= 0 && src.indexOf('voiceAvailable: voiceAvailable') >= 0 && src.indexOf('const voiceAvailable = function () {') >= 0 && src.indexOf('available: props.voiceAvailable, transcribe: props.voiceTranscribe') >= 0 && gZhBlock.indexOf('  voiceTooLarge: \'') >= 0 && gZhBlock.indexOf('  voiceTooLarge: \'') >= 0)
 check('v12 DeepSeek private chat restores full DSH native InputBar (not CSS-hidden); embedded conversation.content owns InputBar, approval/question cards, hero, attachments, slash commands and stats dock', src.indexOf("h('div', { className: 'ec-native-surface' },") >= 0 && src.indexOf('variant: \'embedded\', phase: phase, hero: hero, onWorkspaceSelected: onPick') >= 0 && src.indexOf('.ec-native-surface [data-slot="conversation.composer.bar"]{display:none!important}') === -1 && src.indexOf('[data-conversation-region="composer"]{visibility:hidden') === -1 && src.indexOf('.ec-native-wrap>.ec-deepseek-composer{position:absolute') === -1)
-check('v12 Gemini/group/intranet custom composers share 1:1 native InputBar styling tokens (stroke color, blue caret, caption placeholder, scrollbar-gutter alignment) and expanded full-width voice bar', css.indexOf('--dsw-elevation-stroke-color:var(--dsw-alias-border-l2)') >= 0 && css.indexOf('caret-color:var(--dsw-alias-state-business-primary)') >= 0 && css.indexOf('.ec-native-composer .ec-native-input::placeholder{color:var(--dsw-alias-label-caption)}') >= 0 && css.indexOf('padding:0 calc(8px + var(--dsh-scrollbar-width,8px) + 2px) 4px 8px') >= 0 && css.indexOf('.ec-native-composer .ec-native-row--voice .ec-native-trailing{flex:1 1 auto;margin-left:0;width:100%}') >= 0 && src.indexOf("'data-native-composer': 'intranet'") >= 0)
+check('v12 Gemini/group/intranet custom composers share 1:1 native InputBar styling tokens (stroke color, blue caret, caption placeholder, scrollbar-gutter alignment) and expanded full-width voice bar', css.indexOf('--dsw-elevation-stroke-color:var(--dsw-alias-border-l2)') >= 0 && css.indexOf('caret-color:var(--dsw-alias-state-business-primary)') >= 0 && css.indexOf('.ec-native-composer .ec-native-input::placeholder{color:var(--dsw-alias-label-caption)}') >= 0 && css.indexOf('padding:0 calc(8px + var(--dsh-scrollbar-width,8px) + 2px) 4px 8px') >= 0 && css.indexOf('.ec-native-composer .ec-native-row--voice .ec-native-trailing{flex:1 1 auto;margin-left:0;width:100%}') >= 0 && src.indexOf("dataNative: 'intranet'") >= 0)
 check('v12 private workspaces (DeepSeek/Gemini/intranet) remove redundant topbar new-chat buttons so left sidebar + New conversation is the single room creation entry', src.slice(src.indexOf('function ChatHeader('), src.indexOf('function BusyBanner(')).indexOf("ec-btn--new") === -1 && src.slice(src.indexOf('function DeepSeekWorkspaceNative('), src.indexOf('function ProcessDrawer(')).indexOf("key: 'new'") === -1 && src.slice(src.indexOf('function RemoteWorkspace('), src.indexOf('function GroupRunPill(')).indexOf("key: 'new'") === -1 && src.indexOf("key: 'new-room'") >= 0)
 check('v12 composer focus cleanup: no big focus outline on textarea or card focus-within, while preserving keyboard :focus-visible on model select', css.indexOf('.ec-native-composer .ec-native-input:focus,.ec-native-composer .ec-native-input:focus-visible{outline:0!important;box-shadow:none!important}') >= 0 && css.indexOf('.ec-native-composer .ec-native-model-select:focus:not(:focus-visible){outline:0!important;box-shadow:none!important}') >= 0 && css.indexOf('.ec-native-composer .ec-composer:focus-within{outline:0!important;border-color:transparent!important;box-shadow:var(--dsw-elevation-soft,none)!important}') >= 0)
 check('v12 voice recording waveform: AnalyserNode RMS + AudioContext resume + track.ended + Escape/blur cancel; rAF SVG EcVoiceWaveform updates line geometry without React interval churn; onActiveChange expands full row', src.indexOf('levelSource = context.createMediaStreamSource(stream)') >= 0 && src.indexOf('analyser.getByteTimeDomainData(levelData)') >= 0 && src.indexOf('context.resume()') >= 0 && src.indexOf("tr.addEventListener('ended'") >= 0 && src.indexOf('function EcVoiceWaveform(props)') >= 0 && src.indexOf("className: 'ec-voice-wave-svg'") >= 0 && src.indexOf('requestAnimationFrame(draw)') >= 0 && src.indexOf("onActiveChangeRef.current(expanded)") >= 0 && src.indexOf("e.key === 'Escape'") >= 0 && src.indexOf("window.addEventListener('blur', onBlur)") >= 0)
 check('v12 (B1) native Timeline task dock jump: bubble-phase onClick lets TaskDock update its own tab state first, then openNativeTimeline navigates and subscribes to sidebarRight.mounted + retry so openTabIn succeeds after store adoption; adoptNativeSession syncs selectedGroupId', src.indexOf('function isTimelineJumpClick(target) {') >= 0 && src.indexOf("if (target.closest('.timeline-dock-remove')) return false") >= 0 && src.indexOf("return !!target.closest('.timeline-dock')") >= 0 && src.indexOf("'data-native-session': sessionId, onClick: onNativeClick") >= 0 && src.indexOf('const openNativeTimeline = function (sessionId) {') >= 0 && src.indexOf('try { openSession(sessionId) }') >= 0 && src.indexOf("sb.openTabIn(sessionId, 'timeline')") >= 0 && src.indexOf('sb.mounted.subscribe') >= 0 && src.indexOf('if (rid) setSelectedGroupId(rid)') >= 0)
-check('v12.1 native-exact composer parity: content-box 27px dock, 880/912px stream & group top alignment, empty-draft 36px collapse, native StatsPills K/M tok + detail dialog + sprite icons, 80-bar waveform, no idle Enter hint in group/remote', css.indexOf('.ec-native-composer-dock{display:flex;align-items:center;justify-content:center;gap:12px;max-width:100%;padding-top:4px;min-height:calc(22px + var(--dsh-content-font-delta-secondary,0px));box-sizing:content-box}') >= 0 && css.indexOf('.ec-stream-inner{flex:1 1 auto;width:100%;max-width:min(calc(100% - 32px),880px)') >= 0 && css.indexOf('.ec-remote-stream-inner{width:100%;max-width:min(calc(100% - 32px),880px)') >= 0 && css.indexOf('.ec-group-composer-top{width:100%;max-width:min(calc(100% - 16px),912px)') >= 0 && src.indexOf("if (!draft) { el.style.height = '36px'; return }") >= 0 && src.indexOf('function formatCompactTokens(value)') >= 0 && src.indexOf('function GeminiStatsDock(props)') >= 0 && src.indexOf('#dsw-icon-database-outline-regular') >= 0 && src.indexOf('#dsw-icon-gauge-outline-regular') >= 0 && src.indexOf('#dsw-icon-microphone-outline-regular') >= 0 && src.indexOf('Array.from({ length: 80 }') >= 0 && src.slice(src.indexOf('function RemoteComposer(props)'), src.indexOf('function RemoteRecordCard(props)')).indexOf("t('hintEnter')") === -1 && src.slice(src.indexOf('function GroupComposer(props)'), src.indexOf('function groupDistributionForm(group)')).indexOf("t('groupComposerHint')") === -1)
-check('v13 session archive: hover archive + more (...) buttons + right-click native contextMenus.open + legacy room /api/rooms/archive + active-session confirm modal + archived legacy hidden', src.indexOf("const ROOM_ARCHIVE_URL = '/agy-panel/api/rooms/archive'") >= 0 && src.indexOf('#dsw-icon-archive-outline-regular') >= 0 && src.indexOf('#dsw-icon-ellipsis-outline-regular') >= 0 && src.indexOf("cm.open({ kind: 'session', value: { sessionId: sessionId, displayTitle: displayTitle || sessionId } }, point)") >= 0 && src.indexOf('ws.archiveSession(sessionId, opts)') >= 0 && src.indexOf('if (meta.archived === true) continue') >= 0 && src.indexOf('pendingArchiveConfirm') >= 0 && ['archiveSession', 'sessionMoreActions', 'archiveSuccess', 'archiveFailed', 'archiveConfirmTitle', 'archiveConfirmDesc', 'archiveConfirmAction'].every(function (k) { return gZhBlock.indexOf('      ' + k + ": '") >= 0 && gZhBlock.indexOf('      ' + k + ": '") >= 0 }))
+check('v12.1 native-exact composer parity: content-box 27px dock, 880/912px stream & group top alignment, empty-draft 36px collapse, native StatsPills K/M tok + detail dialog + sprite icons, 80-bar waveform, no idle Enter hint in group/remote', css.indexOf('.ec-native-composer-dock{display:flex;align-items:center;justify-content:center;gap:12px;max-width:100%;padding-top:4px;min-height:calc(22px + var(--dsh-content-font-delta-secondary,0px));box-sizing:content-box}') >= 0 && css.indexOf('.ec-stream-inner{flex:1 1 auto;width:100%;max-width:min(calc(100% - 32px),880px)') >= 0 && css.indexOf('.ec-remote-stream-inner{width:100%;max-width:min(calc(100% - 32px),880px)') >= 0 && css.indexOf('.ec-group-composer-top{width:100%;max-width:min(calc(100% - 16px),912px)') >= 0 && src.indexOf("if (!draft) { el.style.height = '36px'; return }") >= 0 && src.indexOf('function formatCompactTokens(value)') >= 0 && src.indexOf('function GeminiStatsDock(props)') >= 0 && src.indexOf('#dsw-icon-database-outline-regular') >= 0 && src.indexOf('#dsw-icon-gauge-outline-regular') >= 0 && src.indexOf('#dsw-icon-microphone-outline-regular') >= 0 && src.indexOf('Array.from({ length: 80 }') >= 0 && workspacesText.slice(workspacesText.indexOf('export function RemoteComposer(props)'), workspacesText.indexOf('export function RemoteWorkspace(props) {')).indexOf("t('hintEnter')") === -1 && src.slice(src.indexOf('function GroupComposer(props)'), src.indexOf('function groupDistributionForm(group)')).indexOf("t('groupComposerHint')") === -1)
+check('v13 session archive: hover archive + more (...) buttons + right-click native contextMenus.open + legacy room /api/rooms/archive + active-session confirm modal + archived legacy hidden', src.indexOf("const ROOM_ARCHIVE_URL = '/agy-panel/api/rooms/archive'") >= 0 && src.indexOf('#dsw-icon-archive-outline-regular') >= 0 && src.indexOf('#dsw-icon-ellipsis-outline-regular') >= 0 && src.indexOf("cm.open({ kind: 'session', value: { sessionId: sessionId, displayTitle: displayTitle || sessionId } }, point)") >= 0 && src.indexOf('ws.archiveSession(sessionId, opts)') >= 0 && src.indexOf('if (meta.archived === true) continue') >= 0 && src.indexOf('pendingArchiveConfirm') >= 0 && ['archiveSession', 'sessionMoreActions', 'archiveSuccess', 'archiveFailed', 'archiveConfirmTitle', 'archiveConfirmDesc', 'archiveConfirmAction'].every(function (k) { return gZhBlock.indexOf('  ' + k + ": '") >= 0 && gZhBlock.indexOf('  ' + k + ": '") >= 0 }))
 check('Gemini and group placeholders', src.includes("t('geminiComposerPlaceholder')") && src.includes("t('groupComposerPlaceholder')"))
 check('no leftover __PART marker', !/__PART/.test(src))
 check('no console.log debug statements', !/console\.log\(/.test(src))
@@ -817,7 +831,7 @@ check('v21 parallel runs & single-run cancel: groupActiveRunsOf/groupActiveBusyM
 check('v21 effort enhancement & Gemini/unlimited defaults: report/md preview rule, handoff effort badge, Gemini default synthesisExecutor & unlimited default timeout', src.indexOf('function groupNormalizeEffortChoice(value)') >= 0 && src.indexOf("className: 'ec-group-handoff-effort'") >= 0 && src.indexOf("synthesisExecutor: executorValue(g.synthesisExecutor, 'gemini')") >= 0 && src.indexOf('memberTimeoutUnlimited: g.memberTimeoutSec === null || g.memberTimeoutSec === undefined') >= 0)
 
 // --- v22 ChatGPT (Codex) employee: private chat, group mentions, peak/quota routing ---
-const codexJs = src.slice(src.indexOf('function normalizeCodexModels('), src.indexOf('function GeminiWorkspace('))
+const codexJs = src.slice(src.indexOf('function normalizeCodexModels('), src.indexOf('function GeminiWorkspace(')) + '\n' + composerShellText
 const codexCssStart = css.indexOf('/* ==== v22 ChatGPT (Codex) employee + peak/quota routing ==== */')
 const codexCss = codexCssStart >= 0 ? css.slice(codexCssStart) : ''
 check('v22 codex endpoints + constants: snapshot/models/quota/send/cancel/reset exact URLs; fixed effort/sandbox enums; default sandbox workspace-write; 2s running poll / 30s quota poll',
@@ -857,7 +871,7 @@ check('v22 CodexWorkspace/Composer: reuse native-aligned composer card/row/dock 
   && codexJs.indexOf("'ec-stream ec-codex-stream'") >= 0 && codexJs.indexOf("'ec-stream-inner'") >= 0
   && codexJs.indexOf('h(EcVoiceButton, { t: t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertVoiceText, onActiveChange: setVoiceActive })') >= 0
   && codexJs.indexOf("h(CodexStatsDock, { t: t, metrics: props.metrics, quota: props.quota })") >= 0
-  && codexJs.indexOf("'data-native-composer': 'codex'") >= 0
+  && codexJs.indexOf("dataNative: 'codex'") >= 0
   && src.indexOf('function GeminiWorkspace(props) {') >= 0 && codexJs.length < 60000)
 check('v22 codex model seat: /api/codex/models load + display names/default option, effort from selected model supported_reasoning_levels (fallback low/medium/high), sandbox 3 options; switching sandbox shows 新开 ChatGPT 会话后生效',
   src.indexOf('const CODEX_MODELS_URL =') >= 0 && codexJs.indexOf('getJsonSameOrigin(CODEX_MODELS_URL)') >= 0
@@ -879,7 +893,7 @@ check('v22 codex private handlers: POST /api/codex/send with postJson headers + 
   && pageJs.indexOf("if ((codexDraftsRef.current.get(sid) || '') === text) {") >= 0
   && pageJs.indexOf('postJson(CODEX_CANCEL_URL, { dsh_session_id: sid })') >= 0
   && pageJs.indexOf('postJson(CODEX_RESET_URL, { dsh_session_id: sid })') >= 0
-  && pageJs.indexOf("if (codexRunningHere) {\n          setCodexActionError({ sessionId: sid, text: t('codexStopBeforeNew') })") >= 0
+  && pageJs.indexOf("if (codexRunningHere) {\n      setCodexActionError({ sessionId: sid, text: t('codexStopBeforeNew') })") >= 0
   && pageJs.indexOf('onSend: sendCodex, onStop: stopCodex, onReset: resetCodex') >= 0
   && pageJs.indexOf("setCodexAwaiting({ sessionId: sid, text: text, beforeCount: beforeCount, sentAt: sentAt })") >= 0
   && pageJs.indexOf("if (hasRunning || isNew || sameText) setCodexAwaiting(null)") >= 0
@@ -921,11 +935,11 @@ check('v22 codex stats dock: token stats only from latest completed turn usage (
   && codexJs.indexOf('if (!json || typeof json !== \'object\' || json.ok !== true) return null') >= 0
   && codexJs.indexOf("if (typeof value !== 'number' || !Number.isFinite(value)) return '—'") >= 0)
 check('v22 ChatGPT tab status helper: quota ok+available=ok, exhausted/logged-out=warn, probe failure + unknown/backend false snapshot=neutral; diag reports only codex_available/codex_logged_in/codex_quota_ok booleans',
-  codexJs.indexOf('function codexTabStatus(quotaJson, snapshot)') >= 0
-  && codexJs.indexOf("if (q.available === true) return { level: 'ok', key: 'codexStatusOk' }") >= 0
-  && codexJs.indexOf("if (quota.code === 'cli-not-logged-in') return { level: 'warn', key: 'codexStatusLoggedOut' }") >= 0
-  && codexJs.indexOf("if (s.codex_available === true) return { level: 'ok', key: 'codexStatusOk' }") >= 0
-  && codexJs.indexOf("return { level: 'idle', key: 'codexStatusUnknown' }") >= 0
+  src.indexOf('function codexTabStatus(quotaJson, snapshot)') >= 0
+  && src.indexOf("if (q.available === true) return { level: 'ok', key: 'codexStatusOk' }") >= 0
+  && src.indexOf("if (quota.code === 'cli-not-logged-in') return { level: 'warn', key: 'codexStatusLoggedOut' }") >= 0
+  && src.indexOf("if (s.codex_available === true) return { level: 'ok', key: 'codexStatusOk' }") >= 0
+  && src.indexOf("return { level: 'idle', key: 'codexStatusUnknown' }") >= 0
   && codexJs.indexOf('function codexDiagFlags(quotaJson, snapshot)') >= 0
   && codexJs.indexOf('return { available: available, loggedIn: loggedIn, quotaOk: quotaOk }') >= 0
   && pageJs.indexOf('codex_available: codexFlags.available,') >= 0 && pageJs.indexOf('codex_logged_in: codexFlags.loggedIn,') >= 0 && pageJs.indexOf('codex_quota_ok: codexFlags.quotaOk,') >= 0
@@ -964,7 +978,7 @@ check('Codex locale', ['codexSandboxHint','codexComposerPlaceholder','codexQuota
 check('v22 CSS: all new ChatGPT/mention/peak-routing classes have rules; only theme tokens (no hex); composer/seat/dock/dot/route/peak styles defined in the v22 block', codexCss.length > 0
   && ['ec-codex', 'ec-codex-stream', 'ec-codex-composer', 'ec-codex-seat', 'ec-codex-model-select', 'ec-codex-effort-select', 'ec-codex-sandbox-select', 'ec-codex-sandbox-hint', 'ec-codex-dot', 'ec-codex-dot--ok', 'ec-codex-dot--warn', 'ec-codex-dot--idle', 'ec-codex-dock', 'ec-codex-stat', 'ec-codex-stat-label', 'ec-codex-stat-val', 'ec-codex-stat--empty', 'ec-codex-quota-pill', 'ec-codex-quota-pill--empty', 'ec-codex-reset-btn', 'ec-group-mention', 'ec-group-msg-route', 'ec-group-run-pill-reason'].every(function (c) { return new RegExp('\\.' + c + '(?![a-z0-9-])').test(codexCss) })
   && codexCss.indexOf('var(--dsw-alias-') >= 0 && !/#[0-9a-fA-F]{3,8}/.test(codexCss) && !/(?:rgba?|hsla?)\s*\(/i.test(codexCss)
-  && src.indexOf('/* ==== v22 ChatGPT (Codex) employee + peak/quota routing ==== */') >= 0)
+  && css.indexOf('/* ==== v22 ChatGPT (Codex) employee + peak/quota routing ==== */') >= 0)
 check('v22 locale JSON meta: both locale/zh.json and locale/en.json parse, stay BOM-free and mention the ChatGPT employee (manifest metadata only)', (function () {
   const zhPath = path.join(here, '..', 'locale', 'zh.json'); const enPath = path.join(here, '..', 'locale', 'en.json')
   const zb = fs.readFileSync(zhPath); const eb = fs.readFileSync(enPath)
@@ -974,9 +988,9 @@ check('v22 locale JSON meta: both locale/zh.json and locale/en.json parse, stay 
     return noBom(zb) && noBom(eb) && typeof zj.meta.description === 'string' && zj.meta.description.indexOf('ChatGPT') >= 0 && typeof ej.meta.description === 'string' && ej.meta.description.indexOf('ChatGPT') >= 0 && zj.meta.title === 'AI们' && ej.meta.title === 'AI Team'
   } catch (e) { return false }
 })())
-check('v22 BOM red line: client.js, client-check.mjs and client-smoke.mjs are UTF-8 without BOM', (function () {
+check('v22 BOM red line: dist/client.js, src/client/*, build.mjs, client-check.mjs and client-smoke.mjs are UTF-8 without BOM', (function () {
   const noBom = function (p) { const b = fs.readFileSync(p); return !(b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF) }
-  return noBom(file) && noBom(path.join(here, 'client-check.mjs')) && noBom(path.join(here, 'client-smoke.mjs'))
+  return noBom(file) && moduleOrder.every(function (n) { return noBom(path.join(clientDir, n + '.js')) }) && noBom(stylesFile) && noBom(path.join(here, '..', 'build.mjs')) && noBom(path.join(here, 'client-check.mjs')) && noBom(path.join(here, 'client-smoke.mjs'))
 })())
 // --- v22 polish: ChatGPT avatar + default model gpt-6.3-astra ---
 check('v22 polish default model: CODEX_DEFAULT_MODEL=gpt-6.3-astra with GPT-6.3-Astra fallback label; empty snapshot.model defaults the seat; 默认模型 option kept; synthetic option keeps select value valid when the API list omits the slug',
@@ -992,7 +1006,8 @@ check('v22 polish default model: CODEX_DEFAULT_MODEL=gpt-6.3-astra with GPT-6.3-
   && codexJs.indexOf("props.onSend({ text: draft, model: props.model || '', effort: props.effort || '', sandbox: props.sandbox || CODEX_DEFAULT_SANDBOX })") >= 0)
 check('v22 polish ChatGPT avatar: codex surfaces go through Avatar kind=codex using the Host route /agy-panel/avatar/codex.png (initial C fallback kept), no new external resource',
   src.indexOf("avatar: '/agy-panel/avatar/codex.png'") >= 0
-  && codexJs.indexOf("h(Avatar, { kind: 'codex', size: 28, alt: 'ChatGPT' })") >= 0
+  && codexJs.indexOf("avatarKind: 'codex'") >= 0 && codexJs.indexOf("avatarAlt: 'ChatGPT'") >= 0
+  && /function SharedTurnBubble\(props\)[\s\S]{0,700}h\(Avatar, \{ kind: props\.avatarKind, size: 28, alt: props\.avatarAlt \}\)/.test(src)
   && codexJs.indexOf("h(Avatar, { kind: 'codex', size: 64, alt: 'ChatGPT' })") >= 0
   && codexJs.indexOf("employee: 'codex'") >= 0
   && src.indexOf("if (member && (member.provider === 'codex' || member.id === 'codex')) return 'codex'") >= 0
@@ -1018,6 +1033,24 @@ check('v22 unified panel status dot: PanelStatusDot reuses ec-codex-dot (green i
   && src.indexOf("else if (emp.id === 'gemini') items.push({ key: 'dm:' + emp.id, label: emp.name, title: emp.name + (geminiStatus && geminiStatus.label ? ' · ' + geminiStatus.label : ''), panelStatus: geminiStatus })") >= 0
   && src.indexOf("it.panelStatus ? h(PanelStatusDot, { t: t, level: it.panelStatus.level === 'idle' && it.key !== 'dm:ds_intranet' ? 'ok' : it.panelStatus.level, label: it.panelStatus.label }) : null") >= 0)
 check('v23 status summary and independent draft persistence', src.includes('/api/rooms/status-summary?anchor=') && src.includes('setTimeout(poll, 2000)') && src.includes('ec.drafts.v1') && src.includes('entries.size > 40') && src.includes('groupDrafts.get(gid) === text'))
+check('wave2 build: dist/client.js exists, BOM-free, and wraps the bundle in the DSH module loader for @local/dsh-ai-team', (function () {
+  const b = fs.readFileSync(file)
+  const noBom = !(b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF)
+  const t = b.toString('utf8')
+  return noBom && t.indexOf('window.__ModuleLoader__.load({') === 0 && t.indexOf("id: '@local/dsh-ai-team'") >= 0 && t.indexOf('factory(require) {') >= 0 && t.indexOf('return module.exports.default || module.exports;') >= 0 && t.trimEnd().endsWith('});')
+})())
+check('wave2 build: src/client modules + build.mjs present and BOM-free', (function () {
+  const noBom = function (p) { const b = fs.readFileSync(p); return !(b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF) }
+  return moduleOrder.every(function (n) { return noBom(path.join(clientDir, n + '.js')) }) && noBom(stylesFile) && noBom(path.join(here, '..', 'build.mjs'))
+})())
+check('wave2 styles: src/client/styles.css keeps the original core rules', ['.ec-root{', '.ec-native-composer{', '.ec-codex-dock{', '.ec-group{', '.ec-remote-stream-wrap{', '.ec-inbox-bar{', '.ec-room-bar{'].every(function (s) { return css.indexOf(s) >= 0 }) && css.indexOf('@container ec (max-width: 879px)') >= 0 && css.indexOf('@keyframes ec-dot-pulse') >= 0)
+check('wave2 build: bundle has no leftover CSS template and no external require beyond react', !/const CSS = `/.test(distSrc) && [...distSrc.matchAll(/require\("([^"]+)"\)/g)].every(function (m) { return m[1] === 'react' }))
+// --- wave 2: shared-component dedup wiring --------------------------------
+const compText = fs.readFileSync(path.join(clientDir, 'workspaces.js'), 'utf8') + '\n' + fs.readFileSync(path.join(clientDir, 'group.js'), 'utf8')
+check('wave2 dedup 1: MemberStatsDock shared by GeminiStatsDock + CodexStatsDock', /function MemberStatsDock\(props\)/.test(src) && /function GeminiStatsDock\(props\)[\s\S]{0,4500}return MemberStatsDock\(/.test(src) && /function CodexStatsDock\(props\)[\s\S]{0,3500}return MemberStatsDock\(/.test(src))
+check('wave2 dedup 2: StatusDot + PanelStatusDot share resolveStatusTone + statusDotNode', /function StatusDot\(props\)[\s\S]{0,600}const cls = resolveStatusTone\(level, props\)/.test(src) && /return statusDotNode\(\{[\s\S]{0,200}ec-statusdot ec-statusdot--/.test(src) && /function PanelStatusDot\(props\)[\s\S]{0,600}const level = resolveStatusTone\(props\.level, \{ panel: true \}\)/.test(src) && /function statusDotNode\(props\)/.test(src))
+check('wave2 dedup 3: SharedComposerShell wired into all four composers', /function SharedComposerShell\(props\)/.test(src) && ['function ComposerBox(props) {', 'function CodexComposer(props) {', 'function RemoteComposer(props) {', 'function GroupComposer(props) {'].every(function (sig) { const k = compText.indexOf(sig); return k >= 0 && compText.slice(k, k + 40000).indexOf('SharedComposerShell({') >= 0 }))
+check('wave2 dedup 4: SharedTurnBubble + SharedTurnStream wired into Gemini/ChatGPT/intranet turn wrappers and streams', /function SharedTurnBubble\(props\)/.test(src) && /function SharedTurnStream\(props\)/.test(src) && ['function GeminiTurnBlock(props) {', 'function CodexTurnBlock(props) {', 'function RemoteTask(props) {'].every(function (sig) { const k = src.indexOf(sig); return k >= 0 && src.slice(k, k + 6000).indexOf('SharedTurnBubble({') >= 0 }) && ['function MessageStream(props) {', 'function CodexStream(props) {', 'function RemoteWorkspace(props) {'].every(function (sig) { const k = src.indexOf(sig); return k >= 0 && src.slice(k, k + 9000).indexOf('SharedTurnStream({') >= 0 }))
 console.log(results.join('\n'))
 console.log('\n' + (failed ? 'FAILED ' + failed + ' check(s)' : 'ALL CHECKS PASSED') + ' (' + results.length + ' checks)')
 process.exit(failed ? 1 : 0)

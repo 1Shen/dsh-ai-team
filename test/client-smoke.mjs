@@ -13,7 +13,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const srcPath = path.resolve(here, '..', 'client.js')
+const srcPath = path.resolve(here, '..', 'dist', 'client.js')
 // Normalize CRLF -> LF: all anchors / slices below are written with "\n".
 // client.js keeps its original line endings (no whole-file rewrite).
 let src = fs.readFileSync(srcPath, 'utf8').replace(/\r\n/g, '\n')
@@ -71,9 +71,9 @@ const exportNames = [
   'groupProviderAllowedChannels', 'groupProviderLabel',
   'CODEX_DEFAULT_MODEL', 'CODEX_DEFAULT_MODEL_LABEL',
 ]
-const anchor = "    return {\n      inject: ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'uiWorkspace', 'sessions', 'layout'],"
-if (!src.includes(anchor)) throw new Error('plugin return anchor not found')
-src = src.replace(anchor, '    globalThis.__ecTest = { ' + exportNames.map(n => n + ': ' + n).join(', ') + ' }\n' + anchor)
+const hook = '    return module.exports.default || module.exports;'
+if (!src.includes(hook)) throw new Error('module exports hook not found')
+src = src.replace(hook, '    globalThis.__ecTest = module.exports;\n' + hook)
 
 // --- tiny hooks runtime ----------------------------------------------------
 let currentHooks = []
@@ -803,7 +803,7 @@ const tabType = reg.tabs[0]
 check2('sidebarRightTabs type keeps id/kind + Gemini 过程 title', !!tabType && tabType.id === '@local/dsh-ai-team' && tabType.kind === 'agy-panel' && typeof tabType.title === 'function' && tabType.title() === 'Gemini 过程')
 const dictEntry = reg.dicts[0]
 check2('locale dictionary registers zh + en with turnCountTotal', !!dictEntry && dictEntry[0] === 'agyPanel' && !!dictEntry[1].zh['turnCountTotal'] && dictEntry[1].en === dictEntry[1].zh)
-check2('apply registers a style element effect', src.indexOf("el.setAttribute('data-dsh-agy-panel', 'style')") >= 0)
+check2('apply registers a style element effect', /el\.setAttribute\(["']data-dsh-agy-panel["'],\s*["']style["']\)/.test(src))
 
 // ===========================================================================
 // task-6 independent-review fix round
@@ -3943,7 +3943,7 @@ await (async function () {
   const removed = T.groupUpdateCitations(list, { id: 'lim-0', role: 'member', displayName: 'DeepSeek', text: '结论 0' }, 8)
   const addedFromMessage = T.groupUpdateCitations([], { id: 'm-1', role: 'user', text: '  用户原文  摘要  ' }, 8)
   check2('v17 P2 citation cap: pure list helper allows 8 quoted messages, rejects the 9th with action=limit, removes on second click', list.length === 8 && ninth.action === 'limit' && ninth.items.length === 8 && removed.action === 'removed' && removed.items.length === 7 && addedFromMessage.action === 'added' && addedFromMessage.items[0].displayName === '用户' && addedFromMessage.items[0].excerpt === '用户原文 摘要')
-  check2('v17 P2 citation cap UI wiring: max constant 8, limit toast text wired to ec-group-cite-notice', src.indexOf('const GROUP_CITED_MAX = 8') >= 0 && src.indexOf("setCiteNotice(t('groupCiteMax', { max: GROUP_CITED_MAX }))") >= 0 && src.indexOf("className: 'ec-note ec-group-cite-notice'") >= 0 && src.indexOf("groupCiteMax: '最多引用 {max} 条原文'") >= 0)
+  check2('v17 P2 citation cap UI wiring: max constant 8, limit toast text wired to ec-group-cite-notice', /GROUP_CITED_MAX = 8/.test(src) && /setCiteNotice\(t\(["']groupCiteMax["'], \{ max: GROUP_CITED_MAX \}\)\)/.test(src) && /className:\s*["']ec-note ec-group-cite-notice["']/.test(src) && /groupCiteMax:\s*["']最多引用 \{max\} 条原文["']/.test(src))
 })()
 
 // --- v20 Phase 1a: built-in employee manager (DeepSeek/Gemini only, no HTTP employee UI) ---

@@ -45,11 +45,31 @@ const gatewayFiles = sourceFiles.filter(file => relative(file).startsWith('gatew
 const tooLarge = gatewayFiles.filter(file => countLines(file) > 800).map(relative)
 const shellLines = ['index.js', 'gateway-proxy.js'].reduce((sum, name) => sum + countLines(path.join(root, name)), 0)
 const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+const clientDir = path.join(root, 'src', 'client')
+const clientSourceFiles = fs.existsSync(clientDir) ? fs.readdirSync(clientDir).map(name => path.join(clientDir, name)) : []
 
 check('Windows', process.platform === 'win32')
 check('Node >= 24', Number(process.versions.node.split('.')[0]) >= 24)
-for (const name of ['package.json', 'cordis.patch.yml', 'locale/zh.json', 'locale/en.json', 'gateway/server.mjs', 'gateway/db.mjs', 'gateway/memory-distiller.mjs', 'gateway/text-clean.mjs', 'gateway/handoff.mjs', 'client.js', 'AGENTS.md']) check(name, valid(name))
+for (const name of ['package.json', 'cordis.patch.yml', 'locale/zh.json', 'locale/en.json', 'gateway/server.mjs', 'gateway/db.mjs', 'gateway/memory-distiller.mjs', 'gateway/text-clean.mjs', 'gateway/handoff.mjs', 'build.mjs', 'dist/client.js', 'src/client/index.js', 'src/client/i18n.js', 'src/client/api.js', 'src/client/primitives.js', 'src/client/navigation.js', 'src/client/turn-stream.js', 'src/client/voice.js', 'src/client/composer-shell.js', 'src/client/workspaces.js', 'src/client/group.js', 'src/client/drawers.js', 'src/client/deepseek-embed.js', 'src/client/styles.css', 'AGENTS.md']) check(name, valid(name))
 check('all source/config files UTF-8 without BOM' + (bomFiles.length ? ' (' + bomFiles.map(relative).join(', ') + ')' : ''), bomFiles.length === 0)
+{
+  const noBom = file => !fs.readFileSync(file).subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]))
+  const clientBom = [path.join(root, 'build.mjs'), path.join(root, 'dist', 'client.js'), ...clientSourceFiles].filter(file => fs.existsSync(file) && !noBom(file))
+  check('src/client/* (js + css), build.mjs and dist/client.js UTF-8 without BOM' + (clientBom.length ? ' (' + clientBom.map(relative).join(', ') + ')' : ''), clientSourceFiles.length >= 13 && clientBom.length === 0)
+}
+check('legacy monolithic client.js removed', !fs.existsSync(path.join(root, 'client.js')))
+check('package.json client build wiring: ./client -> ./dist/client.js, files ship dist + src/client + build.mjs, deps 0, esbuild devDependency',
+  packageJson.exports && packageJson.exports['./client'] === './dist/client.js'
+  && Array.isArray(packageJson.files) && packageJson.files.includes('dist/client.js') && packageJson.files.includes('src/client/') && packageJson.files.includes('build.mjs') && !packageJson.files.includes('client.js')
+  && !!packageJson.devDependencies && typeof packageJson.devDependencies.esbuild === 'string'
+  && (!packageJson.dependencies || Object.keys(packageJson.dependencies).length === 0))
+{
+  const distPath = path.join(root, 'dist', 'client.js')
+  const before = fs.readFileSync(distPath)
+  const built = fs.existsSync(path.join(root, 'build.mjs')) && run(process.execPath, [path.join(root, 'build.mjs')])
+  const after = fs.existsSync(distPath) ? fs.readFileSync(distPath) : Buffer.alloc(0)
+  check('npm run build reproduces dist/client.js byte-for-byte', built && before.equals(after))
+}
 check('node:sqlite', typeof DatabaseSync === 'function')
 check('gateway syntax', ['gateway/server.mjs', 'gateway/db.mjs', 'gateway/memory-distiller.mjs', 'gateway/text-clean.mjs', 'gateway/handoff.mjs']
   .every(name => run(process.execPath, ['--check', path.join(root, name)])))
