@@ -11,21 +11,18 @@ import {PassThrough} from 'node:stream'
 import {EventEmitter} from 'node:events'
 
 function isolated(root,log) {
-  const spawn=(bin,argv)=>{
+  const spawn=(bin,argv,options)=>{
     const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough()})
-    child.stdin.on('data',data=>{
-      fs.appendFileSync(log,JSON.stringify({argv,stdin:data.toString(),cwd:child.cwd})+'\n')
+    child.cwd=options?.cwd
+    fs.appendFileSync(log,JSON.stringify({argv,cwd:child.cwd})+'\n')
+    setImmediate(()=>{
       child.stdout.write(JSON.stringify({event:'result',result:{response:'ok'}})+'\n')
       setImmediate(()=>child.emit('close',0))
     })
     return child
   }
   return {gatewayDir:path.join(root,'gateway'),gatewayFactory:opts=>startGateway({
-    ...opts,root,port:0,chrome:false,agyOptions:{transport:'stream-json',spawn:(bin,args,options)=>{
-      const child=spawn(bin,args)
-      child.cwd=options.cwd
-      return child
-    }}
+    ...opts,root,port:0,chrome:false,agyOptions:{transport:'stream-json',spawn}
   })}
 }
 
@@ -109,10 +106,12 @@ test('apply(): cold session cwd/title via Host services, send spawns fake agy wi
     }
     assert.equal(lines.length, 1)
     const rec = JSON.parse(lines[0])
-    assert.deepEqual(rec.argv, ['-p','--output-format','stream-json','--dangerously-skip-permissions'])
+    assert.deepEqual(rec.argv.slice(0,4), ['--output-format','stream-json','--model','gemini-4-neon-high'])
     const dmPrefix='[个人人设]\n'+fs.readFileSync(path.join(root,'employee-center/personas/gemini.md'),'utf8')+'\n\n'
-    assert.ok(rec.stdin.startsWith(dmPrefix))
-    assert.equal(rec.stdin.slice(dmPrefix.length), '  冷会话原文\n第二行  ')
+    const promptOf = rec => rec.argv.find(a => a.startsWith('--print='))?.slice(8) ?? ''
+    assert.ok(promptOf(rec).startsWith(dmPrefix))
+    assert.equal(promptOf(rec).slice(dmPrefix.length), '  冷会话原文\n第二行  ')
+    assert.ok(!rec.argv.includes('--dangerously-skip-permissions'))
     assert.equal(path.resolve(rec.cwd).toLowerCase(), path.resolve(work).toLowerCase())
 
     const missing = await route.resource(fakeReq('POST', 'http://x/agy-panel/api/gemini/send', {
@@ -149,9 +148,9 @@ test('apply(): cold session cwd/title via Host services, send spawns fake agy wi
       await new Promise(resolve => setTimeout(resolve, 50))
     }
     const rec2 = JSON.parse(lines2[lines2.length - 1])
-    assert.ok(rec2.stdin.startsWith(dmPrefix))
-    assert.equal(rec2.stdin.slice(dmPrefix.length), '来自 Node handler 的原文')
-    assert.deepEqual(rec2.argv, ['-p','--output-format','stream-json','--dangerously-skip-permissions'])
+    assert.ok(promptOf(rec2).startsWith(dmPrefix))
+    assert.equal(promptOf(rec2).slice(dmPrefix.length), '来自 Node handler 的原文')
+    assert.deepEqual(rec2.argv.slice(0,4), ['--output-format','stream-json','--model','gemini-4-neon-high'])
 
     // Cross-origin POST through the Node handler is rejected before spawning relay.
     const evilReq = Readable.from([Buffer.from('{"dsh_session_id":"session-cold","text":"x"}', 'utf8')])
@@ -182,9 +181,11 @@ test('apply(): cold session cwd/title via Host services, send spawns fake agy wi
       await new Promise(resolve => setTimeout(resolve, 50))
     }
     const rec3 = JSON.parse(lines3[lines3.length - 1])
-    assert.ok(rec3.stdin.startsWith(dmPrefix))
-    assert.equal(rec3.stdin.slice(dmPrefix.length), '桌面端桥接原文')
-    assert.deepEqual(rec3.argv, ['-p','--output-format','stream-json','--dangerously-skip-permissions'])
+    assert.ok(promptOf(rec3).startsWith(dmPrefix))
+    assert.equal(promptOf(rec3).slice(dmPrefix.length), '桌面端桥接原文')
+    assert.deepEqual(rec3.argv.slice(0,4), ['--output-format','stream-json','--model','gemini-4-neon-high'])
+    // Let the three fake turns finish writing their SQLite sessions before cleanup closes the db.
+    await new Promise(resolve => setTimeout(resolve, 100))
   } finally {
     await cleanup?.()
     fs.rmSync(root, { recursive: true, force: true })

@@ -132,12 +132,14 @@ test('DeepSeek adapter unlimited vs finite deadline (deterministic fake clock)',
 test('Gemini stream-json supports unlimited and aborts on finite timeout',async()=>{
   const {PassThrough}=await import('node:stream')
   let killed=0
-  const adapter=createGeminiAdapter({transport:'stream-json',spawn(){
+  const adapter=createGeminiAdapter({transport:'stream-json',spawn(bin,args){
     const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough()})
     child.kill=()=>{killed++;child.emit('close',1)}
-    child.stdin.on('data',data=>{
-      if(data.toString()==='wait')return
+    const prompt=args.find(a=>a.startsWith('--print='))?.slice(8)||''
+    setImmediate(()=>{
+      if(prompt==='wait')return
       child.stdout.write(JSON.stringify({type:'text',text:'gemini ok'})+'\n')
+      child.stdout.write(JSON.stringify({event:'result',result:{response:'gemini ok'}})+'\n')
       setImmediate(()=>child.emit('close',0))
     })
     return child
