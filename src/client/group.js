@@ -9,7 +9,7 @@ import { copyText, formatRemoteCountdown, groupActiveBusyMembers, groupActiveRun
 import { Avatar, MessageAttachments, CollapsibleText, EC_SEND_SVG, EC_STOP_SVG, EcErrorBoundary, Spinner, resizeNativeTextarea, revealErrorText, revealPath } from './primitives.js'
 import { GroupGlyph, WorkspaceShell } from './navigation.js'
 import { EcVoiceButton } from './voice.js'
-import { SharedComposerShell, useAttachmentDraft } from './composer-shell.js'
+import { insertAtSelection, SharedComposerShell, useAttachmentDraft } from './composer-shell.js'
 
 export function GroupRunPill(props) {
   const t = props.t
@@ -653,22 +653,12 @@ export function GroupComposer(props) {
   const mentionItems = mention ? groupMentionCandidates(enabledMembers, mention.query, t) : []
   const mentionActive = mention && mentionItems.length ? Math.min(Math.max(0, mention.index | 0), mentionItems.length - 1) : -1
   const groupVoiceDisabled = !groupId || sending
-  const insertGroupVoiceText = function (text) {
-    if (typeof text !== 'string' || !text) return
-    const base = draftRef.current || ''
-    const el = taRef.current
-    let start = base.length
-    let end = base.length
-    try { if (el && Number.isFinite(el.selectionStart) && Number.isFinite(el.selectionEnd)) { start = el.selectionStart; end = el.selectionEnd } } catch (e) { /* use end */ }
-    if (start < 0 || start > base.length) start = base.length
-    if (end < start || end > base.length) end = start
-    const next = base.slice(0, start) + text + base.slice(end)
+  const insertGroupVoiceText = text => insertAtSelection(taRef.current, draftRef.current || '', text, next => {
     draftRef.current = next
     setDraftState(next)
     if (pendingConfirm) setPendingConfirm(null)
     if (error) setError('')
-    try { if (el) { el.focus(); const pos = start + text.length; setTimeout(function () { try { if (el && el.isConnected) el.setSelectionRange(pos, pos) } catch (e) { /* ignore */ } }, 0) } } catch (e) { /* ignore */ }
-  }
+  })
   const buildSendPayload = function (text, gid) {
     const payload = { group_id: gid, text: text, request_id: groupMakeRequestId() }
     if (media.list.length) payload.attachments = media.list

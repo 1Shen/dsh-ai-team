@@ -1,3 +1,5 @@
+import { providerDefaultChannel, providerAllowedChannels } from './route-policy.mjs'
+export { providerDefaultChannel, providerAllowedChannels }
 
 export const EMPLOYEES_VERSION = 1
 export const EMPLOYEE_PROVIDERS = new Set(['deepseek', 'gemini', 'codex'])
@@ -13,20 +15,6 @@ export function normalizeMemberEffort(value, provider) {
   if (value === undefined) return ({ deepseek: 'auto', gemini: 'high', codex: 'medium' })[provider]
   const level = typeof value === 'string' ? value.trim().toLowerCase() : ''
   return effortLevels.has(level) ? level : null
-}
-
-export function providerDefaultChannel(provider) {
-  if (provider === 'deepseek') return 'local'
-  if (provider === 'gemini') return 'agy'
-  if (provider === 'codex') return 'codex'
-  return 'local'
-}
-
-export function providerAllowedChannels(provider) {
-  if (provider === 'deepseek') return ['local', 'intranet']
-  if (provider === 'gemini') return ['agy']
-  if (provider === 'codex') return ['codex']
-  return []
 }
 
 export function providerDefaultDisplayName(provider) {

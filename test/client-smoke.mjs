@@ -2115,6 +2115,7 @@ const gSummary = { id: gGroup.id, name: gGroup.name, createdAt: gIso, updatedAt:
 const gCapabilities = { relayBridge: true, deepseek: true, gemini: true }
 
 const fourGroup = {...gGroup, members: [gMembers[0], {...gMembers[0], id:'ds_intranet', displayName:'出差DS', defaultCall:false, defaultChannel:'intranet', supportedChannels:['intranet']}, gMembers[1]]}
+expect('route preview validates effort with gateway policy', T.groupPreviewRoute(gGroup, '', { members: ['gemini'], effort: 'bad' }).error === 'INVALID_OVERRIDE' && T.groupPreviewRoute(gGroup, '', { members: ['gemini'], effort: 'HIGH' }).explicitEffort === 'high')
 expect('waveA T2 groupPreviewRoute: no @ calls all enabled local members (defaultCall ignored)', (function () {
   const r = T.groupPreviewRoute(gGroup, '你好，帮我看下')
   return r.callMode === 'all_unmentioned' && r.called.join(',') === 'deepseek,gemini' && r.channels.deepseek === 'local' && r.channels.gemini === 'agy' && r.intranetNeeded === false && r.routeReason.join('|') === '未指定成员，全员参与' && !r.error

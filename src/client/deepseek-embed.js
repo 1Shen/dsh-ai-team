@@ -7,7 +7,6 @@ import { DIAG_REPORT_URL, translate } from './i18n.js'
 import { fmtTime, modelDisplay, normalizePath, shortId } from './api.js'
 import { Avatar, EcErrorBoundary, PanelStatusDot, setEcErrorReporter } from './primitives.js'
 import { SessionChip, WorkspaceShell, WorkspaceTopBar } from './navigation.js'
-import { plugin } from './index.js'
 
 export function matchWorkspace(workspaces, cwd) {
   if (!workspaces || !Array.isArray(workspaces.items) || !cwd) return null

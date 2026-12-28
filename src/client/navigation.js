@@ -383,15 +383,34 @@ export function DeepSeekStatePill(props) {
   return h('span', { className: 'ec-pill ' + pillCls }, dot, h('span', null, t(dsStatus.key)))
 }
 
-export function SessionChip({ id, label, t }) {
-  const [feedback, setFeedback] = useState('')
+// Feedback belongs to the last copy attempt for this exact session and ID.
+export function useSessionCopy(sessionId, id, timeout = 0) {
+  const [result, setResult] = useState(null)
+  const attempt = React.useRef(0)
   useEffect(() => {
-    if (!feedback) return
-    const timer = setTimeout(() => setFeedback(''), 1800)
+    setResult(null)
+    return () => { attempt.current++ }
+  }, [sessionId, id])
+  useEffect(() => {
+    if (!result || !timeout) return
+    const timer = setTimeout(() => setResult(null), timeout)
     return () => clearTimeout(timer)
-  }, [feedback])
+  }, [result, timeout])
+  const copy = () => {
+    if (!id) return
+    const ticket = ++attempt.current
+    const finish = ok => {
+      if (attempt.current === ticket) setResult({ sessionId, id, ok })
+    }
+    return copyText(id).then(() => finish(true), () => finish(false))
+  }
+  const current = result && result.sessionId === sessionId && result.id === id
+  return { copy, feedback: current ? (result.ok ? ' ✓' : ' ×') : '', failed: current && !result.ok }
+}
+
+export function SessionChip({ id, label, t }) {
+  const { copy, feedback } = useSessionCopy('', id, 1800)
   if (!id) return h('span', { className: 'ec-conv-none' }, t('bindingNone'))
-  const copy = () => copyText(id).then(() => setFeedback(' ✓'), () => setFeedback(' ×'))
   return h('button', { type: 'button', className: 'ec-conv-chip', title: t('copyBinding') + ' · ' + id,
     onClick: copy }, (label ? label + ' ' : '') + shortId(id, 8) + feedback)
 }

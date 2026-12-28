@@ -1,3 +1,4 @@
+import { codexUsageFields } from '../../gateway/usage.mjs'
 import React from 'react'
 const h = React.createElement
 const useState = React.useState
@@ -6,9 +7,9 @@ const useRef = React.useRef
 import { CODEX_DEFAULT_MODEL, CODEX_DEFAULT_MODEL_LABEL, CODEX_DEFAULT_SANDBOX, CODEX_EFFORT_FALLBACK, CODEX_EFFORT_LABEL_KEYS, CODEX_EFFORT_VALUES, CODEX_MODELS_URL, CODEX_POLL_RUNNING_MS, CODEX_QUOTA_POLL_MS, CODEX_QUOTA_URL, CODEX_SANDBOX_LABEL_KEYS, CODEX_SANDBOX_MODES, CODEX_SNAPSHOT_URL, MAX_MESSAGE_CHARS, MODEL_OPTIONS, REMOTE_ACTIVE_STATES, STARTERS } from './i18n.js'
 import { asDate, baseName, copyText, dayKeyOf, dayLabelOf, fmtClock, fmtNumber, fmtSecs, fmtTime, formatRemoteCountdown, getJsonSameOrigin, remoteCodeRemainingMs, remoteLastTask, remoteRemainingMinutes, remoteSnippet, remoteStateKey, remoteTypeKey, shortId, totalTokensOf, useNow } from './api.js'
 import { Avatar, CollapsibleText, EC_SEND_SVG, EC_STOP_SVG, EcErrorBoundary, GeminiStatsDock, MemberStatsDock, PanelStatusDot, Spinner, ToolGroup, formatCompactTokens, geminiComposerMetrics, resizeNativeTextarea } from './primitives.js'
-import { SessionChip, BusyBanner, ChatHeader, WorkspaceShell, WorkspaceTopBar } from './navigation.js'
+import { useSessionCopy, SessionChip, BusyBanner, ChatHeader, WorkspaceShell, WorkspaceTopBar } from './navigation.js'
 import { GroupProcessPanel, MessageStream, SharedTurnBubble, SharedTurnStream, privateTurns } from './turn-stream.js'
-import { SharedComposerShell, useAttachmentDraft } from './composer-shell.js'
+import { insertAtSelection, SharedComposerShell, useAttachmentDraft } from './composer-shell.js'
 import { EcVoiceButton } from './voice.js'
 
 export const DEEPSEEK_MODEL_SEP = '\u0001'
@@ -57,18 +58,7 @@ export function ComposerBox(props) {
   else if (draft.length > 27000) hint = h('span', null, t('charCount', { n: draft.length }))
   else hint = busyOther ? h('span', null, t('busySendDisabled')) : null
   const metrics = geminiComposerMetrics(props.data)
-  const insertVoiceText = function (text) {
-    if (typeof text !== 'string' || !text) return
-    const el = taRef.current
-    let start = draft.length
-    let end = draft.length
-    try { if (el && Number.isFinite(el.selectionStart) && Number.isFinite(el.selectionEnd)) { start = el.selectionStart; end = el.selectionEnd } } catch (e) { /* use end */ }
-    if (start < 0 || start > draft.length) start = draft.length
-    if (end < start || end > draft.length) end = start
-    const next = draft.slice(0, start) + text + draft.slice(end)
-    props.setDraft(next)
-    try { if (el) { el.focus(); const pos = start + text.length; setTimeout(function () { try { if (el && el.isConnected) el.setSelectionRange(pos, pos) } catch (e) { /* ignore */ } }, 0) } } catch (e) { /* ignore */ }
-  }
+  const insertVoiceText = text => insertAtSelection(taRef.current, draft, text, props.setDraft)
   const voiceDisabled = !hasSession || sending || busyOther || awaitingHere || stopping
   const modelSeat = h('span', { className: 'ec-native-model' },
     h('select', {
@@ -240,14 +230,7 @@ export function codexTurnMetrics(turns) {
     if (!turn || turn.status !== 'completed') continue
     const usage = turn.usage && typeof turn.usage === 'object' ? turn.usage : null
     if (!usage) continue
-    const out = {
-      hasAny: false,
-      input: num(usage.input_tokens),
-      cached: num(usage.cached_input_tokens),
-      cacheWrite: num(usage.cache_write_input_tokens),
-      output: num(usage.output_tokens),
-      reasoning: num(usage.reasoning_output_tokens),
-    }
+    const out = codexUsageFields(usage, num)
     out.hasAny = out.input !== null || out.cached !== null || out.cacheWrite !== null || out.output !== null || out.reasoning !== null
     if (out.hasAny) return out
   }
@@ -673,18 +656,7 @@ export function CodexComposer(props) {
     if (typeof e.preventDefault === 'function') e.preventDefault()
     submit()
   }
-  const insertVoiceText = function (text) {
-    if (typeof text !== 'string' || !text) return
-    const el = taRef.current
-    let start = draft.length
-    let end = draft.length
-    try { if (el && Number.isFinite(el.selectionStart) && Number.isFinite(el.selectionEnd)) { start = el.selectionStart; end = el.selectionEnd } } catch (e) { /* use end */ }
-    if (start < 0 || start > draft.length) start = draft.length
-    if (end < start || end > draft.length) end = start
-    const next = draft.slice(0, start) + text + draft.slice(end)
-    if (typeof props.setDraft === 'function') props.setDraft(next)
-    try { if (el) { el.focus(); const pos = start + text.length; setTimeout(function () { try { if (el && el.isConnected) el.setSelectionRange(pos, pos) } catch (e) { /* ignore */ } }, 0) } } catch (e) { /* ignore */ }
-  }
+  const insertVoiceText = text => insertAtSelection(taRef.current, draft, text, props.setDraft)
   const models = Array.isArray(props.models) ? props.models : []
   const effortOptions = Array.isArray(props.effortOptions) && props.effortOptions.length ? props.effortOptions : CODEX_EFFORT_FALLBACK
   const errorText = props.error || props.modelsError || ''
@@ -1180,18 +1152,7 @@ export function RemoteComposer(props) {
     e.preventDefault()
     submit()
   }
-  const insertRemoteVoiceText = function (text) {
-    if (typeof text !== 'string' || !text || typeof props.onChange !== 'function') return
-    const el = taRef.current
-    let start = draft.length
-    let end = draft.length
-    try { if (el && Number.isFinite(el.selectionStart) && Number.isFinite(el.selectionEnd)) { start = el.selectionStart; end = el.selectionEnd } } catch (e) { /* use end */ }
-    if (start < 0 || start > draft.length) start = draft.length
-    if (end < start || end > draft.length) end = start
-    const next = draft.slice(0, start) + text + draft.slice(end)
-    props.onChange(next)
-    try { if (el) { el.focus(); const pos = start + text.length; setTimeout(function () { try { if (el && el.isConnected) el.setSelectionRange(pos, pos) } catch (e) { /* ignore */ } }, 0) } } catch (e) { /* ignore */ }
-  }
+  const insertRemoteVoiceText = text => insertAtSelection(taRef.current, draft, text, props.onChange)
   const voiceDisabled = !hasSession || sending || !!disabledReason
   let hint
   if (overLimit) hint = h('span', { className: 'ec-over-limit', role: 'alert' }, t('tooLong'))
@@ -1265,35 +1226,17 @@ export function RemoteWorkspace(props) {
   const remoteSessionId = session && typeof session.remote_session_id === 'string' && session.remote_session_id ? session.remote_session_id : ''
   const workspaceName = (selected && selected.cwd ? baseName(selected.cwd) : '') || (latestTask && latestTask.workspace) || ''
   const title = workspaceName || (selected && selected.displayTitle) || t('remoteWorkspaceFallbackTitle')
-  const copyPair = useState('')
-  const remoteCopy = copyPair[0]
-  const setRemoteCopy = copyPair[1]
-  // The copied/failed ✓ state belongs to one session's remote short id;
-  // never carry it into the next local session (or a new remote id).
-  useEffect(function () { setRemoteCopy('') }, [sessionId, remoteSessionId])
-  const copyScopeRef = useRef({ sessionId: sessionId, remoteSessionId: remoteSessionId })
-  copyScopeRef.current = { sessionId: sessionId, remoteSessionId: remoteSessionId }
-  const copyRemoteId = function () {
-    if (!remoteSessionId || props.unavailable) return
-    const atSession = sessionId
-    const atRemote = remoteSessionId
-    setRemoteCopy('')
-    Promise.resolve(copyText(remoteSessionId)).then(function () {
-      if (copyScopeRef.current.sessionId === atSession && copyScopeRef.current.remoteSessionId === atRemote) setRemoteCopy('copied')
-    }, function () {
-      if (copyScopeRef.current.sessionId === atSession && copyScopeRef.current.remoteSessionId === atRemote) setRemoteCopy('failed')
-    })
-  }
+  const remoteCopy = useSessionCopy(sessionId, remoteSessionId)
   const subKids = []
   if (remoteSessionId) {
     subKids.push(h('button', {
       key: 'rid', type: 'button', className: 'ec-conv-chip', title: remoteSessionId + ' · ' + t('remoteCopyRemoteSession'),
-      onClick: copyRemoteId,
-    }, h('span', null, shortId(remoteSessionId, 8)), remoteCopy === 'copied' ? ' ✓' : (remoteCopy === 'failed' ? ' ×' : '')))
+      onClick: props.unavailable ? undefined : remoteCopy.copy,
+    }, h('span', null, shortId(remoteSessionId, 8)), remoteCopy.feedback))
   } else {
     subKids.push(h('span', { key: 'rid', className: 'ec-conv-none' }, t('remoteNoRemoteSession')))
   }
-  if (remoteCopy === 'failed') subKids.push(h('span', { key: 'copyfail', className: 'ec-note', role: 'alert' }, t('remoteCopyFailed')))
+  if (remoteCopy.failed) subKids.push(h('span', { key: 'copyfail', className: 'ec-note', role: 'alert' }, t('remoteCopyFailed')))
   if (sessionId) subKids.push(h('span', { key: 'lsid', className: 'ec-note' }, t('remoteLocalSessionShort', { id: shortId(sessionId, 8) })))
   const topbar = h(WorkspaceTopBar, {
     t: t, employee: 'ds_intranet', title: title, cwd: (selected && selected.cwd) || '',

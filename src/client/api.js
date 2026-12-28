@@ -1,9 +1,9 @@
+import { geminiUsageFields } from '../../gateway/usage.mjs'
 import React from 'react'
 const useState = React.useState
 const useEffect = React.useEffect
 const useRef = React.useRef
 import { BINDINGS_SUMMARY_URL, DEFAULT_MODEL, DEFAULT_VIEW_MODE, EMPLOYEES, FILL_DRAFT_RETRY_MS, FILL_DRAFT_TIMEOUT_MS, GROUP_ACTIVE_MODEL_PROVIDERS, GROUP_POLL_MS, GROUP_SNAPSHOT_URL, HANDOFF_GEMINI_HEADER, LS_COLLAPSED, LS_LAST_EMPLOYEE, LS_MODEL, LS_NATIVE_WORKSPACE_VIEW, LS_ROOM_MODES, LS_SESSIONS_VIEW, MODEL_OPTIONS, POLL_IDLE_MS, POLL_RUNNING_MS, REMOTE_ACTIVE_STATES, REMOTE_FAILED_STATES, REMOTE_FOLD_CHARS, REMOTE_FOLD_LINES, REMOTE_HEALTH_URL, REMOTE_POLL_ACTIVE_MS, REMOTE_POLL_BACKGROUND_MS, REMOTE_POLL_IDLE_MS, REMOTE_SNAPSHOT_URL, ROOMS_SNAPSHOT_URL, SUMMARY_FRESH_MS, SUMMARY_POLL_MS } from './i18n.js'
-import { GroupWorkspace } from './group.js'
 
 export const EcDraftStore = (function () {
   const entries = new Map()
@@ -951,10 +951,14 @@ export function postJsonRemote(url, body) {
     headers: { 'content-type': 'application/json', accept: 'application/json', 'x-dsh-employee-center': '1' },
     body: JSON.stringify(body || {}),
   }
+  return requestRemoteJson(url, init, 'remote api error')
+}
+
+function requestRemoteJson(url, init, errorLabel) {
   return fetch(url, init).then(function (res) {
     return res.json().catch(function () { return null }).then(function (json) {
       if (!res.ok || !json || json.ok !== true) {
-        const err = new Error('remote api error')
+        const err = new Error(errorLabel)
         err.name = 'RemoteApiError'
         err.status = res.status
         let message = ''
@@ -997,60 +1001,11 @@ export function remoteErrorNeedsRefresh(err) {
 }
 
 // ---- v3 G2 pure helpers: group routing / messages / memory / ids ----
-export function groupIsPlainObject(v) {
-  return !!v && typeof v === 'object' && !Array.isArray(v)
-}
-
-export function groupEscapeRe(str) {
-  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-export function groupKeywordHits(textLower, keywords) {
-  const hits = []
-  if (!Array.isArray(keywords)) return hits
-  for (let i = 0; i < keywords.length; i++) {
-    const kw = keywords[i]
-    if (typeof kw !== 'string') continue
-    const k = kw.trim()
-    if (!k) continue
-    if (textLower.indexOf(k.toLowerCase()) !== -1) hits.push(k)
-  }
-  return hits
-}
-
-// v22: provider-level aliases so `@gpt` / `@codex` / `@ChatGPT` all reach
-// the codex member regardless of its configured display name. Mirrors
-// group-store.js memberMentionAliases (case-insensitive de-dupe).
-export function groupMemberMentionAliases(member) {
-  const out = []
-  const seen = {}
-  const push = function (value) {
-    if (typeof value !== 'string') return
-    const s = value.trim()
-    if (!s) return
-    const key = s.toLowerCase()
-    if (seen[key]) return
-    seen[key] = true
-    out.push(s)
-  }
-  if (!member) return out
-  push(member.id)
-  push(member.displayName)
-  if (member.id === 'ds_intranet') ['出差DS','出差 DS','内网DS','内网 DS','内网','出差大肥鱼'].forEach(push)
-  if (member.provider === 'codex') { push('gpt'); push('codex'); push('ChatGPT') }
-  return out
-}
-
-// Mirrors group-store.js matchesExplicitLeadMention: only sentence-leading
-// `ChatGPT，...` / `gpt：...` / `codex, ...` and `让 gpt ...` / `让 ChatGPT ...`
-// (optional 请/麻烦 prefix) are explicit calls. Plain body mentions never are.
-export function groupExplicitLeadMention(textStr, aliases) {
-  if (!textStr || !Array.isArray(aliases) || !aliases.length) return false
-  const alts = aliases.map(groupEscapeRe).join('|')
-  if (new RegExp('^\\s*(?:' + alts + ')\\s*[,，:：]', 'i').test(textStr)) return true
-  if (new RegExp('^\\s*(?:请|麻烦)?\\s*让\\s*(?:' + alts + ')(?=$|[\\s,，:：]|[^A-Za-z0-9_-])', 'i').test(textStr)) return true
-  return false
-}
+import { escapeRe as groupEscapeRe, memberMentionAliases as groupMemberMentionAliases,
+  providerAllowedChannels, resolveRoute } from '../../gateway/route-policy.mjs'
+export { groupEscapeRe, groupMemberMentionAliases }
+export { isPlainObject as groupIsPlainObject, matchesExplicitLeadMention as groupExplicitLeadMention,
+  findKeywordHits as groupKeywordHits, providerDefaultChannel as groupProviderDefaultChannel } from '../../gateway/route-policy.mjs'
 
 // v22 mention highlighting: split plain text into text / mention segments
 // for the known member aliases plus the built-in ChatGPT aliases. Only an
@@ -1087,123 +1042,8 @@ export function groupMentionSegments(text, members) {
   return out.length ? out : [{ type: 'text', text: s }]
 }
 
-// UI-side mirror of G1 group-store.js resolveRoute (same order / regex /
-// fallback / intranet-channel rules). The backend remains authoritative;
-// this mirrors the backend route for the Composer's unmentioned-all confirm.
-// Optional override mirrors the backend override branch (manual/auto handoff).
 export function groupPreviewRoute(group, text, override) {
-  const members = group && Array.isArray(group.members) ? group.members : []
-  const enabled = members.filter(function (m) { return m && m.enabled !== false })
-  const enabledById = new Map(enabled.map(function (m) { return [m.id, m] }))
-  const textStr = text === null || text === undefined ? '' : String(text)
-  const buildChannels = function (calledIds, forceDsChannel) {
-    const channels = {}
-    for (let i = 0; i < calledIds.length; i++) {
-      const id = calledIds[i]
-    const m = enabledById.get(id)
-    if (!m) continue
-      if (m.provider === 'deepseek') channels[id] = id === 'ds_intranet' ? 'intranet' : 'local'
-    else channels[id] = m.defaultChannel || groupProviderDefaultChannel(m.provider)
-    }
-    return channels
-  }
-  if (override && groupIsPlainObject(override)) {
-    const reqMembers = Array.isArray(override.members) ? override.members : null
-    if (!reqMembers || reqMembers.length === 0) {
-      return { callMode: 'mention', called: [], channels: {}, intranetNeeded: false, routeReason: [], keywords: {}, error: 'INVALID_OVERRIDE' }
-    }
-    const unique = []
-    for (let i = 0; i < reqMembers.length; i++) {
-      const id = reqMembers[i] === 'deepseek' && override.deepseekChannel === 'intranet' ? 'ds_intranet' : reqMembers[i]
-      if (typeof id !== 'string' || !enabledById.has(id)) {
-        return { callMode: 'mention', called: [], channels: {}, intranetNeeded: false, routeReason: [], keywords: {}, error: 'INVALID_OVERRIDE' }
-      }
-      if (unique.indexOf(id) === -1) unique.push(id)
-    }
-    let dsChan = null
-    if (override.deepseekChannel !== undefined) {
-      if (override.deepseekChannel !== 'local' && override.deepseekChannel !== 'intranet') {
-        return { callMode: 'mention', called: [], channels: {}, intranetNeeded: false, routeReason: [], keywords: {}, error: 'INVALID_OVERRIDE' }
-      }
-      dsChan = override.deepseekChannel
-    }
-    const channels = buildChannels(unique, dsChan)
-    const intranetNeeded = unique.includes('ds_intranet')
-    return {
-      callMode: intranetNeeded && unique.length === 1 ? 'channel' : 'mention',
-      called: unique,
-      channels: channels,
-      intranetNeeded: intranetNeeded,
-      routeReason: ['用户手动指定本轮成员'],
-      keywords: {},
-    }
-  }
-  if (!enabled.length) {
-    return { callMode: 'fallback', called: [], channels: {}, intranetNeeded: false, routeReason: [], keywords: {}, error: 'NO_AVAILABLE_MEMBER' }
-  }
-  const hasAllMention = /(?:^|[\s,，。；;、])@(?:all|全员)(?=$|[\s,，。；;、:!！?？])/i.test(textStr)
-  const hasIntranetMention = /(?:^|[\s,，。；;、])@(?:出差\s*ds|内网\s*ds|内网)(?=$|[\s,，。；;、:!！?？]|[^\x00-\x7f])/i.test(textStr)
-    || /@(?:出差\s*DS|内网\s*DS)/i.test(textStr)
-  const mentionedEnabled = []
-  const ignoredMentions = []
-  const atMentioned = []
-  const leadMentioned = []
-  for (let i = 0; i < members.length; i++) {
-    const m = members[i]
-    if (!m) continue
-    const aliases = groupMemberMentionAliases(m)
-    const atHit = aliases.some(function (alias) {
-      const re = new RegExp('@' + groupEscapeRe(alias) + '(?=$|[\\s,，。；;、:!！?？]|[^A-Za-z0-9_-])', 'i')
-      return re.test(textStr)
-    })
-    const leadHit = m.id !== 'ds_intranet' && !atHit && groupExplicitLeadMention(textStr, aliases)
-    if (!atHit && !leadHit) continue
-    if (m.enabled !== false) {
-      if (mentionedEnabled.indexOf(m.id) === -1) mentionedEnabled.push(m.id)
-      if (atHit && atMentioned.indexOf(m.id) === -1) atMentioned.push(m.id)
-      if (leadHit && leadMentioned.indexOf(m.id) === -1) leadMentioned.push(m.id)
-    } else {
-      ignoredMentions.push(m.displayName || m.id)
-    }
-  }
-  const routeReason = []
-  const keywordsMap = {}
-  if (hasAllMention) {
-    const called = enabled.map(function (m) { return m.id })
-    const intranetNeeded = called.includes('ds_intranet')
-    routeReason.push('显式 @all / @全员')
-    if (intranetNeeded) routeReason.push('全员包含出差 DS')
-    return { callMode: 'all', called: called, channels: buildChannels(called, intranetNeeded ? 'intranet' : 'local'), intranetNeeded: intranetNeeded, routeReason: routeReason, keywords: keywordsMap, ignoredMentions: ignoredMentions }
-  }
-  if (mentionedEnabled.length > 0 || hasIntranetMention || ignoredMentions.length > 0) {
-    const called = mentionedEnabled.slice()
-    let intranetNeeded = called.includes('ds_intranet')
-    if (hasIntranetMention) {
-      if (enabledById.has('ds_intranet')) {
-        if (!intranetNeeded) called.unshift('ds_intranet')
-        intranetNeeded = true
-        routeReason.push('显式 @出差DS / @内网，使用 DeepSeek 内网通道')
-      } else {
-        ignoredMentions.push('DeepSeek(内网)')
-      }
-    }
-    if (mentionedEnabled.length > 0) {
-      const mentionNameOf = function (id) { const m = enabledById.get(id) || members.find(function (x) { return x && x.id === id }); return m && m.displayName ? m.displayName : id }
-      if (atMentioned.length > 0) routeReason.push('显式 @ ' + atMentioned.map(mentionNameOf).join('、'))
-      if (leadMentioned.length > 0) routeReason.push('显式点名 ' + leadMentioned.map(mentionNameOf).join('、'))
-    }
-    if (!called.length) {
-      return { callMode: 'mention', called: [], channels: {}, intranetNeeded: false, routeReason: routeReason, keywords: keywordsMap, ignoredMentions: ignoredMentions, error: 'NO_AVAILABLE_MEMBER' }
-    }
-    const callMode = intranetNeeded && called.length === 1 ? 'channel' : 'mention'
-    return { callMode: callMode, called: called, channels: buildChannels(called, intranetNeeded ? 'intranet' : 'local'), intranetNeeded: intranetNeeded, routeReason: routeReason, keywords: keywordsMap, ignoredMentions: ignoredMentions }
-  }
-  // Only fall back to the relay when it is the sole enabled member.
-  const called = enabled.filter(function (m) { return m.id !== 'ds_intranet' }).map(function (m) { return m.id })
-  const finalCalled = called.length > 0 ? called : enabled.map(function (m) { return m.id })
-  const intranetNeeded = finalCalled.includes('ds_intranet')
-  routeReason.push('未指定成员，全员参与')
-  return { callMode: 'all_unmentioned', called: finalCalled, channels: buildChannels(finalCalled, intranetNeeded ? 'intranet' : 'local'), intranetNeeded: intranetNeeded, routeReason: routeReason, keywords: keywordsMap }
+  return resolveRoute(group, text, override)
 }
 
 export function groupRouteReasonArray(value) {
@@ -1308,18 +1148,9 @@ export function parseGroupSyncPrompt(rawText) {
   }
 }
 
-export function groupProviderDefaultChannel(provider) {
-  if (provider === 'deepseek') return 'local'
-  if (provider === 'gemini') return 'agy'
-  if (provider === 'codex') return 'codex'
-  return 'local'
-}
-
 export function groupProviderAllowedChannels(provider) {
-  if (provider === 'deepseek') return ['local', 'intranet']
-  if (provider === 'gemini') return ['agy']
-  if (provider === 'codex') return ['codex']
-  return ['local']
+  const allowed = providerAllowedChannels(provider)
+  return allowed.length ? allowed : ['local']
 }
 
 export function groupProviderLabel(provider) {
@@ -1470,30 +1301,7 @@ export function groupInboxSummaryOf(t, item) {
 export function getJsonSameOrigin(url, signal) {
   const init = { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } }
   if (signal) init.signal = signal
-  return fetch(url, init).then(function (res) {
-    return res.json().catch(function () { return null }).then(function (json) {
-      if (!res.ok || !json || json.ok !== true) {
-        const err = new Error('group api error')
-        err.name = 'RemoteApiError'
-        err.status = res.status
-        let message = ''
-        if (json) {
-          if (typeof json.message === 'string' && json.message) message = json.message
-          else if (typeof json.error === 'string' && json.error) message = json.error
-        }
-        err.serverMessage = message ? message.slice(0, 300) : ''
-        err.code = json && typeof json.code === 'string' && json.code ? json.code : (json && typeof json.error === 'string' ? json.error : '')
-        throw err
-      }
-      return json
-    })
-  }).catch(function (e) {
-    if (e && (e.name === 'RemoteApiError' || e.name === 'AbortError')) throw e
-    const err = new Error('network')
-    err.name = 'RemoteNetworkError'
-    err.serverMessage = ''
-    throw err
-  })
+  return requestRemoteJson(url, init, 'group api error')
 }
 
 // DeepSeek session status (useSessionStatus -> Map<SessionId, SessionStatus>).
@@ -1580,11 +1388,8 @@ export function toolsElapsedSeconds(tools, turn, now) {
 
 export function totalTokensOf(usage) {
   if (!usage || typeof usage !== 'object') return null
-  const input = Number.isFinite(usage.input_tokens) ? Math.max(0, usage.input_tokens) : null
-  const cacheRead = Number.isFinite(usage.cache_read_tokens) ? Math.max(0, usage.cache_read_tokens) : null
-  const cacheWrite = Number.isFinite(usage.cache_write_tokens) ? Math.max(0, usage.cache_write_tokens) : null
-  const output = Number.isFinite(usage.output_tokens) ? Math.max(0, usage.output_tokens) : null
-  const reported = Number.isFinite(usage.total_tokens) ? Math.max(0, usage.total_tokens) : null
+  const { input_tokens: input, cache_read_tokens: cacheRead, cache_write_tokens: cacheWrite,
+    output_tokens: output, total_tokens: reported } = geminiUsageFields(usage)
   // Align with DSH native StatsPills total (uncachedInput + cacheRead + cacheWrite + output):
   // agy reports total_tokens = input_tokens + output_tokens excluding cache_read_tokens,
   // so include cache_read/cache_write when reported omits them so dialog rows sum to the total.
@@ -1642,8 +1447,7 @@ export function makeApiError(json, status) {
 
 export function friendlyError(t, err, fallbackKey) {
   if (err && err.code && ERROR_TEXT_KEYS[err.code]) return t(ERROR_TEXT_KEYS[err.code])
-  if (err && err.serverMessage) return err.serverMessage
-  return t(fallbackKey)
+  return remoteErrorText(t, err, fallbackKey)
 }
 
 export function postJson(url, body) {

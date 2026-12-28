@@ -272,8 +272,8 @@ __export(index_exports, {
   groupCallModeKey: () => groupCallModeKey,
   groupContentFromMessage: () => groupContentFromMessage,
   groupDrafts: () => groupDrafts,
-  groupEscapeRe: () => groupEscapeRe,
-  groupExplicitLeadMention: () => groupExplicitLeadMention,
+  groupEscapeRe: () => escapeRe,
+  groupExplicitLeadMention: () => matchesExplicitLeadMention,
   groupHandoffInstruction: () => groupHandoffInstruction,
   groupHandoffTarget: () => groupHandoffTarget,
   groupInboxSummaryOf: () => groupInboxSummaryOf,
@@ -282,12 +282,12 @@ __export(index_exports, {
   groupInboxWhen: () => groupInboxWhen,
   groupInboxWhere: () => groupInboxWhere,
   groupInlineSegments: () => groupInlineSegments,
-  groupIsPlainObject: () => groupIsPlainObject,
-  groupKeywordHits: () => groupKeywordHits,
+  groupIsPlainObject: () => isPlainObject,
+  groupKeywordHits: () => findKeywordHits,
   groupMakeRequestId: () => groupMakeRequestId,
   groupMemberAvatarKind: () => groupMemberAvatarKind,
   groupMemberDmEmployee: () => groupMemberDmEmployee,
-  groupMemberMentionAliases: () => groupMemberMentionAliases,
+  groupMemberMentionAliases: () => memberMentionAliases,
   groupMentionAt: () => groupMentionAt,
   groupMentionCandidates: () => groupMentionCandidates,
   groupMentionSegments: () => groupMentionSegments,
@@ -296,7 +296,7 @@ __export(index_exports, {
   groupParseList: () => groupParseList,
   groupPreviewRoute: () => groupPreviewRoute,
   groupProviderAllowedChannels: () => groupProviderAllowedChannels,
-  groupProviderDefaultChannel: () => groupProviderDefaultChannel,
+  groupProviderDefaultChannel: () => providerDefaultChannel,
   groupProviderLabel: () => groupProviderLabel,
   groupRouteErrorKey: () => groupRouteErrorKey,
   groupRouteReasonArray: () => groupRouteReasonArray,
@@ -409,6 +409,7 @@ __export(index_exports, {
   useRemoteSnapshot: () => useRemoteSnapshot,
   useRoomStatusSummary: () => useRoomStatusSummary,
   useRoomsSnapshot: () => useRoomsSnapshot,
+  useSessionCopy: () => useSessionCopy,
   useSessionSnapshot: () => useSessionSnapshot,
   useStd: () => useStd,
   visibleDmText: () => visibleDmText,
@@ -1174,6142 +1175,291 @@ function setTranslate(fn) {
   translate = fn;
 }
 
+// gateway/usage.mjs
+function codexUsageFields(raw, count) {
+  const pick = (...keys) => {
+    for (const key of keys) {
+      if (raw[key] !== void 0 && raw[key] !== null) {
+        const n = count(raw[key]);
+        if (n !== null) return n;
+      }
+    }
+    return null;
+  };
+  const input = pick("input_tokens", "inputTokens");
+  const cached = pick("cached_input_tokens", "cachedInputTokens");
+  const output = pick("output_tokens", "outputTokens");
+  const reasoning = pick("reasoning_output_tokens", "reasoningOutputTokens");
+  const cacheWrite = pick("cache_write_input_tokens", "cacheWriteInputTokens");
+  return { input, cached, cacheWrite, output, reasoning };
+}
+function geminiUsageFields(raw) {
+  const count = (v) => Number.isFinite(v) ? Math.max(0, v) : null;
+  return {
+    input_tokens: count(raw.input_tokens ?? raw.prompt_tokens ?? raw.inputTokens),
+    cache_read_tokens: count(raw.cache_read_tokens ?? raw.cached_tokens ?? raw.cacheReadTokens),
+    cache_write_tokens: count(raw.cache_write_tokens ?? raw.cacheWriteTokens),
+    output_tokens: count(raw.output_tokens ?? raw.completion_tokens ?? raw.outputTokens),
+    total_tokens: count(raw.total_tokens ?? raw.totalTokens)
+  };
+}
+
 // src/client/api.js
-var import_react9 = __toESM(require("react"), 1);
-
-// src/client/member-panel.js
-var import_react7 = __toESM(require("react"), 1);
-
-// src/client/primitives.js
 var import_react = __toESM(require("react"), 1);
-var h = import_react.default.createElement;
+
+// gateway/route-policy.mjs
+function providerDefaultChannel(provider) {
+  if (provider === "deepseek") return "local";
+  if (provider === "gemini") return "agy";
+  if (provider === "codex") return "codex";
+  return "local";
+}
+function providerAllowedChannels(provider) {
+  if (provider === "deepseek") return ["local", "intranet"];
+  if (provider === "gemini") return ["agy"];
+  if (provider === "codex") return ["codex"];
+  return [];
+}
+function isPlainObject(v) {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+function escapeRe(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+var PROVIDER_MENTION_ALIASES = Object.freeze({
+  codex: ["gpt", "codex", "ChatGPT"]
+});
+function memberMentionAliases(m) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  const push = (alias) => {
+    if (typeof alias !== "string") return;
+    const s = alias.trim();
+    if (!s) return;
+    const key = s.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(s);
+  };
+  if (!m) return out;
+  push(m.id);
+  push(m.displayName);
+  const extra = m.id === "ds_intranet" ? ["出差DS", "出差 DS", "内网DS", "内网 DS", "内网", "出差大肥鱼"] : PROVIDER_MENTION_ALIASES[m.provider];
+  if (Array.isArray(extra)) for (const alias of extra) push(alias);
+  return out;
+}
+function matchesExplicitLeadMention(textStr, aliases) {
+  if (!textStr || !Array.isArray(aliases) || aliases.length === 0) return false;
+  const alts = aliases.map(escapeRe).join("|");
+  if (new RegExp(`^\\s*(?:${alts})\\s*[,，:：]`, "i").test(textStr)) return true;
+  if (new RegExp(`^\\s*(?:请|麻烦)?\\s*让\\s*(?:${alts})(?=$|[\\s,，:：]|[^A-Za-z0-9_-])`, "i").test(textStr)) return true;
+  return false;
+}
+function findKeywordHits(textLower, keywords) {
+  const hits = [];
+  if (!Array.isArray(keywords)) return hits;
+  for (const kw of keywords) {
+    if (typeof kw !== "string") continue;
+    const k = kw.trim();
+    if (!k) continue;
+    if (textLower.includes(k.toLowerCase())) hits.push(k);
+  }
+  return hits;
+}
+function resolveRoute(group, text, override = null) {
+  const members = Array.isArray(group?.members) ? group.members.filter(Boolean) : [];
+  const enabled = members.filter((m) => m && m.enabled !== false);
+  const byId = new Map(members.map((m) => [m.id, m]));
+  const enabledById = new Map(enabled.map((m) => [m.id, m]));
+  const textStr = String(text ?? "");
+  const buildChannels = (calledIds) => {
+    const channels = {};
+    for (const id of calledIds) {
+      const m = enabledById.get(id);
+      if (!m) continue;
+      channels[id] = id === "ds_intranet" ? "intranet" : m.provider === "deepseek" ? "local" : m.defaultChannel || providerDefaultChannel(m.provider);
+    }
+    return channels;
+  };
+  if (override && isPlainObject(override)) {
+    let overrideEffort = null;
+    if (override.effort !== void 0 && override.effort !== null && override.effort !== "") {
+      if (typeof override.effort !== "string") {
+        return {
+          callMode: "mention",
+          called: [],
+          channels: {},
+          intranetNeeded: false,
+          routeReason: [],
+          keywords: {},
+          error: "INVALID_OVERRIDE"
+        };
+      }
+      const eff = override.effort.trim().toLowerCase();
+      if (!["normal", "low", "medium", "high"].includes(eff)) {
+        return {
+          callMode: "mention",
+          called: [],
+          channels: {},
+          intranetNeeded: false,
+          routeReason: [],
+          keywords: {},
+          error: "INVALID_OVERRIDE"
+        };
+      }
+      overrideEffort = eff;
+    }
+    const reqMembers = Array.isArray(override.members) ? override.members : null;
+    if (!reqMembers || reqMembers.length === 0) {
+      return {
+        callMode: "mention",
+        called: [],
+        channels: {},
+        intranetNeeded: false,
+        routeReason: [],
+        keywords: {},
+        error: "INVALID_OVERRIDE"
+      };
+    }
+    const unique = [];
+    for (let id of reqMembers) {
+      if (id === "deepseek" && override.deepseekChannel === "intranet") id = "ds_intranet";
+      if (typeof id !== "string" || !enabledById.has(id)) {
+        return {
+          callMode: "mention",
+          called: [],
+          channels: {},
+          intranetNeeded: false,
+          routeReason: [],
+          keywords: {},
+          error: "INVALID_OVERRIDE"
+        };
+      }
+      if (!unique.includes(id)) unique.push(id);
+    }
+    if (override.deepseekChannel !== void 0) {
+      if (override.deepseekChannel !== "local" && override.deepseekChannel !== "intranet") {
+        return {
+          callMode: "mention",
+          called: [],
+          channels: {},
+          intranetNeeded: false,
+          routeReason: [],
+          keywords: {},
+          error: "INVALID_OVERRIDE"
+        };
+      }
+    }
+    const channels = buildChannels(unique);
+    const intranetNeeded2 = unique.includes("ds_intranet");
+    return {
+      callMode: intranetNeeded2 && unique.length === 1 ? "channel" : "mention",
+      called: unique,
+      channels,
+      intranetNeeded: intranetNeeded2,
+      routeReason: ["用户手动指定本轮成员"],
+      keywords: {},
+      ...overrideEffort ? { explicitEffort: overrideEffort } : {}
+    };
+  }
+  if (enabled.length === 0) {
+    return {
+      callMode: "fallback",
+      called: [],
+      channels: {},
+      intranetNeeded: false,
+      routeReason: [],
+      keywords: {},
+      error: "NO_AVAILABLE_MEMBER"
+    };
+  }
+  const hasAllMention = /(?:^|[\s,，。；;、])@(?:all|全员)(?=$|[\s,，。；;、:!！?？])/i.test(textStr);
+  const hasIntranetMention = /(?:^|[\s,，。；;、])@(?:出差\s*ds|内网\s*ds|内网)(?=$|[\s,，。；;、:!！?？]|[^\x00-\x7f])/i.test(textStr) || /@(?:出差\s*DS|内网\s*DS)/i.test(textStr);
+  const mentionedEnabled = [];
+  const ignoredMentions = [];
+  const atMentioned = [];
+  const leadMentioned = [];
+  for (const m of members) {
+    const aliases = memberMentionAliases(m);
+    const atHit = aliases.some((alias) => {
+      const re = new RegExp(`@${escapeRe(alias)}(?=$|[\\s,，。；;、:!！?？]|[^A-Za-z0-9_-])`, "i");
+      return re.test(textStr);
+    });
+    const leadHit = m.id !== "ds_intranet" && !atHit && matchesExplicitLeadMention(textStr, aliases);
+    if (atHit || leadHit) {
+      if (m.enabled !== false) {
+        if (!mentionedEnabled.includes(m.id)) mentionedEnabled.push(m.id);
+        if (atHit && !atMentioned.includes(m.id)) atMentioned.push(m.id);
+        if (leadHit && !leadMentioned.includes(m.id)) leadMentioned.push(m.id);
+      } else {
+        ignoredMentions.push(m.displayName || m.id);
+      }
+    }
+  }
+  const routeReason = [];
+  const keywordsMap = {};
+  if (hasAllMention) {
+    const called2 = enabled.map((m) => m.id);
+    const intranetNeeded2 = called2.includes("ds_intranet");
+    const channels = buildChannels(called2);
+    routeReason.push("显式 @all / @全员");
+    if (intranetNeeded2) routeReason.push("全员包含出差 DS");
+    return { callMode: "all", called: called2, channels, intranetNeeded: intranetNeeded2, routeReason, keywords: keywordsMap, ignoredMentions };
+  }
+  if (mentionedEnabled.length > 0 || hasIntranetMention || ignoredMentions.length > 0) {
+    const called2 = mentionedEnabled.slice();
+    let intranetNeeded2 = called2.includes("ds_intranet");
+    if (hasIntranetMention) {
+      if (enabledById.has("ds_intranet")) {
+        if (!intranetNeeded2) called2.unshift("ds_intranet");
+        intranetNeeded2 = true;
+        routeReason.push("显式 @出差DS / @内网，使用 DeepSeek 内网通道");
+      } else {
+        ignoredMentions.push("DeepSeek(内网)");
+      }
+    }
+    if (mentionedEnabled.length > 0) {
+      if (atMentioned.length > 0) {
+        routeReason.push(`显式 @ ${atMentioned.map((id) => byId.get(id)?.displayName || id).join("、")}`);
+      }
+      if (leadMentioned.length > 0) {
+        routeReason.push(`显式点名 ${leadMentioned.map((id) => byId.get(id)?.displayName || id).join("、")}`);
+      }
+    }
+    if (called2.length === 0) {
+      return {
+        callMode: "mention",
+        called: [],
+        channels: {},
+        intranetNeeded: false,
+        routeReason,
+        keywords: keywordsMap,
+        ignoredMentions,
+        error: "NO_AVAILABLE_MEMBER"
+      };
+    }
+    const callMode = intranetNeeded2 && called2.length === 1 ? "channel" : "mention";
+    const channels = buildChannels(called2);
+    return { callMode, called: called2, channels, intranetNeeded: intranetNeeded2, routeReason, keywords: keywordsMap, ignoredMentions };
+  }
+  const called = enabled.filter((m) => m.id !== "ds_intranet").map((m) => m.id);
+  const finalCalled = called.length > 0 ? called : enabled.map((m) => m.id);
+  const intranetNeeded = finalCalled.includes("ds_intranet");
+  routeReason.push("未指定成员，全员参与");
+  return {
+    callMode: "all_unmentioned",
+    called: finalCalled,
+    channels: buildChannels(finalCalled),
+    intranetNeeded,
+    routeReason,
+    keywords: keywordsMap
+  };
+}
+
+// src/client/api.js
 var useState = import_react.default.useState;
 var useEffect = import_react.default.useEffect;
 var useRef = import_react.default.useRef;
-var ecErrorReporter = null;
-function setEcErrorReporter(fn) {
-  ecErrorReporter = fn;
-}
-function EmployeesGlyph(props) {
-  const size = props && props.size || 18;
-  return h(
-    "svg",
-    { width: size, height: size, viewBox: "0 0 24 24", fill: "none", "aria-hidden": true },
-    h("circle", { cx: 8.5, cy: 8.6, r: 3.1, stroke: "currentColor", strokeWidth: 1.8 }),
-    h("path", { d: "M3.2 18.7c.5-2.9 2.6-4.5 5.3-4.5s4.8 1.6 5.3 4.5", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" }),
-    h("circle", { cx: 16.3, cy: 9.5, r: 2.3, stroke: "currentColor", strokeWidth: 1.7 }),
-    h("path", { d: "M15.3 14.2c2.7-.3 4.8 1.2 5.4 4.1", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" })
-  );
-}
-function Spinner(props) {
-  return h("span", { className: "ec-spin" + (props && props.small ? " ec-spin--sm" : ""), "aria-hidden": true });
-}
-function resolveStatusTone(level, opts) {
-  const o = opts || {};
-  if (o.panel === true) {
-    return level === "busy" ? "busy" : level === "warn" ? "warn" : level === "error" ? "error" : level === "unknown" || level === "offline" || level === "idle" ? "idle" : "ok";
-  }
-  return level === "busy" || o.spinning === true ? "busy" : level === "error" ? "error" : level === "warn" ? "warn" : level === "ok" ? "ok" : level === "offline" ? "offline" : "idle";
-}
-function statusDotNode(props) {
-  return h("span", Object.assign({
-    className: props.className,
-    title: props.label || "",
-    role: "img",
-    "aria-label": props.label || ""
-  }, props.style ? { style: props.style } : null, props.attrs || null));
-}
-function StatusDot(props) {
-  const level = props.level || "idle";
-  const px = props.size || 9;
-  const cls = resolveStatusTone(level, props);
-  return statusDotNode({
-    className: "ec-statusdot ec-statusdot--" + cls,
-    label: props.label,
-    style: { width: px + 4 + "px", height: px + 4 + "px" }
-  });
-}
-function Avatar(props) {
-  const emp = employeeById(props.kind) || EMPLOYEES[0];
-  const size = props.size || 40;
-  const radius = props.radius !== void 0 ? props.radius : Math.max(6, Math.round(size * 0.3));
-  const badgePx = Math.max(12, Math.round(size * 0.4));
-  const brokenPair = useState(false);
-  const broken = brokenPair[0];
-  const setBroken = brokenPair[1];
-  const style = { width: size + "px", height: size + "px", borderRadius: radius + "px", fontSize: Math.max(10, Math.round(size * 0.42)) + "px" };
-  return h(
-    "span",
-    { className: "ec-avatar" + (props.className ? " " + props.className : ""), style },
-    broken || !emp.avatar ? h("span", { className: "ec-avatar-fallback", style: { borderRadius: radius + "px" }, role: "img", "aria-label": props.alt || emp.name }, emp.initial) : h("img", {
-      className: "ec-avatar-img",
-      src: emp.avatar,
-      alt: props.alt || emp.name,
-      draggable: false,
-      style: { borderRadius: radius + "px" },
-      onError: function() {
-        setBroken(true);
-      }
-    }),
-    props.dot ? h(StatusDot, { level: props.dot.level, label: props.dot.label, spinning: props.dot.spinning, size: props.dotSize || (size >= 40 ? 10 : 8) }) : null,
-    emp.badge === "globe" ? h("span", {
-      className: "ec-avatar-badge",
-      "aria-hidden": true,
-      style: { width: badgePx + "px", height: badgePx + "px" }
-    }, h(
-      "svg",
-      { width: Math.max(7, badgePx - 5), height: Math.max(7, badgePx - 5), viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
-      h("circle", { cx: 8, cy: 8, r: 5.4, stroke: "currentColor", strokeWidth: 1.4 }),
-      h("ellipse", { cx: 8, cy: 8, rx: 2.4, ry: 5.4, stroke: "currentColor", strokeWidth: 1.2 }),
-      h("path", { d: "M2.6 8h10.8", stroke: "currentColor", strokeWidth: 1.2 })
-    )) : null
-  );
-}
-function GeminiStatePill(props) {
-  const t = props.t;
-  const state = props.state || "idle";
-  if (state === "thinking" || state === "tool") {
-    return h("span", { className: "ec-pill ec-pill--running" }, h(Spinner), h("span", null, t(state === "tool" ? "gsTool" : "gsThinking")));
-  }
-  if (state === "failed") {
-    return h("span", { className: "ec-pill ec-pill--failed" }, h("span", { className: "ec-pill-dot", style: { background: "var(--dsw-alias-state-error-primary)" } }), h("span", null, t("gsFailed")));
-  }
-  return h("span", { className: "ec-pill ec-pill--idle" }, h("span", { className: "ec-pill-dot" }), h("span", null, t("gsIdle")));
-}
-function ToolDetail(props) {
-  const t = props.t;
-  const tool = props.tool || {};
-  const isError = !!tool.error || tool.state !== "running" && tool.state !== "done";
-  const stateLabel = tool.state === "running" ? t("toolRunning") : isError ? tool.state === "cancelled" ? t("statusCancelled") : t("toolError") : t("toolDone");
-  const kids = [
-    h(
-      "div",
-      { key: "head", className: "ec-tool-head" },
-      h("span", { key: "name", className: "ec-tool-name" }, tool.display_name || tool.name || "tool"),
-      h(
-        "span",
-        { key: "state", className: "ec-tool-state" + (isError ? " ec-tool-state--error" : "") },
-        tool.state === "running" ? h(Spinner, { small: true }) : null,
-        h("span", null, stateLabel)
-      )
-    )
-  ];
-  if (tool.error) kids.push(h("div", { key: "err", className: "ec-error-item", role: "alert" }, String(tool.error)));
-  if (tool.args_text) {
-    kids.push(h(
-      "div",
-      { key: "args" },
-      h("div", { className: "ec-k" }, t("argsLabel")),
-      h("pre", { className: "ec-code" }, tool.args_text)
-    ));
-  }
-  if (tool.output) {
-    kids.push(h(
-      "details",
-      { key: "out", className: "ec-details" },
-      h("summary", null, t("outputLabel", { n: tool.output.length })),
-      h("pre", { className: "ec-code" }, tool.output)
-    ));
-  } else if (tool.state === "done") {
-    kids.push(h("div", { key: "empty", className: "ec-note" }, t("outputEmpty")));
-  }
-  if (tool.output_truncated) kids.push(h("div", { key: "otr", className: "ec-note" }, t("truncated")));
-  return h("div", { className: "ec-tool-card" }, kids);
-}
-function ToolGroup(props) {
-  const t = props.t;
-  const tools = props.tools || [];
-  const turn = props.turn || null;
-  const now = props.now;
-  const openPair = useState(false);
-  const open = openPair[0];
-  const setOpen = openPair[1];
-  const turnLive = !!(turn && turn.status === "running");
-  const running = [];
-  const finished = [];
-  for (let i = 0; i < tools.length; i++) {
-    if (turnLive && tools[i] && tools[i].state === "running") running.push(tools[i]);
-    else finished.push(tools[i]);
-  }
-  const nodes = [];
-  const startMs = turn && turn.started_at ? Date.parse(turn.started_at) : NaN;
-  const endMs = turnLive ? now : turn && turn.finished_at ? Date.parse(turn.finished_at) : now;
-  const elapsedOf = function(tool) {
-    if (Number.isFinite(tool.duration_seconds) && tool.duration_seconds >= 0) return fmtSecs(tool.duration_seconds);
-    if (Number.isFinite(startMs) && Number.isFinite(endMs)) return fmtSecs(Math.max(0, (endMs - startMs) / 1e3));
-    return "";
-  };
-  if (running.length) {
-    running.forEach(function(tool, i) {
-      const elapsed = elapsedOf(tool);
-      nodes.push(h(
-        "div",
-        { key: "run-" + i, className: "ec-tool-run" },
-        h(Spinner, { small: true }),
-        h("span", { className: "ec-tool-run-name" }, tool.display_name || tool.name || "tool"),
-        elapsed ? h("span", { className: "ec-tool-run-time" }, elapsed) : null
-      ));
-    });
-  }
-  const capsuleTools = running.length ? finished : tools;
-  if (capsuleTools.length) {
-    let errorCount = 0;
-    for (let i = 0; i < capsuleTools.length; i++) {
-      const x = capsuleTools[i];
-      if (x && (x.error || x.state !== "done")) errorCount++;
-    }
-    const n = capsuleTools.length;
-    const totalSec = toolsElapsedSeconds(capsuleTools, turn, now);
-    let label = errorCount ? t("toolsCalledSomeFailed", { n, f: errorCount }) : t("toolsCalled", { n });
-    if (totalSec !== null && totalSec > 0) label += " · " + fmtSecs(totalSec);
-    label += open ? " ▾" : " ▸";
-    nodes.push(h("button", {
-      key: "capsule",
-      type: "button",
-      className: "ec-tools-capsule" + (errorCount ? " ec-tools-capsule--error" : ""),
-      "aria-expanded": !!open,
-      onClick: function() {
-        setOpen(function(v) {
-          return !v;
-        });
-      }
-    }, label));
-    if (open) {
-      nodes.push(h("div", { key: "expanded", className: "ec-tools-expanded" }, capsuleTools.map(function(tool, i) {
-        return h(ToolDetail, { key: "td-" + i, tool, t });
-      })));
-    }
-  }
-  return h("div", { className: "ec-toolgroup" }, nodes);
-}
-function visibleDmText(text) {
-  const marker = "\n\n[本轮用户消息]\n";
-  const pos = text.indexOf(marker);
-  return pos >= 0 && /^\[(个人人设|关于你的私下了解)\]/.test(text) ? text.slice(pos + marker.length) : text;
-}
-var EC_MIC_SVG = h(
-  "svg",
-  { width: 16, height: 16, "data-icon": "dsw-icon-microphone-outline-regular", "aria-hidden": true },
-  h("use", { href: "#dsw-icon-microphone-outline-regular" })
-);
-var EC_STAT_GAUGE_SVG = h(
-  "svg",
-  { width: 14, height: 14, "data-icon": "dsw-icon-gauge-outline-regular", "aria-hidden": true },
-  h("use", { href: "#dsw-icon-gauge-outline-regular" })
-);
-var EC_STAT_DB_SVG = h(
-  "svg",
-  { width: 14, height: 14, "data-icon": "dsw-icon-database-outline-regular", "aria-hidden": true },
-  h("use", { href: "#dsw-icon-database-outline-regular" })
-);
-var EC_SEND_SVG = h(
-  "svg",
-  { viewBox: "0 0 16 16", width: 16, height: 16, "aria-hidden": true },
-  h("path", { d: "M8.3125 0.980183C8.66767 1.0531 8.97902 1.20418 9.2627 1.43233C9.48724 1.61297 9.73029 1.85793 9.97949 2.10714L14.707 6.83468L13.293 8.24874L9 3.95577V15.0417H7V3.95577L2.70703 8.24874L1.29297 6.83468L6.02051 2.10714C6.26971 1.85793 6.51277 1.61297 6.7373 1.43233C6.97662 1.23986 7.28445 1.04402 7.6875 0.980183C7.8973 0.947006 8.1031 0.95516 8.3125 0.980183Z", fill: "currentColor" })
-);
-var EC_STOP_SVG = h("svg", { viewBox: "0 0 16 16", width: 16, height: 16, "aria-hidden": true }, h("rect", { x: 3, y: 3, width: 10, height: 10, rx: 3, fill: "currentColor" }));
-function resizeNativeTextarea(el, draft) {
-  if (!el || !el.style) return;
-  try {
-    if (!draft) {
-      el.style.height = "36px";
-      return;
-    }
-    el.style.height = "0px";
-    const next = Math.min(336, Math.max(36, el.scrollHeight || 36));
-    el.style.height = next + "px";
-  } catch (e) {
-  }
-}
-function formatCompactTokens(value) {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return "0";
-  const v = Math.round(value);
-  const scaled = function(candidate) {
-    return candidate >= 100 ? String(Math.round(candidate)) : String(Math.round(candidate * 10) / 10);
-  };
-  if (v < 1e3) return String(v);
-  if (v < 1e6) return scaled(v / 1e3) + "K";
-  return scaled(v / 1e6) + "M";
-}
-function formatCacheHitPercentNative(cacheReadTokens, promptTokens) {
-  if (!Number.isFinite(promptTokens) || promptTokens <= 0) return null;
-  const cr = Math.max(0, Math.round(cacheReadTokens));
-  const pt = Math.max(1, Math.round(promptTokens));
-  const missed = pt - cr;
-  if (missed <= 0) return "100";
-  const pct = Math.round(cr / pt * 100);
-  if (pct < 100) return String(pct);
-  let places = 1;
-  let scaledGap = missed * 200;
-  const denomTens = Math.floor(pt / 10);
-  while (denomTens > 0 && scaledGap <= denomTens && places < 6) {
-    scaledGap *= 10;
-    places += 1;
-  }
-  const denomOnes = pt % 10;
-  let loss = 5;
-  for (let k = 1; k < 5; k++) {
-    const factor = k * 2 + 1;
-    const threshold = factor * denomTens + Math.floor(factor * denomOnes / 10);
-    if (scaledGap <= threshold) {
-      loss = k;
-      break;
-    }
-  }
-  return "99." + "9".repeat(places - 1) + String(10 - loss);
-}
-function geminiComposerMetrics(data) {
-  const turns = [data?.turns, data?.group_turns].filter(Array.isArray).flat().filter(Boolean).sort((a, b) => (Date.parse(a.started_at) || 0) - (Date.parse(b.started_at) || 0));
-  const ids = /* @__PURE__ */ new Set();
-  let cacheWriteSum = 0;
-  let hasWrite = false;
-  let hasAny = false;
-  let turnsCount = 0;
-  let stepsCount = 0;
-  let lastTokens = null;
-  let totalTokens = 0;
-  let inputSum = 0;
-  let cacheReadSum = 0;
-  let outputSum = 0;
-  let hasInput = false;
-  let hasCacheField = false;
-  let hasOutput = false;
-  for (let i = 0; i < turns.length; i++) {
-    const turn = turns[i];
-    if (!turn || typeof turn !== "object") continue;
-    const keys = [turn.turn_id, turn.run_id].filter(Boolean);
-    if (keys.some((id) => ids.has(id))) continue;
-    keys.forEach((id) => ids.add(id));
-    turnsCount += 1;
-    if (Array.isArray(turn.tools)) stepsCount += turn.tools.length;
-    else if (typeof turn.tool_count === "number" && Number.isFinite(turn.tool_count)) stepsCount += Math.max(0, Math.round(turn.tool_count));
-    const meta = turn.meta && typeof turn.meta === "object" ? turn.meta : null;
-    const raw = turn.usage && typeof turn.usage === "object" ? turn.usage : meta && meta.usage && typeof meta.usage === "object" ? meta.usage : meta && meta.last_step_usage && typeof meta.last_step_usage === "object" ? meta.last_step_usage : null;
-    if (!raw) continue;
-    const usage = {
-      input_tokens: raw.input_tokens ?? raw.prompt_tokens ?? raw.inputTokens,
-      cache_read_tokens: raw.cache_read_tokens ?? raw.cached_tokens ?? raw.cacheReadTokens,
-      cache_write_tokens: raw.cache_write_tokens ?? raw.cacheWriteTokens,
-      output_tokens: raw.output_tokens ?? raw.completion_tokens ?? raw.outputTokens,
-      total_tokens: raw.total_tokens ?? raw.totalTokens
-    };
-    if (Number.isFinite(usage.cache_write_tokens)) {
-      cacheWriteSum += Math.max(0, usage.cache_write_tokens);
-      hasWrite = true;
-    }
-    const tokens = totalTokensOf(usage);
-    if (typeof usage.input_tokens === "number" && Number.isFinite(usage.input_tokens)) {
-      inputSum += Math.max(0, usage.input_tokens);
-      hasInput = true;
-    }
-    if (typeof usage.cache_read_tokens === "number" && Number.isFinite(usage.cache_read_tokens)) {
-      cacheReadSum += Math.max(0, usage.cache_read_tokens);
-      hasCacheField = true;
-    }
-    if (typeof usage.output_tokens === "number" && Number.isFinite(usage.output_tokens)) {
-      outputSum += Math.max(0, usage.output_tokens);
-      hasOutput = true;
-    }
-    if (tokens === null) continue;
-    hasAny = true;
-    lastTokens = tokens;
-    totalTokens += tokens;
-  }
-  return {
-    hasAny,
-    turnsCount,
-    stepsCount,
-    lastTokens,
-    totalTokens,
-    inputSum,
-    cacheReadSum,
-    cacheWriteSum,
-    hasWrite,
-    outputSum,
-    hasInput,
-    hasCacheField,
-    hasOutput,
-    // Antigravity reports uncached input_tokens and cache_read_tokens as
-    // separate parts of the prompt (total_tokens includes both). Native
-    // cache-hit math divides cached prompt tokens by all prompt tokens.
-    cacheHitPct: hasInput && hasCacheField && inputSum + cacheReadSum > 0 ? Math.max(0, Math.min(100, Math.round(cacheReadSum / (inputSum + cacheReadSum) * 100))) : null,
-    cacheHitText: hasInput && hasCacheField && inputSum + cacheReadSum > 0 ? formatCacheHitPercentNative(cacheReadSum, inputSum + cacheReadSum) : null
-  };
-}
-function MemberStatsDock(props) {
-  if (!props.className) {
-    const node = { className: "ec-native-composer-dock", "data-composer-dock": "" };
-    if (props.ariaHidden === true) node["aria-hidden"] = "true";
-    return h("div", node, props.pills === void 0 ? null : props.pills);
-  }
-  return h("div", { className: "ec-native-composer-dock " + props.className, "data-composer-dock": "" }, props.pills === void 0 ? null : props.pills);
-}
-function GeminiStatsDock(props) {
-  const t = props.t;
-  const m = props.metrics || { hasAny: false, turnsCount: 0, stepsCount: 0 };
-  const [open, setOpen] = useState(false);
-  const anchorRef = useRef(null);
-  useEffect(function() {
-    if (!open) return void 0;
-    if (typeof document === "undefined" || typeof document.addEventListener !== "function") return void 0;
-    const onPointer = function(e) {
-      const root = anchorRef.current;
-      if (root && e && e.target && typeof root.contains === "function" && root.contains(e.target)) return;
-      setOpen(false);
-    };
-    const onKey = function(e) {
-      if (e && e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return function() {
-      try {
-        document.removeEventListener("pointerdown", onPointer);
-      } catch (e) {
-      }
-      try {
-        document.removeEventListener("keydown", onKey);
-      } catch (e) {
-      }
-    };
-  }, [open]);
-  useEffect(function() {
-    if (!m.hasAny && open) setOpen(false);
-  }, [m.hasAny, open]);
-  const pills = [];
-  if (!m.hasAny) pills.push(h("span", { key: "empty", className: "ec-stat-pill ec-codex-stat--empty" }, t("geminiNoUsage")));
-  if (m.turnsCount > 0) {
-    const actText = m.stepsCount > 0 ? t("composerStatsCounts", { turns: m.turnsCount, steps: m.stepsCount }) : t("composerStatsTurns", { turns: m.turnsCount });
-    pills.push(h(
-      "span",
-      { key: "activity", className: "ec-stat-anchor", "data-composer-stat": "activity" },
-      h(
-        "span",
-        { className: "ec-stat-pill", title: actText },
-        EC_STAT_GAUGE_SVG,
-        h("span", { className: "ec-stat-label" }, actText)
-      )
-    ));
-  }
-  if (m.hasAny) {
-    const compactTotal = t("composerTokCount", { count: formatCompactTokens(m.totalTokens) });
-    const exactTotal = t("composerTokCount", { count: fmtNumber(m.totalTokens) });
-    const cacheStr = m.cacheHitText !== void 0 && m.cacheHitText !== null ? m.cacheHitText : m.cacheHitPct !== null && m.cacheHitPct !== void 0 ? String(m.cacheHitPct) : null;
-    const cacheText = cacheStr !== null ? t("composerCacheHit", { n: cacheStr }) : null;
-    const ariaText = cacheText ? compactTotal + " · " + cacheText : compactTotal;
-    const rows = [];
-    if (m.lastTokens !== null) {
-      rows.push(h("dt", { key: "r-k" }, t("composerUsageRoundRow")), h("dd", { key: "r-v" }, t("composerTokCount", { count: fmtNumber(m.lastTokens) })));
-    }
-    if (cacheStr !== null) {
-      rows.push(h("dt", { key: "c-k" }, t("composerUsageCacheHitRow")), h("dd", { key: "c-v" }, cacheStr + "%"));
-    }
-    if (m.hasInput) {
-      rows.push(h("dt", { key: "i-k" }, t("composerUsageInputRow")), h("dd", { key: "i-v" }, t("composerTokCount", { count: fmtNumber(m.inputSum) })));
-    }
-    if (m.hasCacheField) {
-      rows.push(h("dt", { key: "cr-k" }, t("composerUsageCacheReadRow")), h("dd", { key: "cr-v" }, t("composerTokCount", { count: fmtNumber(m.cacheReadSum) })));
-    }
-    if (m.hasWrite) rows.push(h("dt", { key: "cw-k" }, t("codexUsageCacheWrite")), h("dd", { key: "cw-v" }, fmtNumber(m.cacheWriteSum)));
-    if (m.hasOutput) {
-      rows.push(h("dt", { key: "o-k" }, t("composerUsageOutputRow")), h("dd", { key: "o-v" }, t("composerTokCount", { count: fmtNumber(m.outputSum) })));
-    }
-    pills.push(h(
-      "span",
-      { key: "usage", ref: anchorRef, className: "ec-stat-anchor", "data-composer-stat": "usage" },
-      h(
-        "button",
-        {
-          type: "button",
-          className: "ec-stat-pill",
-          "aria-haspopup": "dialog",
-          "aria-expanded": open ? "true" : "false",
-          "aria-label": ariaText,
-          title: t("composerUsageTitle", { round: fmtNumber(m.lastTokens), total: fmtNumber(m.totalTokens) }),
-          onClick: function() {
-            setOpen(function(v) {
-              return !v;
-            });
-          }
-        },
-        EC_STAT_DB_SVG,
-        h(
-          "span",
-          { className: "ec-stat-label" },
-          t("geminiTotal") + " " + compactTotal,
-          cacheText ? h("span", { className: "ec-stat-sep", "aria-hidden": true }, "·") : null,
-          cacheText || null
-        )
-      ),
-      open ? h(
-        "div",
-        { className: "ec-stat-dialog", role: "dialog", "aria-label": t("composerUsageDialogTitle") },
-        h(
-          "div",
-          { className: "ec-stat-dialog-title" },
-          h("span", { className: "ec-stat-dialog-label" }, EC_STAT_DB_SVG, t("composerUsageDialogTitle")),
-          h("span", { className: "ec-stat-dialog-val" }, exactTotal)
-        ),
-        h("div", { className: "ec-stat-dialog-rule", "aria-hidden": true }),
-        h("dl", { className: "ec-stat-dialog-dl" }, rows)
-      ) : null
-    ));
-    for (const [key, value] of [
-      ["codexUsageInput", m.hasInput ? m.inputSum : null],
-      ["geminiCache", m.hasCacheField || m.hasWrite ? m.cacheReadSum + m.cacheWriteSum : null],
-      ["codexUsageOutput", m.hasOutput ? m.outputSum : null]
-    ]) {
-      if (value == null) continue;
-      pills.push(h(
-        "span",
-        { key, className: "ec-stat-pill ec-codex-stat", title: t(key) + " · " + fmtNumber(value) },
-        h("span", { className: "ec-codex-stat-label" }, t(key)),
-        h("span", { className: "ec-codex-stat-val" }, formatCompactTokens(value))
-      ));
-    }
-  }
-  return MemberStatsDock({ className: "ec-codex-dock", pills });
-}
-var EcErrorBoundary = class extends import_react.default.Component {
-  constructor(props) {
-    super(props);
-    this.state = { error: null };
-    this.retry = this.retry.bind(this);
-  }
-  static getDerivedStateFromError(error) {
-    return { error: error || new Error("render error") };
-  }
-  componentDidCatch(error) {
-    try {
-      console.warn("[employee-center] component error:", error);
-    } catch (e) {
-    }
-    if (typeof ecErrorReporter === "function") ecErrorReporter("error-boundary", error, "EcErrorBoundary");
-  }
-  componentDidUpdate(prevProps) {
-    if (this.state.error && prevProps && prevProps.resetKey !== this.props.resetKey) {
-      try {
-        this.setState({ error: null });
-      } catch (e) {
-      }
-    }
-  }
-  retry() {
-    try {
-      this.setState({ error: null });
-    } catch (e) {
-    }
-  }
-  render() {
-    if (this.state.error) {
-      if (typeof this.props.renderFallback === "function") {
-        try {
-          return this.props.renderFallback(this.state.error, this.retry);
-        } catch (e) {
-        }
-      }
-      return h(
-        "div",
-        { className: "ec-errorbar", role: "alert" },
-        h("span", null, "组件异常：" + String(this.state.error && this.state.error.message || this.state.error || "")),
-        h("button", { type: "button", className: "ec-link", onClick: this.retry }, "重试")
-      );
-    }
-    return this.props.children;
-  }
-};
-function PanelStatusDot(props) {
-  const t = props.t;
-  const level = resolveStatusTone(props.level, { panel: true });
-  const label = typeof props.label === "string" && props.label ? props.label : t(props.labelKey || "dsIdle");
-  return statusDotNode({
-    className: "ec-codex-dot ec-codex-dot--" + level,
-    label,
-    attrs: { "data-panel-status": level, "data-codex-status": props.codex ? level : void 0 }
-  });
-}
-function NoSessionPlaceholder(props) {
-  const t = props.t;
-  const kind = props.kind || "gemini";
-  const emp = employeeById(kind) || EMPLOYEES[0];
-  return h(
-    "div",
-    { className: "ec-empty" },
-    h(Avatar, { kind, size: 64, alt: emp.name }),
-    h("div", { className: "ec-empty-title" }, t("noSessionSelected")),
-    h("div", { className: "ec-empty-hint" }, t("pickSession"))
-  );
-}
-var FS_REVEAL_URL = "/agy-panel/api/fs/reveal";
-var LOCAL_FILE_EXT_RE = /\.(?:md|js|mjs|ts|tsx|json|css|html|yml|yaml|py|txt|log|png|jpg|svg|pdf)(?:#L\d+(?:-L?\d+)?)?$/i;
-function revealPath(path, context) {
-  const body = { path: String(path || "") };
-  const ctx = context && typeof context === "object" ? context : {};
-  if (ctx.attachment) body.attachment = ctx.attachment;
-  if (ctx.groupId) body.group_id = String(ctx.groupId);
-  if (ctx.anchorId) body.anchor_session_id = String(ctx.anchorId);
-  return postJsonRemote(FS_REVEAL_URL, body);
-}
-function revealErrorText(t, err) {
-  const key = { PATH_OUT_OF_SCOPE: "groupRevealOutOfScope", FILE_NOT_FOUND: "groupRevealNotFound", CWD_UNAVAILABLE: "groupRevealNoCwd", INVALID_PATH: "groupRevealInvalid" }[err && err.code] || "groupRevealFailed";
-  return typeof t === "function" ? t(key) : key;
-}
-function isLocalFilePathText(value) {
-  const s = typeof value === "string" ? value.trim() : "";
-  if (!s || /\s/.test(s)) return false;
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s)) return false;
-  if (/^[A-Za-z]:[\\/]/.test(s)) return true;
-  if (/^~[\\/]/.test(s)) return true;
-  return s.indexOf("/") !== -1 && LOCAL_FILE_EXT_RE.test(s);
-}
-function decodeRevealDisplay(raw) {
-  const stripped = String(raw || "").replace(/#L\d+(?:-L?\d+)?$/i, "");
-  let out = stripped.replace(/^file:\/\//i, "");
-  try {
-    out = decodeURIComponent(out);
-  } catch {
-  }
-  if (/^\/[A-Za-z]:\//.test(out)) out = out.slice(1);
-  return out;
-}
-function appendInlineText(out, text) {
-  if (!text) return;
-  const last = out[out.length - 1];
-  if (last && last.type === "text") last.text += text;
-  else out.push({ type: "text", text });
-}
-function pushPlainInline(out, chunk, members) {
-  if (!chunk) return;
-  if (Array.isArray(members) && members.length) {
-    const segs = groupMentionSegments(chunk, members);
-    for (const seg of segs) {
-      if (seg.type === "mention") out.push({ type: "mention", text: seg.text });
-      else appendInlineText(out, seg.text);
-    }
-  } else appendInlineText(out, chunk);
-}
-function parseInlineChunk(out, chunk, members) {
-  let i = 0;
-  let buf = "";
-  const flush = function() {
-    if (buf) {
-      pushPlainInline(out, buf, members);
-      buf = "";
-    }
-  };
-  while (i < chunk.length) {
-    const rest = chunk.slice(i);
-    const md = /^\[([^\]\n]+)\]\(([^)\s]+)\)/.exec(rest);
-    if (md) {
-      const label = md[1];
-      const target = md[2];
-      if (/^file:\/\//i.test(target)) {
-        flush();
-        out.push({ type: "file", text: md[0], label, rawPath: target, displayPath: decodeRevealDisplay(target) });
-        i += md[0].length;
-        continue;
-      }
-      if (/^https?:\/\//i.test(target)) {
-        flush();
-        out.push({ type: "extlink", text: md[0], label, href: target });
-        i += md[0].length;
-        continue;
-      }
-    }
-    if (chunk[i] === "`") {
-      const end = chunk.indexOf("`", i + 1);
-      if (end > i + 1) {
-        const inner = chunk.slice(i + 1, end);
-        if (isLocalFilePathText(inner)) {
-          flush();
-          out.push({ type: "file", text: chunk.slice(i, end + 1), label: inner, rawPath: inner, displayPath: inner });
-          i = end + 1;
-          continue;
-        }
-      }
-    }
-    if (chunk[i] === "h" || chunk[i] === "H") {
-      const urlMatch = /^https?:\/\/[^\s<>"'`]+/i.exec(rest);
-      if (urlMatch) {
-        let urlText = urlMatch[0];
-        const trail = /[.,;:!?)\]}，。；：！？）】]+$/.exec(urlText);
-        if (trail) urlText = urlText.slice(0, -trail[0].length);
-        if (urlText.length > 8) {
-          flush();
-          out.push({ type: "extlink", text: urlText, label: urlText, href: urlText });
-          i += urlText.length;
-          continue;
-        }
-      }
-    }
-    buf += chunk[i];
-    i += 1;
-  }
-  flush();
-}
-function groupInlineSegments(text, members) {
-  const src = text === null || text === void 0 ? "" : String(text);
-  if (!src) return [];
-  const out = [];
-  const fence = /```[\s\S]*?(?:```|$)/g;
-  let last = 0;
-  let m;
-  while (m = fence.exec(src)) {
-    if (m.index > last) parseInlineChunk(out, src.slice(last, m.index), members);
-    appendInlineText(out, m[0]);
-    last = m.index + m[0].length;
-    if (m.index === fence.lastIndex) fence.lastIndex += 1;
-  }
-  if (last < src.length) parseInlineChunk(out, src.slice(last), members);
-  return out;
-}
-function CollapsibleText(props) {
-  const t = props.t;
-  const text = String(props.text === null || props.text === void 0 ? "" : props.text);
-  const maxChars = props.maxChars || REMOTE_FOLD_CHARS;
-  const maxLines = props.maxLines || REMOTE_FOLD_LINES;
-  const pair = useState(false);
-  const expanded = pair[0];
-  const setExpanded = pair[1];
-  const revealErrPair = useState("");
-  const revealError = revealErrPair[0];
-  const setRevealError = revealErrPair[1];
-  const long = remoteNeedsFold(text, maxChars, maxLines);
-  const shown = long && !expanded ? remoteFoldPreview(text, maxChars, maxLines) : text;
-  const Tag = props.as || "div";
-  const revealContext = props.revealContext && typeof props.revealContext === "object" ? props.revealContext : null;
-  const onRevealPath = typeof props.onRevealPath === "function" ? props.onRevealPath : null;
-  const doReveal = function(rawPath) {
-    setRevealError("");
-    const run = onRevealPath ? onRevealPath(rawPath) : revealPath(rawPath, revealContext);
-    return Promise.resolve(run).catch(function(err) {
-      setRevealError(revealErrorText(t, err));
-    });
-  };
-  let content = shown;
-  const enableInline = props.mentionMembers !== void 0 && props.mentionMembers !== null || !!revealContext || !!onRevealPath || props.inlineLinks === true;
-  if (enableInline) {
-    const segs = groupInlineSegments(shown, props.mentionMembers || []);
-    if (segs.some(function(seg) {
-      return seg.type !== "text";
-    })) {
-      content = segs.map(function(seg, i) {
-        if (seg.type === "mention") return h("span", { key: "mn-" + i, className: "ec-group-mention" }, seg.text);
-        if (seg.type === "file") {
-          return h("button", {
-            key: "fl-" + i,
-            type: "button",
-            className: "ec-file-link",
-            title: t("groupRevealTitle", { path: seg.displayPath }),
-            onClick: function(e) {
-              if (e && typeof e.preventDefault === "function") e.preventDefault();
-              if (e && typeof e.stopPropagation === "function") e.stopPropagation();
-              doReveal(seg.rawPath);
-            }
-          }, seg.label);
-        }
-        if (seg.type === "extlink") return h("a", { key: "el-" + i, className: "ec-ext-link", href: seg.href, target: "_blank", rel: "noopener noreferrer" }, seg.label);
-        return seg.text;
-      });
-    }
-  }
-  return h(
-    import_react.default.Fragment,
-    null,
-    h(Tag, { className: props.className || void 0, style: { whiteSpace: "pre-wrap" } }, content),
-    revealError ? h("div", { className: "ec-note ec-group-reveal-error", role: "alert" }, revealError) : null,
-    long ? h("button", {
-      type: "button",
-      className: "ec-link ec-remote-fold",
-      "aria-expanded": expanded,
-      onClick: function() {
-        setExpanded(function(v) {
-          return !v;
-        });
-      }
-    }, expanded ? t("remoteFoldCollapse") : t("remoteFoldExpand")) : null
-  );
-}
-function restingBadge(state) {
-  if (state?.status !== "resting") return null;
-  const hint = "休假中 · " + new Date(state.resetAt).toLocaleString("zh-CN") + " 后再查";
-  return h(
-    "span",
-    { className: "ec-group-tag", title: hint, "aria-label": hint },
-    h("span", { style: { color: "#d97706" } }, "●"),
-    " 休假中"
-  );
-}
-function MessageAttachments({ attachments }) {
-  const [selected, select] = useState(null);
-  const [failed, setFailed] = useState(null);
-  if (!Array.isArray(attachments)) return null;
-  const images = attachments.filter((a) => /^\/agy-panel\/api\/attachments\/[A-Za-z0-9._-]{1,80}\/[a-z0-9-]{8,64}\.(png|jpg|webp|gif)$/.test(a?.url));
-  const files = attachments.filter((a) => a?.kind === "local_file" && a.path || a?.kind === "file" && a.roomKey && a.fileName);
-  if (!images.length && !files.length) return null;
-  const reveal = (file) => {
-    setFailed(null);
-    revealPath(file.kind === "local_file" ? file.path : "", file.kind === "file" ? { attachment: { roomKey: file.roomKey, fileName: file.fileName } } : {}).catch(() => setFailed(file));
-  };
-  return h(
-    "div",
-    { className: "ec-msg-attachments" },
-    images.map((image, i) => h("button", {
-      key: i,
-      type: "button",
-      className: "ec-msg-att-btn",
-      title: "查看大图",
-      onClick: () => select(image)
-    }, h("img", { className: "ec-msg-att-img", loading: "lazy", src: image.url, alt: image.name || "图片" }))),
-    files.map((file, i) => h("button", {
-      key: "file-" + i,
-      type: "button",
-      className: "ec-file-chip",
-      title: "定位文件 · " + file.name,
-      onClick: () => reveal(file)
-    }, file.name)),
-    failed ? h("span", { className: "ec-note", role: "alert" }, "无法定位文件") : null,
-    selected ? h(ImageLightbox, { image: selected, onClose: () => select(null) }) : null
-  );
-}
-function ImageLightbox({ image, onClose }) {
-  const dialog = import_react.default.useRef(null);
-  useEffect(() => {
-    const el = dialog.current;
-    el?.showModal();
-    return () => el?.close();
-  }, []);
-  return h(
-    "dialog",
-    {
-      className: "ec-img-lightbox",
-      ref: dialog,
-      "aria-label": "图片预览",
-      onCancel: onClose,
-      onClick: (e) => {
-        if (e.target === e.currentTarget) onClose();
-      }
-    },
-    h("img", { src: image.url, alt: image.name || "图片" }),
-    h("button", { type: "button", className: "ec-btn", "aria-label": "关闭预览", onClick: onClose }, "×")
-  );
-}
-function ToggleSwitch({ checked, disabled, label, onChange, "aria-label": ariaLabel, dataAttr }) {
-  return h("button", {
-    ...dataAttr,
-    type: "button",
-    role: "switch",
-    disabled,
-    "aria-label": ariaLabel || label,
-    "aria-checked": checked ? "true" : "false",
-    className: "ec-switch" + (checked ? " ec-switch--on" : ""),
-    onClick: () => {
-      if (!disabled) onChange(!checked);
-    }
-  }, label, h(
-    "span",
-    { className: "ec-switch-track", "aria-hidden": true },
-    h("span", { className: "ec-switch-thumb" })
-  ));
-}
-
-// src/client/navigation.js
-var import_react2 = __toESM(require("react"), 1);
-var h2 = import_react2.default.createElement;
-var useState2 = import_react2.default.useState;
-var useEffect2 = import_react2.default.useEffect;
-function GroupGlyph(props) {
-  const size = props && props.size || 22;
-  return h2(
-    "svg",
-    { width: size, height: size, viewBox: "0 0 24 24", fill: "none", "aria-hidden": true, className: "ec-group-glyph" },
-    h2("circle", { cx: 9, cy: 8.5, r: 3.1, stroke: "currentColor", strokeWidth: 1.7 }),
-    h2("path", { d: "M2.8 19c.5-3.2 2.9-5.1 6.2-5.1s5.7 1.9 6.2 5.1", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" }),
-    h2("circle", { cx: 17.1, cy: 9.5, r: 2.4, stroke: "currentColor", strokeWidth: 1.6 }),
-    h2("path", { d: "M15.2 14.4c2.9.1 4.9 1.6 5.7 4.1", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" })
-  );
-}
-function EmployeeRail(props) {
-  const t = props.t;
-  const list = Array.isArray(props.employees) ? props.employees : EMPLOYEES;
-  const kids = list.map(function(emp) {
-    const st = props.statusFor(emp.id);
-    const active = props.employee === emp.id;
-    const label = (emp.title || emp.name) + " · " + st.label;
-    return h2(
-      "button",
-      {
-        key: emp.id,
-        type: "button",
-        className: "ec-emp" + (active ? " ec-emp--active" : ""),
-        title: label,
-        "aria-label": label,
-        "aria-pressed": active,
-        style: { "--ec-emp-accent": emp.accent },
-        onClick: function() {
-          props.onChange(emp.id);
-        }
-      },
-      h2("span", { className: "ec-emp-ind", "aria-hidden": true }),
-      h2(Avatar, { kind: emp.id, size: 40, alt: emp.name, dot: { level: st.level, label: st.label, spinning: st.spinning === true } })
-    );
-  });
-  if (props.showGroup === true) {
-    const glabel = t("groupEntry") + (props.groupRunning ? " · " + t("groupRunning") : "");
-    kids.push(h2("span", { key: "group-sep", className: "ec-rail-sep", "aria-hidden": true }));
-    kids.push(h2(
-      "button",
-      {
-        key: "group-entry",
-        type: "button",
-        className: "ec-emp ec-emp--group" + (props.groupMode ? " ec-emp--active" : ""),
-        title: t("groupEntryTitle"),
-        "aria-label": glabel,
-        "aria-pressed": !!props.groupMode,
-        onClick: function() {
-          if (typeof props.onGroup === "function") props.onGroup();
-        }
-      },
-      props.groupMode ? null : h2("span", { className: "ec-emp-ind", "aria-hidden": true }),
-      h2(
-        "span",
-        { className: "ec-group-avatar ec-group-avatar--rail" },
-        h2(GroupGlyph, { size: 22 }),
-        props.groupRunning ? h2("span", { className: "ec-group-run-dot" }, h2(Spinner, { small: true })) : null
-      )
-    ));
-  }
-  return h2("nav", { className: "ec-rail" + (props.narrowRail ? " ec-rail--mid" : ""), "aria-label": t("employeesLabel") }, kids);
-}
-function MobileStrip(props) {
-  const t = props.t;
-  const list = Array.isArray(props.employees) ? props.employees : EMPLOYEES;
-  const kids = list.map(function(emp) {
-    const st = props.statusFor(emp.id);
-    const active = props.employee === emp.id;
-    const label = (emp.title || emp.name) + " · " + st.label;
-    return h2(
-      "button",
-      {
-        key: emp.id,
-        type: "button",
-        role: "tab",
-        "aria-selected": active,
-        className: "ec-mstrip-item" + (active ? " ec-mstrip-item--active" : ""),
-        title: label,
-        style: { "--ec-emp-accent": emp.accent },
-        onClick: function() {
-          props.onChange(emp.id);
-        }
-      },
-      h2(Avatar, { kind: emp.id, size: 28, alt: emp.name, dot: { level: st.level, label: st.label, spinning: st.spinning === true } }),
-      h2("span", { className: "ec-mstrip-name" }, emp.name)
-    );
-  });
-  if (props.showGroup === true) {
-    kids.push(h2(
-      "button",
-      {
-        key: "group-entry",
-        type: "button",
-        role: "tab",
-        "aria-selected": !!props.groupMode,
-        className: "ec-mstrip-item ec-mstrip-item--group" + (props.groupMode ? " ec-mstrip-item--active" : ""),
-        title: t("groupEntryTitle"),
-        onClick: function() {
-          if (typeof props.onGroup === "function") props.onGroup();
-        }
-      },
-      h2(
-        "span",
-        { className: "ec-group-avatar ec-group-avatar--strip" },
-        h2(GroupGlyph, { size: 18 }),
-        props.groupRunning ? h2("span", { className: "ec-group-run-dot" }, h2(Spinner, { small: true })) : null
-      ),
-      h2("span", { className: "ec-mstrip-name" }, t("groupEntry"))
-    ));
-  }
-  return h2("div", { className: "ec-mobile-strip", role: "tablist", "aria-label": t("employeesLabel") }, kids);
-}
-function FolderGlyph(props) {
-  const size = props && props.size || 13;
-  return h2(
-    "svg",
-    { width: size, height: size, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true, className: "ec-folder-icon" },
-    h2("path", { d: "M1.8 4.2c0-.7.5-1.2 1.2-1.2h3l1.3 1.5h5.7c.7 0 1.2.5 1.2 1.2v5.8c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2V4.2Z", stroke: "currentColor", strokeWidth: 1.3, strokeLinejoin: "round" })
-  );
-}
-var VIEW_LABEL_KEYS = { "workspace-tree": "viewTree", "workspace": "viewWorkspace", "flat": "viewFlat" };
-var EC_ARCHIVE_SVG = h2(
-  "svg",
-  { width: 14, height: 14, "data-icon": "dsw-icon-archive-outline-regular", "aria-hidden": true },
-  h2("use", { href: "#dsw-icon-archive-outline-regular" })
-);
-var EC_MORE_SVG = h2(
-  "svg",
-  { width: 14, height: 14, "data-icon": "dsw-icon-ellipsis-outline-regular", "aria-hidden": true },
-  h2("use", { href: "#dsw-icon-ellipsis-outline-regular" })
-);
-function SessionsPaneInner(props) {
-  const t = props.t;
-  const variant = props.variant || "inline";
-  const tree = props.tree || { mode: DEFAULT_VIEW_MODE, sections: [], flat: [] };
-  const viewMode = normalizeGroupBy(props.viewMode) || normalizeGroupBy(tree.mode) || DEFAULT_VIEW_MODE;
-  const [fallbackMenu, setFallbackMenu] = useState2(null);
-  useEffect2(function() {
-    if (!fallbackMenu) return void 0;
-    if (typeof document === "undefined" || typeof document.addEventListener !== "function") return void 0;
-    const close = function() {
-      setFallbackMenu(null);
-    };
-    const onKey = function(e) {
-      if (e && e.key === "Escape") setFallbackMenu(null);
-    };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", onKey);
-    return function() {
-      try {
-        document.removeEventListener("pointerdown", close);
-      } catch (e) {
-      }
-      try {
-        document.removeEventListener("keydown", onKey);
-      } catch (e) {
-      }
-    };
-  }, [fallbackMenu]);
-  const openRowMenu = function(s, title, x, y) {
-    if (!s.legacyRoom && typeof props.onOpenSessionMenu === "function") {
-      try {
-        if (props.onOpenSessionMenu(s.id, title, { x, y })) return true;
-      } catch (e) {
-      }
-    }
-    if (typeof props.onArchiveSession === "function") {
-      setFallbackMenu({ session: s, title, x, y });
-      return true;
-    }
-    return false;
-  };
-  const renderRow = function(row) {
-    if (!row || !row.session) return null;
-    const s = row.session;
-    const title = s.displayTitle || s.title || shortId(s.id, 18);
-    const selected = s.id === props.selectedId;
-    const canArchive = typeof props.onArchiveSession === "function";
-    const canMore = !s.legacyRoom && typeof props.onOpenSessionMenu === "function";
-    const hasActions = canArchive || canMore;
-    const archivingThis = !!props.archivingSessionId && props.archivingSessionId === s.id;
-    return h2(
-      "div",
-      {
-        key: "row-" + s.id,
-        role: "button",
-        tabIndex: 0,
-        className: "ec-session" + (selected ? " ec-session--active" : "") + (hasActions ? " ec-session--has-actions" : ""),
-        "aria-current": selected ? "true" : void 0,
-        title,
-        onClick: function() {
-          props.onSelect(s.id);
-        },
-        onKeyDown: function(e) {
-          if (!e || e.target !== e.currentTarget) return;
-          if (e.key === "Enter" || e.key === " ") {
-            if (typeof e.preventDefault === "function") e.preventDefault();
-            props.onSelect(s.id);
-          }
-        },
-        onContextMenu: hasActions ? function(e) {
-          if (!e) return;
-          const x = Number.isFinite(e.clientX) ? e.clientX : 0;
-          const y = Number.isFinite(e.clientY) ? e.clientY : 0;
-          if (openRowMenu(s, title, x, y) && typeof e.preventDefault === "function") e.preventDefault();
-        } : void 0
-      },
-      h2(
-        "span",
-        { className: "ec-session-top" },
-        h2("span", { className: "ec-session-name" }, title),
-        h2(
-          "span",
-          { className: "ec-session-trail" },
-          h2("span", { className: "ec-session-time" }, fmtRowTime(s.updatedAt)),
-          hasActions ? h2(
-            "span",
-            { className: "ec-session-actions" },
-            canArchive ? h2("button", {
-              key: "archive",
-              type: "button",
-              className: "ec-session-act",
-              title: t("archiveSession"),
-              "aria-label": t("archiveSession"),
-              disabled: archivingThis,
-              onClick: function(e) {
-                if (e && typeof e.stopPropagation === "function") e.stopPropagation();
-                props.onArchiveSession(s);
-              }
-            }, EC_ARCHIVE_SVG) : null,
-            canMore ? h2("button", {
-              key: "more",
-              type: "button",
-              className: "ec-session-act",
-              title: t("sessionMoreActions"),
-              "aria-label": t("sessionMoreActions"),
-              onClick: function(e) {
-                if (e && typeof e.stopPropagation === "function") e.stopPropagation();
-                let x = e && Number.isFinite(e.clientX) ? e.clientX : 0;
-                let y = e && Number.isFinite(e.clientY) ? e.clientY : 0;
-                try {
-                  const rect = e && e.currentTarget && typeof e.currentTarget.getBoundingClientRect === "function" ? e.currentTarget.getBoundingClientRect() : null;
-                  if (rect) {
-                    x = rect.right;
-                    y = rect.bottom + 4;
-                  }
-                } catch (err) {
-                }
-                openRowMenu(s, title, x, y);
-              }
-            }, EC_MORE_SVG) : null
-          ) : null
-        )
-      ),
-      h2(
-        "span",
-        { className: "ec-session-sub" },
-        row.employeeRunning ? h2(Spinner, { small: true }) : null,
-        h2("span", { className: "ec-session-summary" }, row.summary),
-        row.showBind ? h2("span", { className: "ec-session-bound", title: t("boundGemini"), "aria-label": t("boundGemini") }, "✦") : null
-      )
-    );
-  };
-  const renderSection = function(section, depth) {
-    if (!section) return null;
-    const collapsed = section.type === "workspace" && !!section.collapsed;
-    const rowCount = section.rows ? section.rows.length : 0;
-    const childCount = section.children ? section.children.length : 0;
-    const canToggle = section.type === "workspace" && (rowCount > 0 || childCount > 0);
-    const headKids2 = [];
-    if (canToggle) {
-      headKids2.push(h2("button", {
-        key: "toggle",
-        type: "button",
-        className: "ec-ws-toggle",
-        "aria-expanded": !collapsed,
-        "aria-label": collapsed ? t("workspaceExpand") : t("workspaceCollapse"),
-        title: collapsed ? t("workspaceExpand") : t("workspaceCollapse"),
-        onClick: function() {
-          if (props.onToggleWorkspace) props.onToggleWorkspace(section.workspaceId);
-        },
-        onDoubleClick: function(e) {
-          if (e && typeof e.stopPropagation === "function") e.stopPropagation();
-        }
-      }, collapsed ? "▸" : "▾"));
-    } else {
-      headKids2.push(h2("span", { key: "toggle", className: "ec-ws-toggle ec-ws-toggle--static", "aria-hidden": true }, section.type === "workspace" ? "▾" : "·"));
-    }
-    if (section.type === "workspace") headKids2.push(h2(FolderGlyph, { key: "folder", size: 13 }));
-    headKids2.push(h2("span", { key: "title", className: "ec-ws-group-title", title: section.path || section.title }, section.title));
-    if (section.running) {
-      headKids2.push(h2("span", { key: "run", className: "ec-ws-run", title: t("workspaceRunning"), "aria-label": t("workspaceRunning") }, h2(Spinner, { small: true })));
-    }
-    headKids2.push(h2("span", { key: "count", className: "ec-ws-count" }, String(section.count)));
-    if (section.type === "workspace" && section.workspaceId && props.onNewRoom) {
-      headKids2.push(h2("button", {
-        key: "create",
-        type: "button",
-        className: "ec-ws-new",
-        disabled: props.newRoomBusy,
-        title: t("roomNewConversation"),
-        "aria-label": section.title + " " + t("roomNewConversation"),
-        onDoubleClick: function(e) {
-          e.stopPropagation();
-        },
-        onClick: function(e) {
-          e.stopPropagation();
-          props.onNewRoom({ workspaceId: section.workspaceId });
-        }
-      }, "+"));
-    }
-    const body2 = [];
-    if (!collapsed) {
-      if (rowCount) body2.push(h2("div", { key: "rows", className: "ec-ws-rows" }, section.rows.map(renderRow)));
-      if (childCount) {
-        for (let i = 0; i < section.children.length; i++) {
-          body2.push(h2(import_react2.default.Fragment, { key: "child-" + (section.children[i].key || i) }, renderSection(section.children[i], depth + 1)));
-        }
-      }
-    }
-    return h2(
-      "div",
-      {
-        key: section.key || "sec-" + depth + "-" + (section.title || ""),
-        className: "ec-ws-group" + (depth > 0 ? " ec-ws-group--nested" : "") + (section.type === "ungrouped" ? " ec-ws-group--ungrouped" : ""),
-        "data-workspace-id": section.workspaceId || void 0
-      },
-      h2("div", {
-        className: "ec-ws-group-head",
-        onDoubleClick: function(e) {
-          if (!canToggle || typeof props.onToggleWorkspace !== "function") return;
-          if (e && typeof e.preventDefault === "function") e.preventDefault();
-          props.onToggleWorkspace(section.workspaceId);
-        }
-      }, headKids2),
-      body2.length ? h2("div", { className: "ec-ws-group-body" }, body2) : null
-    );
-  };
-  const body = [];
-  if (viewMode === "flat") {
-    const flatRows = Array.isArray(tree.flat) ? tree.flat : [];
-    if (flatRows.length) body.push(h2("div", { key: "flat", className: "ec-ws-rows" }, flatRows.map(renderRow)));
-  } else {
-    const sections = Array.isArray(tree.sections) ? tree.sections : [];
-    for (let i = 0; i < sections.length; i++) body.push(h2(import_react2.default.Fragment, { key: "sec-" + (sections[i].key || i) }, renderSection(sections[i], 0)));
-  }
-  if (!body.length) {
-    body.push(h2(
-      "div",
-      { key: "empty", className: "ec-sessions-empty" },
-      h2("span", null, t("sessionsEmpty")),
-      h2("span", { className: "ec-note" }, t("sessionsEmptyHint"))
-    ));
-  }
-  const headKids = [
-    h2("span", { key: "title", className: "ec-sessions-title" }, t("sessionsTitle")),
-    typeof props.onNewRoom === "function" ? h2("button", {
-      key: "new-room",
-      type: "button",
-      className: "ec-sessions-new" + (props.newRoomBusy ? " ec-sessions-new--busy" : ""),
-      title: t("roomNewConversation"),
-      "aria-label": t("roomNewConversation"),
-      disabled: !!props.newRoomBusy,
-      onClick: function() {
-        props.onNewRoom();
-      }
-    }, props.newRoomBusy ? t("roomNewCreating") : "+ " + t("roomNewConversation")) : null,
-    h2(
-      "div",
-      { key: "switch", className: "ec-view-switch", role: "tablist", "aria-label": t("viewModeLabel") },
-      VIEW_MODES.map(function(m) {
-        const active = viewMode === m;
-        return h2("button", {
-          key: m,
-          type: "button",
-          role: "tab",
-          "aria-selected": active,
-          className: "ec-view-btn" + (active ? " ec-view-btn--active" : ""),
-          title: t(VIEW_LABEL_KEYS[m]),
-          onClick: function() {
-            if (props.onViewModeChange && !active) props.onViewModeChange(m);
-          }
-        }, t(VIEW_LABEL_KEYS[m]));
-      })
-    )
-  ];
-  if (props.onCollapse) {
-    headKids.push(h2("button", { key: "collapse", type: "button", className: "ec-icon-btn", title: t("sessionsCollapse"), "aria-label": t("sessionsCollapse"), onClick: props.onCollapse }, "«"));
-  }
-  return h2(
-    "aside",
-    { className: "ec-sessions" + (variant === "inline" ? " ec-inline-sessions" : "") + (variant === "full" ? " ec-sessions--full" : ""), "aria-label": t("sessionsTitle") },
-    h2("div", { className: "ec-sessions-head" }, headKids),
-    h2("div", { className: "ec-sessions-scroll" }, body),
-    fallbackMenu ? h2(
-      "div",
-      {
-        className: "ec-session-menu",
-        role: "menu",
-        style: { left: Math.max(8, fallbackMenu.x) + "px", top: Math.max(8, fallbackMenu.y) + "px" },
-        onPointerDown: function(e) {
-          if (e && typeof e.stopPropagation === "function") e.stopPropagation();
-        }
-      },
-      h2("button", {
-        type: "button",
-        role: "menuitem",
-        className: "ec-session-menu-item",
-        onClick: function() {
-          const target = fallbackMenu.session;
-          setFallbackMenu(null);
-          if (typeof props.onArchiveSession === "function") props.onArchiveSession(target);
-        }
-      }, EC_ARCHIVE_SVG, h2("span", null, t("archiveSession")))
-    ) : null
-  );
-}
-function SessionsPane(props) {
-  const t = props && props.t || translate;
-  const variant = props && props.variant || "inline";
-  const fallback = function(err, retry) {
-    return h2(
-      "aside",
-      { className: "ec-sessions" + (variant === "inline" ? " ec-inline-sessions" : "") + (variant === "full" ? " ec-sessions--full" : ""), "aria-label": t("sessionsTitle") },
-      h2("div", { className: "ec-sessions-head" }, h2("span", { className: "ec-sessions-title" }, t("sessionsTitle"))),
-      h2(
-        "div",
-        { className: "ec-sessions-scroll" },
-        h2(
-          "div",
-          { className: "ec-errorbar", role: "alert" },
-          h2("span", null, t("sessionsError", { msg: String(err && err.message || err || "") })),
-          h2("button", { type: "button", className: "ec-link", onClick: retry }, t("retry"))
-        )
-      )
-    );
-  };
-  return h2(EcErrorBoundary, { renderFallback: fallback }, h2(SessionsPaneInner, props));
-}
-function WorkspaceTopBar(props) {
-  const emp = employeeById(props.employee) || EMPLOYEES[0];
-  return h2(
-    "div",
-    { className: "ec-chat-head ec-shell-bar" },
-    h2(
-      "div",
-      { className: "ec-chat-id" },
-      h2(Avatar, { kind: props.employee, size: 34, alt: emp.name }),
-      h2(
-        "div",
-        { className: "ec-chat-idcol" },
-        h2(
-          "div",
-          { className: "ec-chat-line" },
-          h2("span", { className: "ec-chat-name" }, emp.name),
-          props.nameExtra || null,
-          props.statusPill || null
-        ),
-        h2(
-          "div",
-          { className: "ec-chat-sub" },
-          props.title ? h2("span", { className: "ec-chat-title", title: props.title }, props.title) : null,
-          props.cwd ? h2("span", { className: "ec-chat-cwd", title: props.cwd }, props.cwd) : null,
-          props.subExtra || null
-        )
-      )
-    ),
-    h2("div", { className: "ec-chat-actions" }, props.actions || null)
-  );
-}
-function HandoffNotice(props) {
-  if (!props.text) return null;
-  return h2(
-    "div",
-    { className: "ec-handoff-note", role: "status" },
-    h2("span", { className: "ec-handoff-icon", "aria-hidden": true }, "ⓘ"),
-    h2("span", null, props.text)
-  );
-}
-function WorkspaceShell(props) {
-  return h2(
-    "div",
-    { className: "ec-workspace-shell" + (props.className ? " " + props.className : "") },
-    props.topbar || null,
-    props.notice ? h2(HandoffNotice, { t: props.t, text: props.notice }) : null,
-    h2("div", { className: "ec-ws-shell-body" }, props.children)
-  );
-}
-function DeepSeekStatePill(props) {
-  const t = props.t;
-  const dsStatus = props.dsStatus || { level: "idle", key: "dsIdle" };
-  const pillCls = dsStatus.level === "busy" ? "ec-pill--running" : dsStatus.level === "warn" ? "ec-pill--warn" : "ec-pill--idle";
-  const dot = dsStatus.level === "busy" ? h2(Spinner) : h2("span", { className: "ec-pill-dot", style: dsStatus.level === "warn" ? { background: "var(--dsw-alias-state-warn-primary)" } : void 0 });
-  return h2("span", { className: "ec-pill " + pillCls }, dot, h2("span", null, t(dsStatus.key)));
-}
-function SessionChip({ id, label, t }) {
-  const [feedback, setFeedback] = useState2("");
-  useEffect2(() => {
-    if (!feedback) return;
-    const timer = setTimeout(() => setFeedback(""), 1800);
-    return () => clearTimeout(timer);
-  }, [feedback]);
-  if (!id) return h2("span", { className: "ec-conv-none" }, t("bindingNone"));
-  const copy = () => copyText(id).then(() => setFeedback(" ✓"), () => setFeedback(" ×"));
-  return h2("button", {
-    type: "button",
-    className: "ec-conv-chip",
-    title: t("copyBinding") + " · " + id,
-    onClick: copy
-  }, (label ? label + " " : "") + shortId(id, 8) + feedback);
-}
-function ChatHeader(props) {
-  const t = props.t;
-  const status = props.status;
-  const convId = props.binding?.conversation_id || props.data?.binding?.conversation_id;
-  const groupId = props.data?.group_conversation_id;
-  const data = props.data || null;
-  const session = data && data.session ? data.session : null;
-  const cwd = session && session.cwd || props.cwd || "";
-  const title = session && (session.title || baseName(session.cwd)) || props.session && (props.session.displayTitle || props.session.title) || baseName(cwd) || "";
-  const both = groupId && convId && groupId !== convId;
-  const subExtra = [h2(SessionChip, { key: groupId || convId || "empty", t, id: groupId || convId, label: both ? t("sessionGroup") : "" })];
-  if (both) subExtra.push(h2(SessionChip, { key: convId, t, id: convId, label: t("sessionPrivate") }));
-  if (status?.detail) subExtra.push(h2("span", { key: "detail", className: "ec-chat-detail", title: String(status.detail) }, String(status.detail)));
-  return h2(WorkspaceTopBar, {
-    t,
-    employee: "gemini",
-    title,
-    cwd,
-    nameExtra: [],
-    statusPill: h2(PanelStatusDot, {
-      t,
-      level: status && (status.state === "thinking" || status.state === "tool") ? "busy" : status && status.state === "failed" ? "error" : "ok",
-      labelKey: status && status.state === "tool" ? "gsTool" : status && status.state === "thinking" ? "gsThinking" : status && status.state === "failed" ? "gsFailed" : "gsIdle"
-    }),
-    subExtra,
-    actions: []
-  });
-}
-function BusyBanner(props) {
-  const t = props.t;
-  return h2(
-    "div",
-    { className: "ec-busy", role: "status" },
-    h2("span", { className: "ec-busy-icon", "aria-hidden": true }, "ⓘ"),
-    h2("span", null, props.title ? t("busyOther", { title: props.title }) : t("busyOtherUnknown")),
-    props.canGo ? h2("button", { type: "button", className: "ec-link-btn", onClick: props.onGo }, t("goView")) : null
-  );
-}
-function WebBridge({ t, roomId, messages, anchor, title }) {
-  const [status, setStatus] = useState2({});
-  const [panel, show] = useState2("");
-  const [notice2, notify] = useState2("");
-  const [prompt, setPrompt] = useState2("");
-  const [busy, setBusy] = useState2(false);
-  const base = "/agy-panel/api/gemini-web/";
-  const refresh = () => getJsonSameOrigin(base + "status").then(setStatus, () => setStatus({}));
-  useEffect2(() => {
-    show("");
-    refresh();
-  }, [roomId]);
-  const button2 = (label, onClick, title2) => h2("button", { type: "button", className: "ec-btn", disabled: busy, onClick, title: title2 }, label);
-  async function run(action, body = {}) {
-    setBusy(true);
-    notify("");
-    try {
-      const result = await postJson(base + action, body);
-      if (result.warning) {
-        setPrompt("");
-        notify(t("webChrome"));
-      } else if (action === "token") {
-        try {
-          await copyText(result.token);
-        } catch {
-          notify(t("webCopyError"));
-          return;
-        }
-        notify(t("webCopied"));
-      } else show("");
-    } catch (err) {
-      show(action === "token" ? "pair" : "research");
-      const code = String(err.code || "");
-      notify(t(code.startsWith("CHROME_") ? "webChrome" : /^(INVALID_ROOM|ROOM_)/.test(code) ? "webRoomError" : code === "QUEUE_FULL" ? "webQueueFull" : "webFailed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return h2(
-    "div",
-    { className: "ec-web-row" },
-    button2(h2("span", null, h2("span", { className: "ec-web-dot" + (status.running ? " ec-web-dot--on" : ""), "aria-hidden": true }, "● "), t("webResearch")), () => {
-      const last = messages?.slice().reverse().find((m) => m.role === "user");
-      setPrompt(groupDrafts.get(roomId) || (last?.text || "").slice(0, 1200));
-      notify("");
-      show("research");
-    }),
-    button2("⚙", () => {
-      refresh();
-      notify("");
-      show("pair");
-    }, t("webPair")),
-    panel ? h2(
-      "div",
-      { className: "ec-web-modal" },
-      h2(
-        "div",
-        { className: "ec-web-box", role: "dialog", "aria-modal": true },
-        h2("strong", null, t(panel === "research" ? "webResearch" : "webPair")),
-        panel === "research" ? [
-          h2("textarea", { value: prompt, onChange: (e) => setPrompt(e.target.value) }),
-          button2(t("webOpenDirect"), () => run("open")),
-          button2(t("webFill"), () => {
-            if (prompt.trim()) run("send-prompt", { roomId, anchor_session_id: anchor, title, prompt, openWindow: true });
-          })
-        ] : [
-          h2("span", null, t("webInstall") + " " + (status.port || "—")),
-          button2(t("webCopy"), () => run("token")),
-          button2(t("webRotate"), () => run("token", { rotate: true }))
-        ],
-        h2("span", { role: "status" }, notice2),
-        button2(t("webClose"), () => show(""))
-      )
-    ) : null
-  );
-}
-function RoomModeBar(props) {
-  const t = props.t;
-  const mode = normalizeRoomMode(props.mode) || "group";
-  const items = [{ key: "group", label: t("roomModeGroup"), title: props.roomDisplayTitle || t("roomModeGroupTitle") }];
-  const ids = ["deepseek", "gemini", "codex"];
-  if (props.healthAvailable) ids.push("ds_intranet");
-  const codexStatus = props.codexStatus || codexTabStatus(props.codexQuota, props.codexSnapshot);
-  const codexStatusLabel = t(codexStatus.key || "codexStatusUnknown");
-  const deepseekStatus = props.deepseekStatus || null;
-  const geminiStatus = props.geminiStatus || null;
-  for (let i = 0; i < ids.length; i++) {
-    const emp = employeeById(ids[i]);
-    if (!emp) continue;
-    if (emp.id === "codex") items.push({ key: "dm:codex", label: emp.name, title: emp.name + " · " + codexStatusLabel, codexStatus });
-    else if (emp.id === "deepseek") items.push({ key: "dm:" + emp.id, label: emp.name, title: emp.name + (deepseekStatus && deepseekStatus.label ? " · " + deepseekStatus.label : ""), panelStatus: deepseekStatus });
-    else if (emp.id === "gemini") items.push({ key: "dm:" + emp.id, label: emp.name, title: emp.name + (geminiStatus && geminiStatus.label ? " · " + geminiStatus.label : ""), panelStatus: geminiStatus });
-    else items.push({ key: "dm:" + emp.id, label: emp.name, title: emp.name, panelStatus: props.intranetStatus });
-  }
-  return h2(
-    "div",
-    { className: "ec-room-bar", role: "group", "aria-label": t("roomModeLabel"), "data-room-id": props.roomId || void 0 },
-    props.sessionControl,
-    h2(
-      "div",
-      { className: "ec-room-modes" },
-      items.map(function(it) {
-        const active = mode === it.key;
-        const badge = restingBadge(props.cooldowns?.[it.key.slice(3)]);
-        return h2(
-          "button",
-          {
-            key: it.key,
-            type: "button",
-            className: "ec-room-mode" + (active ? " ec-room-mode--active" : "") + (it.key === "group" ? " ec-room-mode--group" : ""),
-            "aria-pressed": active ? "true" : "false",
-            title: it.title,
-            onClick: function() {
-              if (!active && typeof props.onMode === "function") props.onMode(it.key);
-            }
-          },
-          it.key === "group" && props.groupRunning ? h2(Spinner, { small: true }) : null,
-          h2("span", null, it.label),
-          badge,
-          !badge && it.codexStatus ? h2(PanelStatusDot, { t, codex: true, level: it.codexStatus.level, label: codexStatusLabel }) : null,
-          !badge && it.panelStatus ? h2(PanelStatusDot, { t, level: it.panelStatus.level === "idle" && it.key !== "dm:ds_intranet" ? "ok" : it.panelStatus.level, label: it.panelStatus.label }) : null
-        );
-      })
-    ),
-    h2("button", { type: "button", className: "ec-link", onClick: props.onMemoryRepo }, t("memoryRepoTitle")),
-    mode === "group" ? h2("button", {
-      type: "button",
-      className: "ec-btn ec-group-members-toggle",
-      "aria-expanded": props.groupPanelOpen !== false,
-      title: props.groupPanelOpen === false ? "展开群面板" : "收起群面板",
-      onClick: props.onToggleGroupPanel
-    }, t("groupMembersToggle")) : null
-  );
-}
-
-// src/client/workspaces.js
-var import_react6 = __toESM(require("react"), 1);
-
-// src/client/turn-stream.js
-var import_react3 = __toESM(require("react"), 1);
-var h3 = import_react3.default.createElement;
-var useState3 = import_react3.default.useState;
-var useEffect3 = import_react3.default.useEffect;
-var useRef2 = import_react3.default.useRef;
-function privateTurns(turns) {
-  return (Array.isArray(turns) ? turns : []).filter((turn) => turn && turn.source !== "group" && turn.meta?.source !== "group" && !parseGroupSyncPrompt(turn.user_text));
-}
-function SharedTurnBubble(props) {
-  const assistantProps = { key: "assistant", className: props.assistantClassName || "ec-assistant" };
-  if (props.turnStatus) assistantProps["data-turn-status"] = props.turnStatus;
-  const avatarTag = props.avatarTag || "div";
-  return h3(
-    import_react3.default.Fragment,
-    null,
-    h3(
-      "div",
-      { key: "user", className: props.userRowClassName || "ec-user-row" },
-      h3("div", { className: props.userBubbleClassName || "ec-user-bubble" }, props.userContent, h3(MessageAttachments, props))
-    ),
-    h3(
-      "div",
-      assistantProps,
-      h3(avatarTag, { className: "ec-assistant-av" }, h3(Avatar, { kind: props.avatarKind, size: 28, alt: props.avatarAlt })),
-      h3("div", { className: props.assistantBodyClassName || "ec-assistant-body" }, props.children)
-    )
-  );
-}
-function SharedTurnStream(props) {
-  const t = props.t;
-  const scrollRef = useRef2(null);
-  const nearRef = useRef2(true);
-  const jumpPair = useState3(false);
-  const showJump = jumpPair[0];
-  const setShowJump = jumpPair[1];
-  const followAlways = props.mode === "always";
-  const scrollToBottom = function(smooth) {
-    const el = scrollRef.current;
-    if (!el) return;
-    if (smooth) {
-      try {
-        el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-      } catch (e) {
-        el.scrollTop = el.scrollHeight;
-      }
-      return;
-    }
-    try {
-      const top = typeof el.scrollHeight === "number" ? el.scrollHeight : 0;
-      if (typeof el.scrollTo === "function") el.scrollTo({ top, behavior: "auto" });
-      else el.scrollTop = top;
-    } catch (e) {
-      try {
-        el.scrollTop = el.scrollHeight;
-      } catch (e2) {
-      }
-    }
-  };
-  const jumpBottom = function() {
-    nearRef.current = true;
-    setShowJump(false);
-    scrollToBottom(props.jumpBehavior === "smooth");
-  };
-  const onScroll = function(e) {
-    if (followAlways) return;
-    const el = e && e.currentTarget || scrollRef.current;
-    if (!el) return;
-    const height = typeof el.scrollHeight === "number" ? el.scrollHeight : 0;
-    const top = typeof el.scrollTop === "number" ? el.scrollTop : 0;
-    const client = typeof el.clientHeight === "number" ? el.clientHeight : 0;
-    const dist = height - top - client;
-    const near = dist < 48;
-    nearRef.current = near;
-    setShowJump(!near);
-  };
-  useEffect3(function() {
-    if (!props.resetDeps) return;
-    nearRef.current = true;
-    setShowJump(false);
-    scrollToBottom(false);
-  }, props.resetDeps || []);
-  useEffect3(function() {
-    if (followAlways) {
-      const el = scrollRef.current;
-      if (el) {
-        try {
-          el.scrollTop = el.scrollHeight;
-        } catch (e) {
-        }
-      }
-      return;
-    }
-    if (!nearRef.current) return;
-    scrollToBottom(false);
-  }, props.followDeps || []);
-  const streamProps = { className: props.streamClassName, ref: scrollRef };
-  if (!followAlways) streamProps.onScroll = onScroll;
-  if (props.streamRole) streamProps.role = props.streamRole;
-  if (props.streamAriaLabel) streamProps["aria-label"] = props.streamAriaLabel;
-  if (props.elementKey) streamProps.key = props.elementKey;
-  return h3(
-    "div",
-    { className: props.wrapClassName || "ec-stream-wrap" },
-    h3("div", streamProps, h3("div", { className: props.innerClassName || "ec-stream-inner" }, props.children)),
-    showJump ? h3("button", { key: "jump", type: "button", className: "ec-jump", onClick: jumpBottom }, "↓ " + t("backToLatest")) : null
-  );
-}
-function GeminiTurnBlock(props) {
-  const t = props.t;
-  const turn = props.turn || {};
-  const now = props.now;
-  const rawUserText = visibleDmText(String(turn.user_text || ""));
-  const retryUserText = rawUserText;
-  const timeline = Array.isArray(turn.timeline) ? turn.timeline : [];
-  const tools = [];
-  const errors = [];
-  const assistantTexts = [];
-  let textTruncated = false;
-  for (let i = 0; i < timeline.length; i++) {
-    const item = timeline[i];
-    if (!item) continue;
-    if (item.kind === "tool") tools.push(item);
-    else if (item.kind === "error" && item.text) errors.push(item);
-    else if (item.kind === "assistant" && typeof item.text === "string" && item.text.trim()) {
-      assistantTexts.push(item.text);
-      if (item.text_truncated) textTruncated = true;
-    }
-  }
-  const text = assistantTexts.join("\n\n");
-  const finalText = typeof turn.response === "string" && turn.response.trim() ? turn.response : text;
-  const displayText = finalText;
-  const status = turn.status || "";
-  const running = status === "running";
-  const failed = status === "failed";
-  const cancelled = status === "cancelled";
-  const hasRunningTool = tools.some(function(x) {
-    return x && x.state === "running";
-  });
-  const body = [];
-  if (tools.length) body.push(h3(ToolGroup, { key: "tools", tools, turn, now, t }));
-  if (typeof turn.thinkingText === "string" && turn.thinkingText.trim()) {
-    body.push(h3(
-      "details",
-      { key: "thinking-text", className: "ec-thinking-fold" },
-      h3("summary", { className: "ec-sync-fold-btn" }, t("groupProcessThinking")),
-      h3("pre", { className: "ec-sync-fold-body" }, turn.thinkingText.trim())
-    ));
-  }
-  errors.forEach(function(it, i) {
-    body.push(h3("div", { key: "tlerr-" + i, className: "ec-error-item", role: "alert" }, String(it.text || "")));
-  });
-  if (displayText) body.push(h3("div", { key: "text", className: "ec-reply-text" }, displayText));
-  if (text && textTruncated) body.push(h3("div", { key: "trunc", className: "ec-note" }, t("truncated")));
-  if (running && !displayText && !hasRunningTool) {
-    body.push(h3("div", { key: "thinking", className: "ec-thinking" }, h3(Spinner), h3("span", null, t("thinking"))));
-  }
-  if (!running && !failed && !cancelled && !displayText && !tools.length && !errors.length) {
-    body.push(h3("div", { key: "empty", className: "ec-note" }, t("emptyReply")));
-  }
-  if (failed || cancelled) {
-    const msg = turn.error ? String(turn.error) : failed ? t("turnErrorFallback") : t("cancelledNote");
-    body.push(h3(
-      "div",
-      { key: "turnerr", className: "ec-error-item", role: "alert" },
-      h3("div", null, msg),
-      turn.user_text ? h3("button", { type: "button", className: "ec-link", onClick: function() {
-        if (props.onRetryTurn) props.onRetryTurn(retryUserText);
-      } }, t("retrySend")) : null
-    ));
-  }
-  const foot = [];
-  if (turn.finished_at) foot.push(fmtClock(turn.finished_at));
-  else if (turn.started_at) foot.push(fmtClock(turn.started_at));
-  let durSec = null;
-  if (Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) durSec = turn.duration_seconds;
-  else {
-    const a = asDate(turn.started_at);
-    const b = turn.finished_at ? asDate(turn.finished_at) : running ? new Date(now) : null;
-    if (a && b) durSec = Math.max(0, (b.getTime() - a.getTime()) / 1e3);
-  }
-  if (durSec !== null) foot.push(t("duration") + " " + fmtSecs(durSec));
-  const toks = totalTokensOf(turn.usage);
-  if (toks !== null) foot.push(t("tokens", { n: fmtNumber(toks) }));
-  if (turn.model) foot.push(modelDisplay(turn.model));
-  if (foot.length) body.push(h3("div", { key: "foot", className: "ec-foot" }, foot.join(" · ")));
-  if (!running && finalText && typeof props.onHandoffToDeepSeek === "function") {
-    body.push(h3(
-      "div",
-      { key: "handoff", className: "ec-handoff-row" },
-      h3("button", {
-        type: "button",
-        className: "ec-handoff-btn",
-        title: t("handoffToDeepSeek"),
-        onClick: function() {
-          props.onHandoffToDeepSeek(finalText);
-        }
-      }, t("handoffToDeepSeek"))
-    ));
-  }
-  const userBubble = rawUserText;
-  return SharedTurnBubble({
-    attachments: turn.attachments,
-    userContent: [turn.source === "command" ? h3("span", { className: "ec-source-tag" }, t("sourceCommand")) : null, userBubble],
-    avatarKind: "gemini",
-    avatarAlt: "Gemini",
-    children: body
-  });
-}
-function GeminiEmpty(props) {
-  const t = props.t;
-  return h3(
-    "div",
-    { className: "ec-empty" },
-    h3(Avatar, { kind: "gemini", size: 64, alt: "Gemini" }),
-    h3("div", { className: "ec-empty-title" }, t("emptyTitle")),
-    h3("div", { className: "ec-empty-hint" }, t("emptyHint")),
-    h3("div", { className: "ec-starters" }, STARTERS.map(function(key) {
-      return h3("button", {
-        key,
-        type: "button",
-        className: "ec-starter",
-        onClick: function() {
-          if (props.onPickStarter) props.onPickStarter(t(key));
-        }
-      }, t(key));
-    }))
-  );
-}
-function StreamSkeleton(props) {
-  const t = props.t;
-  return h3(
-    "div",
-    { className: "ec-skeleton", role: "status" },
-    h3("div", { className: "ec-skel ec-skel--title" }),
-    h3("div", { className: "ec-skel ec-skel--bubble" }),
-    h3("div", { className: "ec-skel ec-skel--line" }),
-    h3("div", { className: "ec-skel ec-skel--line2" }),
-    h3("div", { className: "ec-skel ec-skel--line3" }),
-    h3("div", { className: "ec-note" }, t("loadingThread"))
-  );
-}
-function cleanGroupTurnPrompt(raw) {
-  let s = visibleDmText(String(raw || ""));
-  const parsed = parseGroupSyncPrompt(s);
-  if (parsed && typeof parsed.body === "string" && parsed.body.trim()) s = parsed.body;
-  s = s.replace(/^\[群聊设定[^\]]*\][\s\S]*?(?:\n\n|$)/, "").replace(/^\[人设\][\s\S]*?(?:\n\n|$)/, "").trim();
-  return s || "（群聊消息）";
-}
-function GroupProcessPanel(props) {
-  const t = props.t;
-  const list = Array.isArray(props.turns) ? props.turns.filter(Boolean) : [];
-  const hasRunning = list.some(function(x) {
-    return x && x.status === "running";
-  });
-  const openPair = useState3(function() {
-    return hasRunning || props.defaultOpen === true;
-  });
-  const open = openPair[0];
-  const setOpen = openPair[1];
-  useEffect3(function() {
-    if (hasRunning || props.defaultOpen === true) setOpen(true);
-  }, [hasRunning, props.defaultOpen]);
-  if (!list.length) return null;
-  const recent = list.slice(-10);
-  const avatarKind = props.kind === "codex" ? "codex" : "gemini";
-  const avatarAlt = avatarKind === "codex" ? "ChatGPT" : "Gemini";
-  const revealCtx = props.sessionId ? { anchorId: props.sessionId } : null;
-  return h3(
-    "div",
-    { className: "ec-group-process-panel" + (hasRunning ? " ec-group-process-panel--running" : ""), "data-group-process": avatarKind },
-    h3(
-      "button",
-      {
-        type: "button",
-        className: "ec-group-process-toggle",
-        "aria-expanded": open ? "true" : "false",
-        onClick: function() {
-          setOpen(function(v) {
-            return !v;
-          });
-        }
-      },
-      hasRunning ? h3(Spinner, { small: true }) : null,
-      h3("span", null, hasRunning ? t("groupProcessRunning") : t("groupProcessToggle", { n: list.length })),
-      h3("span", { className: "ec-group-process-caret", "aria-hidden": true }, open ? "▾" : "▸")
-    ),
-    open ? h3("div", { className: "ec-group-process-list" }, recent.map(function(turn, idx) {
-      const status = typeof turn.status === "string" ? turn.status : "running";
-      const running = status === "running";
-      const tools = Array.isArray(turn.timeline) ? turn.timeline.filter(function(x) {
-        return x && x.kind === "tool";
-      }) : [];
-      const text = typeof turn.response === "string" && turn.response || typeof turn.reply_text === "string" && turn.reply_text || "";
-      const thinking = typeof turn.thinkingText === "string" ? turn.thinkingText.trim() : "";
-      const started = turn.started_at || turn.created_at;
-      const a = asDate(started);
-      const b = turn.finished_at ? asDate(turn.finished_at) : running ? new Date(typeof props.now === "number" ? props.now : Date.now()) : null;
-      const durSec = a && b ? Math.max(0, (b.getTime() - a.getTime()) / 1e3) : null;
-      const foot = [];
-      if (started) {
-        const clk = fmtClock(started);
-        if (clk) foot.push(clk);
-      }
-      if (durSec !== null) foot.push(t("duration") + " " + fmtSecs(durSec));
-      const toks = totalTokensOf(turn.usage);
-      if (toks !== null) foot.push(t("tokens", { n: fmtNumber(toks) }));
-      if (turn.model) foot.push(String(turn.model));
-      if (turn.sandbox) foot.push(String(turn.sandbox));
-      const body = [];
-      if (tools.length) body.push(h3(ToolGroup, { key: "tools", tools, turn: { status, started_at: started, finished_at: turn.finished_at }, now: props.now, t }));
-      if (thinking) {
-        body.push(h3(
-          "details",
-          { key: "think", className: "ec-thinking-fold", open: running && !text ? true : void 0 },
-          h3("summary", { className: "ec-sync-fold-btn" }, t("groupProcessThinking")),
-          h3("pre", { className: "ec-sync-fold-body" }, thinking)
-        ));
-      }
-      if (text) {
-        body.push(h3(
-          "div",
-          { key: "text", className: "ec-reply-text" },
-          h3(CollapsibleText, { t, text, revealContext: revealCtx })
-        ));
-      } else if (running && !tools.length && !thinking) {
-        body.push(h3("div", { key: "wait", className: "ec-thinking" }, h3(Spinner), h3("span", null, avatarKind === "codex" ? t("codexThinking") : t("thinking"))));
-      }
-      if (turn.error) body.push(h3("div", { key: "err", className: "ec-error-item", role: "alert" }, String(turn.error)));
-      if (foot.length) body.push(h3("div", { key: "foot", className: "ec-foot" }, foot.join(" · ")));
-      return h3(
-        "div",
-        { key: turn.turn_id || turn.id || "gp-" + idx, className: "ec-group-process-card", "data-turn-status": status },
-        SharedTurnBubble({
-          attachments: turn.attachments,
-          userContent: [h3("span", { key: "tag", className: "ec-source-tag" }, "群聊"), cleanGroupTurnPrompt(turn.user_text)],
-          avatarKind,
-          avatarAlt,
-          turnStatus: status,
-          children: body
-        })
-      );
-    })) : null
-  );
-}
-function MessageStream(props) {
-  const t = props.t;
-  const data = props.data;
-  const turns = privateTurns(props.turns);
-  const groupTurns = data && Array.isArray(data.group_turns) ? data.group_turns : [];
-  const sessionId = props.sessionId;
-  const awaitingHere = !!props.awaitingHere;
-  const inner = [];
-  if (data && props.error) {
-    inner.push(h3(
-      "div",
-      { key: "refresh-err", className: "ec-errorbar", role: "alert" },
-      h3("span", null, t("refreshFailed")),
-      h3("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry"))
-    ));
-  }
-  if (!data && props.loading) inner.push(h3(StreamSkeleton, { key: "sk", t }));
-  if (!data && !props.loading && props.error) {
-    inner.push(h3(
-      "div",
-      { key: "load-err", className: "ec-empty", role: "alert" },
-      h3("div", { className: "ec-empty-title" }, t("loadFailed", { msg: props.error })),
-      h3("button", { type: "button", className: "ec-btn", onClick: props.onReload }, t("retry"))
-    ));
-  }
-  if (data) {
-    if (turns.length) {
-      let prevDay = null;
-      turns.forEach(function(turn, idx) {
-        const dk = dayKeyOf(turn && turn.started_at);
-        const label = dayLabelOf(turn && turn.started_at, t);
-        if (label && dk !== prevDay) {
-          inner.push(h3("div", { key: "day-" + idx, className: "ec-day" }, label));
-          prevDay = dk;
-        }
-        inner.push(h3(GeminiTurnBlock, {
-          key: turn && turn.turn_id || "turn-" + idx,
-          t,
-          turn,
-          now: props.now,
-          onRetryTurn: props.onRetryTurn,
-          onHandoffToDeepSeek: props.onHandoffToDeepSeek
-        }));
-      });
-    } else if (!awaitingHere && !groupTurns.length) {
-      inner.push(h3(GeminiEmpty, { key: "empty", t, onPickStarter: props.onPickStarter }));
-    }
-    if (groupTurns.length) {
-      inner.push(h3(GroupProcessPanel, { key: "group-process", kind: "gemini", t, turns: groupTurns, now: props.now, sessionId, defaultOpen: turns.length === 0 }));
-    }
-    if (awaitingHere) {
-      inner.push(h3("div", { key: "awaiting", className: "ec-awaiting" }, h3(Spinner), h3("span", null, t("awaiting"))));
-    }
-  }
-  return SharedTurnStream({
-    t,
-    mode: "near",
-    wrapClassName: "ec-stream-wrap",
-    streamClassName: "ec-stream",
-    innerClassName: "ec-stream-inner",
-    streamRole: "log",
-    streamAriaLabel: t("geminiStreamLabel"),
-    resetDeps: [sessionId, props.scrollReset],
-    followDeps: [turns, groupTurns.length, awaitingHere, props.loading, props.error, sessionId, props.now],
-    jumpBehavior: "smooth",
-    children: inner
-  });
-}
-
-// src/client/composer-shell.js
-var import_react4 = __toESM(require("react"), 1);
-var h4 = import_react4.default.createElement;
-var accepted = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-function imageMime(file) {
-  if (accepted.includes(file.type)) return file.type;
-  const ext = file.name?.match(/\.(png|jpe?g|webp|gif)$/i)?.[1]?.toLowerCase();
-  return ext ? "image/" + (ext === "jpg" ? "jpeg" : ext) : "";
-}
-function readFile(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = reader.onabort = reject;
-    reader.onload = () => resolve(reader.result);
-    reader.readAsDataURL(file);
-  });
-}
-function useAttachmentDraft(scope) {
-  const [state, setState] = import_react4.default.useState({ scope, items: [], error: "" });
-  const serial = import_react4.default.useRef(0);
-  const current = import_react4.default.useRef(state);
-  const update = (next) => {
-    current.current = next;
-    setState(next);
-  };
-  if (scope !== state.scope) update({ scope, items: [], error: "" });
-  const { items, error } = current.current;
-  function patch(id, change) {
-    const queue = current.current;
-    if (!queue.items.some((x) => x.id === id)) return;
-    update({ ...queue, items: queue.items.map((x) => x.id === id ? { ...x, ...change } : x) });
-  }
-  function remove(ids, message = "") {
-    const queue = current.current;
-    if (!queue.items.some((x) => ids.includes(x.id))) return;
-    update({ ...queue, items: queue.items.filter((x) => !ids.includes(x.id)), error: message });
-  }
-  const warn = (error2) => update({ ...current.current, error: error2 });
-  async function upload(file, id) {
-    try {
-      const image = imageMime(file);
-      if (!image && file.path) {
-        patch(id, { attachment: { kind: "local_file", path: file.path, name: file.name } });
-        return;
-      }
-      const preview = await readFile(file);
-      if (!current.current.items.some((x) => x.id === id)) return;
-      if (image) patch(id, { preview });
-      const roomKey = scope.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 80).replace(/\.+$/, "-");
-      const { attachment } = await postJsonRemote("/agy-panel/api/attachments/upload", {
-        roomKey,
-        kind: image ? "image" : "file",
-        name: file.name,
-        mime: image || file.type,
-        dataBase64: preview.split(",")[1]
-      });
-      if (!attachment?.fileName || image && !attachment.url) throw new Error();
-      patch(id, { preview: image ? attachment.url : null, attachment });
-    } catch (err) {
-      remove([id], err?.serverMessage || "附件上传失败，请重新添加。");
-    }
-  }
-  function add(files) {
-    if (current.current.items.length + files.length > 6) return warn("每条消息最多附带 6 个附件。");
-    if (files.some((f) => /\.(exe|bat|cmd|ps1|msi|vbs|scr|com|dll|sh|lnk|pif|hta|cpl|sys|reg|msp|vbe|wsf|wsh)$/i.test(f.name || f.path)))
-      return warn("不支持此类可执行文件。");
-    if (files.some((f) => f.size > 10 * 1024 * 1024)) return warn("单个附件不能超过 10 MiB。");
-    const pending = files.map((f) => ({ id: ++serial.current, name: f.name || f.path?.split(/[\\/]/).pop(), image: !!imageMime(f) }));
-    update({ scope, items: current.current.items.concat(pending), error: "" });
-    files.forEach((file, i) => upload(file, pending[i].id));
-  }
-  return {
-    items,
-    error,
-    warn,
-    add,
-    remove,
-    pending: items.some((x) => !x.attachment),
-    list: items.map((x) => x.attachment).filter(Boolean),
-    clear: () => remove(items.map((x) => x.id))
-  };
-}
-function SharedComposerShell(props) {
-  const t = props.t;
-  const { media, attachmentsDisabled } = props;
-  const picker = import_react4.default.useRef(null);
-  const [drag, setDrag] = import_react4.default.useState(false);
-  const menuRef = import_react4.default.useRef(null);
-  const [showMenu, setShowMenu] = import_react4.default.useState(false);
-  import_react4.default.useEffect(() => {
-    if (!showMenu || typeof document === "undefined") return;
-    const outside = (e) => {
-      if (!menuRef.current?.contains(e.target)) setShowMenu(false);
-    };
-    const escape = (e) => {
-      if (e.key === "Escape") setShowMenu(false);
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [showMenu]);
-  function receive(e, data) {
-    const entries = Array.from(data?.items || []).filter((x) => x.kind === "file").map((x) => x.getAsFile?.()).filter(Boolean);
-    const files = entries.length ? entries : Array.from(data?.files || []);
-    if (!files.length) return;
-    e.preventDefault();
-    if (attachmentsDisabled) return media.warn("出差 DS 仅支持文字，暂不支持附件。");
-    if (!props.textareaProps.disabled) media.add(files);
-  }
-  const attach = attachmentsDisabled ? null : h4(
-    "div",
-    { className: "ec-plus-wrap", ref: menuRef },
-    h4("button", {
-      type: "button",
-      className: "ec-plus-btn",
-      title: "添加文件",
-      "aria-label": "添加文件",
-      "aria-haspopup": "menu",
-      "aria-expanded": showMenu,
-      disabled: props.textareaProps.disabled,
-      onClick: () => setShowMenu((v) => !v)
-    }, h4(
-      "svg",
-      { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round", "aria-hidden": true },
-      h4("path", { d: "M8 3.25v9.5M3.25 8h9.5" })
-    )),
-    showMenu ? h4(
-      "div",
-      { className: "ec-plus-menu", role: "menu", "aria-label": "添加" },
-      h4("span", null, "添加"),
-      h4(
-        "button",
-        {
-          type: "button",
-          role: "menuitem",
-          disabled: props.textareaProps.disabled,
-          onClick: () => {
-            setShowMenu(false);
-            picker.current?.click();
-          }
-        },
-        h4(
-          "svg",
-          { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7 },
-          h4("path", { d: "M20 11.5l-8.5 8.4a6 6 0 01-8.5-8.5l9-9a4 4 0 015.7 5.7l-9 9a2 2 0 01-2.8-2.8l8-8" })
-        ),
-        "文件",
-        h4("small", null, "file")
-      )
-    ) : null
-  );
-  const strip = media.items.length ? h4(
-    "div",
-    { className: "ec-composer-attachments" },
-    media.items.map((item) => h4(
-      "div",
-      { key: item.id, title: item.name, className: item.image ? void 0 : "ec-file-draft" },
-      !item.image ? h4("span", null, item.name) : item.preview ? h4("img", { src: item.preview, alt: item.name }) : null,
-      !item.attachment ? h4(Spinner) : null,
-      h4("button", { type: "button", "aria-label": item.image ? "移除图片" : "移除文件", onClick: () => media.remove([item.id]) }, "×")
-    ))
-  ) : null;
-  const textarea = Object.assign({
-    className: "ec-textarea ec-native-input",
-    rows: 1,
-    value: props.draft,
-    spellCheck: false,
-    onPaste: (e) => receive(e, e.clipboardData)
-  }, props.textareaProps || {});
-  const errorBar = media.error || props.error ? h4(
-    "div",
-    { className: "ec-composer-error", role: "alert" },
-    h4("span", null, media.error || props.error),
-    props.showDismiss === false ? null : h4("button", {
-      type: "button",
-      className: "ec-icon-btn",
-      title: t("dismiss"),
-      "aria-label": t("dismiss"),
-      onClick: media.error ? () => media.warn("") : props.onDismissError
-    }, "✕")
-  ) : null;
-  return h4(
-    "div",
-    { className: props.wrapClassName, "data-native-composer": props.dataNative },
-    props.top || null,
-    errorBar,
-    h4(
-      "div",
-      {
-        className: "ec-composer ec-native-card" + (drag ? " ec-composer--dragover" : ""),
-        onDragOver: (e) => {
-          if (Array.from(e.dataTransfer?.types || []).includes("Files")) {
-            e.preventDefault();
-            setDrag(true);
-          }
-        },
-        onDragLeave: (e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) setDrag(false);
-        },
-        onDrop: (e) => {
-          setDrag(false);
-          if (!e.dataTransfer?.files?.length && !Array.from(e.dataTransfer?.items || []).some((item) => item.kind === "file")) return;
-          e.preventDefault();
-          receive(e, e.dataTransfer);
-        }
-      },
-      !attachmentsDisabled ? h4("input", {
-        hidden: true,
-        type: "file",
-        multiple: true,
-        ref: picker,
-        onChange: (e) => {
-          media.add(Array.from(e.target.files));
-          e.target.value = "";
-        }
-      }) : null,
-      strip,
-      h4("textarea", textarea),
-      props.menu || null,
-      h4(
-        "div",
-        { className: "ec-composer-bottom ec-native-row" + (props.voiceActive ? " ec-native-row--voice" : "") },
-        h4("div", { className: "ec-composer-tools" }, attach, props.hint ? h4("div", { className: "ec-composer-hint" }, props.hint) : null),
-        h4("div", { className: "ec-native-trailing" }, props.trailing)
-      )
-    ),
-    props.dock === void 0 ? h4("div", { className: "ec-native-composer-dock", "data-composer-dock": "", "aria-hidden": "true" }) : props.dock
-  );
-}
-
-// src/client/voice.js
-var import_react5 = __toESM(require("react"), 1);
-var h5 = import_react5.default.createElement;
-var useState4 = import_react5.default.useState;
-var useEffect4 = import_react5.default.useEffect;
-var useRef3 = import_react5.default.useRef;
-function ecVoiceEncodeWave(samples) {
-  const bytes = new Uint8Array(44 + samples.length * 2);
-  const view = new DataView(bytes.buffer);
-  const text = function(at, value) {
-    for (let i = 0; i < value.length; i++) bytes[at + i] = value.charCodeAt(i);
-  };
-  text(0, "RIFF");
-  view.setUint32(4, bytes.length - 8, true);
-  text(8, "WAVE");
-  text(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, 16e3, true);
-  view.setUint32(28, 32e3, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  text(36, "data");
-  view.setUint32(40, samples.length * 2, true);
-  for (let i = 0; i < samples.length; i++) {
-    const value = Math.max(-1, Math.min(1, samples[i]));
-    view.setInt16(44 + i * 2, Math.round(value * (value < 0 ? 32768 : 32767)), true);
-  }
-  return bytes;
-}
-function ecVoiceAudioBase64(bytes) {
-  let text = "";
-  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
-  return btoa(text);
-}
-function createEcVoiceCapture() {
-  let stream = null;
-  let recorder = null;
-  let context = null;
-  let levelSource = null;
-  let analyser = null;
-  let levelData = null;
-  const chunks = [];
-  let disposed = false;
-  let disposal = null;
-  const release = function() {
-    if (disposal) return disposal;
-    disposal = async function() {
-      if (recorder && recorder.state === "recording") {
-        try {
-          recorder.stop();
-        } catch (e) {
-        }
-      }
-      if (stream) {
-        try {
-          stream.getTracks().forEach(function(tr) {
-            tr.stop();
-          });
-        } catch (e) {
-        }
-        stream = null;
-      }
-      try {
-        if (levelSource) levelSource.disconnect();
-      } catch (e) {
-      }
-      levelSource = null;
-      analyser = null;
-      levelData = null;
-      const ctx = context;
-      context = null;
-      try {
-        if (ctx && ctx.state !== "closed") await ctx.close();
-      } catch (e) {
-      }
-    }();
-    return disposal;
-  };
-  return {
-    start: async function(onInterrupted) {
-      if (typeof navigator === "undefined" || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") throw new Error("麦克风不可用");
-      if (typeof MediaRecorder === "undefined") throw new Error("当前环境不支持录音");
-      let s;
-      try {
-        s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
-      } catch (e) {
-        const name = e && e.name ? e.name : "";
-        throw new Error(name === "NotAllowedError" ? "麦克风权限被拒绝" : name === "NotFoundError" || name === "OverconstrainedError" ? "未找到可用的麦克风" : "无法打开麦克风");
-      }
-      if (disposed) {
-        try {
-          s.getTracks().forEach(function(tr) {
-            tr.stop();
-          });
-        } catch (e) {
-        }
-        throw new Error("已取消录音");
-      }
-      stream = s;
-      const AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext) || null;
-      if (AC) {
-        try {
-          context = new AC();
-        } catch (e) {
-          context = null;
-        }
-      }
-      if (context) {
-        try {
-          if (context.state === "suspended" && typeof context.resume === "function") {
-            try {
-              await context.resume();
-            } catch (e) {
-            }
-          }
-          levelSource = context.createMediaStreamSource(stream);
-          analyser = context.createAnalyser();
-          analyser.fftSize = 512;
-          analyser.smoothingTimeConstant = 0.65;
-          levelData = new Uint8Array(analyser.fftSize);
-          levelSource.connect(analyser);
-        } catch (e) {
-          levelSource = null;
-          analyser = null;
-          levelData = null;
-        }
-      }
-      try {
-        const tracks = typeof stream.getTracks === "function" ? stream.getTracks() : [];
-        tracks.forEach(function(tr) {
-          if (tr && typeof tr.addEventListener === "function") {
-            tr.addEventListener("ended", function() {
-              if (!disposed && typeof onInterrupted === "function") onInterrupted();
-            });
-          }
-        });
-        recorder = new MediaRecorder(stream);
-        recorder.ondataavailable = function(event) {
-          if (!disposed && event && event.data && event.data.size > 0) chunks.push(event.data);
-        };
-        recorder.onerror = function() {
-          if (!disposed && typeof onInterrupted === "function") onInterrupted();
-        };
-        recorder.start();
-      } catch (e) {
-        await release();
-        throw new Error("无法开始录音");
-      }
-    },
-    amplitude: function() {
-      if (!analyser || !levelData) return 0;
-      try {
-        analyser.getByteTimeDomainData(levelData);
-        let sum = 0;
-        for (let i = 0; i < levelData.length; i++) {
-          const v = (levelData[i] - 128) / 128;
-          sum += v * v;
-        }
-        const rms = Math.sqrt(sum / levelData.length);
-        return Math.max(0, Math.min(1, rms * 4.5));
-      } catch (e) {
-        return 0;
-      }
-    },
-    stop: async function(maxDurationSeconds) {
-      if (!recorder || !context || recorder.state !== "recording") {
-        await release();
-        throw new Error("没有正在进行的录音");
-      }
-      try {
-        await new Promise(function(resolve, reject) {
-          recorder.onstop = function() {
-            resolve();
-          };
-          recorder.onerror = function() {
-            reject(new Error("录音失败"));
-          };
-          recorder.stop();
-        });
-        if (stream) {
-          stream.getTracks().forEach(function(tr) {
-            tr.stop();
-          });
-        }
-        const blob = new Blob(chunks, { type: recorder.mimeType });
-        if (blob.size === 0) throw new Error("没有录到声音");
-        const decoded = await context.decodeAudioData(await blob.arrayBuffer());
-        const OfflineCtx = typeof window !== "undefined" && (window.OfflineAudioContext || window.webkitOfflineAudioContext) || null;
-        if (!OfflineCtx) throw new Error("音频重采样不可用");
-        const off = new OfflineCtx(1, Math.max(1, Math.floor(Math.min(decoded.duration, maxDurationSeconds) * 16e3)), 16e3);
-        const source = off.createBufferSource();
-        source.buffer = decoded;
-        source.connect(off.destination);
-        source.start();
-        const rendered = await off.startRendering();
-        return ecVoiceEncodeWave(rendered.getChannelData(0));
-      } finally {
-        disposed = true;
-        await release();
-      }
-    },
-    dispose: async function() {
-      disposed = true;
-      await release();
-    }
-  };
-}
-function EcVoiceWaveform(props) {
-  const svgRef = useRef3(null);
-  const capRef = props.capRef;
-  useEffect4(function() {
-    if (typeof requestAnimationFrame !== "function" || !svgRef.current) return void 0;
-    const nodes = svgRef.current.querySelectorAll ? Array.from(svgRef.current.querySelectorAll("line")).reverse() : [];
-    if (!nodes.length) return void 0;
-    const bars = nodes.map(function(el) {
-      return { el, level: 0 };
-    });
-    let frameId = 0;
-    let prev = -Infinity;
-    const draw = function(now) {
-      if (now - prev >= 50) {
-        prev = now;
-        const c = capRef && capRef.current ? capRef.current : null;
-        let next = 0;
-        if (c && typeof c.amplitude === "function") {
-          try {
-            next = c.amplitude();
-          } catch (e) {
-            next = 0;
-          }
-        }
-        for (let i = 0; i < bars.length; i++) {
-          const bar = bars[i];
-          const prevLevel = bar.level;
-          bar.level = next;
-          next = prevLevel;
-          const half = 1 + Math.min(1, bar.level * 1.4) * 17;
-          bar.el.setAttribute("y1", String(20 - half));
-          bar.el.setAttribute("y2", String(20 + half));
-        }
-      }
-      frameId = requestAnimationFrame(draw);
-    };
-    frameId = requestAnimationFrame(draw);
-    return function() {
-      if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(frameId);
-    };
-  }, [capRef]);
-  return h5(
-    "span",
-    { className: "ec-voice-wave", role: "img", "aria-label": props.label, title: props.label },
-    h5(
-      "svg",
-      { ref: svgRef, className: "ec-voice-wave-svg", viewBox: "0 0 640 40", preserveAspectRatio: "none", "aria-hidden": true },
-      Array.from({ length: 80 }, function(_, idx) {
-        const x = idx * 8 + 4;
-        return h5("line", {
-          key: idx,
-          x1: x,
-          x2: x,
-          y1: 19,
-          y2: 21,
-          stroke: "currentColor",
-          strokeWidth: 3,
-          strokeLinecap: "round",
-          opacity: 0.25 + idx / 120
-        });
-      })
-    )
-  );
-}
-function EcVoiceButton(props) {
-  const t = props.t;
-  const availableNow = function() {
-    try {
-      return typeof props.available === "function" ? props.available() : props.available;
-    } catch (e) {
-      return void 0;
-    }
-  };
-  const availableAtRender = availableNow();
-  const [phase, setPhase] = useState4("idle");
-  const [message, setMessage] = useState4("");
-  const phaseRef = useRef3("idle");
-  phaseRef.current = phase;
-  const capRef = useRef3(null);
-  const genRef = useRef3(0);
-  const abortRef = useRef3(null);
-  const timerRef = useRef3(null);
-  const onTextRef = useRef3(props.onText);
-  onTextRef.current = props.onText;
-  const onActiveChangeRef = useRef3(props.onActiveChange);
-  onActiveChangeRef.current = props.onActiveChange;
-  const expanded = phase !== "idle";
-  useEffect4(function() {
-    if (typeof onActiveChangeRef.current === "function") {
-      try {
-        onActiveChangeRef.current(expanded);
-      } catch (e) {
-      }
-    }
-  }, [expanded]);
-  useEffect4(function() {
-    return function() {
-      if (typeof onActiveChangeRef.current === "function") {
-        try {
-          onActiveChangeRef.current(false);
-        } catch (e) {
-        }
-      }
-    };
-  }, []);
-  const clearTimer = function() {
-    if (timerRef.current) {
-      try {
-        clearTimeout(timerRef.current);
-      } catch (e) {
-      }
-      timerRef.current = null;
-    }
-  };
-  const reset = function() {
-    genRef.current += 1;
-    clearTimer();
-    const cap = capRef.current;
-    capRef.current = null;
-    if (cap) {
-      try {
-        cap.dispose();
-      } catch (e) {
-      }
-    }
-    if (abortRef.current) {
-      try {
-        abortRef.current.abort();
-      } catch (e) {
-      }
-      abortRef.current = null;
-    }
-    setMessage("");
-    setPhase("idle");
-  };
-  useEffect4(function() {
-    return function() {
-      genRef.current += 1;
-      if (timerRef.current) {
-        try {
-          clearTimeout(timerRef.current);
-        } catch (e) {
-        }
-        timerRef.current = null;
-      }
-      const cap = capRef.current;
-      capRef.current = null;
-      if (cap) {
-        try {
-          cap.dispose();
-        } catch (e) {
-        }
-      }
-      if (abortRef.current) {
-        try {
-          abortRef.current.abort();
-        } catch (e) {
-        }
-      }
-    };
-  }, []);
-  useEffect4(function() {
-    reset();
-  }, [props.sessionId]);
-  useEffect4(function() {
-    if (typeof document === "undefined" || typeof document.addEventListener !== "function") return void 0;
-    const onVisibility = function() {
-      if (document.hidden && phaseRef.current === "recording") reset();
-    };
-    const onBlur = function() {
-      if (phaseRef.current === "recording") reset();
-    };
-    const onEscape = function(e) {
-      if (e && e.key === "Escape" && phaseRef.current !== "idle") {
-        if (typeof e.preventDefault === "function") e.preventDefault();
-        reset();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    document.addEventListener("keydown", onEscape);
-    if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("blur", onBlur);
-    return function() {
-      try {
-        document.removeEventListener("visibilitychange", onVisibility);
-      } catch (e) {
-      }
-      try {
-        document.removeEventListener("keydown", onEscape);
-      } catch (e) {
-      }
-      try {
-        if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("blur", onBlur);
-      } catch (e) {
-      }
-    };
-  }, []);
-  const start = async function() {
-    if (props.disabled || phase === "requesting" || phase === "recording" || phase === "transcribing") return;
-    if (availableNow() === false) {
-      setMessage(t("voiceUnavailable"));
-      setPhase("error");
-      return;
-    }
-    if (typeof props.transcribe !== "function") {
-      setMessage(t("voiceUnavailable"));
-      setPhase("error");
-      return;
-    }
-    const gen = ++genRef.current;
-    const cap = createEcVoiceCapture();
-    capRef.current = cap;
-    setMessage("");
-    setPhase("requesting");
-    try {
-      await cap.start(function() {
-        if (gen !== genRef.current || phaseRef.current !== "recording") return;
-        clearTimer();
-        capRef.current = null;
-        try {
-          cap.dispose();
-        } catch (e2) {
-        }
-        setMessage(t("voiceFailed"));
-        setPhase("error");
-      });
-      if (gen !== genRef.current) {
-        try {
-          cap.dispose();
-        } catch (e) {
-        }
-        return;
-      }
-      setPhase("recording");
-      phaseRef.current = "recording";
-      timerRef.current = setTimeout(function() {
-        void stop();
-      }, 12e4);
-    } catch (e) {
-      if (gen !== genRef.current) return;
-      capRef.current = null;
-      try {
-        cap.dispose();
-      } catch (e2) {
-      }
-      const msg = e && e.message ? String(e.message) : "";
-      setMessage(msg && msg.length <= 120 ? msg : t("voiceStartFailed"));
-      setPhase("error");
-    }
-  };
-  const stop = async function() {
-    const cap = capRef.current;
-    if (!cap || phaseRef.current !== "recording") return;
-    clearTimer();
-    const gen = genRef.current;
-    setPhase("transcribing");
-    phaseRef.current = "transcribing";
-    let result = null;
-    try {
-      const bytes = await cap.stop(120);
-      capRef.current = null;
-      if (gen !== genRef.current) return;
-      if (bytes.byteLength > 4 * 1024 * 1024) {
-        setMessage(t("voiceTooLarge"));
-        setPhase("error");
-        return;
-      }
-      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-      abortRef.current = ctrl;
-      result = await props.transcribe({ audioBase64: ecVoiceAudioBase64(bytes) }, ctrl ? ctrl.signal : void 0);
-    } catch (e) {
-      if (gen !== genRef.current) return;
-      capRef.current = null;
-      clearTimer();
-      const msg = e && e.message ? String(e.message) : "";
-      setMessage(msg && msg.length <= 120 ? msg : t("voiceFailed"));
-      setPhase("error");
-      return;
-    }
-    if (gen !== genRef.current) return;
-    abortRef.current = null;
-    if (!result || result.ok !== true) {
-      const msg = result && result.error && typeof result.error.message === "string" ? result.error.message : "";
-      setMessage(msg ? msg.slice(0, 160) : t("voiceFailed"));
-      setPhase("error");
-      return;
-    }
-    const text = result.value && typeof result.value.text === "string" ? result.value.text.trim() : "";
-    if (!text) {
-      setMessage(t("voiceEmpty"));
-      setPhase("error");
-      return;
-    }
-    if (typeof onTextRef.current === "function") onTextRef.current(text);
-    setMessage("");
-    setPhase("idle");
-  };
-  if (phase === "idle") {
-    return h5("button", {
-      type: "button",
-      className: "ec-composer-mic",
-      title: availableAtRender === false ? t("voiceUnavailable") : t("voiceInputTitle"),
-      "aria-label": t("voiceInput"),
-      disabled: !!props.disabled,
-      onClick: start
-    }, EC_MIC_SVG);
-  }
-  const status = phase === "requesting" ? t("voiceRequesting") : phase === "recording" ? t("voiceRecording") : phase === "transcribing" ? t("voiceTranscribing") : message;
-  const wave = phase === "recording" ? h5(EcVoiceWaveform, { capRef, label: t("voiceRecording") }) : h5("span", { className: "ec-voice-status", title: status }, status);
-  return h5(
-    "span",
-    { className: "ec-voice-bar", role: "status", "aria-live": "polite", "data-voice-phase": phase },
-    h5("button", { type: "button", className: "ec-voice-round", title: t("cancel"), "aria-label": t("cancel"), onClick: reset }, "✕"),
-    wave,
-    phase === "recording" ? h5("button", { type: "button", className: "ec-voice-round ec-voice-stop", title: t("voiceStop"), "aria-label": t("voiceStop"), onClick: stop }, h5("span", { className: "ec-voice-square", "aria-hidden": true })) : null,
-    phase === "error" ? h5("button", { type: "button", className: "ec-voice-retry", onClick: start }, t("retry")) : null
-  );
-}
-
-// src/client/workspaces.js
-var h6 = import_react6.default.createElement;
-var useState5 = import_react6.default.useState;
-var useEffect5 = import_react6.default.useEffect;
-var useRef4 = import_react6.default.useRef;
-var DEEPSEEK_MODEL_SEP = "";
-function ComposerBox(props) {
-  const t = props.t;
-  const draft = typeof props.draft === "string" ? props.draft : "";
-  const taRef = useRef4(null);
-  const composingRef = useRef4(false);
-  const voiceActivePair = useState5(false);
-  const voiceActive = voiceActivePair[0];
-  const setVoiceActive = voiceActivePair[1];
-  const overLimit = draft.length > MAX_MESSAGE_CHARS;
-  const hasSession = !!props.sessionId;
-  const runningHere = !!props.runningHere;
-  const busyOther = !!props.busyOther;
-  const sending = !!props.sending;
-  const awaitingHere = !!props.awaitingHere;
-  const stopping = !!props.stopping;
-  const media = useAttachmentDraft("gemini-" + props.sessionId);
-  const canSend = hasSession && !runningHere && !busyOther && !sending && !awaitingHere && !overLimit && !media.pending && (draft.trim().length > 0 || media.list.length > 0);
-  useEffect5(function() {
-    resizeNativeTextarea(taRef.current, draft);
-  }, [draft]);
-  const focusTick = props.focusTick || 0;
-  useEffect5(function() {
-    if (!focusTick) return;
-    if (taRef.current) {
-      try {
-        taRef.current.focus();
-      } catch (e) {
-      }
-    }
-  }, [focusTick]);
-  const submit = function() {
-    if (!canSend) return;
-    if (!media.list.length) return props.onSend();
-    Promise.resolve(props.onSend(media.list)).then((ok) => {
-      if (ok) media.clear();
-    });
-  };
-  const onKeyDown = function(e) {
-    if (e.key !== "Enter") return;
-    if (e.shiftKey) return;
-    const native = e.nativeEvent || {};
-    if (native.isComposing || e.keyCode === 229 || composingRef.current) return;
-    e.preventDefault();
-    submit();
-  };
-  const placeholder = !hasSession ? t("placeholderNoSession") : busyOther ? t("placeholderBusy") : t("geminiComposerPlaceholder");
-  let hint;
-  if (overLimit) hint = h6("span", { className: "ec-over-limit", role: "alert" }, t("tooLong"));
-  else if (draft.length > 27e3) hint = h6("span", null, t("charCount", { n: draft.length }));
-  else hint = busyOther ? h6("span", null, t("busySendDisabled")) : null;
-  const metrics = geminiComposerMetrics(props.data);
-  const insertVoiceText = function(text) {
-    if (typeof text !== "string" || !text) return;
-    const el = taRef.current;
-    let start = draft.length;
-    let end = draft.length;
-    try {
-      if (el && Number.isFinite(el.selectionStart) && Number.isFinite(el.selectionEnd)) {
-        start = el.selectionStart;
-        end = el.selectionEnd;
-      }
-    } catch (e) {
-    }
-    if (start < 0 || start > draft.length) start = draft.length;
-    if (end < start || end > draft.length) end = start;
-    const next = draft.slice(0, start) + text + draft.slice(end);
-    props.setDraft(next);
-    try {
-      if (el) {
-        el.focus();
-        const pos = start + text.length;
-        setTimeout(function() {
-          try {
-            if (el && el.isConnected) el.setSelectionRange(pos, pos);
-          } catch (e) {
-          }
-        }, 0);
-      }
-    } catch (e) {
-    }
-  };
-  const voiceDisabled = !hasSession || sending || busyOther || awaitingHere || stopping;
-  const modelSeat = h6(
-    "span",
-    { className: "ec-native-model" },
-    h6("select", {
-      id: "ec-model-select",
-      className: "ec-model-select ec-native-model-select",
-      value: props.model,
-      "aria-label": t("modelLabel"),
-      disabled: !hasSession,
-      onChange: function(e) {
-        props.setModel(e.target.value);
-      }
-    }, MODEL_OPTIONS.map(function(m) {
-      return h6("option", { key: m.id, value: m.id }, m.label);
-    })),
-    h6("span", { className: "ec-native-model-chevron", "aria-hidden": true }, h6("svg", { viewBox: "0 0 12 12", width: 12, height: 12, fill: "none" }, h6("path", { d: "M3 4.5L6 7.5L9 4.5", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round" })))
-  );
-  return SharedComposerShell({
-    t,
-    wrapClassName: "ec-composer-wrap ec-native-composer",
-    dataNative: "gemini",
-    media,
-    error: props.error,
-    showDismiss: true,
-    onDismissError: props.onDismissError,
-    draft,
-    textareaProps: {
-      ref: taRef,
-      value: draft,
-      placeholder,
-      disabled: !hasSession,
-      "aria-label": t("geminiComposerPlaceholder"),
-      onChange: function(e) {
-        props.setDraft(e.target.value);
-      },
-      onKeyDown,
-      onCompositionStart: function() {
-        composingRef.current = true;
-      },
-      onCompositionEnd: function() {
-        composingRef.current = false;
-      }
-    },
-    hint,
-    voiceActive,
-    trailing: [
-      modelSeat,
-      h6(EcVoiceButton, { t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertVoiceText, onActiveChange: setVoiceActive }),
-      runningHere ? h6("button", { type: "button", className: "ec-stop-btn ec-native-primary", title: stopping ? t("stopping") : t("stop"), "aria-label": stopping ? t("stopping") : t("stop"), disabled: stopping, onClick: props.onStop }, EC_STOP_SVG) : h6("button", { type: "button", className: "ec-send-btn ec-native-primary", title: t("send"), "aria-label": t("send"), "aria-busy": sending || awaitingHere ? "true" : void 0, disabled: !canSend, onClick: submit }, EC_SEND_SVG)
-    ],
-    dock: h6(GeminiStatsDock, { t, metrics })
-  });
-}
-function normalizeCodexModels(json) {
-  const list = json && Array.isArray(json.models) ? json.models : [];
-  const out = [];
-  const seen = {};
-  for (let i = 0; i < list.length; i++) {
-    const m = list[i];
-    if (!m || typeof m.slug !== "string" || !m.slug.trim()) continue;
-    const slug = m.slug.trim();
-    if (seen[slug]) continue;
-    seen[slug] = true;
-    const levels = [];
-    const rawLevels = Array.isArray(m.supported_reasoning_levels) ? m.supported_reasoning_levels : [];
-    for (let j = 0; j < rawLevels.length; j++) {
-      const lv = typeof rawLevels[j] === "string" ? rawLevels[j].trim() : "";
-      if (lv && levels.indexOf(lv) === -1) levels.push(lv);
-    }
-    out.push({
-      slug,
-      display_name: typeof m.display_name === "string" && m.display_name.trim() ? m.display_name.trim() : slug,
-      default_reasoning_level: typeof m.default_reasoning_level === "string" ? m.default_reasoning_level : "",
-      supported_reasoning_levels: levels
-    });
-  }
-  return out;
-}
-function codexEffortChoices(models, modelSlug) {
-  const list = Array.isArray(models) ? models : [];
-  let supported = [];
-  for (let i = 0; i < list.length; i++) {
-    const m = list[i];
-    if (!m || m.slug !== modelSlug) continue;
-    supported = Array.isArray(m.supported_reasoning_levels) ? m.supported_reasoning_levels : [];
-    break;
-  }
-  const out = [];
-  for (let i = 0; i < supported.length; i++) {
-    const lv = typeof supported[i] === "string" ? supported[i].trim() : "";
-    if (CODEX_EFFORT_VALUES.indexOf(lv) !== -1 && out.indexOf(lv) === -1) out.push(lv);
-  }
-  return out.length ? out : CODEX_EFFORT_FALLBACK.slice();
-}
-function codexDefaultEffort(models, modelSlug, snapshotEffort) {
-  const levels = codexEffortChoices(models, modelSlug);
-  if (snapshotEffort && levels.indexOf(snapshotEffort) !== -1) return snapshotEffort;
-  const list = Array.isArray(models) ? models : [];
-  for (let i = 0; i < list.length; i++) {
-    const m = list[i];
-    if (m && m.slug === modelSlug && m.default_reasoning_level && levels.indexOf(m.default_reasoning_level) !== -1) return m.default_reasoning_level;
-  }
-  return levels.indexOf("medium") !== -1 ? "medium" : levels[0] || "medium";
-}
-function codexModelDisplay(models, slug) {
-  if (slug === CODEX_DEFAULT_MODEL) return CODEX_DEFAULT_MODEL_LABEL;
-  const list = Array.isArray(models) ? models : [];
-  for (let i = 0; i < list.length; i++) {
-    const m = list[i];
-    if (m && m.slug === slug) return m.display_name || m.slug;
-  }
-  return String(slug || "");
-}
-function normalizeCodexQuota(json) {
-  if (!json || typeof json !== "object" || json.ok !== true) return null;
-  const src = json.quota && typeof json.quota === "object" ? json.quota : {};
-  const normWindow = function(w) {
-    if (!w || typeof w !== "object") return null;
-    const rem = typeof w.remainingPct === "number" && Number.isFinite(w.remainingPct) ? Math.max(0, Math.min(100, w.remainingPct)) : null;
-    const used = typeof w.usedPct === "number" && Number.isFinite(w.usedPct) ? Math.max(0, Math.min(100, w.usedPct)) : null;
-    const mins = typeof w.windowMinutes === "number" && Number.isFinite(w.windowMinutes) ? w.windowMinutes : null;
-    return { remainingPct: rem, usedPct: used, windowMinutes: mins, resetsAt: typeof w.resetsAt === "string" ? w.resetsAt : "" };
-  };
-  const peak = json.peak && typeof json.peak === "object" ? json.peak : null;
-  const sug = json.suggestion && typeof json.suggestion === "object" ? json.suggestion : null;
-  return {
-    ok: src.ok === true,
-    fiveH: normWindow(src.fiveH),
-    weekly: normWindow(src.weekly),
-    planType: typeof src.planType === "string" ? src.planType : "",
-    stale: src.stale === true,
-    code: typeof src.code === "string" ? src.code : "",
-    error: typeof src.error === "string" ? sanitizeCodexErrorText(src.error) : "",
-    available: json.available === true,
-    availableReason: typeof json.availableReason === "string" ? sanitizeCodexErrorText(json.availableReason) : "",
-    peak: peak ? {
-      isPeak: peak.isPeak === true,
-      period: peak.period === "valley" ? "valley" : "peak",
-      label: typeof peak.label === "string" ? peak.label : "",
-      reason: typeof peak.reason === "string" ? sanitizeCodexErrorText(peak.reason) : ""
-    } : null,
-    suggestion: sug ? {
-      memberId: sug.memberId === "codex" ? "codex" : sug.memberId === "deepseek" ? "deepseek" : "",
-      reason: typeof sug.reason === "string" ? sanitizeCodexErrorText(sug.reason) : ""
-    } : null
-  };
-}
-function formatCodexPct(value) {
-  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
-  return Math.round(value * 10) / 10 + "%";
-}
-function codexDiagFlags(quotaJson, snapshot) {
-  const j = quotaJson && typeof quotaJson === "object" ? quotaJson : null;
-  const quota = j && j.quota && typeof j.quota === "object" ? j.quota : null;
-  const s = snapshot && typeof snapshot === "object" ? snapshot : null;
-  const quotaOk = !!(quota && quota.ok === true);
-  const loggedIn = !!(s && s.codex_logged_in === true) || quotaOk && !(quota && quota.code === "cli-not-logged-in");
-  const available = !!(j && j.available === true) || !!(s && s.codex_available === true);
-  return { available, loggedIn, quotaOk };
-}
-function codexTurnMetrics(turns) {
-  const list = Array.isArray(turns) ? turns : [];
-  const num = function(v) {
-    return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
-  };
-  for (let i = list.length - 1; i >= 0; i--) {
-    const turn = list[i];
-    if (!turn || turn.status !== "completed") continue;
-    const usage = turn.usage && typeof turn.usage === "object" ? turn.usage : null;
-    if (!usage) continue;
-    const out = {
-      hasAny: false,
-      input: num(usage.input_tokens),
-      cached: num(usage.cached_input_tokens),
-      cacheWrite: num(usage.cache_write_input_tokens),
-      output: num(usage.output_tokens),
-      reasoning: num(usage.reasoning_output_tokens)
-    };
-    out.hasAny = out.input !== null || out.cached !== null || out.cacheWrite !== null || out.output !== null || out.reasoning !== null;
-    if (out.hasAny) return out;
-  }
-  return { hasAny: false, input: null, cached: null, cacheWrite: null, output: null, reasoning: null };
-}
-function sanitizeCodexErrorText(value) {
-  let s = String(value === null || value === void 0 ? "" : value).replace(/\s+/g, " ").trim();
-  if (!s) return "";
-  s = s.replace(/(?:[A-Za-z]:[\\/]|\\\\)[^\s"'`<>]*/g, "[path]");
-  s = s.replace(/(^|[\s(])\/(?:[^\s"'`<>]+\/)+[^\s"'`<>]*/g, "$1[path]");
-  s = s.replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, "[redacted]");
-  s = s.replace(/\b(?:sk|sess|tok|pat|ghp|github_pat)[-_][A-Za-z0-9_-]{6,}\b/gi, "[redacted]");
-  s = s.replace(/\b[a-zA-Z0-9_-]{32,}\b/g, "[redacted]");
-  s = s.replace(/((?:token|api[_ -]?key|secret|password|authorization)\s*[=:]\s*)\S+/gi, "$1[redacted]");
-  return s.slice(0, 240);
-}
-var CODEX_ERROR_KEYS = {
-  EMPTY_MESSAGE: "errEmpty",
-  INVALID_MODEL: "codexErrInvalidModel",
-  INVALID_EFFORT: "codexErrInvalidEffort",
-  INVALID_SANDBOX: "codexErrInvalidSandbox",
-  INVALID_SESSION: "codexErrSessionUnavailable",
-  CODEX_BUSY: "codexErrBusy",
-  MESSAGE_TOO_LONG: "errTooLong",
-  SESSION_UNAVAILABLE: "codexErrSessionUnavailable",
-  CODEX_UNAVAILABLE: "codexErrUnavailable",
-  CODEX_FAILED: "codexErrFailed",
-  CODEX_START_FAILED: "codexErrFailed",
-  STATE_WRITE_FAILED: "codexErrFailed",
-  INTERNAL_ERROR: "codexErrFailed",
-  SERVICE_UNAVAILABLE: "codexErrUnavailable",
-  CANCEL_FAILED: "stopFailed",
-  NO_ACTIVE_TURN: "errNoActive"
-};
-function codexErrorText(t, err, fallbackKey) {
-  const code = err && typeof err.code === "string" ? err.code : "";
-  if (code && CODEX_ERROR_KEYS[code]) return t(CODEX_ERROR_KEYS[code]);
-  const msg = sanitizeCodexErrorText(err && (err.serverMessage || err.message));
-  if (msg) return msg;
-  return t(fallbackKey || "sendFailed");
-}
-function codexIsRunningSnapshot(data) {
-  if (!data || typeof data !== "object") return false;
-  if (data.running === true) return true;
-  if (data.active_group_turn && data.active_group_turn.status === "running") return true;
-  const turns = Array.isArray(data.turns) ? data.turns : [];
-  for (let i = 0; i < turns.length; i++) if (turns[i] && turns[i].status === "running") return true;
-  const gturns = Array.isArray(data.group_turns) ? data.group_turns : [];
-  for (let i = 0; i < gturns.length; i++) if (gturns[i] && gturns[i].status === "running") return true;
-  return false;
-}
-function codexSnapshotUrl(sessionId) {
-  return CODEX_SNAPSHOT_URL + "?dsh_session_id=" + encodeURIComponent(String(sessionId || ""));
-}
-var knownCodexBindings = /* @__PURE__ */ new Map();
-function rememberCodexBinding(sessionId, bound) {
-  const id = String(sessionId || "");
-  if (!id) return false;
-  const had = knownCodexBindings.get(id) === true;
-  if (bound === true && !had) {
-    knownCodexBindings.set(id, true);
-    return true;
-  }
-  if (bound !== true && had) {
-    knownCodexBindings.delete(id);
-    return true;
-  }
-  return false;
-}
-function useCodexSnapshot(dshSessionId, active) {
-  const sessionKey = String(dshSessionId || "");
-  const key = sessionKey;
-  const stPair = useState5(function() {
-    return { id: key, data: null, error: null, loading: true };
-  });
-  const st = stPair[0];
-  const setSt = stPair[1];
-  const noncePair = useState5(0);
-  const nonce = noncePair[0];
-  const setNonce2 = noncePair[1];
-  useEffect5(function() {
-    setSt(function(prev) {
-      if (prev.id === key) return prev;
-      return { id: key, data: null, error: null, loading: true };
-    });
-  }, [key]);
-  useEffect5(function() {
-    if (!active || !key) return void 0;
-    let disposed = false;
-    let timer = null;
-    let controller = null;
-    let inFlight = false;
-    const isHidden = function() {
-      return typeof document !== "undefined" && document.visibilityState === "hidden";
-    };
-    const clearTimer = function() {
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-    };
-    const schedule = function(ms) {
-      if (disposed) return;
-      clearTimer();
-      timer = setTimeout(tick, ms);
-    };
-    const tick = function() {
-      if (disposed || inFlight || isHidden()) return;
-      clearTimer();
-      inFlight = true;
-      controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
-      if (controller) init.signal = controller.signal;
-      fetch(codexSnapshotUrl(key), init).then(function(res) {
-        return res.json().catch(function() {
-          return null;
-        }).then(function(json) {
-          if (!res.ok || !json || json.ok === false) {
-            const msg = json && (json.message || json.error);
-            throw new Error(msg ? String(msg) : "HTTP " + res.status);
-          }
-          return json;
-        });
-      }).then(function(json) {
-        if (disposed) return;
-        inFlight = false;
-        setSt({ id: key, data: json, error: null, loading: false });
-        if (codexIsRunningSnapshot(json)) schedule(CODEX_POLL_RUNNING_MS);
-      }).catch(function(e) {
-        if (disposed) return;
-        inFlight = false;
-        if (e && e.name === "AbortError") return;
-        const msg = String(e && e.message || e || "读取失败").slice(0, 240);
-        setSt(function(prev) {
-          return { id: key, data: prev.id === key ? prev.data : null, error: msg || "读取失败", loading: false };
-        });
-      });
-    };
-    const onVisibility = function() {
-      if (disposed) return;
-      if (isHidden()) {
-        clearTimer();
-        return;
-      }
-      tick();
-    };
-    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
-    tick();
-    return function() {
-      disposed = true;
-      clearTimer();
-      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
-      if (controller) {
-        try {
-          controller.abort();
-        } catch (e) {
-        }
-      }
-    };
-  }, [key, nonce, active]);
-  const current = st.id === key ? st : { id: key, data: null, error: null, loading: true };
-  return {
-    data: current.data,
-    error: current.error,
-    loading: !!current.loading && !current.data,
-    reload: function() {
-      setNonce2(function(n) {
-        return n + 1;
-      });
-    }
-  };
-}
-function useCodexQuota(active) {
-  const stPair = useState5({ data: null, error: "", loading: false });
-  const st = stPair[0];
-  const setSt = stPair[1];
-  const noncePair = useState5(0);
-  const nonce = noncePair[0];
-  const setNonce2 = noncePair[1];
-  const forceRef = useRef4(false);
-  useEffect5(function() {
-    if (!active) return void 0;
-    let disposed = false;
-    let timer = null;
-    let controller = null;
-    let inFlight = false;
-    const isHidden = function() {
-      return typeof document !== "undefined" && document.visibilityState === "hidden";
-    };
-    const clearTimer = function() {
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-    };
-    const schedule = function() {
-      if (disposed) return;
-      clearTimer();
-      timer = setTimeout(tick, CODEX_QUOTA_POLL_MS);
-    };
-    const tick = function() {
-      if (disposed || inFlight || isHidden()) return;
-      clearTimer();
-      inFlight = true;
-      controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const url = CODEX_QUOTA_URL + (forceRef.current ? "?refresh=1" : "");
-      forceRef.current = false;
-      const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
-      if (controller) init.signal = controller.signal;
-      setSt(function(prev) {
-        return { data: prev.data, error: "", loading: true };
-      });
-      fetch(url, init).then(function(res) {
-        return res.json().catch(function() {
-          return null;
-        }).then(function(json) {
-          if (!res.ok || !json || json.ok === false) {
-            const msg = json && (json.message || json.error);
-            throw new Error(msg ? String(msg) : "HTTP " + res.status);
-          }
-          return json;
-        });
-      }).then(function(json) {
-        if (disposed) return;
-        inFlight = false;
-        setSt({ data: json, error: "", loading: false });
-        schedule();
-      }).catch(function(e) {
-        if (disposed) return;
-        inFlight = false;
-        if (e && e.name === "AbortError") return;
-        const msg = String(e && e.message || e || "").slice(0, 160);
-        setSt(function(prev) {
-          return { data: prev.data, error: msg || "unavailable", loading: false };
-        });
-        schedule();
-      });
-    };
-    const onVisibility = function() {
-      if (disposed) return;
-      if (isHidden()) {
-        clearTimer();
-        return;
-      }
-      tick();
-    };
-    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
-    tick();
-    return function() {
-      disposed = true;
-      clearTimer();
-      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
-      if (controller) {
-        try {
-          controller.abort();
-        } catch (e) {
-        }
-      }
-    };
-  }, [active, nonce]);
-  return {
-    data: st.data,
-    error: st.error,
-    loading: st.loading,
-    refresh: function(force) {
-      forceRef.current = force === true;
-      setNonce2(function(n) {
-        return n + 1;
-      });
-    }
-  };
-}
-function useRoomStatusSummary(room, anchor, refresh) {
-  const [result, set] = useState5(null);
-  const url = "/agy-panel/api/rooms/status-summary?anchor=" + encodeURIComponent(anchor || "") + "&room_id=" + encodeURIComponent(room || "");
-  useEffect5(function() {
-    if (!room && !anchor) return;
-    let timer, stopped = false, request;
-    function poll() {
-      clearTimeout(timer);
-      if (request) request.abort();
-      if (stopped || document.hidden || document.visibilityState === "hidden") return;
-      const current = new AbortController();
-      request = current;
-      getJsonSameOrigin(url, current.signal).then((data) => {
-        if (!current.signal.aborted) set({ url, data });
-      }).catch(() => {
-        if (!current.signal.aborted) set(null);
-      }).finally(() => {
-        if (!stopped && !current.signal.aborted) timer = setTimeout(poll, 2e3);
-      });
-    }
-    document.addEventListener("visibilitychange", poll);
-    poll();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-      request?.abort();
-      document.removeEventListener("visibilitychange", poll);
-    };
-  }, [url, refresh]);
-  return result?.url === url ? result.data : null;
-}
-function CodexHeader(props) {
-  const t = props.t;
-  const running = props.runningHere === true;
-  return h6(WorkspaceTopBar, {
-    t,
-    employee: "codex",
-    title: props.title || "",
-    cwd: props.cwd || "",
-    nameExtra: [],
-    subExtra: h6(SessionChip, { key: props.codexSessionId, t, id: props.codexSessionId }),
-    statusPill: h6(PanelStatusDot, { t, level: running ? "busy" : props.status?.level || "idle", labelKey: running ? "codexRunning" : props.status?.key || "codexIdle" }),
-    actions: []
-  });
-}
-function CodexTurnBlock(props) {
-  const t = props.t;
-  const turn = props.turn || {};
-  const status = typeof turn.status === "string" ? turn.status : "";
-  const running = status === "running";
-  const failed = status === "failed";
-  const cancelled = status === "cancelled";
-  const userText = String(turn.user_text === null || turn.user_text === void 0 ? "" : turn.user_text);
-  const replyText = String(turn.reply_text === null || turn.reply_text === void 0 ? "" : turn.reply_text);
-  const body = [];
-  const tools = Array.isArray(turn.timeline) ? turn.timeline.filter(function(x) {
-    return x && x.kind === "tool";
-  }) : [];
-  if (tools.length) body.push(h6(ToolGroup, { key: "tools", tools, turn: { status, started_at: turn.created_at, finished_at: turn.finished_at }, now: props.now, t }));
-  if (typeof turn.thinkingText === "string" && turn.thinkingText.trim()) {
-    body.push(h6(
-      "details",
-      { key: "thinking-text", className: "ec-thinking-fold" },
-      h6("summary", { className: "ec-sync-fold-btn" }, t("groupProcessThinking")),
-      h6("pre", { className: "ec-sync-fold-body" }, turn.thinkingText.trim())
-    ));
-  }
-  if (replyText) body.push(h6("div", { key: "text", className: "ec-reply-text" }, replyText));
-  if (running && !replyText && !tools.length) body.push(h6("div", { key: "thinking", className: "ec-thinking" }, h6(Spinner), h6("span", null, t("codexThinking"))));
-  if (failed || cancelled) {
-    const msg = sanitizeCodexErrorText(turn.error) || (failed ? t("codexTurnErrorFallback") : t("cancelledNote"));
-    body.push(h6(
-      "div",
-      { key: "turnerr", className: "ec-error-item", role: "alert" },
-      h6("div", null, msg),
-      turn.source !== "group" && userText && typeof props.onRetry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: function() {
-        props.onRetry(userText);
-      } }, t("retrySend")) : null
-    ));
-  }
-  if (!running && !failed && !cancelled && !replyText) body.push(h6("div", { key: "empty", className: "ec-note" }, t("codexEmptyReply")));
-  const foot = [];
-  const stamp = turn.finished_at || turn.created_at;
-  if (stamp) {
-    const clock = fmtClock(stamp);
-    if (clock) foot.push(clock);
-  }
-  let durSec = null;
-  if ((!running || !asDate(turn.created_at)) && Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) durSec = turn.duration_seconds;
-  else {
-    const a = asDate(turn.created_at);
-    const b = turn.finished_at ? asDate(turn.finished_at) : running ? new Date(typeof props.now === "number" ? props.now : Date.now()) : null;
-    if (a && b) durSec = Math.max(0, (b.getTime() - a.getTime()) / 1e3);
-  }
-  if (durSec !== null) foot.push(t("duration") + " " + fmtSecs(durSec));
-  const toks = totalTokensOf(turn.usage);
-  if (toks !== null) foot.push(t("tokens", { n: fmtNumber(toks) }));
-  if (turn.model) foot.push(String(turn.model));
-  if (turn.effort) foot.push(t("codexEffortTag", { level: String(turn.effort) }));
-  if (turn.sandbox) foot.push(String(turn.sandbox));
-  if (foot.length) body.push(h6("div", { key: "foot", className: "ec-foot" }, foot.join(" · ")));
-  return SharedTurnBubble({
-    attachments: turn.attachments,
-    userContent: userText,
-    assistantClassName: "ec-assistant ec-codex-assistant",
-    turnStatus: status || void 0,
-    avatarKind: "codex",
-    avatarAlt: "ChatGPT",
-    assistantBodyClassName: "ec-assistant-body ec-codex-turn-body",
-    children: body
-  });
-}
-function CodexEmpty(props) {
-  const t = props.t;
-  return h6(
-    "div",
-    { className: "ec-empty" },
-    h6(Avatar, { kind: "codex", size: 64, alt: "ChatGPT" }),
-    h6("div", { className: "ec-empty-title" }, t("codexEmptyTitle")),
-    h6("div", { className: "ec-empty-hint" }, t("codexEmptyHint")),
-    h6("div", { className: "ec-starters" }, STARTERS.map(function(key) {
-      return h6("button", {
-        key,
-        type: "button",
-        className: "ec-starter",
-        onClick: function() {
-          if (typeof props.onPickStarter === "function") props.onPickStarter(t(key));
-        }
-      }, t(key));
-    }))
-  );
-}
-function CodexStatsDock(props) {
-  const t = props.t;
-  const m = props.metrics || { hasAny: false, input: null, cached: null, cacheWrite: null, output: null, reasoning: null };
-  const quota = props.quota || null;
-  const pills = [];
-  if (m.hasAny) {
-    const addStat = function(key, labelKey, value) {
-      if (value === null || value === void 0) return;
-      pills.push(h6(
-        "span",
-        {
-          key: "stat-" + key,
-          className: "ec-stat-pill ec-codex-stat",
-          title: t(labelKey) + " · " + fmtNumber(value),
-          "data-codex-stat": key
-        },
-        h6("span", { className: "ec-codex-stat-label" }, t(labelKey)),
-        h6("span", { className: "ec-codex-stat-val" }, formatCompactTokens(value))
-      ));
-    };
-    addStat("input", "codexUsageInput", m.input);
-    addStat("cached", "codexUsageCached", m.cached);
-    addStat("cacheWrite", "codexUsageCacheWrite", m.cacheWrite);
-    addStat("output", "codexUsageOutput", m.output);
-    addStat("reasoning", "codexUsageReasoning", m.reasoning);
-  } else {
-    pills.push(h6("span", { key: "stat-none", className: "ec-stat-pill ec-codex-stat ec-codex-stat--empty" }, t("codexUsageNone")));
-  }
-  let quotaText = t("codexQuotaUnknown");
-  let quotaTitle = t("codexQuotaUnknown");
-  let quotaEmpty = false;
-  if (quota && quota.ok) {
-    const bits = [];
-    if (quota.fiveH && quota.fiveH.remainingPct !== null) bits.push(t("codexQuotaFiveShort", { pct: formatCodexPct(quota.fiveH.remainingPct) }));
-    if (quota.weekly && quota.weekly.remainingPct !== null) bits.push(t("codexQuotaWeeklyShort", { pct: formatCodexPct(quota.weekly.remainingPct) }));
-    if (bits.length) {
-      quotaText = bits.join(" · ");
-      quotaTitle = quotaText;
-      const fiveReset = quota.fiveH && quota.fiveH.resetsAt ? fmtTime(quota.fiveH.resetsAt) : "";
-      const weekReset = quota.weekly && quota.weekly.resetsAt ? fmtTime(quota.weekly.resetsAt) : "";
-      if (fiveReset || weekReset) quotaTitle += " · " + t("codexQuotaResetsShort", { five: fiveReset || "—", weekly: weekReset || "—" });
-      if (quota.stale) quotaTitle += " · " + t("codexQuotaStale");
-      quotaEmpty = quota.available === false;
-    } else {
-      quotaText = t("codexQuotaEmpty");
-      quotaTitle = t("codexQuotaEmpty");
-      quotaEmpty = true;
-    }
-  }
-  pills.push(h6(
-    "span",
-    {
-      key: "stat-quota",
-      className: "ec-stat-pill ec-codex-quota-pill" + (quotaEmpty ? " ec-codex-quota-pill--empty" : ""),
-      title: quotaTitle,
-      "data-codex-stat": "quota"
-    },
-    h6("span", { className: "ec-codex-quota-label" }, t("codexQuotaLabel")),
-    h6("span", { className: "ec-codex-quota-val" }, quotaText)
-  ));
-  return MemberStatsDock({ className: "ec-codex-dock", pills });
-}
-function CodexComposer(props) {
-  const t = props.t;
-  const draft = typeof props.draft === "string" ? props.draft : "";
-  const taRef = useRef4(null);
-  const composingRef = useRef4(false);
-  const voicePair = useState5(false);
-  const voiceActive = voicePair[0];
-  const setVoiceActive = voicePair[1];
-  const overLimit = draft.length > MAX_MESSAGE_CHARS;
-  const hasSession = !!props.sessionId;
-  const runningHere = !!props.runningHere;
-  const sending = !!props.sending;
-  const awaitingHere = !!props.awaitingHere;
-  const stopping = !!props.stopping;
-  const media = useAttachmentDraft("codex-" + props.sessionId);
-  const canSend = hasSession && !runningHere && !sending && !awaitingHere && !stopping && !overLimit && !media.pending && (draft.trim().length > 0 || media.list.length > 0);
-  useEffect5(function() {
-    resizeNativeTextarea(taRef.current, draft);
-  }, [draft]);
-  const submit = function() {
-    if (!canSend) return;
-    if (typeof props.onSend !== "function") return;
-    if (media.list.length) {
-      const payload = { text: draft, model: props.model || "", effort: props.effort || "", sandbox: props.sandbox || CODEX_DEFAULT_SANDBOX, attachments: media.list };
-      Promise.resolve(props.onSend(payload)).then((ok) => {
-        if (ok) media.clear();
-      });
-      return;
-    }
-    props.onSend({ text: draft, model: props.model || "", effort: props.effort || "", sandbox: props.sandbox || CODEX_DEFAULT_SANDBOX });
-  };
-  const onKeyDown = function(e) {
-    if (!e || e.key !== "Enter") return;
-    if (e.shiftKey) return;
-    const native = e.nativeEvent || {};
-    if (native.isComposing || e.keyCode === 229 || composingRef.current) return;
-    if (typeof e.preventDefault === "function") e.preventDefault();
-    submit();
-  };
-  const insertVoiceText = function(text) {
-    if (typeof text !== "string" || !text) return;
-    const el = taRef.current;
-    let start = draft.length;
-    let end = draft.length;
-    try {
-      if (el && Number.isFinite(el.selectionStart) && Number.isFinite(el.selectionEnd)) {
-        start = el.selectionStart;
-        end = el.selectionEnd;
-      }
-    } catch (e) {
-    }
-    if (start < 0 || start > draft.length) start = draft.length;
-    if (end < start || end > draft.length) end = start;
-    const next = draft.slice(0, start) + text + draft.slice(end);
-    if (typeof props.setDraft === "function") props.setDraft(next);
-    try {
-      if (el) {
-        el.focus();
-        const pos = start + text.length;
-        setTimeout(function() {
-          try {
-            if (el && el.isConnected) el.setSelectionRange(pos, pos);
-          } catch (e) {
-          }
-        }, 0);
-      }
-    } catch (e) {
-    }
-  };
-  const models = Array.isArray(props.models) ? props.models : [];
-  const effortOptions = Array.isArray(props.effortOptions) && props.effortOptions.length ? props.effortOptions : CODEX_EFFORT_FALLBACK;
-  const errorText = props.error || props.modelsError || "";
-  const showDismiss = !!(props.error && typeof props.onDismissError === "function");
-  let hint = null;
-  if (overLimit) hint = h6("span", { className: "ec-over-limit", role: "alert" }, t("tooLong"));
-  else if (draft.length > 27e3) hint = h6("span", null, t("charCount", { n: draft.length }));
-  else if (props.sandboxHint === true) hint = h6("span", { className: "ec-codex-sandbox-hint", role: "status" }, t("codexSandboxHint"));
-  const modelOptions = [];
-  const modelOptionSeen = {};
-  const pushModelOption = function(slug, label) {
-    if (!slug || modelOptionSeen[slug]) return;
-    modelOptionSeen[slug] = true;
-    modelOptions.push(h6("option", { key: "m-" + slug, value: slug }, label || codexModelDisplay(models, slug)));
-  };
-  if (!models.some(function(m) {
-    return m && m.slug === CODEX_DEFAULT_MODEL;
-  })) {
-    pushModelOption(CODEX_DEFAULT_MODEL, CODEX_DEFAULT_MODEL_LABEL);
-  }
-  models.forEach(function(m) {
-    if (m && m.slug) pushModelOption(m.slug, codexModelDisplay(models, m.slug));
-  });
-  if (props.model) pushModelOption(props.model);
-  const effortSelectOptions = effortOptions.map(function(lv) {
-    return h6("option", { key: "e-" + lv, value: lv }, t(CODEX_EFFORT_LABEL_KEYS[lv] || "codexEffortMedium"));
-  });
-  const sandboxSelectOptions = CODEX_SANDBOX_MODES.map(function(sb) {
-    return h6("option", { key: "s-" + sb, value: sb }, t(CODEX_SANDBOX_LABEL_KEYS[sb] || "codexSandboxWorkspaceWrite"));
-  });
-  const voiceDisabled = !hasSession || sending || awaitingHere || stopping;
-  return SharedComposerShell({
-    t,
-    wrapClassName: "ec-composer-wrap ec-native-composer ec-codex-composer",
-    dataNative: "codex",
-    media,
-    error: errorText,
-    showDismiss,
-    onDismissError: props.onDismissError,
-    draft,
-    textareaProps: {
-      ref: taRef,
-      value: draft,
-      placeholder: runningHere ? t("codexPlaceholderBusy") : t("codexComposerPlaceholder"),
-      disabled: !hasSession,
-      "aria-label": t("codexComposerPlaceholder"),
-      onChange: function(e) {
-        if (typeof props.setDraft === "function") props.setDraft(e && e.target ? e.target.value : "");
-      },
-      onKeyDown,
-      onCompositionStart: function() {
-        composingRef.current = true;
-      },
-      onCompositionEnd: function() {
-        composingRef.current = false;
-      }
-    },
-    hint,
-    voiceActive,
-    trailing: [
-      h6(
-        "span",
-        { className: "ec-native-model ec-codex-seat" },
-        h6(
-          "select",
-          {
-            className: "ec-model-select ec-native-model-select ec-codex-model-select",
-            value: props.model || "",
-            "aria-label": t("modelLabel"),
-            title: t("modelLabel"),
-            disabled: !hasSession || sending,
-            onChange: function(e) {
-              if (typeof props.onModelChange === "function") props.onModelChange(e && e.target ? e.target.value : "");
-            }
-          },
-          h6("option", { key: "__default", value: "" }, t("codexModelDefault")),
-          modelOptions
-        ),
-        h6("select", {
-          className: "ec-model-select ec-codex-effort-select",
-          value: props.effort || codexDefaultEffort(models, props.model || "", ""),
-          "aria-label": t("codexEffortLabel"),
-          title: t("codexEffortLabel"),
-          disabled: !hasSession || sending,
-          onChange: function(e) {
-            if (typeof props.onEffortChange === "function") props.onEffortChange(e && e.target ? e.target.value : "");
-          }
-        }, effortSelectOptions),
-        h6("select", {
-          className: "ec-model-select ec-codex-sandbox-select",
-          value: props.sandbox || CODEX_DEFAULT_SANDBOX,
-          "aria-label": t("codexSandboxLabel"),
-          title: t("codexSandboxLabel"),
-          disabled: !hasSession || sending,
-          onChange: function(e) {
-            if (typeof props.onSandboxChange === "function") props.onSandboxChange(e && e.target ? e.target.value : "");
-          }
-        }, sandboxSelectOptions)
-      ),
-      h6(EcVoiceButton, { t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertVoiceText, onActiveChange: setVoiceActive }),
-      runningHere ? h6("button", {
-        type: "button",
-        className: "ec-stop-btn ec-native-primary",
-        title: stopping ? t("stopping") : t("stop"),
-        "aria-label": stopping ? t("stopping") : t("stop"),
-        disabled: stopping,
-        onClick: function() {
-          if (typeof props.onStop === "function") props.onStop();
-        }
-      }, EC_STOP_SVG) : h6("button", {
-        type: "button",
-        className: "ec-send-btn ec-native-primary",
-        title: sending ? t("sending") : t("send"),
-        "aria-label": sending ? t("sending") : t("send"),
-        "aria-busy": sending || awaitingHere ? "true" : void 0,
-        disabled: !canSend,
-        onClick: submit
-      }, EC_SEND_SVG)
-    ],
-    dock: h6(CodexStatsDock, { t, metrics: props.metrics, quota: props.quota })
-  });
-}
-function CodexStream(props) {
-  const t = props.t;
-  const data = props.data;
-  const turns = privateTurns(props.turns);
-  const groupTurns = data && Array.isArray(data.group_turns) ? data.group_turns : Array.isArray(props.turns) ? props.turns.filter(function(x) {
-    return x && x.source === "group";
-  }) : [];
-  const awaiting = props.awaiting || null;
-  const inner = [];
-  if (data && props.error) {
-    inner.push(h6(
-      "div",
-      { key: "refresh-err", className: "ec-errorbar", role: "alert" },
-      h6("span", null, t("codexRefreshFailed")),
-      h6("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry"))
-    ));
-  }
-  if (!data && props.loading) {
-    inner.push(h6(
-      "div",
-      { key: "sk", className: "ec-skeleton", role: "status" },
-      h6("div", { className: "ec-skel ec-skel--title" }),
-      h6("div", { className: "ec-skel ec-skel--bubble" }),
-      h6("div", { className: "ec-note" }, t("codexLoadingThread"))
-    ));
-  }
-  if (!data && !props.loading && props.error) {
-    inner.push(h6(
-      "div",
-      { key: "load-err", className: "ec-empty", role: "alert" },
-      h6("div", { className: "ec-empty-title" }, t("codexLoadFailed", { msg: props.error })),
-      h6("button", { type: "button", className: "ec-btn", onClick: props.onReload }, t("retry"))
-    ));
-  }
-  if (data) {
-    if (turns.length) {
-      let prevDay = null;
-      turns.forEach(function(turn, idx) {
-        const dk = dayKeyOf(turn && turn.created_at);
-        const label = dayLabelOf(turn && turn.created_at, t);
-        if (label && dk !== prevDay) {
-          inner.push(h6("div", { key: "day-" + idx, className: "ec-day" }, label));
-          prevDay = dk;
-        }
-        inner.push(h6(CodexTurnBlock, {
-          key: turn && turn.id || "cturn-" + idx,
-          t,
-          turn,
-          now: props.now,
-          onRetry: props.onRetry
-        }));
-      });
-    } else if (!awaiting && !groupTurns.length) {
-      inner.push(h6(CodexEmpty, { key: "empty", t, onPickStarter: props.onPickStarter }));
-    }
-    if (groupTurns.length) {
-      inner.push(h6(GroupProcessPanel, { key: "group-process", kind: "codex", t, turns: groupTurns, now: props.now, sessionId: props.sessionId, defaultOpen: turns.length === 0 }));
-    }
-    if (awaiting) {
-      inner.push(h6(
-        import_react6.default.Fragment,
-        { key: "awaiting" },
-        h6("div", { className: "ec-user-row" }, h6("div", { className: "ec-user-bubble" }, String(awaiting.text || ""))),
-        h6("div", { className: "ec-awaiting" }, h6(Spinner), h6("span", null, t("codexAwaiting")))
-      ));
-    }
-  }
-  return SharedTurnStream({
-    t,
-    mode: "always",
-    wrapClassName: "ec-stream-wrap",
-    streamClassName: "ec-stream ec-codex-stream",
-    innerClassName: "ec-stream-inner",
-    streamRole: "log",
-    streamAriaLabel: t("codexStreamLabel"),
-    followDeps: [props.sessionId, turns.length, groupTurns.length, awaiting && awaiting.text, props.loading, props.scrollReset],
-    children: inner
-  });
-}
-function CodexWorkspace(props) {
-  const t = props.t;
-  const data = props.data || null;
-  const turns = data && Array.isArray(data.turns) ? data.turns : [];
-  const runningHere = !!(props.runningHere || codexIsRunningSnapshot(data));
-  const modelsPair = useState5({ data: [], error: "", loading: true });
-  const modelsState = modelsPair[0];
-  const setModelsState = modelsPair[1];
-  useEffect5(function() {
-    let alive = true;
-    setModelsState(function(prev) {
-      return { data: prev.data, error: "", loading: true };
-    });
-    Promise.resolve().then(function() {
-      return getJsonSameOrigin(CODEX_MODELS_URL);
-    }).then(function(json) {
-      if (alive) setModelsState({ data: normalizeCodexModels(json), error: "", loading: false });
-    }, function(err) {
-      if (!alive) return;
-      const msg = sanitizeCodexErrorText(err && (err.serverMessage || err.message));
-      setModelsState(function(prev) {
-        return { data: prev.data, error: msg || t("codexModelsFailed"), loading: false };
-      });
-    });
-    return function() {
-      alive = false;
-    };
-  }, [props.sessionId]);
-  const models = Array.isArray(props.models) ? props.models : modelsState.data;
-  const modelsError = props.modelsError !== void 0 ? props.modelsError : modelsState.error || "";
-  const modelPair = useState5("");
-  const modelChoice = modelPair[0];
-  const setModelChoice = modelPair[1];
-  const modelTouchedPair = useState5(false);
-  const modelTouched = modelTouchedPair[0];
-  const setModelTouched = modelTouchedPair[1];
-  const effortPair = useState5("");
-  const effortChoice = effortPair[0];
-  const setEffortChoice = effortPair[1];
-  const effortTouchedPair = useState5(false);
-  const effortTouched = effortTouchedPair[0];
-  const setEffortTouched = effortTouchedPair[1];
-  const sandboxPair = useState5("");
-  const sandboxChoice = sandboxPair[0];
-  const setSandboxChoice = sandboxPair[1];
-  useEffect5(function() {
-    setModelChoice("");
-    setModelTouched(false);
-    setEffortChoice("");
-    setEffortTouched(false);
-    setSandboxChoice("");
-  }, [props.sessionId]);
-  const snapshotModel = data && typeof data.model === "string" ? data.model : "";
-  useEffect5(function() {
-    if (modelTouched) return;
-    setModelChoice(function(prev) {
-      return prev === snapshotModel ? prev : snapshotModel;
-    });
-  }, [snapshotModel, modelTouched]);
-  const selectedModel = modelTouched ? modelChoice : modelChoice || snapshotModel || CODEX_DEFAULT_MODEL;
-  const effortOptions = codexEffortChoices(models, selectedModel);
-  const snapshotEffort = data && typeof data.effort === "string" ? data.effort : "";
-  const selectedEffort = effortTouched && effortChoice && effortOptions.indexOf(effortChoice) !== -1 ? effortChoice : codexDefaultEffort(models, selectedModel, snapshotEffort);
-  const snapshotSandbox = data && typeof data.sandbox === "string" && CODEX_SANDBOX_MODES.indexOf(data.sandbox) !== -1 ? data.sandbox : "";
-  const selectedSandbox = sandboxChoice || snapshotSandbox || CODEX_DEFAULT_SANDBOX;
-  const sandboxHint = selectedSandbox !== (snapshotSandbox || CODEX_DEFAULT_SANDBOX);
-  const onModelChange = function(v) {
-    setModelTouched(true);
-    setModelChoice(String(v || ""));
-    setEffortTouched(false);
-    setEffortChoice("");
-  };
-  const onEffortChange = function(v) {
-    setEffortTouched(true);
-    setEffortChoice(String(v || ""));
-  };
-  const onSandboxChange = function(v) {
-    const next = String(v || "");
-    setSandboxChoice(next);
-    if (next && typeof props.onSaveSandbox === "function") props.onSaveSandbox(next);
-  };
-  const metrics = codexTurnMetrics(turns);
-  const quota = normalizeCodexQuota(props.quota);
-  const session = props.session || null;
-  const title = session ? session.displayTitle || session.title || "" : "";
-  const cwd = session && session.cwd || "";
-  return h6(
-    WorkspaceShell,
-    {
-      t,
-      className: "ec-codex",
-      notice: props.notice,
-      topbar: h6(CodexHeader, {
-        status: props.status,
-        t,
-        title,
-        cwd,
-        runningHere,
-        codexSessionId: data && data.session_id
-      })
-    },
-    props.actionError ? h6("div", { key: "action-err", className: "ec-errorbar", role: "alert", style: { margin: "8px 16px 0" } }, h6("span", null, props.actionError)) : null,
-    h6(CodexStream, {
-      key: "stream",
-      t,
-      data,
-      turns,
-      sessionId: props.sessionId,
-      loading: props.snapLoading,
-      error: props.snapError,
-      onReload: props.onReload,
-      awaiting: props.awaitingHere ? { text: props.awaitingText || "" } : null,
-      now: props.now,
-      onRetry: props.onRetryTurn,
-      onPickStarter: props.onPickStarter,
-      scrollReset: props.scrollReset
-    }),
-    h6(CodexComposer, {
-      key: "composer",
-      t,
-      sessionId: props.sessionId,
-      draft: props.draft,
-      setDraft: props.setDraft,
-      models,
-      modelsError,
-      model: selectedModel,
-      effort: selectedEffort,
-      effortOptions,
-      sandbox: selectedSandbox,
-      sandboxHint,
-      onModelChange,
-      onEffortChange,
-      onSandboxChange,
-      runningHere,
-      sending: props.sendingHere === true,
-      awaitingHere: props.awaitingHere === true,
-      stopping: props.stoppingHere === true,
-      error: props.composerError || "",
-      onDismissError: props.onDismissError,
-      onSend: props.onSend,
-      onStop: props.onStop,
-      metrics,
-      quota,
-      voiceTranscribe: props.voiceTranscribe,
-      voiceAvailable: props.voiceAvailable
-    })
-  );
-}
-function GeminiWorkspace(props) {
-  const t = props.t;
-  const data = props.data;
-  const turns = data && Array.isArray(data.turns) ? data.turns : [];
-  const cwd = data && data.session && data.session.cwd || props.session && props.session.cwd || "";
-  return h6(
-    WorkspaceShell,
-    {
-      t,
-      className: "ec-gem",
-      notice: props.notice,
-      topbar: h6(ChatHeader, {
-        t,
-        data,
-        status: data && data.status,
-        binding: data && data.binding,
-        session: props.session,
-        cwd
-      })
-    },
-    props.busyOther ? h6(BusyBanner, { t, title: props.busyTitle, canGo: props.occupiedVisible, onGo: props.onGoOccupied }) : null,
-    props.actionError ? h6("div", { className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" }, h6("span", null, props.actionError)) : null,
-    h6(MessageStream, {
-      t,
-      data,
-      turns,
-      sessionId: props.sessionId,
-      loading: props.snapLoading,
-      error: props.snapError,
-      onReload: props.onReload,
-      awaitingHere: props.awaitingHere,
-      now: props.now,
-      onRetryTurn: props.onRetryTurn,
-      onPickStarter: props.onPickStarter,
-      scrollReset: props.scrollReset,
-      onHandoffToDeepSeek: props.onHandoffToDeepSeek
-    }),
-    h6(ComposerBox, {
-      t,
-      sessionId: props.sessionId,
-      draft: props.draft,
-      setDraft: props.setDraft,
-      model: props.model,
-      setModel: props.setModel,
-      runningHere: props.runningHere,
-      busyOther: props.busyOther,
-      sending: props.sendingHere,
-      awaitingHere: props.awaitingHere,
-      stopping: props.stoppingHere,
-      error: props.composerError,
-      onDismissError: props.onDismissError,
-      onSend: props.onSend,
-      onStop: props.onStop,
-      focusTick: props.focusTick,
-      data: props.data,
-      voiceTranscribe: props.voiceTranscribe,
-      voiceAvailable: props.voiceAvailable
-    })
-  );
-}
-function remoteConnectivityPill(health, connectivity) {
-  if (health && health.configured === false) return { level: "offline", key: "remotePillUnconfigured" };
-  const state = connectivity && typeof connectivity.state === "string" ? connectivity.state : "";
-  if (state === "online") return { level: "ok", key: "remotePillOnline" };
-  if (state === "offline") return { level: "offline", key: "remotePillOffline" };
-  return { level: "offline", key: "remotePillUnknown" };
-}
-function RemoteStatePill(props) {
-  const t = props.t;
-  const info = remoteConnectivityPill(props.health, props.connectivity);
-  const ok = info.level === "ok";
-  return h6(
-    "span",
-    { className: "ec-pill ec-pill--" + (ok ? "ok" : "offline") },
-    h6("span", { className: "ec-pill-dot", style: ok ? void 0 : { background: "var(--dsw-alias-state-idle-primary)" } }),
-    h6("span", null, t(info.key))
-  );
-}
-function RemotePendingItem(props) {
-  const t = props.t;
-  const item = props.item || {};
-  const typeKey = remoteTypeKey(item.type);
-  const title = item.title || item.user_text || item.workspace || item.id || "";
-  const mins = remoteRemainingMinutes(item, props.now);
-  const expired = mins !== null && mins <= 0;
-  return h6(
-    "div",
-    { className: "ec-remote-pending-item" },
-    h6("span", { className: "ec-remote-chip" }, t(typeKey)),
-    h6("span", { className: "ec-remote-pending-line" }, remoteSnippet(title, 80) || t(typeKey)),
-    item.workspace ? h6("span", { className: "ec-remote-meta" }, t("remoteWorkspaceTag", { name: String(item.workspace) })) : null,
-    mins !== null ? h6("span", { className: "ec-remote-remaining" + (expired ? " ec-remote-remaining--expired" : "") }, expired ? t("remoteExpired") : t("remoteRemainingMinutes", { n: mins })) : null
-  );
-}
-function RemotePendingBar(props) {
-  const t = props.t;
-  const data = props.data || null;
-  const pair = useState5(true);
-  const open = pair[0];
-  const setOpen = pair[1];
-  if (!data) {
-    if (props.error) {
-      return h6(
-        "div",
-        { className: "ec-remote-pending ec-remote-pending--error" },
-        h6(
-          "div",
-          { className: "ec-errorbar", role: "alert" },
-          h6("span", null, t("remotePendingError", { msg: String(props.error) })),
-          typeof props.onReload === "function" ? h6("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry")) : null
-        )
-      );
-    }
-    if (props.loading) return h6("div", { className: "ec-remote-pending ec-remote-pending--empty" }, h6("span", { className: "ec-remote-pending-emptytext" }, t("remotePendingLoading")));
-    return null;
-  }
-  const pending = Array.isArray(data.pending) ? data.pending : [];
-  if (!pending.length) return null;
-  const codes = props.codes;
-  const hasTaskCode = pending.some(function(p) {
-    return p && p.type === "task" && p.caller_session_id === props.sessionId && codes && typeof codes.has === "function" && codes.has(p.id);
-  });
-  return h6(
-    "section",
-    { className: "ec-remote-pending", "aria-label": t("remotePendingTitle", { n: pending.length }) },
-    h6("button", {
-      type: "button",
-      className: "ec-remote-pending-head",
-      "aria-expanded": open,
-      onClick: function() {
-        setOpen(function(v) {
-          return !v;
-        });
-      }
-    }, h6("span", null, t("remotePendingTitle", { n: pending.length })), h6("span", { className: "ec-remote-pending-caret", "aria-hidden": true }, open ? "▾" : "▸")),
-    open ? h6("div", { className: "ec-remote-pending-list" }, pending.map(function(item, i) {
-      const key = item && item.id ? String(item.id) : "pending-" + i;
-      return h6(RemotePendingItem, { key, t, item, now: props.now });
-    })) : null,
-    h6(
-      "div",
-      { className: "ec-remote-pending-hint" },
-      h6("span", null, t("remotePendingHint")),
-      hasTaskCode ? h6("span", { className: "ec-remote-pending-extra" }, t("remotePendingTaskCodeHint")) : null
-    )
-  );
-}
-function RemoteApprovalCard(props) {
-  const t = props.t;
-  const entry = props.codeEntry;
-  const pair = useState5("");
-  const copyState = pair[0];
-  const setCopyState = pair[1];
-  if (!entry || typeof entry.code !== "string" || !entry.code) {
-    return h6("div", { className: "ec-remote-wait" }, t("remotePendingNoCode"));
-  }
-  const remaining = remoteCodeRemainingMs(entry, props.now);
-  const expired = remaining !== null && remaining <= 0;
-  const copy = function() {
-    if (expired) return;
-    setCopyState("");
-    Promise.resolve(copyText("/relay " + entry.code)).then(function() {
-      setCopyState("copied");
-    }, function() {
-      setCopyState("failed");
-    });
-  };
-  return h6(
-    "div",
-    { className: "ec-remote-code-card" + (expired ? " ec-remote-code-card--expired" : "") },
-    h6("div", { className: "ec-remote-code-label" }, t("remoteCodeLabel")),
-    h6("div", { className: "ec-remote-code" }, entry.code),
-    h6(
-      "div",
-      { className: "ec-remote-code-row" },
-      h6("button", {
-        type: "button",
-        className: "ec-btn ec-remote-copy-relay",
-        disabled: expired,
-        onClick: copy
-      }, copyState === "copied" ? t("copied") : t("remoteCopyRelay")),
-      remaining !== null ? h6(
-        "span",
-        { className: "ec-remote-code-countdown" + (expired ? " ec-remote-code-expired" : "") },
-        expired ? t("remoteCodeExpired") : t("remoteCodeExpiresIn", { time: formatRemoteCountdown(remaining) })
-      ) : null
-    ),
-    copyState === "failed" ? h6("div", { className: "ec-note", role: "alert" }, t("remoteCopyFailed")) : null
-  );
-}
-function RemoteTask(props) {
-  const t = props.t;
-  const task = props.task || {};
-  const state = typeof task.state === "string" ? task.state : "";
-  const userText = typeof task.user_text === "string" && task.user_text ? task.user_text : typeof task.title === "string" ? task.title : "";
-  const cardKids = [];
-  if (state === "pending") {
-    cardKids.push(h6(
-      "div",
-      { key: "pending", className: "ec-remote-pending-card" },
-      h6(RemoteApprovalCard, { t, codeEntry: props.codeEntry, now: props.now })
-    ));
-  } else if (REMOTE_ACTIVE_STATES.indexOf(state) !== -1) {
-    cardKids.push(h6(Spinner, { key: "active", small: true }));
-    if (typeof task.progress === "string" && task.progress) {
-      cardKids.push(h6(CollapsibleText, { key: "progress", t, text: task.progress, className: "ec-remote-progress" }));
-    }
-    cardKids.push(h6("button", {
-      key: "stop",
-      type: "button",
-      className: "ec-btn ec-remote-stop",
-      disabled: true,
-      title: t("remoteStopUnsupported")
-    }, t("remoteStopUnsupported")));
-  } else if (state === "completed") {
-    const result = typeof task.result === "string" ? task.result : "";
-    cardKids.push(result ? h6(CollapsibleText, { key: "result", t, text: result, className: "ec-remote-result" }) : h6("div", { key: "noresult", className: "ec-note" }, t("remoteNoResult")));
-  } else if (state === "failed" || state === "denied" || state === "expired") {
-    const fallbackKey = state === "denied" ? "remoteTaskDeniedFallback" : state === "expired" ? "remoteTaskExpiredFallback" : "remoteTaskFailedFallback";
-    const errText = typeof task.error === "string" && task.error ? task.error : typeof task.progress === "string" && task.progress ? task.progress : t(fallbackKey);
-    cardKids.push(h6(
-      "div",
-      { key: "err", className: "ec-error-item ec-remote-error", role: "alert" },
-      h6("div", { className: "ec-remote-error-state" }, t(remoteStateKey(state))),
-      h6("div", { className: "ec-remote-error-text" }, String(errText))
-    ));
-  } else if (state === "cancelled") {
-    cardKids.push(h6("div", { key: "cancel", className: "ec-note" }, t("remoteStateCancelled") + (task.error ? " · " + String(task.error) : "")));
-  } else {
-    cardKids.push(h6("div", { key: "unknown", className: "ec-note" }, t("remoteUnknownStateNote", { state: String(state || "?").slice(0, 40) })));
-  }
-  const metaParts = [];
-  if (task.workspace) metaParts.push(t("remoteWorkspaceTag", { name: String(task.workspace) }));
-  if (task.approval === "intranet") metaParts.push(t("remoteApprovalIntranetTag"));
-  else if (task.approval === "local") metaParts.push(t("remoteApprovalLocalTag"));
-  const created = task.created_at ? fmtTime(task.created_at) : "";
-  const finished = task.finished_at ? fmtTime(task.finished_at) : "";
-  if (created) metaParts.push(created);
-  if (finished && finished !== created) metaParts.push("→ " + finished);
-  if (REMOTE_ACTIVE_STATES.includes(state)) metaParts.unshift(t(remoteStateKey(state)));
-  const card = h6(
-    "div",
-    { className: "ec-group-msg-card" },
-    cardKids.length ? cardKids : null,
-    metaParts.length ? h6("div", { className: "ec-remote-meta-row" }, metaParts.join(" · ")) : null
-  );
-  return SharedTurnBubble({
-    userRowClassName: "ec-user-row ec-remote-user-row",
-    userBubbleClassName: "ec-user-bubble ec-remote-user-bubble",
-    userContent: [
-      task.source === "tool" ? h6("div", { className: "ec-remote-via-row" }, h6("span", { className: "ec-source-tag" }, t("remoteViaDeepSeek"))) : null,
-      h6(CollapsibleText, { t, text: userText, className: "ec-remote-user-text" })
-    ],
-    assistantClassName: "ec-assistant ec-remote-assistant",
-    avatarTag: "span",
-    avatarKind: "intranet",
-    avatarAlt: t("remoteEmployeeName"),
-    assistantBodyClassName: "ec-assistant-body ec-remote-assistant-body",
-    children: card
-  });
-}
-function RemoteComposer(props) {
-  const t = props.t;
-  const draft = typeof props.draft === "string" ? props.draft : "";
-  const hasSession = !!props.sessionId;
-  const overLimit = draft.length > MAX_MESSAGE_CHARS;
-  const sending = !!props.sending;
-  const disabledReason = props.disabledReason || "";
-  const canSend = hasSession && !sending && !disabledReason && !overLimit && draft.trim().length > 0;
-  const taRef = useRef4(null);
-  const composingRef = useRef4(false);
-  const voiceActivePair = useState5(false);
-  const voiceActive = voiceActivePair[0];
-  const setVoiceActive = voiceActivePair[1];
-  useEffect5(function() {
-    resizeNativeTextarea(taRef.current, draft);
-  }, [draft]);
-  const submit = function() {
-    if (!canSend) return;
-    if (typeof props.onSend === "function") props.onSend();
-  };
-  const onKeyDown = function(e) {
-    if (e.key !== "Enter") return;
-    if (e.shiftKey) return;
-    const native = e.nativeEvent || {};
-    if (native.isComposing || e.keyCode === 229 || composingRef.current) return;
-    e.preventDefault();
-    submit();
-  };
-  const insertRemoteVoiceText = function(text) {
-    if (typeof text !== "string" || !text || typeof props.onChange !== "function") return;
-    const el = taRef.current;
-    let start = draft.length;
-    let end = draft.length;
-    try {
-      if (el && Number.isFinite(el.selectionStart) && Number.isFinite(el.selectionEnd)) {
-        start = el.selectionStart;
-        end = el.selectionEnd;
-      }
-    } catch (e) {
-    }
-    if (start < 0 || start > draft.length) start = draft.length;
-    if (end < start || end > draft.length) end = start;
-    const next = draft.slice(0, start) + text + draft.slice(end);
-    props.onChange(next);
-    try {
-      if (el) {
-        el.focus();
-        const pos = start + text.length;
-        setTimeout(function() {
-          try {
-            if (el && el.isConnected) el.setSelectionRange(pos, pos);
-          } catch (e) {
-          }
-        }, 0);
-      }
-    } catch (e) {
-    }
-  };
-  const voiceDisabled = !hasSession || sending || !!disabledReason;
-  let hint;
-  if (overLimit) hint = h6("span", { className: "ec-over-limit", role: "alert" }, t("tooLong"));
-  else if (disabledReason) hint = h6("span", { className: "ec-remote-hint-warn" }, disabledReason);
-  else if (draft.length > 27e3) hint = h6("span", null, t("charCount", { n: draft.length }));
-  else hint = null;
-  return SharedComposerShell({
-    t,
-    wrapClassName: "ec-composer-wrap ec-native-composer ec-remote-composer",
-    dataNative: "intranet",
-    attachmentsDisabled: true,
-    media: useAttachmentDraft(props.sessionId),
-    top: h6(
-      "div",
-      { className: "ec-remote-composer-top" },
-      h6(
-        "span",
-        { className: "ec-remote-workspace-label", title: props.workspaceTitle || "" },
-        t("remoteComposerWorkspace", { name: props.workspaceName || t("remoteComposerNoWorkspace") })
-      ),
-      h6(
-        "label",
-        { className: "ec-remote-approval" },
-        h6("input", {
-          type: "checkbox",
-          checked: !!props.approvalIntranet,
-          disabled: sending,
-          onChange: function(e) {
-            if (typeof props.onApprovalChange === "function") props.onApprovalChange(!!(e && e.target && e.target.checked));
-          }
-        }),
-        h6("span", null, t("remoteApprovalToggle"))
-      )
-    ),
-    error: props.error,
-    showDismiss: true,
-    onDismissError: function() {
-      if (typeof props.onDismissError === "function") props.onDismissError();
-    },
-    draft,
-    textareaProps: {
-      ref: taRef,
-      value: draft,
-      placeholder: props.placeholder || t("remotePlaceholder"),
-      disabled: !hasSession,
-      "aria-label": props.placeholder || t("remotePlaceholder"),
-      onChange: function(e) {
-        if (typeof props.onChange === "function") props.onChange(e && e.target ? e.target.value : "");
-      },
-      onKeyDown,
-      onCompositionStart: function() {
-        composingRef.current = true;
-      },
-      onCompositionEnd: function() {
-        composingRef.current = false;
-      }
-    },
-    hint,
-    voiceActive,
-    trailing: [
-      h6(EcVoiceButton, { t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertRemoteVoiceText, onActiveChange: setVoiceActive }),
-      h6("button", { type: "button", className: "ec-send-btn ec-native-primary", title: sending ? t("sending") : t("send"), "aria-label": sending ? t("sending") : t("send"), "aria-busy": sending ? "true" : void 0, disabled: !canSend, onClick: submit }, EC_SEND_SVG)
-    ]
-  });
-}
-function RemoteWorkspace(props) {
-  const t = props.t;
-  const data = props.data || null;
-  const sessionId = props.sessionId || "";
-  const selected = props.session || null;
-  const health = props.health || { available: true, configured: true };
-  const session = data && data.session ? data.session : null;
-  const connectivity = data && data.connectivity ? data.connectivity : null;
-  const tasks = data && Array.isArray(data.tasks) ? data.tasks : [];
-  const pending = data && Array.isArray(data.pending) ? data.pending : [];
-  const codes = props.codes && typeof props.codes.get === "function" && typeof props.codes.has === "function" ? props.codes : /* @__PURE__ */ new Map();
-  const pendingNew = !!(session && session.pending_new_session === true) || !!(props.pendingNew && props.pendingNew.sessionId === sessionId && sessionId);
-  const contentSig = tasks.map(function(t2) {
-    if (!t2) return "";
-    return [t2.id || "", t2.state || "", t2.progress || "", t2.result || "", t2.error || "", t2.finished_at || ""].join("");
-  }).join("") + "" + codes.size + "" + Array.from(codes.keys()).join(",") + "" + (pendingNew ? "1" : "0") + "" + (props.sending ? "1" : "0") + "" + (props.loading ? "1" : "0") + "" + (props.error || "");
-  const needsTick = pending.length > 0 || !!(data && Number(data.active_count) > 0) || codes.size > 0;
-  const tickNow = useNow(!!needsTick);
-  const now = needsTick ? tickNow : Date.now();
-  const latestTask = remoteLastTask(data);
-  const remoteSessionId = session && typeof session.remote_session_id === "string" && session.remote_session_id ? session.remote_session_id : "";
-  const workspaceName = (selected && selected.cwd ? baseName(selected.cwd) : "") || latestTask && latestTask.workspace || "";
-  const title = workspaceName || selected && selected.displayTitle || t("remoteWorkspaceFallbackTitle");
-  const copyPair = useState5("");
-  const remoteCopy = copyPair[0];
-  const setRemoteCopy = copyPair[1];
-  useEffect5(function() {
-    setRemoteCopy("");
-  }, [sessionId, remoteSessionId]);
-  const copyScopeRef = useRef4({ sessionId, remoteSessionId });
-  copyScopeRef.current = { sessionId, remoteSessionId };
-  const copyRemoteId = function() {
-    if (!remoteSessionId || props.unavailable) return;
-    const atSession = sessionId;
-    const atRemote = remoteSessionId;
-    setRemoteCopy("");
-    Promise.resolve(copyText(remoteSessionId)).then(function() {
-      if (copyScopeRef.current.sessionId === atSession && copyScopeRef.current.remoteSessionId === atRemote) setRemoteCopy("copied");
-    }, function() {
-      if (copyScopeRef.current.sessionId === atSession && copyScopeRef.current.remoteSessionId === atRemote) setRemoteCopy("failed");
-    });
-  };
-  const subKids = [];
-  if (remoteSessionId) {
-    subKids.push(h6("button", {
-      key: "rid",
-      type: "button",
-      className: "ec-conv-chip",
-      title: remoteSessionId + " · " + t("remoteCopyRemoteSession"),
-      onClick: copyRemoteId
-    }, h6("span", null, shortId(remoteSessionId, 8)), remoteCopy === "copied" ? " ✓" : remoteCopy === "failed" ? " ×" : ""));
-  } else {
-    subKids.push(h6("span", { key: "rid", className: "ec-conv-none" }, t("remoteNoRemoteSession")));
-  }
-  if (remoteCopy === "failed") subKids.push(h6("span", { key: "copyfail", className: "ec-note", role: "alert" }, t("remoteCopyFailed")));
-  if (sessionId) subKids.push(h6("span", { key: "lsid", className: "ec-note" }, t("remoteLocalSessionShort", { id: shortId(sessionId, 8) })));
-  const topbar = h6(WorkspaceTopBar, {
-    t,
-    employee: "ds_intranet",
-    title,
-    cwd: selected && selected.cwd || "",
-    statusPill: h6(RemoteStatePill, { t, health, connectivity }),
-    subExtra: subKids,
-    actions: []
-  });
-  const body = [];
-  if (props.actionError) {
-    body.push(h6("div", { key: "actionerr", className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" }, h6("span", null, props.actionError)));
-  }
-  if (props.error) {
-    body.push(h6(
-      "div",
-      { key: "snaperr", className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" },
-      h6("span", null, t("remoteSnapshotFailed", { msg: String(props.error) })),
-      typeof props.onReload === "function" ? h6("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry")) : null
-    ));
-  }
-  body.push(h6(EcErrorBoundary, {
-    key: "remote-pending-boundary",
-    renderFallback: function(err, retry) {
-      const msg = String(err && err.message || err || "").slice(0, 200);
-      return h6(
-        "div",
-        { className: "ec-remote-pending ec-remote-pending--empty" },
-        h6(
-          "div",
-          { className: "ec-errorbar", role: "alert" },
-          h6("span", null, t("remotePendingBarError", { msg })),
-          typeof retry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
-        )
-      );
-    }
-  }, h6(RemotePendingBar, { t, sessionId, data, error: props.error, loading: props.loading, now, codes, onReload: props.onReload })));
-  const streamKids = [];
-  if (!data) {
-    if (props.loading) streamKids.push(h6("div", { key: "loading", className: "ec-remote-loading" }, h6(Spinner), h6("span", null, t("remoteLoading"))));
-    else if (!props.error) streamKids.push(h6("div", { key: "loading", className: "ec-remote-loading" }, h6(Spinner), h6("span", null, t("remoteLoading"))));
-  } else if (!tasks.length) {
-    streamKids.push(h6(
-      "div",
-      { key: "empty", className: "ec-empty" },
-      h6(Avatar, { kind: "intranet", size: 64, alt: t("remoteEmployeeName") }),
-      h6("div", { className: "ec-empty-title" }, t("remoteEmptyTitle")),
-      h6("div", { className: "ec-empty-hint" }, t("remoteEmptyHint"))
-    ));
-  } else {
-    tasks.forEach(function(task, i) {
-      const taskId = task && task.id ? String(task.id) : "task-" + i;
-      streamKids.push(h6(EcErrorBoundary, {
-        key: "task-" + taskId,
-        renderFallback: function(err, retry) {
-          const msg = String(err && err.message || err || "").slice(0, 200);
-          return h6(
-            "div",
-            { className: "ec-remote-card" },
-            h6("div", { className: "ec-error-item", role: "alert" }, t("remoteTaskCardError", { msg })),
-            typeof retry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
-          );
-        }
-      }, h6(RemoteTask, { t, task, codeEntry: taskId ? codes.get(taskId) : null, now })));
-    });
-  }
-  if (pendingNew) {
-    const resetAt = props.pendingNew && props.pendingNew.sessionId === sessionId && props.pendingNew.reset_at ? props.pendingNew.reset_at : session && session.reset_at ? session.reset_at : "";
-    streamKids.push(h6(
-      "div",
-      { key: "new-marker", className: "ec-remote-marker", role: "status" },
-      h6("span", null, t("remoteNewMarker")),
-      resetAt ? h6("span", { className: "ec-remote-meta" }, t("remoteNewResetAt", { time: fmtTime(resetAt) })) : null
-    ));
-  }
-  body.push(SharedTurnStream({
-    t,
-    mode: "near",
-    elementKey: "stream-wrap",
-    wrapClassName: "ec-remote-stream-wrap",
-    streamClassName: "ec-remote-stream",
-    innerClassName: "ec-remote-stream-inner",
-    resetDeps: [sessionId],
-    followDeps: [contentSig],
-    jumpBehavior: "auto",
-    children: streamKids
-  }));
-  body.push(h6(EcErrorBoundary, {
-    key: "remote-composer-boundary",
-    renderFallback: function(err, retry) {
-      const msg = String(err && err.message || err || "").slice(0, 200);
-      return h6(
-        "div",
-        { className: "ec-composer-wrap ec-remote-composer" },
-        h6("div", { className: "ec-remote-loading" }, t("remoteComposerError", { msg })),
-        typeof retry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
-      );
-    }
-  }, h6(RemoteComposer, {
-    t,
-    sessionId,
-    draft: props.draft,
-    onChange: props.onDraftChange,
-    onSend: props.onSend,
-    workspaceName,
-    workspaceTitle: selected && selected.cwd || "",
-    approvalIntranet: props.approvalIntranet,
-    onApprovalChange: props.onApprovalChange,
-    sending: !!props.sending,
-    disabledReason: props.disabledReason,
-    placeholder: props.placeholder,
-    error: props.composerError,
-    onDismissError: props.onDismissComposerError,
-    voiceTranscribe: props.voiceTranscribe,
-    voiceAvailable: props.voiceAvailable
-  })));
-  return h6(WorkspaceShell, {
-    t,
-    className: "ec-remote",
-    topbar,
-    notice: props.notice
-  }, body);
-}
-
-// src/client/member-panel.js
-var h7 = import_react7.default.createElement;
-var sandboxNames = { "read-only": "只读", "workspace-write": "工作区可写", "danger-full-access": "完全访问" };
-var option = (value, text) => h7("option", { key: value, value }, text);
-var button = (text, onClick, disabled) => h7("button", { type: "button", className: "ec-btn", onClick, disabled }, text);
-var field = (label, control) => h7("label", { className: "ec-group-field" }, label, control);
-var notice = (error) => error ? h7("div", { role: "alert", className: "ec-errorbar" }, error) : null;
-function MemberConfigCard({ entry, group, anchor, t, onUpdateGroup, onClose, cardRef }) {
-  const { m, name, label, avatar, mention, dm } = entry;
-  const codex = m.provider === "codex";
-  const gemini = m.provider === "gemini";
-  const remote = m.id === "ds_intranet";
-  const provider = remote ? "内网" : gemini ? "Antigravity" : codex ? "Codex" : "本地";
-  const [displayName, rename] = import_react7.default.useState(name);
-  const [enabled, enable] = import_react7.default.useState(m.enabled !== false);
-  const [modelId, chooseModel] = import_react7.default.useState(m.modelId || (codex ? CODEX_DEFAULT_MODEL : ""));
-  const [effort, chooseEffort] = import_react7.default.useState(m.defaultEffort || (codex ? "medium" : gemini ? "high" : "auto"));
-  const [sandbox, chooseSandbox] = import_react7.default.useState(group.codexSandbox || CODEX_DEFAULT_SANDBOX);
-  const [models, setModels] = import_react7.default.useState([]);
-  const [saving, setSaving] = import_react7.default.useState(false);
-  const [error, setError] = import_react7.default.useState("");
-  const lock = import_react7.default.useRef(false);
-  import_react7.default.useEffect(() => {
-    if (!codex) return;
-    let live = true;
-    getJsonSameOrigin(CODEX_MODELS_URL).then((data) => {
-      if (live) setModels(normalizeCodexModels(data));
-    }, () => {
-    });
-    return () => {
-      live = false;
-    };
-  }, [codex]);
-  const choices = new Map(codex ? models.map((x) => [x.slug, x.display_name]) : MODEL_OPTIONS.map((x) => [x.id, x.label]));
-  if (codex && !choices.has(CODEX_DEFAULT_MODEL)) choices.set(CODEX_DEFAULT_MODEL, CODEX_DEFAULT_MODEL);
-  if (gemini) choices.set("", "跟随默认");
-  if (!choices.has(modelId)) choices.set(modelId, modelId);
-  const known = models.find((x) => x.slug === modelId);
-  const levels = codex ? known?.supported_reasoning_levels.length ? codexEffortChoices(models, modelId) : ["low", "medium", "high", "xhigh"] : gemini ? ["low", "medium", "high"] : ["auto", "normal", "high"];
-  const fallback = known?.default_reasoning_level || (gemini ? "high" : codex ? "medium" : "auto");
-  const selected = levels.includes(effort) ? effort : levels.includes(fallback) ? fallback : levels[0];
-  const effortLabel = (v) => v === "auto" ? "自动" : v === "normal" ? "普通" : t(CODEX_EFFORT_LABEL_KEYS[v]);
-  async function locate() {
-    setError("");
-    try {
-      const { personas } = await getJsonSameOrigin(PERSONA_LIST_URL);
-      const file = personas?.find((x) => x?.memberId === m.id);
-      if (!file?.path) return setError("未找到该成员的人设文件。");
-      await revealPath(file.path, { groupId: group.id, anchorId: anchor });
-    } catch (err) {
-      setError(revealErrorText(t, err));
-    }
-  }
-  async function save() {
-    if (lock.current) return;
-    const clean = displayName.trim();
-    if (!clean || clean.length > 40) return setError("显示名需为 1–40 字。");
-    lock.current = true;
-    setSaving(true);
-    setError("");
-    try {
-      const employee = { id: m.id, displayName: clean, modelId, defaultEffort: remote ? m.defaultEffort || "auto" : selected };
-      await postJsonRemote(EMPLOYEE_SAVE_URL, { group_id: group.id, employee });
-      const members = group.members.map((item) => {
-        const { id, provider: provider2, displayName: displayName2, modelId: modelId2, defaultEffort, defaultChannel, supportedChannels, roleName, prompt, keywords } = item;
-        const member = { id, provider: provider2, displayName: displayName2, modelId: modelId2, defaultEffort, defaultChannel, supportedChannels, roleName, prompt, keywords, enabled: item.enabled !== false };
-        return id === m.id ? { ...member, ...employee, enabled } : member;
-      });
-      const patch = { group_id: group.id, members };
-      if (!enabled && group.synthesis && group.synthesisExecutor === m.id) patch.synthesis = false;
-      if (codex) {
-        if (anchor) await postJsonRemote(CODEX_PREFS_URL, { dsh_session_id: anchor, sandbox });
-        patch.codexSandbox = sandbox;
-      }
-      await onUpdateGroup(patch);
-      onClose();
-    } catch (err) {
-      setError(remoteErrorText(t, err, "groupDistSaveFailed"));
-    } finally {
-      lock.current = false;
-      setSaving(false);
-    }
-  }
-  return h7(
-    "div",
-    { className: "ec-qq-member-card", ref: cardRef, role: "dialog", "aria-label": name },
-    h7(
-      "div",
-      { className: "ec-member-profile" },
-      avatar(44),
-      h7("div", null, h7("strong", null, name), h7("small", null, provider + " · " + label)),
-      button("×", onClose, saving)
-    ),
-    notice(error),
-    h7(ToggleSwitch, { label: t("groupEnableHere"), checked: enabled, disabled: saving, onChange: enable }),
-    h7("small", null, "显示名、模型和思考强度同步到所有群。"),
-    field("显示名", h7("input", {
-      className: "ec-group-input",
-      value: displayName,
-      maxLength: 40,
-      disabled: saving,
-      onChange: (e) => rename(e.target.value)
-    })),
-    field("模型", codex || gemini ? h7("select", {
-      className: "ec-group-select",
-      value: modelId,
-      disabled: saving,
-      onChange: (e) => chooseModel(e.target.value)
-    }, Array.from(choices, ([id, text]) => option(id, text))) : h7("span", null, modelId || (remote ? "内网远端配置" : "跟随本机 DSH"))),
-    field("思考强度", h7("select", {
-      className: "ec-group-select",
-      value: remote ? "" : selected,
-      disabled: saving || remote,
-      onChange: (e) => chooseEffort(e.target.value)
-    }, remote ? option("", "由内网远端控制") : levels.map((v) => option(v, effortLabel(v))))),
-    gemini ? h7("small", null, "选择「跟随默认」时按思考强度匹配 Neon 档位。指定模型时优先使用所选模型。") : null,
-    codex ? field("执行权限", h7("select", {
-      className: "ec-group-select",
-      "data-codex-sandbox": "1",
-      value: sandbox,
-      disabled: saving,
-      onChange: (e) => chooseSandbox(e.target.value)
-    }, CODEX_SANDBOX_MODES.map((v) => option(v, sandboxNames[v])))) : null,
-    button(t("groupShowPersona"), locate, saving),
-    h7("button", { type: "button", className: "ec-btn ec-btn--primary", onClick: save, disabled: saving }, saving ? "保存中…" : t("groupSaveMember")),
-    h7("div", { className: "ec-member-actions" }, button("@TA 发言", mention, saving), button("进入私聊", dm, saving))
-  );
-}
-function GroupMemberPanel(props) {
-  const { members, busy, t } = props;
-  const [selected, select] = import_react7.default.useState("");
-  const [saving, setSaving] = import_react7.default.useState(false);
-  const [error, setError] = import_react7.default.useState("");
-  const lock = import_react7.default.useRef(false);
-  const card = import_react7.default.useRef(null);
-  import_react7.default.useEffect(() => {
-    if (!selected) return;
-    const outside = (e) => {
-      if (!card.current?.contains(e.target)) select("");
-    };
-    const escape = (e) => {
-      if (e.key === "Escape") select("");
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [selected]);
-  const groups = [[], [], []];
-  for (const m of members) {
-    const off = m.enabled === false;
-    const rest = !off && restingBadge(props.cooldowns?.[m.id]);
-    const working = !off && !rest && busy.has(m.id);
-    const label = off ? "已停用" : rest ? rest.props.title : working ? "回复中" : "在线";
-    const level = off ? "idle" : rest ? "warn" : working ? "busy" : "ok";
-    const name = m.displayName || m.id;
-    const avatar = (size) => h7(Avatar, { kind: groupMemberAvatarKind(m), size, alt: name, dot: { level, label } });
-    const mention = () => {
-      select("");
-      props.onMention(name);
-    };
-    const dm = () => {
-      select("");
-      props.onOpenMemberDm(groupMemberDmEmployee({ memberId: m.id }, m));
-    };
-    groups[off ? 2 : rest ? 1 : 0].push({ m, name, label, working, rest, avatar, mention, dm });
-  }
-  groups[0].sort((a, b) => Number(b.working) - Number(a.working));
-  function row({ m, name, label, working, rest, avatar, mention, dm }) {
-    return h7(
-      "div",
-      { key: m.id, className: "ec-qq-member-row", title: label },
-      h7(
-        "button",
-        { type: "button", onClick: () => {
-          select(m.id);
-          setError("");
-        } },
-        avatar(30),
-        h7("span", { className: "ec-qq-member-name" }, h7("span", { className: "ec-group-head-member-name" }, name)),
-        m.id === "ds_intranet" ? h7("span", { className: "ec-group-head-channel" }, "内网") : null,
-        rest ? h7("small", null, "休假") : working ? h7("small", null, label) : null
-      ),
-      h7("div", { className: "ec-qq-member-quick" }, button("@", mention), button("私聊", dm))
-    );
-  }
-  const { group, onUpdateGroup } = props;
-  const anchor = group.anchorSessionId || props.anchorId;
-  const local = members.filter((m) => m.enabled !== false && m.id !== "ds_intranet");
-  const current = groups.flat().find((x) => x.m.id === selected);
-  async function update(patch) {
-    if (lock.current) return;
-    lock.current = true;
-    setSaving(true);
-    setError("");
-    try {
-      await onUpdateGroup({ group_id: group.id, ...patch });
-    } catch (err) {
-      setError(remoteErrorText(t, err, "groupDistSaveFailed"));
-    } finally {
-      lock.current = false;
-      setSaving(false);
-    }
-  }
-  return h7(
-    "aside",
-    { className: "ec-qq-member-panel" },
-    h7(
-      "section",
-      { className: "ec-group-side-settings" },
-      h7("h4", null, t("groupDistributionTitle")),
-      notice(error),
-      h7("label", { className: "ec-group-side-row" }, t("groupModelLabel"), h7("select", {
-        className: "ec-group-select ec-group-side-select",
-        "data-synthesis-select": "1",
-        disabled: saving,
-        value: group.synthesis ? group.synthesisExecutor : "",
-        onChange: (e) => update(e.target.value ? { synthesis: true, synthesisExecutor: e.target.value } : { synthesis: false })
-      }, option("", t("groupSynthesisOff")), local.map((m) => option(m.id, m.displayName || m.id)))),
-      h7(ToggleSwitch, {
-        label: t("groupAutoRelay"),
-        checked: group.autoHandoff !== false,
-        disabled: saving,
-        onChange: (autoHandoff) => update({ autoHandoff, autoHandoffMaxHops: 10 })
-      }),
-      h7(ToggleSwitch, {
-        label: t("groupCleanVoice"),
-        checked: group.voiceCleanup !== false,
-        disabled: saving,
-        onChange: (voiceCleanup) => update({ voiceCleanup })
-      }),
-      h7(WebBridge, { t, roomId: group.id, messages: group.messages || [], anchor, title: props.sessionTitle || group.name })
-    ),
-    h7(
-      "section",
-      { className: "ec-group-side-members" },
-      groups.map((items, i) => items.length ? h7(
-        "section",
-        { key: i },
-        h7("h4", null, ["在线 / 工作中", "休假中", "已停用"][i] + " · " + items.length),
-        items.map(row)
-      ) : null)
-    ),
-    current ? h7(MemberConfigCard, {
-      key: current.m.id,
-      entry: current,
-      group,
-      anchor,
-      t,
-      onUpdateGroup,
-      cardRef: card,
-      onClose: () => select("")
-    }) : null
-  );
-}
-
-// src/client/group.js
-var import_react8 = __toESM(require("react"), 1);
-var h8 = import_react8.default.createElement;
-var useState6 = import_react8.default.useState;
-var useEffect6 = import_react8.default.useEffect;
-var useRef5 = import_react8.default.useRef;
-function GroupRunPill(props) {
-  const t = props.t;
-  const status = typeof props.status === "string" ? props.status : "";
-  const reason = typeof props.reason === "string" && props.reason.trim() ? props.reason.trim() : "";
-  const cls = status === "running" ? "running" : status === "queued" || status === "pending_approval" || status === "needs_user" || status === "partial" || status === "waiting_handoff" || status === "needs_handoff" || status === "skipped" ? "warn" : status === "failed" || status === "timeout" ? "failed" : status === "done" ? "ok" : "idle";
-  const spin = status === "running";
-  const dotStyle = cls === "warn" ? { background: "var(--dsw-alias-state-warn-primary)" } : cls === "failed" ? { background: "var(--dsw-alias-state-error-primary)" } : cls === "idle" ? { background: "var(--dsw-alias-state-idle-primary)" } : void 0;
-  return h8(
-    "span",
-    {
-      className: "ec-pill ec-pill--" + cls,
-      title: reason || void 0,
-      "data-route-reason": reason || void 0
-    },
-    spin ? h8(Spinner, { small: true }) : h8("span", { className: "ec-pill-dot", style: dotStyle }),
-    h8("span", null, t(groupStatusKey(status))),
-    reason && props.showReason === true ? h8("span", { className: "ec-group-run-pill-reason" }, reason) : null
-  );
-}
-function GROUP_channelLabel(t, channel) {
-  if (channel === "intranet") return t("groupChannelIntranet");
-  if (channel === "agy") return t("groupChannelAgy");
-  if (channel === "codex") return t("groupChannelCodex");
-  if (channel === "gemini-app") return t("groupChannelGeminiAppShort");
-  if (channel === "local") return t("groupChannelLocal");
-  return "";
-}
-function GroupMemberRunCard(props) {
-  const t = props.t;
-  const member = props.member || {};
-  const meta = props.meta || {
-    id: member.memberId || "",
-    provider: member.memberId === "gemini" ? "gemini" : member.memberId === "codex" ? "codex" : "deepseek",
-    displayName: member.memberId === "codex" ? "ChatGPT" : member.memberId || "",
-    roleName: ""
-  };
-  const status = member.status || "queued";
-  const memberId = member.memberId || meta.id || "";
-  const channel = member.channel || "local";
-  const copyPair = useState6("");
-  const copyState = copyPair[0];
-  const setCopyState = copyPair[1];
-  const key = (props.run && props.run.id ? props.run.id : "") + "|" + memberId;
-  const codeEntry = props.codes && typeof props.codes.get === "function" ? props.codes.get(key) : null;
-  const claimError = props.claimErrors && typeof props.claimErrors.get === "function" ? props.claimErrors.get(key) : "";
-  const remaining = codeEntry && codeEntry.expiresAt ? Date.parse(codeEntry.expiresAt) - props.now : null;
-  const expired = remaining !== null && Number.isFinite(remaining) && remaining <= 0;
-  const copyCode = function() {
-    if (!codeEntry || expired) return;
-    setCopyState("");
-    Promise.resolve(copyText("/relay " + codeEntry.code)).then(function() {
-      setCopyState("copied");
-      if (typeof props.onReload === "function") props.onReload();
-    }, function() {
-      setCopyState("failed");
-    });
-  };
-  const channelLabel = GROUP_channelLabel(t, channel);
-  const dmEmployee = groupMemberDmEmployee(member, meta);
-  const canOpenDm = typeof props.onOpenMemberDm === "function";
-  const openDm = function() {
-    if (canOpenDm) props.onOpenMemberDm(dmEmployee);
-  };
-  const errMentionsDm = typeof member.error === "string" && member.error.indexOf("私聊") !== -1;
-  const kids = [];
-  kids.push(h8(
-    "div",
-    { key: "head", className: "ec-group-member-run-head" },
-    h8(Avatar, { kind: groupMemberAvatarKind(meta), size: 26, alt: meta.displayName || memberId }),
-    h8("span", { className: "ec-group-member-run-name" }, meta.displayName || memberId),
-    channelLabel ? h8("span", { className: "ec-group-tag" + (channel === "intranet" ? " ec-group-tag--intranet" : "") }, channelLabel) : null,
-    h8(GroupRunPill, { t, status })
-  ));
-  if (status === "queued") {
-    kids.push(h8("div", { key: "queued", className: "ec-group-note" }, t("groupQueuedText") + (member.waitReason ? " · " + String(member.waitReason) : "") + (member.error ? " · " + String(member.error) : "")));
-  } else if (status === "running") {
-    kids.push(h8(
-      "div",
-      { key: "running", className: "ec-group-note" },
-      h8(Spinner, { small: true }),
-      " " + t("groupRunningText") + (member.waitReason ? " · " + String(member.waitReason) : ""),
-      canOpenDm ? h8("button", { type: "button", className: "ec-link ec-group-open-dm", onClick: openDm }, t("groupOpenMemberDm")) : null
-    ));
-  } else if (status === "pending_approval") {
-    kids.push(h8("div", { key: "wait", className: "ec-note" }, member.waitReason ? String(member.waitReason) : t("groupStatusPendingApproval")));
-    if (codeEntry && typeof codeEntry.code === "string" && codeEntry.code) {
-      kids.push(h8(
-        "div",
-        { key: "code", className: "ec-remote-code-card" + (expired ? " ec-remote-code-card--expired" : "") },
-        h8("div", { className: "ec-remote-code-label" }, t("remoteCodeLabel")),
-        h8("div", { className: "ec-remote-code" }, codeEntry.code),
-        h8(
-          "div",
-          { className: "ec-remote-code-row" },
-          h8("button", { type: "button", className: "ec-btn ec-remote-copy-relay", disabled: expired, onClick: copyCode }, copyState === "copied" ? t("copied") : t("remoteCopyRelay")),
-          remaining !== null && Number.isFinite(remaining) ? h8("span", { className: "ec-remote-code-countdown" + (expired ? " ec-remote-code-expired" : "") }, expired ? t("remoteCodeExpired") : t("remoteCodeExpiresIn", { time: formatRemoteCountdown(remaining) })) : null
-        ),
-        copyState === "failed" ? h8("div", { className: "ec-note", role: "alert" }, t("remoteCopyFailed")) : null
-      ));
-    } else if (claimError) {
-      kids.push(h8("div", { key: "claimerr", className: "ec-note ec-group-claim-error", role: "alert" }, String(claimError)));
-    } else {
-      kids.push(h8("div", { key: "claiming", className: "ec-note" }, h8(Spinner, { small: true }), " " + t("groupClaimingCode")));
-    }
-  } else if (status === "needs_user") {
-    kids.push(h8(
-      "div",
-      { key: "needs", className: "ec-group-needs" },
-      h8("div", null, t("groupNeedsUserText") + (member.waitReason ? " · " + String(member.waitReason) : "")),
-      h8("button", {
-        type: "button",
-        className: "ec-btn ec-group-open-hub ec-group-open-dm",
-        disabled: !canOpenDm,
-        onClick: openDm
-      }, canOpenDm ? t("groupOpenInDmApproval") : t("groupOpenInHub"))
-    ));
-  } else if (status === "failed" || status === "timeout") {
-    kids.push(h8(
-      "div",
-      { key: "failed", className: "ec-error-item ec-group-member-error", role: "alert" },
-      h8("div", { className: "ec-group-member-error-title" }, t(groupStatusKey(status))),
-      h8(
-        "div",
-        null,
-        member.error ? String(member.error) : t(status === "timeout" ? "groupMemberTimeoutFallback" : "groupMemberFailedFallback"),
-        canOpenDm && errMentionsDm ? h8("button", { type: "button", className: "ec-link ec-group-open-dm", onClick: openDm }, t("groupOpenMemberDmView")) : null
-      )
-    ));
-  } else if (status === "cancelled") {
-    kids.push(h8(
-      "div",
-      { key: "cancelled", className: "ec-group-cancel-note" },
-      t("groupStatusCancelled") + (member.error ? " · " + String(member.error) : ""),
-      canOpenDm && errMentionsDm ? h8("button", { type: "button", className: "ec-link ec-group-open-dm", onClick: openDm }, t("groupOpenMemberDmView")) : null
-    ));
-  } else if (status === "done") {
-    if (!props.hasMessage && member.text) kids.push(h8(CollapsibleText, { key: "done-text", t, text: String(member.text), className: "ec-group-msg-text" }));
-    else if (!props.hasMessage) kids.push(h8("div", { key: "done-note", className: "ec-note" }, t("groupDoneInMessages")));
-    else kids.push(h8("div", { key: "done-note", className: "ec-note" }, t("groupDoneInMessages")));
-  } else {
-    kids.push(h8("div", { key: "unknown", className: "ec-note" }, t("groupStatusUnknown") + (member.error ? " · " + String(member.error) : "")));
-  }
-  return h8("div", {
-    className: "ec-group-member-run" + (props.highlight === true ? " ec-group-member-highlight" : ""),
-    "data-member-id": memberId,
-    "data-remote-request-id": typeof member.remoteRequestId === "string" && member.remoteRequestId ? member.remoteRequestId : void 0
-  }, kids);
-}
-function GroupRunCard(props) {
-  const t = props.t;
-  const group = props.group || {};
-  const run = props.run;
-  if (!run || !run.id) return null;
-  const messages = Array.isArray(props.messages) ? props.messages : [];
-  const members = Array.isArray(run.members) ? run.members : [];
-  const calledCount = Array.isArray(run.called) ? run.called.length : members.length;
-  const modelList = groupModelMembers(group);
-  const allowed = members.filter(function(m) {
-    if (!m) return false;
-    const meta = modelList.find(function(x) {
-      return x && x.id === m.memberId;
-    });
-    return !!meta || m.memberId === "deepseek" || m.memberId === "gemini" || m.memberId === "codex";
-  });
-  const reasons = groupRouteReasonArray(run.routeReason);
-  const routeText = reasons.length ? reasons.join("；") : "";
-  const synth = run.synthesis && run.synthesis.status && run.synthesis.status !== "none" ? run.synthesis : null;
-  const configuredSynthMember = !synth && Array.isArray(group.members) ? group.members.find(function(m) {
-    return m && m.id === (group.synthesisExecutor || "gemini");
-  }) : null;
-  const configuredSynthProvider = synth ? groupSynthesisExecutorOf(synth) : configuredSynthMember ? configuredSynthMember.provider : group.synthesisExecutor === "deepseek" ? "deepseek" : "gemini";
-  const synthLabel = synth && typeof synth.roleName === "string" && synth.roleName ? synth.roleName : configuredSynthMember && configuredSynthMember.displayName ? configuredSynthMember.displayName + "·整合" : groupSynthesisRoleName(configuredSynthProvider);
-  const synthAvatarKind = configuredSynthProvider === "gemini" ? "gemini" : configuredSynthProvider === "codex" ? "codex" : "deepseek";
-  const hasSynthMessage = groupRunHasSynthesisMessage(messages, run.id);
-  const integPair = useState6(false);
-  const integrating = integPair[0];
-  const setIntegrating = integPair[1];
-  const integErrPair = useState6("");
-  const integErr = integErrPair[0];
-  const setIntegErr = integErrPair[1];
-  const doneMemberCount = allowed.filter(function(m) {
-    return m && m.status === "done" && typeof m.text === "string" && m.text.trim();
-  }).length;
-  const synthFinished = hasSynthMessage || !!(synth && synth.status === "done");
-  const synthRunning = !!(synth && synth.status === "running");
-  const canIntegrate = !synthFinished && !synthRunning && doneMemberCount >= 2 && (run.status === "done" || run.status === "partial") && typeof props.onIntegrate === "function";
-  const doIntegrate = function() {
-    if (integrating || typeof props.onIntegrate !== "function") return;
-    setIntegrating(true);
-    setIntegErr("");
-    Promise.resolve().then(function() {
-      return props.onIntegrate({ group_id: group.id, run_id: run.id });
-    }).then(function() {
-      setIntegrating(false);
-      if (typeof props.onReload === "function") props.onReload();
-    }, function(err) {
-      setIntegrating(false);
-      setIntegErr(remoteErrorText(t, err, "groupIntegrateFailed"));
-    });
-  };
-  const tracePair = useState6(false);
-  const traceOpen = tracePair[0];
-  const setTraceOpen = tracePair[1];
-  const rawTraces = run.contextTraces && typeof run.contextTraces === "object" ? run.contextTraces : null;
-  const traceRows = rawTraces ? allowed.map(function(m) {
-    const trace = rawTraces[m.memberId];
-    if (!trace || typeof trace !== "object") return null;
-    const meta = modelList.find(function(x) {
-      return x && x.id === m.memberId;
-    }) || null;
-    return { memberId: m.memberId, name: meta && meta.displayName || (m.displayName || m.memberId), trace };
-  }).filter(Boolean) : [];
-  return h8(
-    "div",
-    {
-      className: "ec-group-run-card" + (props.terminal ? " ec-group-run-card--terminal" : "") + (props.highlight === true ? " ec-group-highlight" : ""),
-      "data-run-id": run.id
-    },
-    h8(
-      "div",
-      { className: "ec-group-run-head" },
-      h8(GroupRunPill, { t, status: run.status || "queued", reason: routeText || void 0 }),
-      h8("span", { className: "ec-group-run-title" }, t(props.terminal ? "groupLastRunTitle" : "groupCurrentRunTitle")),
-      h8("span", { className: "ec-pill ec-pill--idle" }, h8("span", null, t(groupCallModeKey(run.callMode)))),
-      h8("button", { type: "button", className: "ec-link ec-group-run-refresh", onClick: function() {
-        if (typeof props.onReload === "function") props.onReload();
-      } }, t("refresh")),
-      !props.terminal && typeof props.onCancel === "function" ? h8("button", {
-        type: "button",
-        className: "ec-link ec-group-run-cancel",
-        disabled: props.canceling === true,
-        onClick: function() {
-          props.onCancel(run.id);
-        }
-      }, props.canceling === true ? t("groupCancelling") : t("groupRunCancelBtn")) : null
-    ),
-    routeText ? h8("div", { className: "ec-group-route-reason" }, t("groupRouteReasonLabel") + "：" + routeText) : null,
-    allowed.length ? h8("div", { className: "ec-group-run-members" }, allowed.map(function(m) {
-      const meta = modelList.find(function(x) {
-        return x && x.id === m.memberId;
-      }) || null;
-      const key = "m-" + m.memberId;
-      const hasMsg = groupRunHasMemberMessage(messages, run.id, m);
-      return h8(GroupMemberRunCard, { key, t, groupId: group.id, run, member: m, meta, hasMessage: hasMsg, codes: props.codes, claimErrors: props.claimErrors, now: props.now, onOpenHub: props.onOpenHub, onOpenMemberDm: props.onOpenMemberDm, onReload: props.onReload, onCancel: props.onCancel, canceling: props.canceling, highlight: !!(props.highlight === true && (props.highlightMemberId && props.highlightMemberId === m.memberId || props.highlightRemoteRequestId && props.highlightRemoteRequestId === m.remoteRequestId)) });
-    })) : null,
-    synth ? h8(
-      "div",
-      { className: "ec-group-synth" },
-      h8(
-        "div",
-        { className: "ec-group-synth-head" },
-        h8(Avatar, { kind: synthAvatarKind, size: 22, alt: synthLabel }),
-        h8("span", { className: "ec-group-synth-name" }, synthLabel),
-        h8(GroupRunPill, { t, status: synth.status })
-      ),
-      synth.status === "done" ? hasSynthMessage ? h8("div", { className: "ec-note" }, t("groupDoneInMessages")) : synth.text ? h8(CollapsibleText, { t, text: String(synth.text), className: "ec-group-msg-text" }) : null : synth.status === "failed" ? h8("div", { className: "ec-error-item", role: "alert" }, synth.error ? String(synth.error) : t("groupSynthesisFailedFallback")) : synth.status === "cancelled" ? h8("div", { className: "ec-group-cancel-note" }, synth.error ? String(synth.error) : t("groupSynthesisCancelledFallback")) : h8("div", { className: "ec-note" }, synth.status === "queued" ? t("groupStatusQueued") : t("groupStatusRunning"))
-    ) : null,
-    // v5: while the handoff is unresolved the synthesis card states that it is
-    // waiting — no fake "generating" spinner.
-    !synth && run.status === "waiting_handoff" ? h8(
-      "div",
-      { className: "ec-group-synth ec-group-synth--waiting", role: "status" },
-      h8(
-        "div",
-        { className: "ec-group-synth-head" },
-        h8(Avatar, { kind: synthAvatarKind, size: 22, alt: synthLabel }),
-        h8("span", { className: "ec-group-synth-name" }, synthLabel),
-        h8("span", { className: "ec-group-tag ec-group-tag--waiting" }, t("groupStatusWaitingHandoff"))
-      ),
-      h8("div", { className: "ec-note" }, t(calledCount >= 2 ? "groupHandoffWaitSynthesisMulti" : "groupHandoffWaitSynthesisSingle"))
-    ) : null,
-    // Slim default: synthesis is OFF; an explicit one-click integration is
-    // offered only for finished runs with at least two successful members.
-    canIntegrate ? h8(
-      "div",
-      { className: "ec-group-integrate-row" },
-      h8("button", {
-        type: "button",
-        className: "ec-btn ec-group-integrate-btn",
-        disabled: integrating,
-        title: t("groupIntegrateHint"),
-        "aria-busy": integrating ? "true" : void 0,
-        onClick: doIntegrate
-      }, integrating ? t("groupIntegrateRunning") : t("groupIntegrateBtn")),
-      integErr ? h8("span", { className: "ec-group-integrate-error", role: "alert" }, integErr) : null
-    ) : null,
-    traceRows.length ? h8(
-      "div",
-      { className: "ec-group-context-trace" },
-      h8("button", {
-        type: "button",
-        className: "ec-link ec-group-context-btn",
-        "aria-expanded": traceOpen ? "true" : "false",
-        onClick: function() {
-          setTraceOpen(!traceOpen);
-        }
-      }, t("groupContextTraceBtn") + (traceOpen ? " ▾" : " ▸")),
-      traceOpen ? h8(
-        "div",
-        { className: "ec-group-context-list" },
-        traceRows.map(function(row) {
-          const tr = row.trace;
-          const recent = tr.recent && typeof tr.recent === "object" ? tr.recent : {};
-          const hot = recent.hot && typeof recent.hot === "object" ? recent.hot : {};
-          const cards = recent.cards && typeof recent.cards === "object" ? recent.cards : {};
-          const expanded = Array.isArray(recent.expanded) ? recent.expanded : [];
-          const omitted = (Number(hot.omittedCount) || 0) + (Number(cards.omittedCount) || 0);
-          return h8(
-            "div",
-            { key: "trace-" + row.memberId, className: "ec-group-context-member", "data-member-id": row.memberId },
-            h8(
-              "div",
-              { className: "ec-group-context-head" },
-              h8("strong", null, row.name),
-              h8("span", { className: "ec-note" }, t("groupContextTraceSummary", { cards: Array.isArray(cards.turnIds) ? cards.turnIds.length : 0, expand: expanded.length }))
-            ),
-            h8("div", { className: "ec-note" }, t("groupContextTraceHot", { hot: Array.isArray(hot.messageIds) ? hot.messageIds.length : 0, trunc: Array.isArray(hot.truncatedMessageIds) ? hot.truncatedMessageIds.length : 0 }) + (omitted ? " · " + t("groupContextTraceOmitted", { n: omitted }) : ""))
-          );
-        })
-      ) : null
-    ) : null
-  );
-}
-function GroupTurnCards(props) {
-  const t = props.t;
-  const turns = Array.isArray(props.turns) ? props.turns : [];
-  const messages = Array.isArray(props.messages) ? props.messages : [];
-  const pair = useState6(false);
-  const open = pair[0];
-  const setOpen = pair[1];
-  const expandedPair = useState6("");
-  const expandedId = expandedPair[0];
-  const setExpandedId = expandedPair[1];
-  if (!turns.length) return null;
-  const msgById = /* @__PURE__ */ new Map();
-  messages.forEach(function(m) {
-    if (m && m.id) msgById.set(m.id, m);
-  });
-  const shown = turns.slice(-8).reverse();
-  const tap = function(id) {
-    setExpandedId(expandedId === id ? "" : id);
-  };
-  return h8(
-    "div",
-    { className: "ec-group-turn-cards" },
-    h8("button", {
-      type: "button",
-      className: "ec-link ec-group-turn-cards-toggle",
-      "aria-expanded": open ? "true" : "false",
-      onClick: function() {
-        setOpen(!open);
-      }
-    }, (open ? t("groupTurnCardsHide") : t("groupTurnCardsToggle", { n: turns.length })) + (open ? " ▾" : " ▸")),
-    open ? h8("div", { className: "ec-group-turn-cards-list" }, shown.map(function(card) {
-      if (!card || !card.turnId) return null;
-      const rows = [];
-      const addRow = function(key, label, status, summary, messageId) {
-        const rowKey = card.turnId + ":" + key;
-        const entry = messageId ? msgById.get(messageId) : null;
-        const full = entry && typeof entry.text === "string" ? entry.text : "";
-        const isOpen = expandedId === rowKey;
-        rows.push(
-          h8(
-            "div",
-            { key: rowKey, className: "ec-group-turn-row", "data-member-id": key },
-            h8(
-              "div",
-              { className: "ec-group-turn-row-head" },
-              h8("span", { className: "ec-group-turn-row-name" }, label + "（" + (status || "") + "）"),
-              h8("span", { className: "ec-group-turn-row-summary" }, summary || t("groupTurnNoText")),
-              messageId ? h8("button", { type: "button", className: "ec-link ec-group-turn-expand", "aria-expanded": isOpen ? "true" : "false", onClick: function() {
-                tap(rowKey);
-              } }, isOpen ? t("groupTurnCollapse") : t("groupTurnExpand")) : null
-            ),
-            isOpen ? h8("div", { className: "ec-group-turn-original" }, full || t("groupTurnOriginalMissing")) : null
-          )
-        );
-      };
-      (Array.isArray(card.members) ? card.members : []).forEach(function(m) {
-        if (!m) return;
-        addRow(m.memberId || "member", m.displayName || m.memberId || "成员", m.status, m.localSummary, m.messageId);
-      });
-      if (card.synthesisRef && (card.synthesisRef.localSummary || card.synthesisRef.messageId)) {
-        const s = card.synthesisRef;
-        addRow("synthesis", s.roleName || s.displayName || "整合", s.status || "done", s.localSummary, s.messageId);
-      }
-      return h8(
-        "div",
-        { key: "turn-" + card.turnId, className: "ec-group-turn-card", "data-turn-id": card.turnId },
-        h8(
-          "div",
-          { className: "ec-group-turn-head" },
-          h8("span", { className: "ec-group-turn-id" }, t("groupTurnCardTitle", { id: card.turnId })),
-          h8("span", { className: "ec-pill ec-pill--idle" }, card.status || "")
-        ),
-        h8("div", { className: "ec-group-turn-user" }, h8("span", { className: "ec-note" }, t("groupTurnUserLabel")), card.userModelTextExcerpt || t("groupTurnNoText")),
-        rows
-      );
-    })) : null
-  );
-}
-function GroupMessageActions(props) {
-  const t = props.t;
-  const pair = useState6("");
-  const copyState = pair[0];
-  const setCopyState = pair[1];
-  const doCopy = function() {
-    Promise.resolve(copyText(String(props.text || ""))).then(function() {
-      setCopyState("copied");
-      if (typeof props.onReload === "function") props.onReload();
-    }, function() {
-      setCopyState("failed");
-    });
-  };
-  return h8(
-    "div",
-    { className: "ec-group-msg-actions" },
-    h8("button", { type: "button", className: "ec-link ec-group-msg-action", onClick: doCopy }, copyState === "copied" ? t("copied") : t("copy")),
-    copyState === "failed" ? h8("span", { className: "ec-note", role: "alert" }, t("groupCopyFailed")) : null
-  );
-}
-function groupHandoffTarget(group, handoff) {
-  if (!handoff || typeof handoff !== "object" || Array.isArray(handoff)) return null;
-  const to = typeof handoff.to === "string" ? handoff.to.trim() : "";
-  const task = typeof handoff.task === "string" ? handoff.task.trim() : "";
-  if (!to || !task || task.length > 300) return null;
-  const report = typeof handoff.report === "string" && handoff.report.trim() ? handoff.report.trim() : "";
-  if (report.length > 260) return null;
-  const members = group && Array.isArray(group.members) ? group.members : [];
-  const target = members.find(function(m) {
-    return m && m.id === to && m.enabled !== false;
-  }) || null;
-  if (!target) return null;
-  const effort = groupNormalizeEffortChoice(handoff.effort);
-  return { target, to, task, report, effort };
-}
-function groupHandoffInstruction(handoff) {
-  const task = String(handoff && handoff.task ? handoff.task : "").trim();
-  const report = String(handoff && handoff.report ? handoff.report : "").trim();
-  return "请接手：" + task + (report ? "（参考报告：" + report + "）" : "");
-}
-function GroupHandoffCard(props) {
-  const t = props.t;
-  const info = props.info;
-  const busyPair = useState6(false);
-  const busy = busyPair[0];
-  const setBusy = busyPair[1];
-  const errPair = useState6("");
-  const error = errPair[0];
-  const setError = errPair[1];
-  if (!info) return null;
-  const name = info.target.displayName || info.to;
-  const card = props.card || {};
-  const countdown = card.state === "countdown";
-  const checking = card.state === "checking_quota";
-  const dispatched = card.state === "dispatched";
-  const canCancel = countdown || checking || props.queued;
-  const running = props.running === true && !canCancel && !dispatched;
-  const remaining = Math.max(0, Math.ceil((card.dueAt - (props.now || Date.now())) / 1e3));
-  const status = countdown && remaining ? t("groupRelayCountdown", Object.assign({}, card, { n: remaining })) : checking || countdown ? t("groupRelayChecking") : props.queued ? t("groupRelayQueue") : dispatched ? t(card.auto ? "groupRelaySent" : "groupRelayManual") : card.state === "cancelled" ? t("groupRelayCancelled") : card.reason ? t({
-    disabled: "groupRelayDisabled",
-    single: "groupRelaySingle",
-    obsolete: "groupRelayObsolete",
-    limit: "groupRelayLimit",
-    visited: "groupRelayVisited",
-    intranet: "groupRelayIntranet",
-    restart: "groupRelayRestart",
-    unknown: "groupRelayUnknown",
-    exhausted: "groupRelayExhausted",
-    resting: "groupRelayResting",
-    target: "groupRelayTarget"
-  }[card.reason] || "groupRelayFailed", card) : "";
-  const doSend = function() {
-    if (busy || running) return;
-    setBusy(true);
-    setError("");
-    Promise.resolve().then(function() {
-      return props.onHandoffSend(props.sourceMessageId, countdown);
-    }).then(function() {
-      setBusy(false);
-    }, function() {
-      setBusy(false);
-      setError(t("groupHandoffFailed"));
-    });
-  };
-  return h8(
-    "div",
-    { className: "ec-group-handoff-card", "data-handoff-to": info.to },
-    h8(
-      "div",
-      { className: "ec-group-handoff-head" },
-      h8("span", { className: "ec-group-handoff-badge" }, t("groupHandoffBadge")),
-      info.effort ? h8("span", { className: "ec-group-handoff-effort" }, t(info.effort === "high" ? "groupHandoffEffortHigh" : "groupHandoffEffortNormal")) : null,
-      h8("span", { className: "ec-group-handoff-task" }, t("groupHandoffSuggestion", { name, task: info.task }))
-    ),
-    info.report ? h8("div", { className: "ec-group-handoff-report" }, t("groupHandoffReport", { path: info.report })) : null,
-    status ? h8("div", { className: "ec-group-handoff-hint", role: "status" }, status) : null,
-    h8(
-      "div",
-      { className: "ec-group-handoff-actions" },
-      canCancel ? h8("button", { type: "button", className: "ec-btn", onClick: function() {
-        Promise.resolve().then(function() {
-          return props.onHandoffCancel(props.sourceMessageId);
-        }).catch(function() {
-          setError(t("groupHandoffFailed"));
-        });
-      } }, t("cancel")) : null,
-      checking || dispatched ? null : h8("button", {
-        type: "button",
-        className: "ec-btn ec-btn--primary ec-group-handoff-go",
-        disabled: busy || running,
-        title: running ? t("groupHandoffRunningHint") : void 0,
-        onClick: doSend
-      }, busy ? t("groupHandoffSending") : countdown ? t("groupRelayNow") : t("groupHandoffGo", { name })),
-      canCancel || dispatched ? null : h8("button", {
-        type: "button",
-        className: "ec-btn ec-group-handoff-fill",
-        disabled: busy,
-        onClick: function() {
-          if (typeof props.onHandoffFill === "function") props.onHandoffFill(info, name);
-        }
-      }, t("groupHandoffFill"))
-    ),
-    running ? h8("div", { className: "ec-group-handoff-hint" }, t("groupHandoffRunningHint")) : null,
-    error && !dispatched && card.state !== "cancelled" ? h8("div", { className: "ec-group-handoff-error", role: "alert" }, error) : null
-  );
-}
-function GroupMessageItem(props) {
-  const t = props.t;
-  const msg = props.msg || {};
-  const role = msg.role === "user" ? "user" : msg.role === "system" ? "system" : "member";
-  const text = typeof msg.text === "string" ? msg.text : "";
-  const cleanupPair = useState6(false);
-  const cleanupOpen = cleanupPair[0];
-  const setCleanupOpen = cleanupPair[1];
-  const revealErrPair = useState6("");
-  const revealError = revealErrPair[0];
-  const setRevealError = revealErrPair[1];
-  const revealContext = { groupId: props.group && props.group.id || "", anchorId: props.anchorId || "" };
-  if (msg.meta?.kind === "quota_notice") return h8(
-    "div",
-    { className: "ec-assistant" },
-    h8(Avatar, { kind: groupMemberAvatarKind({ id: msg.memberId }), size: 28 }),
-    h8(
-      "div",
-      { className: "ec-group-msg-card" },
-      h8("strong", null, msg.displayName || msg.memberId),
-      h8("small", { className: "ec-group-tag" }, "休假通知"),
-      h8("div", null, text)
-    )
-  );
-  if (role === "system") {
-    const report = msg.meta?.externalReport;
-    if (report) return h8(
-      "div",
-      { className: "ec-web-box" },
-      h8("small", null, t("webReport")),
-      h8("strong", null, report.title),
-      h8("span", null, text.split("\n").slice(1, -1).join("\n")),
-      h8("button", { type: "button", className: "ec-link ec-file-link", title: t("groupRevealTitle", { path: report.relPath }), onClick: function() {
-        revealPath(report.relPath, revealContext).then(function() {
-        }, function(err) {
-          setRevealError(revealErrorText(t, err));
-        });
-      } }, report.relPath),
-      h8("button", { type: "button", className: "ec-link", onClick: () => copyText(report.relPath).catch(() => {
-      }) }, t("copy")),
-      revealError ? h8("div", { className: "ec-note ec-group-reveal-error", role: "alert" }, revealError) : null
-    );
-    const rec = msg.handoffRecord;
-    return h8("div", { className: "ec-group-sys" }, h8("span", null, rec ? t(rec.auto ? "groupRelayRecord" : "groupRelayConfirm", rec) : text));
-  }
-  if (role === "user") {
-    const cleanup = msg.cleanup && msg.cleanup.changed === true && typeof msg.modelText === "string" && msg.modelText !== text ? msg.cleanup : null;
-    return h8(
-      "div",
-      { className: "ec-user-row ec-group-user-row" },
-      h8(
-        "div",
-        { className: "ec-group-user-col" },
-        h8("div", { className: "ec-user-bubble ec-group-user-bubble" }, h8(MessageAttachments, { attachments: msg.attachments }), h8(CollapsibleText, { t, text, className: "ec-group-msg-text", mentionMembers: props.group && Array.isArray(props.group.members) ? props.group.members : [], revealContext })),
-        cleanup ? h8(
-          "div",
-          { className: "ec-group-cleanup" },
-          h8("button", {
-            type: "button",
-            className: "ec-link ec-group-cleanup-badge",
-            "aria-expanded": cleanupOpen ? "true" : "false",
-            onClick: function() {
-              setCleanupOpen(!cleanupOpen);
-            }
-          }, cleanupOpen ? t("groupVoiceCleanupHide") : t("groupVoiceCleanupBadge", { n: Number(cleanup.removedChars) || 0 })),
-          cleanupOpen ? h8(
-            "div",
-            { className: "ec-group-cleanup-diff" },
-            h8("div", { className: "ec-note" }, t("groupVoiceCleanupSent")),
-            h8("div", { className: "ec-group-cleanup-sent" }, msg.modelText)
-          ) : null
-        ) : null,
-        h8(GroupMessageActions, {
-          t,
-          text,
-          onReload: props.onReload
-        })
-      )
-    );
-  }
-  const memberMeta = (props.group && Array.isArray(props.group.members) ? props.group.members : []).find(function(m) {
-    return m && m.id === msg.memberId;
-  });
-  const displayName = msg.displayName || memberMeta && memberMeta.displayName || (msg.memberId === "gemini" ? "Gemini" : "DeepSeek");
-  const roleName = msg.roleName || memberMeta && memberMeta.roleName || "";
-  const isSynth = isGroupSynthesisRoleName(msg.roleName);
-  const isGeminiApp = msg.channel === "gemini-app";
-  const kind = memberMeta ? groupMemberAvatarKind(memberMeta) : msg.memberId === "gemini" ? "gemini" : "deepseek";
-  return h8(
-    "div",
-    { className: "ec-assistant ec-group-assistant", "data-channel": typeof msg.channel === "string" ? msg.channel : void 0 },
-    h8("span", { className: "ec-assistant-av" }, h8(Avatar, { kind, size: 28, alt: displayName })),
-    h8(
-      "div",
-      { className: "ec-assistant-body ec-group-msg-col" },
-      h8(
-        "div",
-        { className: "ec-group-msg-head" },
-        // v5 manual import: the source badge IS the name ("Gemini · 经 Gemini App（手动）"),
-        // so the header never reads as an ordinary Antigravity reply.
-        h8("span", { className: "ec-group-msg-name" + (isGeminiApp ? " ec-group-msg-name--gemini-app" : "") }, isGeminiApp ? t("groupChannelGeminiApp") : displayName),
-        isSynth ? h8("span", { className: "ec-group-tag ec-group-tag--integration" }, roleName || t("groupIntegrationTag")) : null,
-        msg.channel === "intranet" ? h8("span", { className: "ec-group-tag ec-group-tag--intranet" }, t("groupChannelIntranet")) : null
-      ),
-      h8("div", { className: "ec-group-msg-card" }, h8(CollapsibleText, { t, text, className: "ec-group-msg-text", mentionMembers: props.group && Array.isArray(props.group.members) ? props.group.members : [], revealContext })),
-      h8(GroupMessageActions, {
-        t,
-        text,
-        onReload: props.onReload
-      }),
-      function() {
-        const hInfo = groupHandoffTarget(props.group, msg.handoff);
-        const hRunning = props.busyMemberIds && typeof props.busyMemberIds.has === "function" ? !!hInfo && props.busyMemberIds.has(hInfo.to) : props.groupRunning === true;
-        return h8(GroupHandoffCard, {
-          t,
-          info: hInfo,
-          sourceMessageId: msg.id,
-          card: msg.autoHandoff,
-          now: props.now,
-          queued: !!(msg.autoHandoff && msg.autoHandoff.auto && (props.group.runs || []).some(function(r) {
-            return r.id === msg.autoHandoff.childRunId && r.status === "queued";
-          })),
-          onHandoffCancel: props.onHandoffCancel,
-          running: hRunning,
-          onHandoffSend: props.onHandoffSend,
-          onHandoffFill: props.onHandoffFill
-        });
-      }()
-    )
-  );
-}
-function groupMentionAt(text, caret) {
-  const s = typeof text === "string" ? text : "";
-  const raw = Number.isFinite(caret) ? caret : s.length;
-  const pos = Math.max(0, Math.min(raw, s.length));
-  const before = s.slice(0, pos);
-  const m = /(^|[\s,，。；;、])@([^\s@]{0,20})$/.exec(before);
-  if (!m) return null;
-  const query = m[2];
-  return { start: pos - query.length - 1, end: pos, query };
-}
-function groupMentionCandidates(enabledMembers, query, t) {
-  const list = [];
-  const members = Array.isArray(enabledMembers) ? enabledMembers : [];
-  let hasDeepSeek = false;
-  for (let i = 0; i < members.length; i++) {
-    const m = members[i];
-    if (!m || m.enabled === false) continue;
-    if (m.provider === "deepseek") hasDeepSeek = true;
-    const insert = String(m.displayName || m.id || "");
-    if (!insert) continue;
-    list.push({
-      member: m,
-      key: "member-" + String(m.id || insert),
-      insert,
-      label: insert,
-      // v22: `@gpt` / `@codex` / `@ChatGPT` all match the codex member
-      // (mirrors group-store.js memberMentionAliases).
-      search: (insert + " " + groupMemberMentionAliases(m).join(" ")).toLowerCase()
-    });
-  }
-  list.push({
-    key: "all",
-    insert: "all",
-    label: t ? t("groupMentionAll") : "全员",
-    search: "all 全员 everyone @all"
-  });
-  if (hasDeepSeek) {
-    list.push({
-      key: "intranet",
-      insert: "出差DS",
-      label: t ? t("groupMentionIntranet") : "出差 DS（内网）",
-      search: "出差ds 出差 ds 内网ds 内网 ds intranet 出差ds"
-    });
-  }
-  const q = String(query || "").trim().toLowerCase();
-  if (!q) return list;
-  return list.filter(function(item) {
-    return item.search.indexOf(q) !== -1;
-  });
-}
-function GroupComposer(props) {
-  const t = props.t;
-  const group = props.group || null;
-  const groupId = group && typeof group.id === "string" ? group.id : "";
-  const draftPair = useState6("");
-  const draft = draftPair[0];
-  const setDraftState = (value) => {
-    groupDrafts.set(groupId, value);
-    draftPair[1](value);
-  };
-  const draftRef = useRef5("");
-  draftRef.current = draft;
-  const groupRef = useRef5(groupId);
-  groupRef.current = groupId;
-  const confirmPair = useState6(null);
-  const pendingConfirm = confirmPair[0];
-  const setPendingConfirm = confirmPair[1];
-  const sendPair = useState6(false);
-  const sending = sendPair[0];
-  const setSending = sendPair[1];
-  const errPair = useState6("");
-  const error = errPair[0];
-  const setError = errPair[1];
-  const voiceActivePair = useState6(false);
-  const voiceActive = voiceActivePair[0];
-  const setVoiceActive = voiceActivePair[1];
-  const taRef = useRef5(null);
-  const composingRef = useRef5(false);
-  const sendingRef = useRef5(false);
-  const opLockRef = useRef5(false);
-  const seqRef = useRef5(0);
-  const mentionPair = useState6(null);
-  const mention = mentionPair[0];
-  const setMention = mentionPair[1];
-  const updateMentionFrom = function(text, caret) {
-    const seg = groupMentionAt(text, caret);
-    if (!seg) {
-      setMention(null);
-      return;
-    }
-    setMention({ start: seg.start, end: seg.end, query: seg.query, index: 0 });
-  };
-  useEffect6(function() {
-    seqRef.current += 1;
-    opLockRef.current = false;
-    sendingRef.current = false;
-    draftRef.current = groupDrafts.get(groupId);
-    draftPair[1](draftRef.current);
-    setMention(null);
-    setPendingConfirm(null);
-    setSending(false);
-    setError("");
-  }, [groupId]);
-  useEffect6(function() {
-    return function() {
-      seqRef.current += 1;
-      opLockRef.current = false;
-      sendingRef.current = false;
-    };
-  }, []);
-  useEffect6(function() {
-    resizeNativeTextarea(taRef.current, draft);
-  }, [draft]);
-  const fillSeqRef = useRef5(0);
-  useEffect6(function() {
-    const fill = props.fillDraft;
-    if (!fill || typeof fill !== "object") return;
-    const seq = typeof fill.seq === "number" ? fill.seq : 0;
-    if (!seq || seq === fillSeqRef.current) return;
-    fillSeqRef.current = seq;
-    const prev = fill.mode === "append" ? draftRef.current : "";
-    const text = prev + (prev && !/\s$/.test(prev) ? " " : "") + (typeof fill.text === "string" ? fill.text : "");
-    draftRef.current = text;
-    setDraftState(text);
-    setMention(null);
-    setPendingConfirm(null);
-    setError("");
-    try {
-      taRef.current?.focus();
-      requestAnimationFrame(() => taRef.current?.setSelectionRange?.(text.length, text.length));
-    } catch (e) {
-    }
-  }, [props.fillDraft && props.fillDraft.seq]);
-  const allModelMembers = groupModelMembers(group);
-  const enabledMembers = allModelMembers.filter(function(m) {
-    return m && m.enabled !== false;
-  });
-  const media = useAttachmentDraft(groupId);
-  const autoRoute = groupPreviewRoute(group, draft);
-  const calledIds = autoRoute.called || [];
-  const overLimit = draft.length > GROUP_MAX_TEXT_CHARS;
-  let routeErrorText = "";
-  if (autoRoute.error) routeErrorText = t(groupRouteErrorKey(autoRoute.error));
-  const runningHere = props.runningHere === true;
-  const canSend = !!groupId && !runningHere && !props.stopping && !sending && !overLimit && !media.pending && (draft.trim().length > 0 || media.list.length > 0) && !routeErrorText && calledIds.length > 0;
-  useEffect6(() => {
-    if (runningHere) setPendingConfirm(null);
-  }, [runningHere]);
-  const mentionItems = mention ? groupMentionCandidates(enabledMembers, mention.query, t) : [];
-  const mentionActive = mention && mentionItems.length ? Math.min(Math.max(0, mention.index | 0), mentionItems.length - 1) : -1;
-  const groupVoiceDisabled = !groupId || sending;
-  const insertGroupVoiceText = function(text) {
-    if (typeof text !== "string" || !text) return;
-    const base = draftRef.current || "";
-    const el = taRef.current;
-    let start = base.length;
-    let end = base.length;
-    try {
-      if (el && Number.isFinite(el.selectionStart) && Number.isFinite(el.selectionEnd)) {
-        start = el.selectionStart;
-        end = el.selectionEnd;
-      }
-    } catch (e) {
-    }
-    if (start < 0 || start > base.length) start = base.length;
-    if (end < start || end > base.length) end = start;
-    const next = base.slice(0, start) + text + base.slice(end);
-    draftRef.current = next;
-    setDraftState(next);
-    if (pendingConfirm) setPendingConfirm(null);
-    if (error) setError("");
-    try {
-      if (el) {
-        el.focus();
-        const pos = start + text.length;
-        setTimeout(function() {
-          try {
-            if (el && el.isConnected) el.setSelectionRange(pos, pos);
-          } catch (e) {
-          }
-        }, 0);
-      }
-    } catch (e) {
-    }
-  };
-  const buildSendPayload = function(text, gid) {
-    const payload = { group_id: gid, text, request_id: groupMakeRequestId() };
-    if (media.list.length) payload.attachments = media.list;
-    return payload;
-  };
-  const doSend = function(payload, text, gid, seq) {
-    if (sendingRef.current) return;
-    sendingRef.current = true;
-    setSending(true);
-    setError("");
-    Promise.resolve().then(function() {
-      return props.onSend(payload);
-    }).then(function() {
-      media.clear();
-      if (groupDrafts.get(gid) === text) groupDrafts.delete(gid);
-      if (seqRef.current !== seq || groupRef.current !== gid) return;
-      sendingRef.current = false;
-      setSending(false);
-      opLockRef.current = false;
-      if (groupRef.current === gid && draftRef.current === text) {
-        draftRef.current = "";
-        setDraftState("");
-      }
-    }, function(err) {
-      if (seqRef.current !== seq || groupRef.current !== gid) return;
-      sendingRef.current = false;
-      setSending(false);
-      opLockRef.current = false;
-      setError(remoteErrorText(t, err, "groupSendFailed"));
-    });
-  };
-  const calledNames = calledIds.map(function(id) {
-    const m = enabledMembers.find(function(x) {
-      return x && x.id === id;
-    });
-    return m && (m.displayName || m.id) || id;
-  });
-  const doSubmit = function() {
-    const text = draft;
-    const gid = groupId;
-    const seq = seqRef.current;
-    opLockRef.current = true;
-    setError("");
-    doSend(buildSendPayload(text, gid), text, gid, seq);
-  };
-  const submit = function() {
-    if (!canSend) return;
-    if (opLockRef.current || sendingRef.current) return;
-    if (autoRoute.callMode === "all_unmentioned") {
-      setPendingConfirm({ text: draft, calledIds: calledIds.slice(), calledNames });
-      return;
-    }
-    doSubmit();
-  };
-  const confirmAllSend = function() {
-    if (!canSend) return;
-    if (!pendingConfirm || opLockRef.current || sendingRef.current) return;
-    setPendingConfirm(null);
-    doSubmit();
-  };
-  const cancelConfirmAll = function() {
-    setPendingConfirm(null);
-    try {
-      if (taRef.current) taRef.current.focus();
-    } catch (e) {
-    }
-  };
-  const selectMention = function(item) {
-    if (!item || !mention) return;
-    const base = draftRef.current || "";
-    const start = Math.max(0, Math.min(mention.start, base.length));
-    const end = Math.max(start, Math.min(mention.end, base.length));
-    const inserted = "@" + item.insert + " ";
-    const next = base.slice(0, start) + inserted + base.slice(end);
-    draftRef.current = next;
-    setDraftState(next);
-    setMention(null);
-    if (pendingConfirm) setPendingConfirm(null);
-    if (error) setError("");
-    const el = taRef.current;
-    try {
-      if (el) {
-        el.focus();
-        const pos = start + inserted.length;
-        setTimeout(function() {
-          try {
-            if (el && el.isConnected) el.setSelectionRange(pos, pos);
-          } catch (e) {
-          }
-        }, 0);
-      }
-    } catch (e) {
-    }
-  };
-  const onKeyDown = function(e) {
-    if (!e) return;
-    const native = e.nativeEvent || {};
-    const composing = native.isComposing || e.keyCode === 229 || composingRef.current;
-    if (runningHere && e.key === "Enter" && !e.shiftKey && !composing) {
-      e.preventDefault?.();
-      return;
-    }
-    if (e.key === "Escape" && pendingConfirm) {
-      if (typeof e.preventDefault === "function") e.preventDefault();
-      cancelConfirmAll();
-      return;
-    }
-    if (!composing && !e.shiftKey && mention && mentionItems.length) {
-      if (e.key === "ArrowDown") {
-        if (typeof e.preventDefault === "function") e.preventDefault();
-        setMention(Object.assign({}, mention, { index: (mentionActive + 1) % mentionItems.length }));
-        return;
-      }
-      if (e.key === "ArrowUp") {
-        if (typeof e.preventDefault === "function") e.preventDefault();
-        setMention(Object.assign({}, mention, { index: (mentionActive - 1 + mentionItems.length) % mentionItems.length }));
-        return;
-      }
-      if (e.key === "Enter" || e.key === "Tab") {
-        if (typeof e.preventDefault === "function") e.preventDefault();
-        selectMention(mentionItems[mentionActive]);
-        return;
-      }
-      if (e.key === "Escape") {
-        if (typeof e.preventDefault === "function") e.preventDefault();
-        setMention(null);
-        return;
-      }
-    }
-    if (e.key !== "Enter") return;
-    if (e.shiftKey) return;
-    if (composing) return;
-    if (typeof e.preventDefault === "function") e.preventDefault();
-    submit();
-  };
-  let hint;
-  if (overLimit) hint = h8("span", { className: "ec-over-limit", role: "alert" }, t("groupTextTooLong", { max: GROUP_MAX_TEXT_CHARS }));
-  else if (draft.length > 17e3) hint = h8("span", null, t("charCount", { n: draft.length }));
-  else hint = null;
-  const sendTitle = sending ? t("sending") : t("send");
-  return SharedComposerShell({
-    t,
-    wrapClassName: "ec-composer-wrap ec-native-composer ec-group-composer",
-    dataNative: "group",
-    media,
-    // Sending without an explicit @member calls everyone enabled: confirm first.
-    top: [
-      pendingConfirm ? h8(
-        "div",
-        { className: "ec-group-confirm-all", role: "alertdialog", "aria-label": t("groupConfirmAllLabel") },
-        h8("span", { className: "ec-group-confirm-all-text" }, t("groupConfirmAllText", { names: pendingConfirm.calledNames.join("、") })),
-        h8("button", { type: "button", className: "ec-btn ec-btn--primary ec-group-confirm-all-send", disabled: !canSend, onClick: confirmAllSend }, t("groupConfirmAllSend")),
-        h8("button", { type: "button", className: "ec-btn ec-group-confirm-all-cancel", disabled: sending, onClick: cancelConfirmAll }, t("groupConfirmAllCancel"))
-      ) : null,
-      routeErrorText ? h8("div", { className: "ec-group-route-error", role: "alert" }, routeErrorText) : null
-    ],
-    error,
-    showDismiss: true,
-    onDismissError: function() {
-      setError("");
-    },
-    draft,
-    textareaProps: {
-      ref: taRef,
-      value: draft,
-      placeholder: runningHere ? t("groupRunningPlaceholder") : t("groupComposerPlaceholder"),
-      "aria-label": t("groupComposerPlaceholder"),
-      "aria-autocomplete": mention && mentionItems.length ? "list" : "none",
-      "aria-expanded": mention && mentionItems.length ? "true" : "false",
-      "aria-controls": mention && mentionItems.length ? "ec-group-mention-menu" : void 0,
-      "aria-activedescendant": mention && mentionItems.length ? "ec-group-mention-opt-" + mentionActive : void 0,
-      disabled: !groupId,
-      onChange: function(e) {
-        const v = e && e.target ? e.target.value : "";
-        draftRef.current = v;
-        setDraftState(v);
-        if (pendingConfirm) setPendingConfirm(null);
-        const caret = e && e.target && Number.isFinite(e.target.selectionStart) ? e.target.selectionStart : v.length;
-        const composingNow = composingRef.current || !!(e && e.nativeEvent && e.nativeEvent.isComposing);
-        if (composingNow) setMention(null);
-        else updateMentionFrom(v, caret);
-        if (error) setError("");
-      },
-      onSelect: function(e) {
-        const el = e && e.target;
-        if (!el || typeof el.value !== "string") return;
-        const start = el.selectionStart;
-        const end = el.selectionEnd;
-        if (Number.isFinite(start) && Number.isFinite(end) && start !== end) {
-          setMention(null);
-          return;
-        }
-        updateMentionFrom(el.value, Number.isFinite(end) ? end : el.value.length);
-      },
-      onBlur: function() {
-        setMention(null);
-      },
-      onKeyDown,
-      onCompositionStart: function() {
-        composingRef.current = true;
-        setMention(null);
-      },
-      onCompositionEnd: function(e) {
-        composingRef.current = false;
-        const el = e && e.target || taRef.current;
-        if (el && typeof el.value === "string") {
-          const caret = Number.isFinite(el.selectionStart) ? el.selectionStart : el.value.length;
-          updateMentionFrom(el.value, caret);
-        }
-      }
-    },
-    menu: mention && mentionItems.length ? h8(
-      "div",
-      { id: "ec-group-mention-menu", className: "ec-group-mention-menu", role: "listbox", "aria-label": t("groupMentionMenuLabel") },
-      mentionItems.map(function(item, ii) {
-        const active = ii === mentionActive;
-        return h8("button", {
-          key: item.key,
-          id: "ec-group-mention-opt-" + ii,
-          type: "button",
-          role: "option",
-          "aria-selected": active ? "true" : "false",
-          className: "ec-group-mention-item" + (active ? " ec-group-mention-item--active" : ""),
-          onMouseDown: function(e) {
-            if (e && typeof e.preventDefault === "function") e.preventDefault();
-          },
-          onMouseEnter: function() {
-            if (mention) setMention(Object.assign({}, mention, { index: ii }));
-          },
-          onClick: function() {
-            selectMention(item);
-          }
-        }, h8("span", { className: "ec-group-mention-name" }, "@" + item.insert));
-      })
-    ) : null,
-    hint,
-    voiceActive,
-    trailing: [
-      h8(EcVoiceButton, { t, sessionId: groupId, disabled: groupVoiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertGroupVoiceText, onActiveChange: setVoiceActive }),
-      runningHere ? h8("button", {
-        type: "button",
-        className: "ec-stop-btn ec-native-primary",
-        disabled: !!props.stopping,
-        "aria-label": t("stop"),
-        title: t(props.stopping ? "stopping" : "stop"),
-        onClick: () => props.onStop()
-      }, EC_STOP_SVG) : h8("button", { type: "button", className: "ec-send-btn ec-native-primary", title: sendTitle, "aria-label": sendTitle, "aria-busy": sending ? "true" : void 0, disabled: !canSend, onClick: submit }, EC_SEND_SVG)
-    ]
-  });
-}
-function GroupWorkspace(props) {
-  const t = props.t;
-  const group = props.group && typeof props.group === "object" ? props.group : null;
-  const groupId = group && typeof group.id === "string" ? group.id : "";
-  const messages = group && Array.isArray(group.messages) ? group.messages : [];
-  const activeRuns = groupActiveRunsOf(group);
-  const activeRun = activeRuns.length ? activeRuns[0] : null;
-  const activeBusyMembers = groupActiveBusyMembers(activeRuns);
-  const runs = group && Array.isArray(group.runs) ? group.runs : [];
-  const latestRun = runs.length ? runs[runs.length - 1] : null;
-  const latestDoneIntegrable = !!latestRun && latestRun.status === "done" && Array.isArray(latestRun.called) && latestRun.called.length >= 2 && (Array.isArray(latestRun.members) ? latestRun.members : []).filter(function(m) {
-    return m && m.status === "done" && typeof m.text === "string" && m.text.trim();
-  }).length >= 2;
-  const terminalRun = !activeRuns.length && latestRun && (latestRun.status === "failed" || latestRun.status === "cancelled" || latestRun.status === "partial" || latestDoneIntegrable) ? latestRun : null;
-  const modelMembers = groupModelMembers(group);
-  const groupCodes = props.groupCodes && typeof props.groupCodes.get === "function" ? props.groupCodes : /* @__PURE__ */ new Map();
-  const claimErrors = props.groupClaimErrors && typeof props.groupClaimErrors.get === "function" ? props.groupClaimErrors : /* @__PURE__ */ new Map();
-  const needsTick = !!activeRun || groupCodes.size > 0 || messages.some(function(m) {
-    return m && m.autoHandoff && m.autoHandoff.state === "countdown";
-  });
-  const tickNow = useNow(!!needsTick);
-  const now = needsTick ? tickNow : Date.now();
-  const composerFillPair = useState6(null);
-  const composerFill = composerFillPair[0];
-  const setComposerFill = composerFillPair[1];
-  const cancelPair = useState6(false);
-  const canceling = cancelPair[0];
-  const setCanceling = cancelPair[1];
-  const actionErrPair = useState6("");
-  const actionError = actionErrPair[0];
-  const setActionError = actionErrPair[1];
-  const streamRef = useRef5(null);
-  const nearBottomRef = useRef5(true);
-  const anchorPair = useState6(null);
-  const anchorHighlight = anchorPair[0];
-  const setAnchorHighlight = anchorPair[1];
-  const jumpPair = useState6(false);
-  const showJump = jumpPair[0];
-  const setShowJump = jumpPair[1];
-  const contentSig = messages.map(function(m) {
-    if (!m) return "";
-    return [m.id || "", m.role || "", m.text || "", m.memberId || ""].join("");
-  }).join("") + "" + (activeRun ? [activeRun.id, activeRun.status || "", (activeRun.members || []).map(function(m) {
-    return [m && m.memberId, m && m.status, m && m.text, m && m.error, m && m.waitReason].join(":");
-  }).join("|"), activeRun.synthesis ? (activeRun.synthesis.status || "") + ":" + (activeRun.synthesis.text || "") + ":" + (activeRun.synthesis.error || "") : ""].join("") : "") + "" + (terminalRun ? [terminalRun.id, terminalRun.status || ""].join(":") : "") + "" + Array.from(groupCodes.keys()).join(",") + "" + groupId;
-  const onStreamScroll = function(e) {
-    const el = e && e.currentTarget || streamRef.current;
-    let near = true;
-    if (el) {
-      const height = typeof el.scrollHeight === "number" ? el.scrollHeight : 0;
-      const top = typeof el.scrollTop === "number" ? el.scrollTop : 0;
-      const client = typeof el.clientHeight === "number" ? el.clientHeight : 0;
-      near = height - top - client < 48;
-    }
-    nearBottomRef.current = near;
-    setShowJump(!near);
-  };
-  const scrollGroupToBottom = function() {
-    const el = streamRef.current;
-    if (el) {
-      try {
-        const top = typeof el.scrollHeight === "number" ? el.scrollHeight : 0;
-        if (typeof el.scrollTo === "function") el.scrollTo({ top, behavior: "auto" });
-        else el.scrollTop = top;
-      } catch (e) {
-        try {
-          el.scrollTop = el.scrollHeight;
-        } catch (e2) {
-        }
-      }
-    }
-    nearBottomRef.current = true;
-    setShowJump(false);
-  };
-  useEffect6(function() {
-    nearBottomRef.current = true;
-    setShowJump(false);
-    scrollGroupToBottom();
-    setComposerFill(null);
-    setCanceling(false);
-    setActionError("");
-    setAnchorHighlight(null);
-  }, [groupId]);
-  useEffect6(function() {
-    if (!nearBottomRef.current) return;
-    scrollGroupToBottom();
-  }, [contentSig]);
-  useEffect6(function() {
-    const ft = props.focusTarget;
-    if (!ft || ft.groupId !== groupId) return void 0;
-    const jumpSeq = ft.jumpSeq || 0;
-    setAnchorHighlight({ runId: ft.runId || "", memberId: ft.memberId || "", remoteRequestId: ft.remoteRequestId || "", stamp: jumpSeq });
-    let tries = 0;
-    let retryTimer = null;
-    const locate = function() {
-      try {
-        const root = streamRef.current;
-        if (!root || typeof root.querySelector !== "function") return false;
-        let el = null;
-        if (ft.memberId) {
-          const mid = String(ft.memberId).replace(/["\\]/g, "\\$&");
-          el = root.querySelector('[data-member-id="' + mid + '"]');
-        }
-        if (!el && ft.remoteRequestId) {
-          const rid = String(ft.remoteRequestId).replace(/["\\]/g, "\\$&");
-          el = root.querySelector('[data-remote-request-id="' + rid + '"]');
-        }
-        if (!el && ft.runId) {
-          const rid = String(ft.runId).replace(/["\\]/g, "\\$&");
-          el = root.querySelector('[data-run-id="' + rid + '"]');
-        }
-        if (!el) return false;
-        if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "center", behavior: "smooth" });
-        return true;
-      } catch (e) {
-        return false;
-      }
-    };
-    if (!locate()) {
-      retryTimer = setInterval(function() {
-        tries += 1;
-        if (locate() || tries >= 8) {
-          clearInterval(retryTimer);
-          retryTimer = null;
-        }
-      }, 250);
-    }
-    const clearTimer = setTimeout(function() {
-      setAnchorHighlight(null);
-    }, 2600);
-    return function() {
-      if (retryTimer) clearInterval(retryTimer);
-      clearTimeout(clearTimer);
-    };
-  }, [groupId, props.focusTarget && props.focusTarget.jumpSeq]);
-  const synthRunning = runs.some((run) => run?.synthesis?.status === "running");
-  const runningHere = activeRuns.length > 0 || synthRunning;
-  const doCancel = function(runId) {
-    const targetRunId = typeof runId === "string" && runId ? runId : "";
-    if (!activeRuns.length && !synthRunning || canceling) return;
-    setCanceling(true);
-    setActionError("");
-    Promise.resolve().then(function() {
-      return targetRunId ? props.onCancelGroup(targetRunId) : props.onCancelGroup();
-    }).then(function() {
-      setCanceling(false);
-    }, function(err) {
-      setCanceling(false);
-      setActionError(remoteErrorText(t, err, "groupCancelFailed"));
-    });
-  };
-  const fillHandoff = function(info, name) {
-    if (!info) return;
-    setComposerFill({
-      seq: Date.now() + Math.random(),
-      text: "@" + (name || info.to) + " " + groupHandoffInstruction(info)
-    });
-  };
-  const sendHandoff = function(sourceMessageId, immediate) {
-    return props.onCardAction("trigger", { group_id: groupId, sourceMessageId, immediate: immediate === true });
-  };
-  const cancelHandoff = function(sourceMessageId) {
-    return props.onCardAction("cancel-auto", { group_id: groupId, sourceMessageId });
-  };
-  if (!group) {
-    let body2;
-    if (props.loading) body2 = h8("div", { className: "ec-empty" }, h8(Spinner), h8("div", { className: "ec-empty-hint" }, t("groupLoading")));
-    else if (props.error) body2 = h8(
-      "div",
-      { className: "ec-errorbar", role: "alert", style: { margin: "12px 16px 0" } },
-      h8("span", null, t("groupLoadFailed", { msg: props.error || t("groupLoadErrorGeneric") })),
-      typeof props.onRetry === "function" ? h8("button", { type: "button", className: "ec-link", onClick: props.onRetry }, t("retry")) : null
-    );
-    else body2 = h8("div", { className: "ec-empty" }, h8(GroupGlyph, { size: 44 }), h8("div", { className: "ec-empty-title" }, t("groupEmptyRoomTitle")), h8("div", { className: "ec-empty-hint" }, t("groupEmptyRoomHint")));
-    return h8(WorkspaceShell, { t, className: "ec-group" }, body2);
-  }
-  const streamKids = [];
-  if (!messages.length && !activeRuns.length && !terminalRun) {
-    streamKids.push(h8(
-      "div",
-      { key: "empty", className: "ec-empty ec-group-empty" },
-      h8(GroupGlyph, { size: 40 }),
-      h8("div", { className: "ec-empty-title" }, t("groupEmptyRoomTitle")),
-      h8("div", { className: "ec-empty-hint" }, t("groupEmptyRoomHint"))
-    ));
-  }
-  messages.forEach(function(msg, i) {
-    const key = msg && msg.id ? String(msg.id) : "msg-" + i;
-    streamKids.push(h8(EcErrorBoundary, {
-      key: "msg-" + key,
-      renderFallback: function(err, retry) {
-        return h8(
-          "div",
-          { className: "ec-group-msg-error", role: "alert" },
-          t("groupMessageRenderFailed", { msg: String(err && err.message || err || "") }),
-          typeof retry === "function" ? h8("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
-        );
-      }
-    }, h8(GroupMessageItem, {
-      t,
-      msg,
-      group,
-      onReload: props.onRetry,
-      anchorId: props.anchorId || "",
-      groupRunning: activeRuns.length > 0,
-      busyMemberIds: activeBusyMembers,
-      onHandoffSend: sendHandoff,
-      onHandoffCancel: cancelHandoff,
-      now,
-      onHandoffFill: fillHandoff
-    })));
-  });
-  const runFallback = function(err, retry) {
-    return h8(
-      "div",
-      { className: "ec-group-run-card" },
-      h8("div", { className: "ec-error-item", role: "alert" }, t("groupRunRenderFailed", { msg: String(err && err.message || err || "") })),
-      typeof retry === "function" ? h8("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
-    );
-  };
-  if (activeRuns.length) {
-    activeRuns.forEach(function(aRun) {
-      streamKids.push(h8(
-        EcErrorBoundary,
-        { key: "run-" + aRun.id, resetKey: aRun.id, renderFallback: runFallback },
-        h8(GroupRunCard, {
-          t,
-          group,
-          run: aRun,
-          messages,
-          codes: groupCodes,
-          claimErrors,
-          now,
-          highlight: !!(anchorHighlight && anchorHighlight.runId === aRun.id),
-          highlightMemberId: anchorHighlight ? anchorHighlight.memberId || "" : "",
-          highlightRemoteRequestId: anchorHighlight ? anchorHighlight.remoteRequestId || "" : "",
-          onOpenHub: props.onOpenHub,
-          onOpenMemberDm: props.onOpenMemberDm,
-          onReload: props.onRetry,
-          onIntegrate: props.onIntegrate,
-          onCancel: function() {
-            doCancel(aRun.id);
-          },
-          canceling
-        })
-      ));
-    });
-  } else if (terminalRun) {
-    streamKids.push(h8(
-      EcErrorBoundary,
-      { key: "run-terminal-" + terminalRun.id, resetKey: terminalRun.id, renderFallback: runFallback },
-      h8(GroupRunCard, {
-        t,
-        group,
-        run: terminalRun,
-        messages,
-        codes: groupCodes,
-        claimErrors,
-        now,
-        terminal: true,
-        highlight: !!(anchorHighlight && terminalRun && anchorHighlight.runId === terminalRun.id),
-        highlightMemberId: anchorHighlight ? anchorHighlight.memberId || "" : "",
-        highlightRemoteRequestId: anchorHighlight ? anchorHighlight.remoteRequestId || "" : "",
-        onOpenHub: props.onOpenHub,
-        onOpenMemberDm: props.onOpenMemberDm,
-        onReload: props.onRetry,
-        onIntegrate: props.onIntegrate,
-        onCancel: doCancel,
-        canceling
-      })
-    ));
-  }
-  const stream = h8("div", {
-    key: "stream",
-    ref: streamRef,
-    className: "ec-remote-stream ec-group-stream",
-    onScroll: onStreamScroll
-  }, h8("div", { className: "ec-remote-stream-inner" }, streamKids));
-  const jump = showJump ? h8("button", { key: "jump", type: "button", className: "ec-jump", onClick: function() {
-    scrollGroupToBottom();
-  } }, "↓ " + t("backToLatest")) : null;
-  const body = [];
-  if (props.error) {
-    body.push(h8(
-      "div",
-      { key: "refresh-err", className: "ec-errorbar", role: "alert", style: { margin: "8px 16px 0" } },
-      h8("span", null, t("groupRefreshFailed", { msg: props.error || t("groupLoadErrorGeneric") })),
-      typeof props.onRetry === "function" ? h8("button", { type: "button", className: "ec-link", onClick: props.onRetry }, t("retry")) : null
-    ));
-  }
-  if (actionError) {
-    body.push(h8(
-      "div",
-      { key: "action-err", className: "ec-errorbar", role: "alert", style: { margin: "8px 16px 0" } },
-      h8("span", null, actionError),
-      h8("button", { type: "button", className: "ec-link", onClick: function() {
-        setActionError("");
-      } }, t("dismiss"))
-    ));
-  }
-  body.push(h8(GroupTurnCards, {
-    key: "turn-cards",
-    t,
-    turns: Array.isArray(group.turns) ? group.turns : [],
-    messages
-  }));
-  body.push(h8("div", { key: "stream-wrap", className: "ec-remote-stream-wrap" }, stream, jump));
-  body.push(h8(EcErrorBoundary, {
-    key: "group-composer-boundary",
-    renderFallback: function(err, retry) {
-      return h8(
-        "div",
-        { className: "ec-composer-wrap ec-group-composer" },
-        h8("div", { className: "ec-errorbar", role: "alert" }, h8("span", null, t("groupComposerError", { msg: String(err && err.message || err || "") })), typeof retry === "function" ? h8("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null)
-      );
-    }
-  }, h8(GroupComposer, {
-    t,
-    group,
-    onSend: props.onSendGroup,
-    runningHere,
-    stopping: canceling,
-    onStop: () => doCancel(),
-    fillDraft: composerFill,
-    voiceTranscribe: props.voiceTranscribe,
-    voiceAvailable: props.voiceAvailable
-  })));
-  return h8(
-    WorkspaceShell,
-    { t, className: "ec-group" },
-    h8(
-      "div",
-      { className: "ec-group-main-layout" },
-      h8("div", { className: "ec-group-chat-col" }, body),
-      props.groupPanelOpen !== false ? h8(EcErrorBoundary, {
-        key: "group-panel",
-        resetKey: groupId,
-        renderFallback: (_, retry) => h8("button", { type: "button", className: "ec-btn", onClick: retry }, t("groupPanelRetry"))
-      }, h8(GroupMemberPanel, {
-        key: groupId,
-        t,
-        members: modelMembers,
-        busy: activeBusyMembers,
-        cooldowns: props.cooldowns,
-        onMention: (name) => setComposerFill({ seq: Date.now() + Math.random(), mode: "append", text: "@" + name + " " }),
-        onOpenMemberDm: props.onOpenMemberDm,
-        group,
-        anchorId: props.anchorId,
-        sessionTitle: props.sessionTitle,
-        onUpdateGroup: props.onUpdateGroup
-      })) : null
-    )
-  );
-}
-
-// src/client/api.js
-var useState7 = import_react9.default.useState;
-var useEffect7 = import_react9.default.useEffect;
-var useRef6 = import_react9.default.useRef;
 var EcDraftStore = /* @__PURE__ */ function() {
   const entries = /* @__PURE__ */ new Map();
   let loaded = false;
@@ -8354,12 +2504,15 @@ function postJsonRemote(url, body) {
     headers: { "content-type": "application/json", accept: "application/json", "x-dsh-employee-center": "1" },
     body: JSON.stringify(body || {})
   };
+  return requestRemoteJson(url, init, "remote api error");
+}
+function requestRemoteJson(url, init, errorLabel) {
   return fetch(url, init).then(function(res) {
     return res.json().catch(function() {
       return null;
     }).then(function(json) {
       if (!res.ok || !json || json.ok !== true) {
-        const err = new Error("remote api error");
+        const err = new Error(errorLabel);
         err.name = "RemoteApiError";
         err.status = res.status;
         let message = "";
@@ -8392,54 +2545,6 @@ function remoteErrorNeedsRefresh(err) {
   const code = typeof err.code === "string" ? err.code.toUpperCase() : "";
   return code === "REMOTE_UNAVAILABLE" || code === "NOT_CONFIGURED" || code === "OFFLINE" || code === "REMOTE_OFFLINE";
 }
-function groupIsPlainObject(v) {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-function groupEscapeRe(str) {
-  return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-function groupKeywordHits(textLower, keywords) {
-  const hits = [];
-  if (!Array.isArray(keywords)) return hits;
-  for (let i = 0; i < keywords.length; i++) {
-    const kw = keywords[i];
-    if (typeof kw !== "string") continue;
-    const k = kw.trim();
-    if (!k) continue;
-    if (textLower.indexOf(k.toLowerCase()) !== -1) hits.push(k);
-  }
-  return hits;
-}
-function groupMemberMentionAliases(member) {
-  const out = [];
-  const seen = {};
-  const push = function(value) {
-    if (typeof value !== "string") return;
-    const s = value.trim();
-    if (!s) return;
-    const key = s.toLowerCase();
-    if (seen[key]) return;
-    seen[key] = true;
-    out.push(s);
-  };
-  if (!member) return out;
-  push(member.id);
-  push(member.displayName);
-  if (member.id === "ds_intranet") ["出差DS", "出差 DS", "内网DS", "内网 DS", "内网", "出差大肥鱼"].forEach(push);
-  if (member.provider === "codex") {
-    push("gpt");
-    push("codex");
-    push("ChatGPT");
-  }
-  return out;
-}
-function groupExplicitLeadMention(textStr, aliases) {
-  if (!textStr || !Array.isArray(aliases) || !aliases.length) return false;
-  const alts = aliases.map(groupEscapeRe).join("|");
-  if (new RegExp("^\\s*(?:" + alts + ")\\s*[,，:：]", "i").test(textStr)) return true;
-  if (new RegExp("^\\s*(?:请|麻烦)?\\s*让\\s*(?:" + alts + ")(?=$|[\\s,，:：]|[^A-Za-z0-9_-])", "i").test(textStr)) return true;
-  return false;
-}
 function groupMentionSegments(text, members) {
   const s = text === null || text === void 0 ? "" : String(text);
   if (!s) return [];
@@ -8456,13 +2561,13 @@ function groupMentionSegments(text, members) {
   addAlias("codex");
   addAlias("ChatGPT");
   (Array.isArray(members) ? members : []).forEach(function(m2) {
-    groupMemberMentionAliases(m2).forEach(addAlias);
+    memberMentionAliases(m2).forEach(addAlias);
   });
   aliases.sort(function(a, b) {
     return b.length - a.length;
   });
   if (!aliases.length) return [{ type: "text", text: s }];
-  const re = new RegExp("@(?:" + aliases.map(groupEscapeRe).join("|") + ")(?=$|[\\s,，。；;、:!！?？]|[^A-Za-z0-9_-])", "gi");
+  const re = new RegExp("@(?:" + aliases.map(escapeRe).join("|") + ")(?=$|[\\s,，。；;、:!！?？]|[^A-Za-z0-9_-])", "gi");
   const out = [];
   let last = 0;
   let m;
@@ -8476,133 +2581,7 @@ function groupMentionSegments(text, members) {
   return out.length ? out : [{ type: "text", text: s }];
 }
 function groupPreviewRoute(group, text, override) {
-  const members = group && Array.isArray(group.members) ? group.members : [];
-  const enabled = members.filter(function(m) {
-    return m && m.enabled !== false;
-  });
-  const enabledById = new Map(enabled.map(function(m) {
-    return [m.id, m];
-  }));
-  const textStr = text === null || text === void 0 ? "" : String(text);
-  const buildChannels = function(calledIds, forceDsChannel) {
-    const channels = {};
-    for (let i = 0; i < calledIds.length; i++) {
-      const id = calledIds[i];
-      const m = enabledById.get(id);
-      if (!m) continue;
-      if (m.provider === "deepseek") channels[id] = id === "ds_intranet" ? "intranet" : "local";
-      else channels[id] = m.defaultChannel || groupProviderDefaultChannel(m.provider);
-    }
-    return channels;
-  };
-  if (override && groupIsPlainObject(override)) {
-    const reqMembers = Array.isArray(override.members) ? override.members : null;
-    if (!reqMembers || reqMembers.length === 0) {
-      return { callMode: "mention", called: [], channels: {}, intranetNeeded: false, routeReason: [], keywords: {}, error: "INVALID_OVERRIDE" };
-    }
-    const unique = [];
-    for (let i = 0; i < reqMembers.length; i++) {
-      const id = reqMembers[i] === "deepseek" && override.deepseekChannel === "intranet" ? "ds_intranet" : reqMembers[i];
-      if (typeof id !== "string" || !enabledById.has(id)) {
-        return { callMode: "mention", called: [], channels: {}, intranetNeeded: false, routeReason: [], keywords: {}, error: "INVALID_OVERRIDE" };
-      }
-      if (unique.indexOf(id) === -1) unique.push(id);
-    }
-    let dsChan = null;
-    if (override.deepseekChannel !== void 0) {
-      if (override.deepseekChannel !== "local" && override.deepseekChannel !== "intranet") {
-        return { callMode: "mention", called: [], channels: {}, intranetNeeded: false, routeReason: [], keywords: {}, error: "INVALID_OVERRIDE" };
-      }
-      dsChan = override.deepseekChannel;
-    }
-    const channels = buildChannels(unique, dsChan);
-    const intranetNeeded2 = unique.includes("ds_intranet");
-    return {
-      callMode: intranetNeeded2 && unique.length === 1 ? "channel" : "mention",
-      called: unique,
-      channels,
-      intranetNeeded: intranetNeeded2,
-      routeReason: ["用户手动指定本轮成员"],
-      keywords: {}
-    };
-  }
-  if (!enabled.length) {
-    return { callMode: "fallback", called: [], channels: {}, intranetNeeded: false, routeReason: [], keywords: {}, error: "NO_AVAILABLE_MEMBER" };
-  }
-  const hasAllMention = /(?:^|[\s,，。；;、])@(?:all|全员)(?=$|[\s,，。；;、:!！?？])/i.test(textStr);
-  const hasIntranetMention = /(?:^|[\s,，。；;、])@(?:出差\s*ds|内网\s*ds|内网)(?=$|[\s,，。；;、:!！?？]|[^\x00-\x7f])/i.test(textStr) || /@(?:出差\s*DS|内网\s*DS)/i.test(textStr);
-  const mentionedEnabled = [];
-  const ignoredMentions = [];
-  const atMentioned = [];
-  const leadMentioned = [];
-  for (let i = 0; i < members.length; i++) {
-    const m = members[i];
-    if (!m) continue;
-    const aliases = groupMemberMentionAliases(m);
-    const atHit = aliases.some(function(alias) {
-      const re = new RegExp("@" + groupEscapeRe(alias) + "(?=$|[\\s,，。；;、:!！?？]|[^A-Za-z0-9_-])", "i");
-      return re.test(textStr);
-    });
-    const leadHit = m.id !== "ds_intranet" && !atHit && groupExplicitLeadMention(textStr, aliases);
-    if (!atHit && !leadHit) continue;
-    if (m.enabled !== false) {
-      if (mentionedEnabled.indexOf(m.id) === -1) mentionedEnabled.push(m.id);
-      if (atHit && atMentioned.indexOf(m.id) === -1) atMentioned.push(m.id);
-      if (leadHit && leadMentioned.indexOf(m.id) === -1) leadMentioned.push(m.id);
-    } else {
-      ignoredMentions.push(m.displayName || m.id);
-    }
-  }
-  const routeReason = [];
-  const keywordsMap = {};
-  if (hasAllMention) {
-    const called2 = enabled.map(function(m) {
-      return m.id;
-    });
-    const intranetNeeded2 = called2.includes("ds_intranet");
-    routeReason.push("显式 @all / @全员");
-    if (intranetNeeded2) routeReason.push("全员包含出差 DS");
-    return { callMode: "all", called: called2, channels: buildChannels(called2, intranetNeeded2 ? "intranet" : "local"), intranetNeeded: intranetNeeded2, routeReason, keywords: keywordsMap, ignoredMentions };
-  }
-  if (mentionedEnabled.length > 0 || hasIntranetMention || ignoredMentions.length > 0) {
-    const called2 = mentionedEnabled.slice();
-    let intranetNeeded2 = called2.includes("ds_intranet");
-    if (hasIntranetMention) {
-      if (enabledById.has("ds_intranet")) {
-        if (!intranetNeeded2) called2.unshift("ds_intranet");
-        intranetNeeded2 = true;
-        routeReason.push("显式 @出差DS / @内网，使用 DeepSeek 内网通道");
-      } else {
-        ignoredMentions.push("DeepSeek(内网)");
-      }
-    }
-    if (mentionedEnabled.length > 0) {
-      const mentionNameOf = function(id) {
-        const m = enabledById.get(id) || members.find(function(x) {
-          return x && x.id === id;
-        });
-        return m && m.displayName ? m.displayName : id;
-      };
-      if (atMentioned.length > 0) routeReason.push("显式 @ " + atMentioned.map(mentionNameOf).join("、"));
-      if (leadMentioned.length > 0) routeReason.push("显式点名 " + leadMentioned.map(mentionNameOf).join("、"));
-    }
-    if (!called2.length) {
-      return { callMode: "mention", called: [], channels: {}, intranetNeeded: false, routeReason, keywords: keywordsMap, ignoredMentions, error: "NO_AVAILABLE_MEMBER" };
-    }
-    const callMode = intranetNeeded2 && called2.length === 1 ? "channel" : "mention";
-    return { callMode, called: called2, channels: buildChannels(called2, intranetNeeded2 ? "intranet" : "local"), intranetNeeded: intranetNeeded2, routeReason, keywords: keywordsMap, ignoredMentions };
-  }
-  const called = enabled.filter(function(m) {
-    return m.id !== "ds_intranet";
-  }).map(function(m) {
-    return m.id;
-  });
-  const finalCalled = called.length > 0 ? called : enabled.map(function(m) {
-    return m.id;
-  });
-  const intranetNeeded = finalCalled.includes("ds_intranet");
-  routeReason.push("未指定成员，全员参与");
-  return { callMode: "all_unmentioned", called: finalCalled, channels: buildChannels(finalCalled, intranetNeeded ? "intranet" : "local"), intranetNeeded, routeReason, keywords: keywordsMap };
+  return resolveRoute(group, text, override);
 }
 function groupRouteReasonArray(value) {
   if (Array.isArray(value)) return value.filter(function(x) {
@@ -8725,17 +2704,9 @@ function parseGroupSyncPrompt(rawText) {
     body: blocks.slice(idx).join("\n\n")
   };
 }
-function groupProviderDefaultChannel(provider) {
-  if (provider === "deepseek") return "local";
-  if (provider === "gemini") return "agy";
-  if (provider === "codex") return "codex";
-  return "local";
-}
 function groupProviderAllowedChannels(provider) {
-  if (provider === "deepseek") return ["local", "intranet"];
-  if (provider === "gemini") return ["agy"];
-  if (provider === "codex") return ["codex"];
-  return ["local"];
+  const allowed = providerAllowedChannels(provider);
+  return allowed.length ? allowed : ["local"];
 }
 function groupProviderLabel(provider) {
   if (provider === "deepseek") return "DeepSeek";
@@ -8870,32 +2841,7 @@ function groupInboxSummaryOf(t, item) {
 function getJsonSameOrigin(url, signal) {
   const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
   if (signal) init.signal = signal;
-  return fetch(url, init).then(function(res) {
-    return res.json().catch(function() {
-      return null;
-    }).then(function(json) {
-      if (!res.ok || !json || json.ok !== true) {
-        const err = new Error("group api error");
-        err.name = "RemoteApiError";
-        err.status = res.status;
-        let message = "";
-        if (json) {
-          if (typeof json.message === "string" && json.message) message = json.message;
-          else if (typeof json.error === "string" && json.error) message = json.error;
-        }
-        err.serverMessage = message ? message.slice(0, 300) : "";
-        err.code = json && typeof json.code === "string" && json.code ? json.code : json && typeof json.error === "string" ? json.error : "";
-        throw err;
-      }
-      return json;
-    });
-  }).catch(function(e) {
-    if (e && (e.name === "RemoteApiError" || e.name === "AbortError")) throw e;
-    const err = new Error("network");
-    err.name = "RemoteNetworkError";
-    err.serverMessage = "";
-    throw err;
-  });
+  return requestRemoteJson(url, init, "group api error");
 }
 function pendingKindOf(st) {
   const k = st && st.pendingInteraction && st.pendingInteraction.kind;
@@ -8977,11 +2923,13 @@ function toolsElapsedSeconds(tools, turn, now) {
 }
 function totalTokensOf(usage) {
   if (!usage || typeof usage !== "object") return null;
-  const input = Number.isFinite(usage.input_tokens) ? Math.max(0, usage.input_tokens) : null;
-  const cacheRead = Number.isFinite(usage.cache_read_tokens) ? Math.max(0, usage.cache_read_tokens) : null;
-  const cacheWrite = Number.isFinite(usage.cache_write_tokens) ? Math.max(0, usage.cache_write_tokens) : null;
-  const output = Number.isFinite(usage.output_tokens) ? Math.max(0, usage.output_tokens) : null;
-  const reported = Number.isFinite(usage.total_tokens) ? Math.max(0, usage.total_tokens) : null;
+  const {
+    input_tokens: input,
+    cache_read_tokens: cacheRead,
+    cache_write_tokens: cacheWrite,
+    output_tokens: output,
+    total_tokens: reported
+  } = geminiUsageFields(usage);
   if (input !== null || cacheRead !== null || cacheWrite !== null || output !== null) {
     const partsTotal = (input || 0) + (cacheRead || 0) + (cacheWrite || 0) + (output || 0);
     if (reported === null) return partsTotal;
@@ -9034,8 +2982,7 @@ function makeApiError(json, status) {
 }
 function friendlyError(t, err, fallbackKey) {
   if (err && err.code && ERROR_TEXT_KEYS[err.code]) return t(ERROR_TEXT_KEYS[err.code]);
-  if (err && err.serverMessage) return err.serverMessage;
-  return t(fallbackKey);
+  return remoteErrorText(t, err, fallbackKey);
 }
 function postJson(url, body) {
   return fetch(url, {
@@ -9060,9 +3007,9 @@ function copyText(text) {
   return Promise.reject(new Error("clipboard unavailable"));
 }
 function useLocaleRevision(locale) {
-  const pair = useState7(0);
+  const pair = useState(0);
   const setRev = pair[1];
-  useEffect7(function() {
+  useEffect(function() {
     if (!locale || typeof locale.subscribe !== "function") return void 0;
     return locale.subscribe(function() {
       setRev(function(v) {
@@ -9080,12 +3027,12 @@ function useStd(props, name, selector, fallback) {
   return fallback;
 }
 function useNow(active) {
-  const pair = useState7(function() {
+  const pair = useState(function() {
     return Date.now();
   });
   const now = pair[0];
   const setNow = pair[1];
-  useEffect7(function() {
+  useEffect(function() {
     if (!active) return void 0;
     setNow(Date.now());
     const timer = setInterval(function() {
@@ -9226,9 +3173,9 @@ function anyKnownRunning() {
   return busy;
 }
 function useKnownBindings() {
-  const pair = useState7(0);
+  const pair = useState(0);
   const bump = pair[1];
-  useEffect7(function() {
+  useEffect(function() {
     const fn = function() {
       bump(function(v) {
         return v + 1;
@@ -9242,7 +3189,7 @@ function useKnownBindings() {
   return knownBindings;
 }
 function useBindingsSummary(active, refreshKey) {
-  useEffect7(function() {
+  useEffect(function() {
     if (!active) return void 0;
     let disposed = false;
     let timer = null;
@@ -9318,14 +3265,14 @@ function useBindingsSummary(active, refreshKey) {
   }, [active, refreshKey]);
 }
 function useRemoteHealth() {
-  const pair = useState7(function() {
+  const pair = useState(function() {
     return { checked: false, available: false, configured: true };
   });
   const health = pair[0];
   const setHealth = pair[1];
-  const noncePair = useState7(0);
+  const noncePair = useState(0);
   const nonce = noncePair[0];
-  useEffect7(function() {
+  useEffect(function() {
     let disposed = false;
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
@@ -9366,26 +3313,26 @@ function useRemoteHealth() {
 function useRemoteSnapshot(sessionId, employee, available, onSnapshot, onUnavailable) {
   const sid = typeof sessionId === "string" ? sessionId : "";
   const avail = !!available;
-  const stPair = useState7(function() {
+  const stPair = useState(function() {
     return { key: sid, data: null, error: null, loading: false };
   });
   const st = stPair[0];
   const setSt = stPair[1];
-  const noncePair = useState7(0);
+  const noncePair = useState(0);
   const nonce = noncePair[0];
   const setNonce2 = noncePair[1];
-  const dataRef = useRef6(null);
-  const prevNonceRef = useRef6(nonce);
-  const callbacksRef = useRef6({ onSnapshot, onUnavailable });
+  const dataRef = useRef(null);
+  const prevNonceRef = useRef(nonce);
+  const callbacksRef = useRef({ onSnapshot, onUnavailable });
   callbacksRef.current.onSnapshot = onSnapshot;
   callbacksRef.current.onUnavailable = onUnavailable;
-  useEffect7(function() {
+  useEffect(function() {
     setSt(function(prev) {
       if (prev.key === sid) return prev;
       return { key: sid, data: null, error: null, loading: avail };
     });
   }, [sid, avail]);
-  useEffect7(function() {
+  useEffect(function() {
     if (!avail) return void 0;
     let disposed = false;
     let timer = null;
@@ -9522,14 +3469,14 @@ function useGroupSnapshot(active, groupId, refreshKey, sourceSessionId, title) {
   const gid = typeof groupId === "string" ? groupId : "";
   const sourceId = typeof sourceSessionId === "string" ? sourceSessionId : "";
   const titleText = typeof title === "string" ? title : "";
-  const pair = useState7(function() {
+  const pair = useState(function() {
     return { groups: [], group: null, capabilities: null, loading: false, error: null, errorStatus: 0, initialized: false };
   });
   const st = pair[0];
   const setSt = pair[1];
-  const gidRef = useRef6(gid);
+  const gidRef = useRef(gid);
   gidRef.current = gid;
-  useEffect7(function() {
+  useEffect(function() {
     if (!activeBool) return void 0;
     let disposed = false;
     let timer = null;
@@ -9635,10 +3582,10 @@ function useGroupSnapshot(active, groupId, refreshKey, sourceSessionId, title) {
 }
 function useRoomsSnapshot(active, refreshKey) {
   const activeBool = !!active;
-  const pair = useState7({ rooms: [], hiddenSessionIds: [], loading: false, error: "", initialized: false });
+  const pair = useState({ rooms: [], hiddenSessionIds: [], loading: false, error: "", initialized: false });
   const st = pair[0];
   const setSt = pair[1];
-  useEffect7(function() {
+  useEffect(function() {
     if (!activeBool) return void 0;
     let disposed = false;
     let timer = null;
@@ -9739,21 +3686,21 @@ function useSessionSnapshot(dshSessionId, active, options) {
   const fast = !!opts.fast;
   const sessionKey = String(dshSessionId || "");
   const key = sessionKey + (legacy ? "|legacy|" + turnId : "");
-  const stPair = useState7(function() {
+  const stPair = useState(function() {
     return { id: key, data: null, error: null, loading: true };
   });
   const st = stPair[0];
   const setSt = stPair[1];
-  const noncePair = useState7(0);
+  const noncePair = useState(0);
   const nonce = noncePair[0];
   const setNonce2 = noncePair[1];
-  useEffect7(function() {
+  useEffect(function() {
     setSt(function(prev) {
       if (prev.id === key) return prev;
       return { id: key, data: null, error: null, loading: true };
     });
   }, [key]);
-  useEffect7(function() {
+  useEffect(function() {
     if (!active) return void 0;
     let disposed = false;
     let timer = null;
@@ -9872,12 +3819,4357 @@ function codexTabStatus(quotaJson, snapshot) {
   return { level: "idle", key: "codexStatusUnknown" };
 }
 
+// src/client/primitives.js
+var import_react2 = __toESM(require("react"), 1);
+var h = import_react2.default.createElement;
+var useState2 = import_react2.default.useState;
+var useEffect2 = import_react2.default.useEffect;
+var useRef2 = import_react2.default.useRef;
+var ecErrorReporter = null;
+function setEcErrorReporter(fn) {
+  ecErrorReporter = fn;
+}
+function EmployeesGlyph(props) {
+  const size = props && props.size || 18;
+  return h(
+    "svg",
+    { width: size, height: size, viewBox: "0 0 24 24", fill: "none", "aria-hidden": true },
+    h("circle", { cx: 8.5, cy: 8.6, r: 3.1, stroke: "currentColor", strokeWidth: 1.8 }),
+    h("path", { d: "M3.2 18.7c.5-2.9 2.6-4.5 5.3-4.5s4.8 1.6 5.3 4.5", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" }),
+    h("circle", { cx: 16.3, cy: 9.5, r: 2.3, stroke: "currentColor", strokeWidth: 1.7 }),
+    h("path", { d: "M15.3 14.2c2.7-.3 4.8 1.2 5.4 4.1", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" })
+  );
+}
+function Spinner(props) {
+  return h("span", { className: "ec-spin" + (props && props.small ? " ec-spin--sm" : ""), "aria-hidden": true });
+}
+function resolveStatusTone(level, opts) {
+  const o = opts || {};
+  if (o.panel === true) {
+    return level === "busy" ? "busy" : level === "warn" ? "warn" : level === "error" ? "error" : level === "unknown" || level === "offline" || level === "idle" ? "idle" : "ok";
+  }
+  return level === "busy" || o.spinning === true ? "busy" : level === "error" ? "error" : level === "warn" ? "warn" : level === "ok" ? "ok" : level === "offline" ? "offline" : "idle";
+}
+function statusDotNode(props) {
+  return h("span", Object.assign({
+    className: props.className,
+    title: props.label || "",
+    role: "img",
+    "aria-label": props.label || ""
+  }, props.style ? { style: props.style } : null, props.attrs || null));
+}
+function StatusDot(props) {
+  const level = props.level || "idle";
+  const px = props.size || 9;
+  const cls = resolveStatusTone(level, props);
+  return statusDotNode({
+    className: "ec-statusdot ec-statusdot--" + cls,
+    label: props.label,
+    style: { width: px + 4 + "px", height: px + 4 + "px" }
+  });
+}
+function Avatar(props) {
+  const emp = employeeById(props.kind) || EMPLOYEES[0];
+  const size = props.size || 40;
+  const radius = props.radius !== void 0 ? props.radius : Math.max(6, Math.round(size * 0.3));
+  const badgePx = Math.max(12, Math.round(size * 0.4));
+  const brokenPair = useState2(false);
+  const broken = brokenPair[0];
+  const setBroken = brokenPair[1];
+  const style = { width: size + "px", height: size + "px", borderRadius: radius + "px", fontSize: Math.max(10, Math.round(size * 0.42)) + "px" };
+  return h(
+    "span",
+    { className: "ec-avatar" + (props.className ? " " + props.className : ""), style },
+    broken || !emp.avatar ? h("span", { className: "ec-avatar-fallback", style: { borderRadius: radius + "px" }, role: "img", "aria-label": props.alt || emp.name }, emp.initial) : h("img", {
+      className: "ec-avatar-img",
+      src: emp.avatar,
+      alt: props.alt || emp.name,
+      draggable: false,
+      style: { borderRadius: radius + "px" },
+      onError: function() {
+        setBroken(true);
+      }
+    }),
+    props.dot ? h(StatusDot, { level: props.dot.level, label: props.dot.label, spinning: props.dot.spinning, size: props.dotSize || (size >= 40 ? 10 : 8) }) : null,
+    emp.badge === "globe" ? h("span", {
+      className: "ec-avatar-badge",
+      "aria-hidden": true,
+      style: { width: badgePx + "px", height: badgePx + "px" }
+    }, h(
+      "svg",
+      { width: Math.max(7, badgePx - 5), height: Math.max(7, badgePx - 5), viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
+      h("circle", { cx: 8, cy: 8, r: 5.4, stroke: "currentColor", strokeWidth: 1.4 }),
+      h("ellipse", { cx: 8, cy: 8, rx: 2.4, ry: 5.4, stroke: "currentColor", strokeWidth: 1.2 }),
+      h("path", { d: "M2.6 8h10.8", stroke: "currentColor", strokeWidth: 1.2 })
+    )) : null
+  );
+}
+function GeminiStatePill(props) {
+  const t = props.t;
+  const state = props.state || "idle";
+  if (state === "thinking" || state === "tool") {
+    return h("span", { className: "ec-pill ec-pill--running" }, h(Spinner), h("span", null, t(state === "tool" ? "gsTool" : "gsThinking")));
+  }
+  if (state === "failed") {
+    return h("span", { className: "ec-pill ec-pill--failed" }, h("span", { className: "ec-pill-dot", style: { background: "var(--dsw-alias-state-error-primary)" } }), h("span", null, t("gsFailed")));
+  }
+  return h("span", { className: "ec-pill ec-pill--idle" }, h("span", { className: "ec-pill-dot" }), h("span", null, t("gsIdle")));
+}
+function ToolDetail(props) {
+  const t = props.t;
+  const tool = props.tool || {};
+  const isError = !!tool.error || tool.state !== "running" && tool.state !== "done";
+  const stateLabel = tool.state === "running" ? t("toolRunning") : isError ? tool.state === "cancelled" ? t("statusCancelled") : t("toolError") : t("toolDone");
+  const kids = [
+    h(
+      "div",
+      { key: "head", className: "ec-tool-head" },
+      h("span", { key: "name", className: "ec-tool-name" }, tool.display_name || tool.name || "tool"),
+      h(
+        "span",
+        { key: "state", className: "ec-tool-state" + (isError ? " ec-tool-state--error" : "") },
+        tool.state === "running" ? h(Spinner, { small: true }) : null,
+        h("span", null, stateLabel)
+      )
+    )
+  ];
+  if (tool.error) kids.push(h("div", { key: "err", className: "ec-error-item", role: "alert" }, String(tool.error)));
+  if (tool.args_text) {
+    kids.push(h(
+      "div",
+      { key: "args" },
+      h("div", { className: "ec-k" }, t("argsLabel")),
+      h("pre", { className: "ec-code" }, tool.args_text)
+    ));
+  }
+  if (tool.output) {
+    kids.push(h(
+      "details",
+      { key: "out", className: "ec-details" },
+      h("summary", null, t("outputLabel", { n: tool.output.length })),
+      h("pre", { className: "ec-code" }, tool.output)
+    ));
+  } else if (tool.state === "done") {
+    kids.push(h("div", { key: "empty", className: "ec-note" }, t("outputEmpty")));
+  }
+  if (tool.output_truncated) kids.push(h("div", { key: "otr", className: "ec-note" }, t("truncated")));
+  return h("div", { className: "ec-tool-card" }, kids);
+}
+function ToolGroup(props) {
+  const t = props.t;
+  const tools = props.tools || [];
+  const turn = props.turn || null;
+  const now = props.now;
+  const openPair = useState2(false);
+  const open = openPair[0];
+  const setOpen = openPair[1];
+  const turnLive = !!(turn && turn.status === "running");
+  const running = [];
+  const finished = [];
+  for (let i = 0; i < tools.length; i++) {
+    if (turnLive && tools[i] && tools[i].state === "running") running.push(tools[i]);
+    else finished.push(tools[i]);
+  }
+  const nodes = [];
+  const startMs = turn && turn.started_at ? Date.parse(turn.started_at) : NaN;
+  const endMs = turnLive ? now : turn && turn.finished_at ? Date.parse(turn.finished_at) : now;
+  const elapsedOf = function(tool) {
+    if (Number.isFinite(tool.duration_seconds) && tool.duration_seconds >= 0) return fmtSecs(tool.duration_seconds);
+    if (Number.isFinite(startMs) && Number.isFinite(endMs)) return fmtSecs(Math.max(0, (endMs - startMs) / 1e3));
+    return "";
+  };
+  if (running.length) {
+    running.forEach(function(tool, i) {
+      const elapsed = elapsedOf(tool);
+      nodes.push(h(
+        "div",
+        { key: "run-" + i, className: "ec-tool-run" },
+        h(Spinner, { small: true }),
+        h("span", { className: "ec-tool-run-name" }, tool.display_name || tool.name || "tool"),
+        elapsed ? h("span", { className: "ec-tool-run-time" }, elapsed) : null
+      ));
+    });
+  }
+  const capsuleTools = running.length ? finished : tools;
+  if (capsuleTools.length) {
+    let errorCount = 0;
+    for (let i = 0; i < capsuleTools.length; i++) {
+      const x = capsuleTools[i];
+      if (x && (x.error || x.state !== "done")) errorCount++;
+    }
+    const n = capsuleTools.length;
+    const totalSec = toolsElapsedSeconds(capsuleTools, turn, now);
+    let label = errorCount ? t("toolsCalledSomeFailed", { n, f: errorCount }) : t("toolsCalled", { n });
+    if (totalSec !== null && totalSec > 0) label += " · " + fmtSecs(totalSec);
+    label += open ? " ▾" : " ▸";
+    nodes.push(h("button", {
+      key: "capsule",
+      type: "button",
+      className: "ec-tools-capsule" + (errorCount ? " ec-tools-capsule--error" : ""),
+      "aria-expanded": !!open,
+      onClick: function() {
+        setOpen(function(v) {
+          return !v;
+        });
+      }
+    }, label));
+    if (open) {
+      nodes.push(h("div", { key: "expanded", className: "ec-tools-expanded" }, capsuleTools.map(function(tool, i) {
+        return h(ToolDetail, { key: "td-" + i, tool, t });
+      })));
+    }
+  }
+  return h("div", { className: "ec-toolgroup" }, nodes);
+}
+function visibleDmText(text) {
+  const marker = "\n\n[本轮用户消息]\n";
+  const pos = text.indexOf(marker);
+  return pos >= 0 && /^\[(个人人设|关于你的私下了解)\]/.test(text) ? text.slice(pos + marker.length) : text;
+}
+var EC_MIC_SVG = h(
+  "svg",
+  { width: 16, height: 16, "data-icon": "dsw-icon-microphone-outline-regular", "aria-hidden": true },
+  h("use", { href: "#dsw-icon-microphone-outline-regular" })
+);
+var EC_STAT_GAUGE_SVG = h(
+  "svg",
+  { width: 14, height: 14, "data-icon": "dsw-icon-gauge-outline-regular", "aria-hidden": true },
+  h("use", { href: "#dsw-icon-gauge-outline-regular" })
+);
+var EC_STAT_DB_SVG = h(
+  "svg",
+  { width: 14, height: 14, "data-icon": "dsw-icon-database-outline-regular", "aria-hidden": true },
+  h("use", { href: "#dsw-icon-database-outline-regular" })
+);
+var EC_SEND_SVG = h(
+  "svg",
+  { viewBox: "0 0 16 16", width: 16, height: 16, "aria-hidden": true },
+  h("path", { d: "M8.3125 0.980183C8.66767 1.0531 8.97902 1.20418 9.2627 1.43233C9.48724 1.61297 9.73029 1.85793 9.97949 2.10714L14.707 6.83468L13.293 8.24874L9 3.95577V15.0417H7V3.95577L2.70703 8.24874L1.29297 6.83468L6.02051 2.10714C6.26971 1.85793 6.51277 1.61297 6.7373 1.43233C6.97662 1.23986 7.28445 1.04402 7.6875 0.980183C7.8973 0.947006 8.1031 0.95516 8.3125 0.980183Z", fill: "currentColor" })
+);
+var EC_STOP_SVG = h("svg", { viewBox: "0 0 16 16", width: 16, height: 16, "aria-hidden": true }, h("rect", { x: 3, y: 3, width: 10, height: 10, rx: 3, fill: "currentColor" }));
+function resizeNativeTextarea(el, draft) {
+  if (!el || !el.style) return;
+  try {
+    if (!draft) {
+      el.style.height = "36px";
+      return;
+    }
+    el.style.height = "0px";
+    const next = Math.min(336, Math.max(36, el.scrollHeight || 36));
+    el.style.height = next + "px";
+  } catch (e) {
+  }
+}
+function formatCompactTokens(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return "0";
+  const v = Math.round(value);
+  const scaled = function(candidate) {
+    return candidate >= 100 ? String(Math.round(candidate)) : String(Math.round(candidate * 10) / 10);
+  };
+  if (v < 1e3) return String(v);
+  if (v < 1e6) return scaled(v / 1e3) + "K";
+  return scaled(v / 1e6) + "M";
+}
+function formatCacheHitPercentNative(cacheReadTokens, promptTokens) {
+  if (!Number.isFinite(promptTokens) || promptTokens <= 0) return null;
+  const cr = Math.max(0, Math.round(cacheReadTokens));
+  const pt = Math.max(1, Math.round(promptTokens));
+  const missed = pt - cr;
+  if (missed <= 0) return "100";
+  const pct = Math.round(cr / pt * 100);
+  if (pct < 100) return String(pct);
+  let places = 1;
+  let scaledGap = missed * 200;
+  const denomTens = Math.floor(pt / 10);
+  while (denomTens > 0 && scaledGap <= denomTens && places < 6) {
+    scaledGap *= 10;
+    places += 1;
+  }
+  const denomOnes = pt % 10;
+  let loss = 5;
+  for (let k = 1; k < 5; k++) {
+    const factor = k * 2 + 1;
+    const threshold = factor * denomTens + Math.floor(factor * denomOnes / 10);
+    if (scaledGap <= threshold) {
+      loss = k;
+      break;
+    }
+  }
+  return "99." + "9".repeat(places - 1) + String(10 - loss);
+}
+function geminiComposerMetrics(data) {
+  const turns = [data?.turns, data?.group_turns].filter(Array.isArray).flat().filter(Boolean).sort((a, b) => (Date.parse(a.started_at) || 0) - (Date.parse(b.started_at) || 0));
+  const ids = /* @__PURE__ */ new Set();
+  let cacheWriteSum = 0;
+  let hasWrite = false;
+  let hasAny = false;
+  let turnsCount = 0;
+  let stepsCount = 0;
+  let lastTokens = null;
+  let totalTokens = 0;
+  let inputSum = 0;
+  let cacheReadSum = 0;
+  let outputSum = 0;
+  let hasInput = false;
+  let hasCacheField = false;
+  let hasOutput = false;
+  for (let i = 0; i < turns.length; i++) {
+    const turn = turns[i];
+    if (!turn || typeof turn !== "object") continue;
+    const keys = [turn.turn_id, turn.run_id].filter(Boolean);
+    if (keys.some((id) => ids.has(id))) continue;
+    keys.forEach((id) => ids.add(id));
+    turnsCount += 1;
+    if (Array.isArray(turn.tools)) stepsCount += turn.tools.length;
+    else if (typeof turn.tool_count === "number" && Number.isFinite(turn.tool_count)) stepsCount += Math.max(0, Math.round(turn.tool_count));
+    const meta = turn.meta && typeof turn.meta === "object" ? turn.meta : null;
+    const raw = turn.usage && typeof turn.usage === "object" ? turn.usage : meta && meta.usage && typeof meta.usage === "object" ? meta.usage : meta && meta.last_step_usage && typeof meta.last_step_usage === "object" ? meta.last_step_usage : null;
+    if (!raw) continue;
+    const usage = geminiUsageFields(raw);
+    if (Number.isFinite(usage.cache_write_tokens)) {
+      cacheWriteSum += Math.max(0, usage.cache_write_tokens);
+      hasWrite = true;
+    }
+    const tokens = totalTokensOf(usage);
+    if (typeof usage.input_tokens === "number" && Number.isFinite(usage.input_tokens)) {
+      inputSum += Math.max(0, usage.input_tokens);
+      hasInput = true;
+    }
+    if (typeof usage.cache_read_tokens === "number" && Number.isFinite(usage.cache_read_tokens)) {
+      cacheReadSum += Math.max(0, usage.cache_read_tokens);
+      hasCacheField = true;
+    }
+    if (typeof usage.output_tokens === "number" && Number.isFinite(usage.output_tokens)) {
+      outputSum += Math.max(0, usage.output_tokens);
+      hasOutput = true;
+    }
+    if (tokens === null) continue;
+    hasAny = true;
+    lastTokens = tokens;
+    totalTokens += tokens;
+  }
+  return {
+    hasAny,
+    turnsCount,
+    stepsCount,
+    lastTokens,
+    totalTokens,
+    inputSum,
+    cacheReadSum,
+    cacheWriteSum,
+    hasWrite,
+    outputSum,
+    hasInput,
+    hasCacheField,
+    hasOutput,
+    // Antigravity reports uncached input_tokens and cache_read_tokens as
+    // separate parts of the prompt (total_tokens includes both). Native
+    // cache-hit math divides cached prompt tokens by all prompt tokens.
+    cacheHitPct: hasInput && hasCacheField && inputSum + cacheReadSum > 0 ? Math.max(0, Math.min(100, Math.round(cacheReadSum / (inputSum + cacheReadSum) * 100))) : null,
+    cacheHitText: hasInput && hasCacheField && inputSum + cacheReadSum > 0 ? formatCacheHitPercentNative(cacheReadSum, inputSum + cacheReadSum) : null
+  };
+}
+function MemberStatsDock(props) {
+  if (!props.className) {
+    const node = { className: "ec-native-composer-dock", "data-composer-dock": "" };
+    if (props.ariaHidden === true) node["aria-hidden"] = "true";
+    return h("div", node, props.pills === void 0 ? null : props.pills);
+  }
+  return h("div", { className: "ec-native-composer-dock " + props.className, "data-composer-dock": "" }, props.pills === void 0 ? null : props.pills);
+}
+function GeminiStatsDock(props) {
+  const t = props.t;
+  const m = props.metrics || { hasAny: false, turnsCount: 0, stepsCount: 0 };
+  const [open, setOpen] = useState2(false);
+  const anchorRef = useRef2(null);
+  useEffect2(function() {
+    if (!open) return void 0;
+    if (typeof document === "undefined" || typeof document.addEventListener !== "function") return void 0;
+    const onPointer = function(e) {
+      const root = anchorRef.current;
+      if (root && e && e.target && typeof root.contains === "function" && root.contains(e.target)) return;
+      setOpen(false);
+    };
+    const onKey = function(e) {
+      if (e && e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return function() {
+      try {
+        document.removeEventListener("pointerdown", onPointer);
+      } catch (e) {
+      }
+      try {
+        document.removeEventListener("keydown", onKey);
+      } catch (e) {
+      }
+    };
+  }, [open]);
+  useEffect2(function() {
+    if (!m.hasAny && open) setOpen(false);
+  }, [m.hasAny, open]);
+  const pills = [];
+  if (!m.hasAny) pills.push(h("span", { key: "empty", className: "ec-stat-pill ec-codex-stat--empty" }, t("geminiNoUsage")));
+  if (m.turnsCount > 0) {
+    const actText = m.stepsCount > 0 ? t("composerStatsCounts", { turns: m.turnsCount, steps: m.stepsCount }) : t("composerStatsTurns", { turns: m.turnsCount });
+    pills.push(h(
+      "span",
+      { key: "activity", className: "ec-stat-anchor", "data-composer-stat": "activity" },
+      h(
+        "span",
+        { className: "ec-stat-pill", title: actText },
+        EC_STAT_GAUGE_SVG,
+        h("span", { className: "ec-stat-label" }, actText)
+      )
+    ));
+  }
+  if (m.hasAny) {
+    const compactTotal = t("composerTokCount", { count: formatCompactTokens(m.totalTokens) });
+    const exactTotal = t("composerTokCount", { count: fmtNumber(m.totalTokens) });
+    const cacheStr = m.cacheHitText !== void 0 && m.cacheHitText !== null ? m.cacheHitText : m.cacheHitPct !== null && m.cacheHitPct !== void 0 ? String(m.cacheHitPct) : null;
+    const cacheText = cacheStr !== null ? t("composerCacheHit", { n: cacheStr }) : null;
+    const ariaText = cacheText ? compactTotal + " · " + cacheText : compactTotal;
+    const rows = [];
+    if (m.lastTokens !== null) {
+      rows.push(h("dt", { key: "r-k" }, t("composerUsageRoundRow")), h("dd", { key: "r-v" }, t("composerTokCount", { count: fmtNumber(m.lastTokens) })));
+    }
+    if (cacheStr !== null) {
+      rows.push(h("dt", { key: "c-k" }, t("composerUsageCacheHitRow")), h("dd", { key: "c-v" }, cacheStr + "%"));
+    }
+    if (m.hasInput) {
+      rows.push(h("dt", { key: "i-k" }, t("composerUsageInputRow")), h("dd", { key: "i-v" }, t("composerTokCount", { count: fmtNumber(m.inputSum) })));
+    }
+    if (m.hasCacheField) {
+      rows.push(h("dt", { key: "cr-k" }, t("composerUsageCacheReadRow")), h("dd", { key: "cr-v" }, t("composerTokCount", { count: fmtNumber(m.cacheReadSum) })));
+    }
+    if (m.hasWrite) rows.push(h("dt", { key: "cw-k" }, t("codexUsageCacheWrite")), h("dd", { key: "cw-v" }, fmtNumber(m.cacheWriteSum)));
+    if (m.hasOutput) {
+      rows.push(h("dt", { key: "o-k" }, t("composerUsageOutputRow")), h("dd", { key: "o-v" }, t("composerTokCount", { count: fmtNumber(m.outputSum) })));
+    }
+    pills.push(h(
+      "span",
+      { key: "usage", ref: anchorRef, className: "ec-stat-anchor", "data-composer-stat": "usage" },
+      h(
+        "button",
+        {
+          type: "button",
+          className: "ec-stat-pill",
+          "aria-haspopup": "dialog",
+          "aria-expanded": open ? "true" : "false",
+          "aria-label": ariaText,
+          title: t("composerUsageTitle", { round: fmtNumber(m.lastTokens), total: fmtNumber(m.totalTokens) }),
+          onClick: function() {
+            setOpen(function(v) {
+              return !v;
+            });
+          }
+        },
+        EC_STAT_DB_SVG,
+        h(
+          "span",
+          { className: "ec-stat-label" },
+          t("geminiTotal") + " " + compactTotal,
+          cacheText ? h("span", { className: "ec-stat-sep", "aria-hidden": true }, "·") : null,
+          cacheText || null
+        )
+      ),
+      open ? h(
+        "div",
+        { className: "ec-stat-dialog", role: "dialog", "aria-label": t("composerUsageDialogTitle") },
+        h(
+          "div",
+          { className: "ec-stat-dialog-title" },
+          h("span", { className: "ec-stat-dialog-label" }, EC_STAT_DB_SVG, t("composerUsageDialogTitle")),
+          h("span", { className: "ec-stat-dialog-val" }, exactTotal)
+        ),
+        h("div", { className: "ec-stat-dialog-rule", "aria-hidden": true }),
+        h("dl", { className: "ec-stat-dialog-dl" }, rows)
+      ) : null
+    ));
+    for (const [key, value] of [
+      ["codexUsageInput", m.hasInput ? m.inputSum : null],
+      ["geminiCache", m.hasCacheField || m.hasWrite ? m.cacheReadSum + m.cacheWriteSum : null],
+      ["codexUsageOutput", m.hasOutput ? m.outputSum : null]
+    ]) {
+      if (value == null) continue;
+      pills.push(h(
+        "span",
+        { key, className: "ec-stat-pill ec-codex-stat", title: t(key) + " · " + fmtNumber(value) },
+        h("span", { className: "ec-codex-stat-label" }, t(key)),
+        h("span", { className: "ec-codex-stat-val" }, formatCompactTokens(value))
+      ));
+    }
+  }
+  return MemberStatsDock({ className: "ec-codex-dock", pills });
+}
+var EcErrorBoundary = class extends import_react2.default.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+    this.retry = this.retry.bind(this);
+  }
+  static getDerivedStateFromError(error) {
+    return { error: error || new Error("render error") };
+  }
+  componentDidCatch(error) {
+    try {
+      console.warn("[employee-center] component error:", error);
+    } catch (e) {
+    }
+    if (typeof ecErrorReporter === "function") ecErrorReporter("error-boundary", error, "EcErrorBoundary");
+  }
+  componentDidUpdate(prevProps) {
+    if (this.state.error && prevProps && prevProps.resetKey !== this.props.resetKey) {
+      try {
+        this.setState({ error: null });
+      } catch (e) {
+      }
+    }
+  }
+  retry() {
+    try {
+      this.setState({ error: null });
+    } catch (e) {
+    }
+  }
+  render() {
+    if (this.state.error) {
+      if (typeof this.props.renderFallback === "function") {
+        try {
+          return this.props.renderFallback(this.state.error, this.retry);
+        } catch (e) {
+        }
+      }
+      return h(
+        "div",
+        { className: "ec-errorbar", role: "alert" },
+        h("span", null, "组件异常：" + String(this.state.error && this.state.error.message || this.state.error || "")),
+        h("button", { type: "button", className: "ec-link", onClick: this.retry }, "重试")
+      );
+    }
+    return this.props.children;
+  }
+};
+function PanelStatusDot(props) {
+  const t = props.t;
+  const level = resolveStatusTone(props.level, { panel: true });
+  const label = typeof props.label === "string" && props.label ? props.label : t(props.labelKey || "dsIdle");
+  return statusDotNode({
+    className: "ec-codex-dot ec-codex-dot--" + level,
+    label,
+    attrs: { "data-panel-status": level, "data-codex-status": props.codex ? level : void 0 }
+  });
+}
+function NoSessionPlaceholder(props) {
+  const t = props.t;
+  const kind = props.kind || "gemini";
+  const emp = employeeById(kind) || EMPLOYEES[0];
+  return h(
+    "div",
+    { className: "ec-empty" },
+    h(Avatar, { kind, size: 64, alt: emp.name }),
+    h("div", { className: "ec-empty-title" }, t("noSessionSelected")),
+    h("div", { className: "ec-empty-hint" }, t("pickSession"))
+  );
+}
+var FS_REVEAL_URL = "/agy-panel/api/fs/reveal";
+var LOCAL_FILE_EXT_RE = /\.(?:md|js|mjs|ts|tsx|json|css|html|yml|yaml|py|txt|log|png|jpg|svg|pdf)(?:#L\d+(?:-L?\d+)?)?$/i;
+function revealPath(path, context) {
+  const body = { path: String(path || "") };
+  const ctx = context && typeof context === "object" ? context : {};
+  if (ctx.attachment) body.attachment = ctx.attachment;
+  if (ctx.groupId) body.group_id = String(ctx.groupId);
+  if (ctx.anchorId) body.anchor_session_id = String(ctx.anchorId);
+  return postJsonRemote(FS_REVEAL_URL, body);
+}
+function revealErrorText(t, err) {
+  const key = { PATH_OUT_OF_SCOPE: "groupRevealOutOfScope", FILE_NOT_FOUND: "groupRevealNotFound", CWD_UNAVAILABLE: "groupRevealNoCwd", INVALID_PATH: "groupRevealInvalid" }[err && err.code] || "groupRevealFailed";
+  return typeof t === "function" ? t(key) : key;
+}
+function isLocalFilePathText(value) {
+  const s = typeof value === "string" ? value.trim() : "";
+  if (!s || /\s/.test(s)) return false;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s)) return false;
+  if (/^[A-Za-z]:[\\/]/.test(s)) return true;
+  if (/^~[\\/]/.test(s)) return true;
+  return s.indexOf("/") !== -1 && LOCAL_FILE_EXT_RE.test(s);
+}
+function decodeRevealDisplay(raw) {
+  const stripped = String(raw || "").replace(/#L\d+(?:-L?\d+)?$/i, "");
+  let out = stripped.replace(/^file:\/\//i, "");
+  try {
+    out = decodeURIComponent(out);
+  } catch {
+  }
+  if (/^\/[A-Za-z]:\//.test(out)) out = out.slice(1);
+  return out;
+}
+function appendInlineText(out, text) {
+  if (!text) return;
+  const last = out[out.length - 1];
+  if (last && last.type === "text") last.text += text;
+  else out.push({ type: "text", text });
+}
+function pushPlainInline(out, chunk, members) {
+  if (!chunk) return;
+  if (Array.isArray(members) && members.length) {
+    const segs = groupMentionSegments(chunk, members);
+    for (const seg of segs) {
+      if (seg.type === "mention") out.push({ type: "mention", text: seg.text });
+      else appendInlineText(out, seg.text);
+    }
+  } else appendInlineText(out, chunk);
+}
+function parseInlineChunk(out, chunk, members) {
+  let i = 0;
+  let buf = "";
+  const flush = function() {
+    if (buf) {
+      pushPlainInline(out, buf, members);
+      buf = "";
+    }
+  };
+  while (i < chunk.length) {
+    const rest = chunk.slice(i);
+    const md = /^\[([^\]\n]+)\]\(([^)\s]+)\)/.exec(rest);
+    if (md) {
+      const label = md[1];
+      const target = md[2];
+      if (/^file:\/\//i.test(target)) {
+        flush();
+        out.push({ type: "file", text: md[0], label, rawPath: target, displayPath: decodeRevealDisplay(target) });
+        i += md[0].length;
+        continue;
+      }
+      if (/^https?:\/\//i.test(target)) {
+        flush();
+        out.push({ type: "extlink", text: md[0], label, href: target });
+        i += md[0].length;
+        continue;
+      }
+    }
+    if (chunk[i] === "`") {
+      const end = chunk.indexOf("`", i + 1);
+      if (end > i + 1) {
+        const inner = chunk.slice(i + 1, end);
+        if (isLocalFilePathText(inner)) {
+          flush();
+          out.push({ type: "file", text: chunk.slice(i, end + 1), label: inner, rawPath: inner, displayPath: inner });
+          i = end + 1;
+          continue;
+        }
+      }
+    }
+    if (chunk[i] === "h" || chunk[i] === "H") {
+      const urlMatch = /^https?:\/\/[^\s<>"'`]+/i.exec(rest);
+      if (urlMatch) {
+        let urlText = urlMatch[0];
+        const trail = /[.,;:!?)\]}，。；：！？）】]+$/.exec(urlText);
+        if (trail) urlText = urlText.slice(0, -trail[0].length);
+        if (urlText.length > 8) {
+          flush();
+          out.push({ type: "extlink", text: urlText, label: urlText, href: urlText });
+          i += urlText.length;
+          continue;
+        }
+      }
+    }
+    buf += chunk[i];
+    i += 1;
+  }
+  flush();
+}
+function groupInlineSegments(text, members) {
+  const src = text === null || text === void 0 ? "" : String(text);
+  if (!src) return [];
+  const out = [];
+  const fence = /```[\s\S]*?(?:```|$)/g;
+  let last = 0;
+  let m;
+  while (m = fence.exec(src)) {
+    if (m.index > last) parseInlineChunk(out, src.slice(last, m.index), members);
+    appendInlineText(out, m[0]);
+    last = m.index + m[0].length;
+    if (m.index === fence.lastIndex) fence.lastIndex += 1;
+  }
+  if (last < src.length) parseInlineChunk(out, src.slice(last), members);
+  return out;
+}
+function CollapsibleText(props) {
+  const t = props.t;
+  const text = String(props.text === null || props.text === void 0 ? "" : props.text);
+  const maxChars = props.maxChars || REMOTE_FOLD_CHARS;
+  const maxLines = props.maxLines || REMOTE_FOLD_LINES;
+  const pair = useState2(false);
+  const expanded = pair[0];
+  const setExpanded = pair[1];
+  const revealErrPair = useState2("");
+  const revealError = revealErrPair[0];
+  const setRevealError = revealErrPair[1];
+  const long = remoteNeedsFold(text, maxChars, maxLines);
+  const shown = long && !expanded ? remoteFoldPreview(text, maxChars, maxLines) : text;
+  const Tag = props.as || "div";
+  const revealContext = props.revealContext && typeof props.revealContext === "object" ? props.revealContext : null;
+  const onRevealPath = typeof props.onRevealPath === "function" ? props.onRevealPath : null;
+  const doReveal = function(rawPath) {
+    setRevealError("");
+    const run = onRevealPath ? onRevealPath(rawPath) : revealPath(rawPath, revealContext);
+    return Promise.resolve(run).catch(function(err) {
+      setRevealError(revealErrorText(t, err));
+    });
+  };
+  let content = shown;
+  const enableInline = props.mentionMembers !== void 0 && props.mentionMembers !== null || !!revealContext || !!onRevealPath || props.inlineLinks === true;
+  if (enableInline) {
+    const segs = groupInlineSegments(shown, props.mentionMembers || []);
+    if (segs.some(function(seg) {
+      return seg.type !== "text";
+    })) {
+      content = segs.map(function(seg, i) {
+        if (seg.type === "mention") return h("span", { key: "mn-" + i, className: "ec-group-mention" }, seg.text);
+        if (seg.type === "file") {
+          return h("button", {
+            key: "fl-" + i,
+            type: "button",
+            className: "ec-file-link",
+            title: t("groupRevealTitle", { path: seg.displayPath }),
+            onClick: function(e) {
+              if (e && typeof e.preventDefault === "function") e.preventDefault();
+              if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+              doReveal(seg.rawPath);
+            }
+          }, seg.label);
+        }
+        if (seg.type === "extlink") return h("a", { key: "el-" + i, className: "ec-ext-link", href: seg.href, target: "_blank", rel: "noopener noreferrer" }, seg.label);
+        return seg.text;
+      });
+    }
+  }
+  return h(
+    import_react2.default.Fragment,
+    null,
+    h(Tag, { className: props.className || void 0, style: { whiteSpace: "pre-wrap" } }, content),
+    revealError ? h("div", { className: "ec-note ec-group-reveal-error", role: "alert" }, revealError) : null,
+    long ? h("button", {
+      type: "button",
+      className: "ec-link ec-remote-fold",
+      "aria-expanded": expanded,
+      onClick: function() {
+        setExpanded(function(v) {
+          return !v;
+        });
+      }
+    }, expanded ? t("remoteFoldCollapse") : t("remoteFoldExpand")) : null
+  );
+}
+function restingBadge(state) {
+  if (state?.status !== "resting") return null;
+  const hint = "休假中 · " + new Date(state.resetAt).toLocaleString("zh-CN") + " 后再查";
+  return h(
+    "span",
+    { className: "ec-group-tag", title: hint, "aria-label": hint },
+    h("span", { style: { color: "#d97706" } }, "●"),
+    " 休假中"
+  );
+}
+function MessageAttachments({ attachments }) {
+  const [selected, select] = useState2(null);
+  const [failed, setFailed] = useState2(null);
+  if (!Array.isArray(attachments)) return null;
+  const images = attachments.filter((a) => /^\/agy-panel\/api\/attachments\/[A-Za-z0-9._-]{1,80}\/[a-z0-9-]{8,64}\.(png|jpg|webp|gif)$/.test(a?.url));
+  const files = attachments.filter((a) => a?.kind === "local_file" && a.path || a?.kind === "file" && a.roomKey && a.fileName);
+  if (!images.length && !files.length) return null;
+  const reveal = (file) => {
+    setFailed(null);
+    revealPath(file.kind === "local_file" ? file.path : "", file.kind === "file" ? { attachment: { roomKey: file.roomKey, fileName: file.fileName } } : {}).catch(() => setFailed(file));
+  };
+  return h(
+    "div",
+    { className: "ec-msg-attachments" },
+    images.map((image, i) => h("button", {
+      key: i,
+      type: "button",
+      className: "ec-msg-att-btn",
+      title: "查看大图",
+      onClick: () => select(image)
+    }, h("img", { className: "ec-msg-att-img", loading: "lazy", src: image.url, alt: image.name || "图片" }))),
+    files.map((file, i) => h("button", {
+      key: "file-" + i,
+      type: "button",
+      className: "ec-file-chip",
+      title: "定位文件 · " + file.name,
+      onClick: () => reveal(file)
+    }, file.name)),
+    failed ? h("span", { className: "ec-note", role: "alert" }, "无法定位文件") : null,
+    selected ? h(ImageLightbox, { image: selected, onClose: () => select(null) }) : null
+  );
+}
+function ImageLightbox({ image, onClose }) {
+  const dialog = import_react2.default.useRef(null);
+  useEffect2(() => {
+    const el = dialog.current;
+    el?.showModal();
+    return () => el?.close();
+  }, []);
+  return h(
+    "dialog",
+    {
+      className: "ec-img-lightbox",
+      ref: dialog,
+      "aria-label": "图片预览",
+      onCancel: onClose,
+      onClick: (e) => {
+        if (e.target === e.currentTarget) onClose();
+      }
+    },
+    h("img", { src: image.url, alt: image.name || "图片" }),
+    h("button", { type: "button", className: "ec-btn", "aria-label": "关闭预览", onClick: onClose }, "×")
+  );
+}
+function ToggleSwitch({ checked, disabled, label, onChange, "aria-label": ariaLabel, dataAttr }) {
+  return h("button", {
+    ...dataAttr,
+    type: "button",
+    role: "switch",
+    disabled,
+    "aria-label": ariaLabel || label,
+    "aria-checked": checked ? "true" : "false",
+    className: "ec-switch" + (checked ? " ec-switch--on" : ""),
+    onClick: () => {
+      if (!disabled) onChange(!checked);
+    }
+  }, label, h(
+    "span",
+    { className: "ec-switch-track", "aria-hidden": true },
+    h("span", { className: "ec-switch-thumb" })
+  ));
+}
+
+// src/client/navigation.js
+var import_react3 = __toESM(require("react"), 1);
+var h2 = import_react3.default.createElement;
+var useState3 = import_react3.default.useState;
+var useEffect3 = import_react3.default.useEffect;
+function GroupGlyph(props) {
+  const size = props && props.size || 22;
+  return h2(
+    "svg",
+    { width: size, height: size, viewBox: "0 0 24 24", fill: "none", "aria-hidden": true, className: "ec-group-glyph" },
+    h2("circle", { cx: 9, cy: 8.5, r: 3.1, stroke: "currentColor", strokeWidth: 1.7 }),
+    h2("path", { d: "M2.8 19c.5-3.2 2.9-5.1 6.2-5.1s5.7 1.9 6.2 5.1", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" }),
+    h2("circle", { cx: 17.1, cy: 9.5, r: 2.4, stroke: "currentColor", strokeWidth: 1.6 }),
+    h2("path", { d: "M15.2 14.4c2.9.1 4.9 1.6 5.7 4.1", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" })
+  );
+}
+function EmployeeRail(props) {
+  const t = props.t;
+  const list = Array.isArray(props.employees) ? props.employees : EMPLOYEES;
+  const kids = list.map(function(emp) {
+    const st = props.statusFor(emp.id);
+    const active = props.employee === emp.id;
+    const label = (emp.title || emp.name) + " · " + st.label;
+    return h2(
+      "button",
+      {
+        key: emp.id,
+        type: "button",
+        className: "ec-emp" + (active ? " ec-emp--active" : ""),
+        title: label,
+        "aria-label": label,
+        "aria-pressed": active,
+        style: { "--ec-emp-accent": emp.accent },
+        onClick: function() {
+          props.onChange(emp.id);
+        }
+      },
+      h2("span", { className: "ec-emp-ind", "aria-hidden": true }),
+      h2(Avatar, { kind: emp.id, size: 40, alt: emp.name, dot: { level: st.level, label: st.label, spinning: st.spinning === true } })
+    );
+  });
+  if (props.showGroup === true) {
+    const glabel = t("groupEntry") + (props.groupRunning ? " · " + t("groupRunning") : "");
+    kids.push(h2("span", { key: "group-sep", className: "ec-rail-sep", "aria-hidden": true }));
+    kids.push(h2(
+      "button",
+      {
+        key: "group-entry",
+        type: "button",
+        className: "ec-emp ec-emp--group" + (props.groupMode ? " ec-emp--active" : ""),
+        title: t("groupEntryTitle"),
+        "aria-label": glabel,
+        "aria-pressed": !!props.groupMode,
+        onClick: function() {
+          if (typeof props.onGroup === "function") props.onGroup();
+        }
+      },
+      props.groupMode ? null : h2("span", { className: "ec-emp-ind", "aria-hidden": true }),
+      h2(
+        "span",
+        { className: "ec-group-avatar ec-group-avatar--rail" },
+        h2(GroupGlyph, { size: 22 }),
+        props.groupRunning ? h2("span", { className: "ec-group-run-dot" }, h2(Spinner, { small: true })) : null
+      )
+    ));
+  }
+  return h2("nav", { className: "ec-rail" + (props.narrowRail ? " ec-rail--mid" : ""), "aria-label": t("employeesLabel") }, kids);
+}
+function MobileStrip(props) {
+  const t = props.t;
+  const list = Array.isArray(props.employees) ? props.employees : EMPLOYEES;
+  const kids = list.map(function(emp) {
+    const st = props.statusFor(emp.id);
+    const active = props.employee === emp.id;
+    const label = (emp.title || emp.name) + " · " + st.label;
+    return h2(
+      "button",
+      {
+        key: emp.id,
+        type: "button",
+        role: "tab",
+        "aria-selected": active,
+        className: "ec-mstrip-item" + (active ? " ec-mstrip-item--active" : ""),
+        title: label,
+        style: { "--ec-emp-accent": emp.accent },
+        onClick: function() {
+          props.onChange(emp.id);
+        }
+      },
+      h2(Avatar, { kind: emp.id, size: 28, alt: emp.name, dot: { level: st.level, label: st.label, spinning: st.spinning === true } }),
+      h2("span", { className: "ec-mstrip-name" }, emp.name)
+    );
+  });
+  if (props.showGroup === true) {
+    kids.push(h2(
+      "button",
+      {
+        key: "group-entry",
+        type: "button",
+        role: "tab",
+        "aria-selected": !!props.groupMode,
+        className: "ec-mstrip-item ec-mstrip-item--group" + (props.groupMode ? " ec-mstrip-item--active" : ""),
+        title: t("groupEntryTitle"),
+        onClick: function() {
+          if (typeof props.onGroup === "function") props.onGroup();
+        }
+      },
+      h2(
+        "span",
+        { className: "ec-group-avatar ec-group-avatar--strip" },
+        h2(GroupGlyph, { size: 18 }),
+        props.groupRunning ? h2("span", { className: "ec-group-run-dot" }, h2(Spinner, { small: true })) : null
+      ),
+      h2("span", { className: "ec-mstrip-name" }, t("groupEntry"))
+    ));
+  }
+  return h2("div", { className: "ec-mobile-strip", role: "tablist", "aria-label": t("employeesLabel") }, kids);
+}
+function FolderGlyph(props) {
+  const size = props && props.size || 13;
+  return h2(
+    "svg",
+    { width: size, height: size, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true, className: "ec-folder-icon" },
+    h2("path", { d: "M1.8 4.2c0-.7.5-1.2 1.2-1.2h3l1.3 1.5h5.7c.7 0 1.2.5 1.2 1.2v5.8c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2V4.2Z", stroke: "currentColor", strokeWidth: 1.3, strokeLinejoin: "round" })
+  );
+}
+var VIEW_LABEL_KEYS = { "workspace-tree": "viewTree", "workspace": "viewWorkspace", "flat": "viewFlat" };
+var EC_ARCHIVE_SVG = h2(
+  "svg",
+  { width: 14, height: 14, "data-icon": "dsw-icon-archive-outline-regular", "aria-hidden": true },
+  h2("use", { href: "#dsw-icon-archive-outline-regular" })
+);
+var EC_MORE_SVG = h2(
+  "svg",
+  { width: 14, height: 14, "data-icon": "dsw-icon-ellipsis-outline-regular", "aria-hidden": true },
+  h2("use", { href: "#dsw-icon-ellipsis-outline-regular" })
+);
+function SessionsPaneInner(props) {
+  const t = props.t;
+  const variant = props.variant || "inline";
+  const tree = props.tree || { mode: DEFAULT_VIEW_MODE, sections: [], flat: [] };
+  const viewMode = normalizeGroupBy(props.viewMode) || normalizeGroupBy(tree.mode) || DEFAULT_VIEW_MODE;
+  const [fallbackMenu, setFallbackMenu] = useState3(null);
+  useEffect3(function() {
+    if (!fallbackMenu) return void 0;
+    if (typeof document === "undefined" || typeof document.addEventListener !== "function") return void 0;
+    const close = function() {
+      setFallbackMenu(null);
+    };
+    const onKey = function(e) {
+      if (e && e.key === "Escape") setFallbackMenu(null);
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", onKey);
+    return function() {
+      try {
+        document.removeEventListener("pointerdown", close);
+      } catch (e) {
+      }
+      try {
+        document.removeEventListener("keydown", onKey);
+      } catch (e) {
+      }
+    };
+  }, [fallbackMenu]);
+  const openRowMenu = function(s, title, x, y) {
+    if (!s.legacyRoom && typeof props.onOpenSessionMenu === "function") {
+      try {
+        if (props.onOpenSessionMenu(s.id, title, { x, y })) return true;
+      } catch (e) {
+      }
+    }
+    if (typeof props.onArchiveSession === "function") {
+      setFallbackMenu({ session: s, title, x, y });
+      return true;
+    }
+    return false;
+  };
+  const renderRow = function(row) {
+    if (!row || !row.session) return null;
+    const s = row.session;
+    const title = s.displayTitle || s.title || shortId(s.id, 18);
+    const selected = s.id === props.selectedId;
+    const canArchive = typeof props.onArchiveSession === "function";
+    const canMore = !s.legacyRoom && typeof props.onOpenSessionMenu === "function";
+    const hasActions = canArchive || canMore;
+    const archivingThis = !!props.archivingSessionId && props.archivingSessionId === s.id;
+    return h2(
+      "div",
+      {
+        key: "row-" + s.id,
+        role: "button",
+        tabIndex: 0,
+        className: "ec-session" + (selected ? " ec-session--active" : "") + (hasActions ? " ec-session--has-actions" : ""),
+        "aria-current": selected ? "true" : void 0,
+        title,
+        onClick: function() {
+          props.onSelect(s.id);
+        },
+        onKeyDown: function(e) {
+          if (!e || e.target !== e.currentTarget) return;
+          if (e.key === "Enter" || e.key === " ") {
+            if (typeof e.preventDefault === "function") e.preventDefault();
+            props.onSelect(s.id);
+          }
+        },
+        onContextMenu: hasActions ? function(e) {
+          if (!e) return;
+          const x = Number.isFinite(e.clientX) ? e.clientX : 0;
+          const y = Number.isFinite(e.clientY) ? e.clientY : 0;
+          if (openRowMenu(s, title, x, y) && typeof e.preventDefault === "function") e.preventDefault();
+        } : void 0
+      },
+      h2(
+        "span",
+        { className: "ec-session-top" },
+        h2("span", { className: "ec-session-name" }, title),
+        h2(
+          "span",
+          { className: "ec-session-trail" },
+          h2("span", { className: "ec-session-time" }, fmtRowTime(s.updatedAt)),
+          hasActions ? h2(
+            "span",
+            { className: "ec-session-actions" },
+            canArchive ? h2("button", {
+              key: "archive",
+              type: "button",
+              className: "ec-session-act",
+              title: t("archiveSession"),
+              "aria-label": t("archiveSession"),
+              disabled: archivingThis,
+              onClick: function(e) {
+                if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+                props.onArchiveSession(s);
+              }
+            }, EC_ARCHIVE_SVG) : null,
+            canMore ? h2("button", {
+              key: "more",
+              type: "button",
+              className: "ec-session-act",
+              title: t("sessionMoreActions"),
+              "aria-label": t("sessionMoreActions"),
+              onClick: function(e) {
+                if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+                let x = e && Number.isFinite(e.clientX) ? e.clientX : 0;
+                let y = e && Number.isFinite(e.clientY) ? e.clientY : 0;
+                try {
+                  const rect = e && e.currentTarget && typeof e.currentTarget.getBoundingClientRect === "function" ? e.currentTarget.getBoundingClientRect() : null;
+                  if (rect) {
+                    x = rect.right;
+                    y = rect.bottom + 4;
+                  }
+                } catch (err) {
+                }
+                openRowMenu(s, title, x, y);
+              }
+            }, EC_MORE_SVG) : null
+          ) : null
+        )
+      ),
+      h2(
+        "span",
+        { className: "ec-session-sub" },
+        row.employeeRunning ? h2(Spinner, { small: true }) : null,
+        h2("span", { className: "ec-session-summary" }, row.summary),
+        row.showBind ? h2("span", { className: "ec-session-bound", title: t("boundGemini"), "aria-label": t("boundGemini") }, "✦") : null
+      )
+    );
+  };
+  const renderSection = function(section, depth) {
+    if (!section) return null;
+    const collapsed = section.type === "workspace" && !!section.collapsed;
+    const rowCount = section.rows ? section.rows.length : 0;
+    const childCount = section.children ? section.children.length : 0;
+    const canToggle = section.type === "workspace" && (rowCount > 0 || childCount > 0);
+    const headKids2 = [];
+    if (canToggle) {
+      headKids2.push(h2("button", {
+        key: "toggle",
+        type: "button",
+        className: "ec-ws-toggle",
+        "aria-expanded": !collapsed,
+        "aria-label": collapsed ? t("workspaceExpand") : t("workspaceCollapse"),
+        title: collapsed ? t("workspaceExpand") : t("workspaceCollapse"),
+        onClick: function() {
+          if (props.onToggleWorkspace) props.onToggleWorkspace(section.workspaceId);
+        },
+        onDoubleClick: function(e) {
+          if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+        }
+      }, collapsed ? "▸" : "▾"));
+    } else {
+      headKids2.push(h2("span", { key: "toggle", className: "ec-ws-toggle ec-ws-toggle--static", "aria-hidden": true }, section.type === "workspace" ? "▾" : "·"));
+    }
+    if (section.type === "workspace") headKids2.push(h2(FolderGlyph, { key: "folder", size: 13 }));
+    headKids2.push(h2("span", { key: "title", className: "ec-ws-group-title", title: section.path || section.title }, section.title));
+    if (section.running) {
+      headKids2.push(h2("span", { key: "run", className: "ec-ws-run", title: t("workspaceRunning"), "aria-label": t("workspaceRunning") }, h2(Spinner, { small: true })));
+    }
+    headKids2.push(h2("span", { key: "count", className: "ec-ws-count" }, String(section.count)));
+    if (section.type === "workspace" && section.workspaceId && props.onNewRoom) {
+      headKids2.push(h2("button", {
+        key: "create",
+        type: "button",
+        className: "ec-ws-new",
+        disabled: props.newRoomBusy,
+        title: t("roomNewConversation"),
+        "aria-label": section.title + " " + t("roomNewConversation"),
+        onDoubleClick: function(e) {
+          e.stopPropagation();
+        },
+        onClick: function(e) {
+          e.stopPropagation();
+          props.onNewRoom({ workspaceId: section.workspaceId });
+        }
+      }, "+"));
+    }
+    const body2 = [];
+    if (!collapsed) {
+      if (rowCount) body2.push(h2("div", { key: "rows", className: "ec-ws-rows" }, section.rows.map(renderRow)));
+      if (childCount) {
+        for (let i = 0; i < section.children.length; i++) {
+          body2.push(h2(import_react3.default.Fragment, { key: "child-" + (section.children[i].key || i) }, renderSection(section.children[i], depth + 1)));
+        }
+      }
+    }
+    return h2(
+      "div",
+      {
+        key: section.key || "sec-" + depth + "-" + (section.title || ""),
+        className: "ec-ws-group" + (depth > 0 ? " ec-ws-group--nested" : "") + (section.type === "ungrouped" ? " ec-ws-group--ungrouped" : ""),
+        "data-workspace-id": section.workspaceId || void 0
+      },
+      h2("div", {
+        className: "ec-ws-group-head",
+        onDoubleClick: function(e) {
+          if (!canToggle || typeof props.onToggleWorkspace !== "function") return;
+          if (e && typeof e.preventDefault === "function") e.preventDefault();
+          props.onToggleWorkspace(section.workspaceId);
+        }
+      }, headKids2),
+      body2.length ? h2("div", { className: "ec-ws-group-body" }, body2) : null
+    );
+  };
+  const body = [];
+  if (viewMode === "flat") {
+    const flatRows = Array.isArray(tree.flat) ? tree.flat : [];
+    if (flatRows.length) body.push(h2("div", { key: "flat", className: "ec-ws-rows" }, flatRows.map(renderRow)));
+  } else {
+    const sections = Array.isArray(tree.sections) ? tree.sections : [];
+    for (let i = 0; i < sections.length; i++) body.push(h2(import_react3.default.Fragment, { key: "sec-" + (sections[i].key || i) }, renderSection(sections[i], 0)));
+  }
+  if (!body.length) {
+    body.push(h2(
+      "div",
+      { key: "empty", className: "ec-sessions-empty" },
+      h2("span", null, t("sessionsEmpty")),
+      h2("span", { className: "ec-note" }, t("sessionsEmptyHint"))
+    ));
+  }
+  const headKids = [
+    h2("span", { key: "title", className: "ec-sessions-title" }, t("sessionsTitle")),
+    typeof props.onNewRoom === "function" ? h2("button", {
+      key: "new-room",
+      type: "button",
+      className: "ec-sessions-new" + (props.newRoomBusy ? " ec-sessions-new--busy" : ""),
+      title: t("roomNewConversation"),
+      "aria-label": t("roomNewConversation"),
+      disabled: !!props.newRoomBusy,
+      onClick: function() {
+        props.onNewRoom();
+      }
+    }, props.newRoomBusy ? t("roomNewCreating") : "+ " + t("roomNewConversation")) : null,
+    h2(
+      "div",
+      { key: "switch", className: "ec-view-switch", role: "tablist", "aria-label": t("viewModeLabel") },
+      VIEW_MODES.map(function(m) {
+        const active = viewMode === m;
+        return h2("button", {
+          key: m,
+          type: "button",
+          role: "tab",
+          "aria-selected": active,
+          className: "ec-view-btn" + (active ? " ec-view-btn--active" : ""),
+          title: t(VIEW_LABEL_KEYS[m]),
+          onClick: function() {
+            if (props.onViewModeChange && !active) props.onViewModeChange(m);
+          }
+        }, t(VIEW_LABEL_KEYS[m]));
+      })
+    )
+  ];
+  if (props.onCollapse) {
+    headKids.push(h2("button", { key: "collapse", type: "button", className: "ec-icon-btn", title: t("sessionsCollapse"), "aria-label": t("sessionsCollapse"), onClick: props.onCollapse }, "«"));
+  }
+  return h2(
+    "aside",
+    { className: "ec-sessions" + (variant === "inline" ? " ec-inline-sessions" : "") + (variant === "full" ? " ec-sessions--full" : ""), "aria-label": t("sessionsTitle") },
+    h2("div", { className: "ec-sessions-head" }, headKids),
+    h2("div", { className: "ec-sessions-scroll" }, body),
+    fallbackMenu ? h2(
+      "div",
+      {
+        className: "ec-session-menu",
+        role: "menu",
+        style: { left: Math.max(8, fallbackMenu.x) + "px", top: Math.max(8, fallbackMenu.y) + "px" },
+        onPointerDown: function(e) {
+          if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+        }
+      },
+      h2("button", {
+        type: "button",
+        role: "menuitem",
+        className: "ec-session-menu-item",
+        onClick: function() {
+          const target = fallbackMenu.session;
+          setFallbackMenu(null);
+          if (typeof props.onArchiveSession === "function") props.onArchiveSession(target);
+        }
+      }, EC_ARCHIVE_SVG, h2("span", null, t("archiveSession")))
+    ) : null
+  );
+}
+function SessionsPane(props) {
+  const t = props && props.t || translate;
+  const variant = props && props.variant || "inline";
+  const fallback = function(err, retry) {
+    return h2(
+      "aside",
+      { className: "ec-sessions" + (variant === "inline" ? " ec-inline-sessions" : "") + (variant === "full" ? " ec-sessions--full" : ""), "aria-label": t("sessionsTitle") },
+      h2("div", { className: "ec-sessions-head" }, h2("span", { className: "ec-sessions-title" }, t("sessionsTitle"))),
+      h2(
+        "div",
+        { className: "ec-sessions-scroll" },
+        h2(
+          "div",
+          { className: "ec-errorbar", role: "alert" },
+          h2("span", null, t("sessionsError", { msg: String(err && err.message || err || "") })),
+          h2("button", { type: "button", className: "ec-link", onClick: retry }, t("retry"))
+        )
+      )
+    );
+  };
+  return h2(EcErrorBoundary, { renderFallback: fallback }, h2(SessionsPaneInner, props));
+}
+function WorkspaceTopBar(props) {
+  const emp = employeeById(props.employee) || EMPLOYEES[0];
+  return h2(
+    "div",
+    { className: "ec-chat-head ec-shell-bar" },
+    h2(
+      "div",
+      { className: "ec-chat-id" },
+      h2(Avatar, { kind: props.employee, size: 34, alt: emp.name }),
+      h2(
+        "div",
+        { className: "ec-chat-idcol" },
+        h2(
+          "div",
+          { className: "ec-chat-line" },
+          h2("span", { className: "ec-chat-name" }, emp.name),
+          props.nameExtra || null,
+          props.statusPill || null
+        ),
+        h2(
+          "div",
+          { className: "ec-chat-sub" },
+          props.title ? h2("span", { className: "ec-chat-title", title: props.title }, props.title) : null,
+          props.cwd ? h2("span", { className: "ec-chat-cwd", title: props.cwd }, props.cwd) : null,
+          props.subExtra || null
+        )
+      )
+    ),
+    h2("div", { className: "ec-chat-actions" }, props.actions || null)
+  );
+}
+function HandoffNotice(props) {
+  if (!props.text) return null;
+  return h2(
+    "div",
+    { className: "ec-handoff-note", role: "status" },
+    h2("span", { className: "ec-handoff-icon", "aria-hidden": true }, "ⓘ"),
+    h2("span", null, props.text)
+  );
+}
+function WorkspaceShell(props) {
+  return h2(
+    "div",
+    { className: "ec-workspace-shell" + (props.className ? " " + props.className : "") },
+    props.topbar || null,
+    props.notice ? h2(HandoffNotice, { t: props.t, text: props.notice }) : null,
+    h2("div", { className: "ec-ws-shell-body" }, props.children)
+  );
+}
+function DeepSeekStatePill(props) {
+  const t = props.t;
+  const dsStatus = props.dsStatus || { level: "idle", key: "dsIdle" };
+  const pillCls = dsStatus.level === "busy" ? "ec-pill--running" : dsStatus.level === "warn" ? "ec-pill--warn" : "ec-pill--idle";
+  const dot = dsStatus.level === "busy" ? h2(Spinner) : h2("span", { className: "ec-pill-dot", style: dsStatus.level === "warn" ? { background: "var(--dsw-alias-state-warn-primary)" } : void 0 });
+  return h2("span", { className: "ec-pill " + pillCls }, dot, h2("span", null, t(dsStatus.key)));
+}
+function useSessionCopy(sessionId, id, timeout = 0) {
+  const [result, setResult] = useState3(null);
+  const attempt = import_react3.default.useRef(0);
+  useEffect3(() => {
+    setResult(null);
+    return () => {
+      attempt.current++;
+    };
+  }, [sessionId, id]);
+  useEffect3(() => {
+    if (!result || !timeout) return;
+    const timer = setTimeout(() => setResult(null), timeout);
+    return () => clearTimeout(timer);
+  }, [result, timeout]);
+  const copy = () => {
+    if (!id) return;
+    const ticket = ++attempt.current;
+    const finish = (ok) => {
+      if (attempt.current === ticket) setResult({ sessionId, id, ok });
+    };
+    return copyText(id).then(() => finish(true), () => finish(false));
+  };
+  const current = result && result.sessionId === sessionId && result.id === id;
+  return { copy, feedback: current ? result.ok ? " ✓" : " ×" : "", failed: current && !result.ok };
+}
+function SessionChip({ id, label, t }) {
+  const { copy, feedback } = useSessionCopy("", id, 1800);
+  if (!id) return h2("span", { className: "ec-conv-none" }, t("bindingNone"));
+  return h2("button", {
+    type: "button",
+    className: "ec-conv-chip",
+    title: t("copyBinding") + " · " + id,
+    onClick: copy
+  }, (label ? label + " " : "") + shortId(id, 8) + feedback);
+}
+function ChatHeader(props) {
+  const t = props.t;
+  const status = props.status;
+  const convId = props.binding?.conversation_id || props.data?.binding?.conversation_id;
+  const groupId = props.data?.group_conversation_id;
+  const data = props.data || null;
+  const session = data && data.session ? data.session : null;
+  const cwd = session && session.cwd || props.cwd || "";
+  const title = session && (session.title || baseName(session.cwd)) || props.session && (props.session.displayTitle || props.session.title) || baseName(cwd) || "";
+  const both = groupId && convId && groupId !== convId;
+  const subExtra = [h2(SessionChip, { key: groupId || convId || "empty", t, id: groupId || convId, label: both ? t("sessionGroup") : "" })];
+  if (both) subExtra.push(h2(SessionChip, { key: convId, t, id: convId, label: t("sessionPrivate") }));
+  if (status?.detail) subExtra.push(h2("span", { key: "detail", className: "ec-chat-detail", title: String(status.detail) }, String(status.detail)));
+  return h2(WorkspaceTopBar, {
+    t,
+    employee: "gemini",
+    title,
+    cwd,
+    nameExtra: [],
+    statusPill: h2(PanelStatusDot, {
+      t,
+      level: status && (status.state === "thinking" || status.state === "tool") ? "busy" : status && status.state === "failed" ? "error" : "ok",
+      labelKey: status && status.state === "tool" ? "gsTool" : status && status.state === "thinking" ? "gsThinking" : status && status.state === "failed" ? "gsFailed" : "gsIdle"
+    }),
+    subExtra,
+    actions: []
+  });
+}
+function BusyBanner(props) {
+  const t = props.t;
+  return h2(
+    "div",
+    { className: "ec-busy", role: "status" },
+    h2("span", { className: "ec-busy-icon", "aria-hidden": true }, "ⓘ"),
+    h2("span", null, props.title ? t("busyOther", { title: props.title }) : t("busyOtherUnknown")),
+    props.canGo ? h2("button", { type: "button", className: "ec-link-btn", onClick: props.onGo }, t("goView")) : null
+  );
+}
+function WebBridge({ t, roomId, messages, anchor, title }) {
+  const [status, setStatus] = useState3({});
+  const [panel, show] = useState3("");
+  const [notice2, notify] = useState3("");
+  const [prompt, setPrompt] = useState3("");
+  const [busy, setBusy] = useState3(false);
+  const base = "/agy-panel/api/gemini-web/";
+  const refresh = () => getJsonSameOrigin(base + "status").then(setStatus, () => setStatus({}));
+  useEffect3(() => {
+    show("");
+    refresh();
+  }, [roomId]);
+  const button2 = (label, onClick, title2) => h2("button", { type: "button", className: "ec-btn", disabled: busy, onClick, title: title2 }, label);
+  async function run(action, body = {}) {
+    setBusy(true);
+    notify("");
+    try {
+      const result = await postJson(base + action, body);
+      if (result.warning) {
+        setPrompt("");
+        notify(t("webChrome"));
+      } else if (action === "token") {
+        try {
+          await copyText(result.token);
+        } catch {
+          notify(t("webCopyError"));
+          return;
+        }
+        notify(t("webCopied"));
+      } else show("");
+    } catch (err) {
+      show(action === "token" ? "pair" : "research");
+      const code = String(err.code || "");
+      notify(t(code.startsWith("CHROME_") ? "webChrome" : /^(INVALID_ROOM|ROOM_)/.test(code) ? "webRoomError" : code === "QUEUE_FULL" ? "webQueueFull" : "webFailed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return h2(
+    "div",
+    { className: "ec-web-row" },
+    button2(h2("span", null, h2("span", { className: "ec-web-dot" + (status.running ? " ec-web-dot--on" : ""), "aria-hidden": true }, "● "), t("webResearch")), () => {
+      const last = messages?.slice().reverse().find((m) => m.role === "user");
+      setPrompt(groupDrafts.get(roomId) || (last?.text || "").slice(0, 1200));
+      notify("");
+      show("research");
+    }),
+    button2("⚙", () => {
+      refresh();
+      notify("");
+      show("pair");
+    }, t("webPair")),
+    panel ? h2(
+      "div",
+      { className: "ec-web-modal" },
+      h2(
+        "div",
+        { className: "ec-web-box", role: "dialog", "aria-modal": true },
+        h2("strong", null, t(panel === "research" ? "webResearch" : "webPair")),
+        panel === "research" ? [
+          h2("textarea", { value: prompt, onChange: (e) => setPrompt(e.target.value) }),
+          button2(t("webOpenDirect"), () => run("open")),
+          button2(t("webFill"), () => {
+            if (prompt.trim()) run("send-prompt", { roomId, anchor_session_id: anchor, title, prompt, openWindow: true });
+          })
+        ] : [
+          h2("span", null, t("webInstall") + " " + (status.port || "—")),
+          button2(t("webCopy"), () => run("token")),
+          button2(t("webRotate"), () => run("token", { rotate: true }))
+        ],
+        h2("span", { role: "status" }, notice2),
+        button2(t("webClose"), () => show(""))
+      )
+    ) : null
+  );
+}
+function RoomModeBar(props) {
+  const t = props.t;
+  const mode = normalizeRoomMode(props.mode) || "group";
+  const items = [{ key: "group", label: t("roomModeGroup"), title: props.roomDisplayTitle || t("roomModeGroupTitle") }];
+  const ids = ["deepseek", "gemini", "codex"];
+  if (props.healthAvailable) ids.push("ds_intranet");
+  const codexStatus = props.codexStatus || codexTabStatus(props.codexQuota, props.codexSnapshot);
+  const codexStatusLabel = t(codexStatus.key || "codexStatusUnknown");
+  const deepseekStatus = props.deepseekStatus || null;
+  const geminiStatus = props.geminiStatus || null;
+  for (let i = 0; i < ids.length; i++) {
+    const emp = employeeById(ids[i]);
+    if (!emp) continue;
+    if (emp.id === "codex") items.push({ key: "dm:codex", label: emp.name, title: emp.name + " · " + codexStatusLabel, codexStatus });
+    else if (emp.id === "deepseek") items.push({ key: "dm:" + emp.id, label: emp.name, title: emp.name + (deepseekStatus && deepseekStatus.label ? " · " + deepseekStatus.label : ""), panelStatus: deepseekStatus });
+    else if (emp.id === "gemini") items.push({ key: "dm:" + emp.id, label: emp.name, title: emp.name + (geminiStatus && geminiStatus.label ? " · " + geminiStatus.label : ""), panelStatus: geminiStatus });
+    else items.push({ key: "dm:" + emp.id, label: emp.name, title: emp.name, panelStatus: props.intranetStatus });
+  }
+  return h2(
+    "div",
+    { className: "ec-room-bar", role: "group", "aria-label": t("roomModeLabel"), "data-room-id": props.roomId || void 0 },
+    props.sessionControl,
+    h2(
+      "div",
+      { className: "ec-room-modes" },
+      items.map(function(it) {
+        const active = mode === it.key;
+        const badge = restingBadge(props.cooldowns?.[it.key.slice(3)]);
+        return h2(
+          "button",
+          {
+            key: it.key,
+            type: "button",
+            className: "ec-room-mode" + (active ? " ec-room-mode--active" : "") + (it.key === "group" ? " ec-room-mode--group" : ""),
+            "aria-pressed": active ? "true" : "false",
+            title: it.title,
+            onClick: function() {
+              if (!active && typeof props.onMode === "function") props.onMode(it.key);
+            }
+          },
+          it.key === "group" && props.groupRunning ? h2(Spinner, { small: true }) : null,
+          h2("span", null, it.label),
+          badge,
+          !badge && it.codexStatus ? h2(PanelStatusDot, { t, codex: true, level: it.codexStatus.level, label: codexStatusLabel }) : null,
+          !badge && it.panelStatus ? h2(PanelStatusDot, { t, level: it.panelStatus.level === "idle" && it.key !== "dm:ds_intranet" ? "ok" : it.panelStatus.level, label: it.panelStatus.label }) : null
+        );
+      })
+    ),
+    h2("button", { type: "button", className: "ec-link", onClick: props.onMemoryRepo }, t("memoryRepoTitle")),
+    mode === "group" ? h2("button", {
+      type: "button",
+      className: "ec-btn ec-group-members-toggle",
+      "aria-expanded": props.groupPanelOpen !== false,
+      title: props.groupPanelOpen === false ? "展开群面板" : "收起群面板",
+      onClick: props.onToggleGroupPanel
+    }, t("groupMembersToggle")) : null
+  );
+}
+
+// src/client/workspaces.js
+var import_react7 = __toESM(require("react"), 1);
+
+// src/client/turn-stream.js
+var import_react4 = __toESM(require("react"), 1);
+var h3 = import_react4.default.createElement;
+var useState4 = import_react4.default.useState;
+var useEffect4 = import_react4.default.useEffect;
+var useRef3 = import_react4.default.useRef;
+function privateTurns(turns) {
+  return (Array.isArray(turns) ? turns : []).filter((turn) => turn && turn.source !== "group" && turn.meta?.source !== "group" && !parseGroupSyncPrompt(turn.user_text));
+}
+function SharedTurnBubble(props) {
+  const assistantProps = { key: "assistant", className: props.assistantClassName || "ec-assistant" };
+  if (props.turnStatus) assistantProps["data-turn-status"] = props.turnStatus;
+  const avatarTag = props.avatarTag || "div";
+  return h3(
+    import_react4.default.Fragment,
+    null,
+    h3(
+      "div",
+      { key: "user", className: props.userRowClassName || "ec-user-row" },
+      h3("div", { className: props.userBubbleClassName || "ec-user-bubble" }, props.userContent, h3(MessageAttachments, props))
+    ),
+    h3(
+      "div",
+      assistantProps,
+      h3(avatarTag, { className: "ec-assistant-av" }, h3(Avatar, { kind: props.avatarKind, size: 28, alt: props.avatarAlt })),
+      h3("div", { className: props.assistantBodyClassName || "ec-assistant-body" }, props.children)
+    )
+  );
+}
+function SharedTurnStream(props) {
+  const t = props.t;
+  const scrollRef = useRef3(null);
+  const nearRef = useRef3(true);
+  const jumpPair = useState4(false);
+  const showJump = jumpPair[0];
+  const setShowJump = jumpPair[1];
+  const followAlways = props.mode === "always";
+  const scrollToBottom = function(smooth) {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (smooth) {
+      try {
+        el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+      } catch (e) {
+        el.scrollTop = el.scrollHeight;
+      }
+      return;
+    }
+    try {
+      const top = typeof el.scrollHeight === "number" ? el.scrollHeight : 0;
+      if (typeof el.scrollTo === "function") el.scrollTo({ top, behavior: "auto" });
+      else el.scrollTop = top;
+    } catch (e) {
+      try {
+        el.scrollTop = el.scrollHeight;
+      } catch (e2) {
+      }
+    }
+  };
+  const jumpBottom = function() {
+    nearRef.current = true;
+    setShowJump(false);
+    scrollToBottom(props.jumpBehavior === "smooth");
+  };
+  const onScroll = function(e) {
+    if (followAlways) return;
+    const el = e && e.currentTarget || scrollRef.current;
+    if (!el) return;
+    const height = typeof el.scrollHeight === "number" ? el.scrollHeight : 0;
+    const top = typeof el.scrollTop === "number" ? el.scrollTop : 0;
+    const client = typeof el.clientHeight === "number" ? el.clientHeight : 0;
+    const dist = height - top - client;
+    const near = dist < 48;
+    nearRef.current = near;
+    setShowJump(!near);
+  };
+  useEffect4(function() {
+    if (!props.resetDeps) return;
+    nearRef.current = true;
+    setShowJump(false);
+    scrollToBottom(false);
+  }, props.resetDeps || []);
+  useEffect4(function() {
+    if (followAlways) {
+      const el = scrollRef.current;
+      if (el) {
+        try {
+          el.scrollTop = el.scrollHeight;
+        } catch (e) {
+        }
+      }
+      return;
+    }
+    if (!nearRef.current) return;
+    scrollToBottom(false);
+  }, props.followDeps || []);
+  const streamProps = { className: props.streamClassName, ref: scrollRef };
+  if (!followAlways) streamProps.onScroll = onScroll;
+  if (props.streamRole) streamProps.role = props.streamRole;
+  if (props.streamAriaLabel) streamProps["aria-label"] = props.streamAriaLabel;
+  if (props.elementKey) streamProps.key = props.elementKey;
+  return h3(
+    "div",
+    { className: props.wrapClassName || "ec-stream-wrap" },
+    h3("div", streamProps, h3("div", { className: props.innerClassName || "ec-stream-inner" }, props.children)),
+    showJump ? h3("button", { key: "jump", type: "button", className: "ec-jump", onClick: jumpBottom }, "↓ " + t("backToLatest")) : null
+  );
+}
+function GeminiTurnBlock(props) {
+  const t = props.t;
+  const turn = props.turn || {};
+  const now = props.now;
+  const rawUserText = visibleDmText(String(turn.user_text || ""));
+  const retryUserText = rawUserText;
+  const timeline = Array.isArray(turn.timeline) ? turn.timeline : [];
+  const tools = [];
+  const errors = [];
+  const assistantTexts = [];
+  let textTruncated = false;
+  for (let i = 0; i < timeline.length; i++) {
+    const item = timeline[i];
+    if (!item) continue;
+    if (item.kind === "tool") tools.push(item);
+    else if (item.kind === "error" && item.text) errors.push(item);
+    else if (item.kind === "assistant" && typeof item.text === "string" && item.text.trim()) {
+      assistantTexts.push(item.text);
+      if (item.text_truncated) textTruncated = true;
+    }
+  }
+  const text = assistantTexts.join("\n\n");
+  const finalText = typeof turn.response === "string" && turn.response.trim() ? turn.response : text;
+  const displayText = finalText;
+  const status = turn.status || "";
+  const running = status === "running";
+  const failed = status === "failed";
+  const cancelled = status === "cancelled";
+  const hasRunningTool = tools.some(function(x) {
+    return x && x.state === "running";
+  });
+  const body = [];
+  if (tools.length) body.push(h3(ToolGroup, { key: "tools", tools, turn, now, t }));
+  if (typeof turn.thinkingText === "string" && turn.thinkingText.trim()) {
+    body.push(h3(
+      "details",
+      { key: "thinking-text", className: "ec-thinking-fold" },
+      h3("summary", { className: "ec-sync-fold-btn" }, t("groupProcessThinking")),
+      h3("pre", { className: "ec-sync-fold-body" }, turn.thinkingText.trim())
+    ));
+  }
+  errors.forEach(function(it, i) {
+    body.push(h3("div", { key: "tlerr-" + i, className: "ec-error-item", role: "alert" }, String(it.text || "")));
+  });
+  if (displayText) body.push(h3("div", { key: "text", className: "ec-reply-text" }, displayText));
+  if (text && textTruncated) body.push(h3("div", { key: "trunc", className: "ec-note" }, t("truncated")));
+  if (running && !displayText && !hasRunningTool) {
+    body.push(h3("div", { key: "thinking", className: "ec-thinking" }, h3(Spinner), h3("span", null, t("thinking"))));
+  }
+  if (!running && !failed && !cancelled && !displayText && !tools.length && !errors.length) {
+    body.push(h3("div", { key: "empty", className: "ec-note" }, t("emptyReply")));
+  }
+  if (failed || cancelled) {
+    const msg = turn.error ? String(turn.error) : failed ? t("turnErrorFallback") : t("cancelledNote");
+    body.push(h3(
+      "div",
+      { key: "turnerr", className: "ec-error-item", role: "alert" },
+      h3("div", null, msg),
+      turn.user_text ? h3("button", { type: "button", className: "ec-link", onClick: function() {
+        if (props.onRetryTurn) props.onRetryTurn(retryUserText);
+      } }, t("retrySend")) : null
+    ));
+  }
+  const foot = [];
+  if (turn.finished_at) foot.push(fmtClock(turn.finished_at));
+  else if (turn.started_at) foot.push(fmtClock(turn.started_at));
+  let durSec = null;
+  if (Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) durSec = turn.duration_seconds;
+  else {
+    const a = asDate(turn.started_at);
+    const b = turn.finished_at ? asDate(turn.finished_at) : running ? new Date(now) : null;
+    if (a && b) durSec = Math.max(0, (b.getTime() - a.getTime()) / 1e3);
+  }
+  if (durSec !== null) foot.push(t("duration") + " " + fmtSecs(durSec));
+  const toks = totalTokensOf(turn.usage);
+  if (toks !== null) foot.push(t("tokens", { n: fmtNumber(toks) }));
+  if (turn.model) foot.push(modelDisplay(turn.model));
+  if (foot.length) body.push(h3("div", { key: "foot", className: "ec-foot" }, foot.join(" · ")));
+  if (!running && finalText && typeof props.onHandoffToDeepSeek === "function") {
+    body.push(h3(
+      "div",
+      { key: "handoff", className: "ec-handoff-row" },
+      h3("button", {
+        type: "button",
+        className: "ec-handoff-btn",
+        title: t("handoffToDeepSeek"),
+        onClick: function() {
+          props.onHandoffToDeepSeek(finalText);
+        }
+      }, t("handoffToDeepSeek"))
+    ));
+  }
+  const userBubble = rawUserText;
+  return SharedTurnBubble({
+    attachments: turn.attachments,
+    userContent: [turn.source === "command" ? h3("span", { className: "ec-source-tag" }, t("sourceCommand")) : null, userBubble],
+    avatarKind: "gemini",
+    avatarAlt: "Gemini",
+    children: body
+  });
+}
+function GeminiEmpty(props) {
+  const t = props.t;
+  return h3(
+    "div",
+    { className: "ec-empty" },
+    h3(Avatar, { kind: "gemini", size: 64, alt: "Gemini" }),
+    h3("div", { className: "ec-empty-title" }, t("emptyTitle")),
+    h3("div", { className: "ec-empty-hint" }, t("emptyHint")),
+    h3("div", { className: "ec-starters" }, STARTERS.map(function(key) {
+      return h3("button", {
+        key,
+        type: "button",
+        className: "ec-starter",
+        onClick: function() {
+          if (props.onPickStarter) props.onPickStarter(t(key));
+        }
+      }, t(key));
+    }))
+  );
+}
+function StreamSkeleton(props) {
+  const t = props.t;
+  return h3(
+    "div",
+    { className: "ec-skeleton", role: "status" },
+    h3("div", { className: "ec-skel ec-skel--title" }),
+    h3("div", { className: "ec-skel ec-skel--bubble" }),
+    h3("div", { className: "ec-skel ec-skel--line" }),
+    h3("div", { className: "ec-skel ec-skel--line2" }),
+    h3("div", { className: "ec-skel ec-skel--line3" }),
+    h3("div", { className: "ec-note" }, t("loadingThread"))
+  );
+}
+function cleanGroupTurnPrompt(raw) {
+  let s = visibleDmText(String(raw || ""));
+  const parsed = parseGroupSyncPrompt(s);
+  if (parsed && typeof parsed.body === "string" && parsed.body.trim()) s = parsed.body;
+  s = s.replace(/^\[群聊设定[^\]]*\][\s\S]*?(?:\n\n|$)/, "").replace(/^\[人设\][\s\S]*?(?:\n\n|$)/, "").trim();
+  return s || "（群聊消息）";
+}
+function GroupProcessPanel(props) {
+  const t = props.t;
+  const list = Array.isArray(props.turns) ? props.turns.filter(Boolean) : [];
+  const hasRunning = list.some(function(x) {
+    return x && x.status === "running";
+  });
+  const openPair = useState4(function() {
+    return hasRunning || props.defaultOpen === true;
+  });
+  const open = openPair[0];
+  const setOpen = openPair[1];
+  useEffect4(function() {
+    if (hasRunning || props.defaultOpen === true) setOpen(true);
+  }, [hasRunning, props.defaultOpen]);
+  if (!list.length) return null;
+  const recent = list.slice(-10);
+  const avatarKind = props.kind === "codex" ? "codex" : "gemini";
+  const avatarAlt = avatarKind === "codex" ? "ChatGPT" : "Gemini";
+  const revealCtx = props.sessionId ? { anchorId: props.sessionId } : null;
+  return h3(
+    "div",
+    { className: "ec-group-process-panel" + (hasRunning ? " ec-group-process-panel--running" : ""), "data-group-process": avatarKind },
+    h3(
+      "button",
+      {
+        type: "button",
+        className: "ec-group-process-toggle",
+        "aria-expanded": open ? "true" : "false",
+        onClick: function() {
+          setOpen(function(v) {
+            return !v;
+          });
+        }
+      },
+      hasRunning ? h3(Spinner, { small: true }) : null,
+      h3("span", null, hasRunning ? t("groupProcessRunning") : t("groupProcessToggle", { n: list.length })),
+      h3("span", { className: "ec-group-process-caret", "aria-hidden": true }, open ? "▾" : "▸")
+    ),
+    open ? h3("div", { className: "ec-group-process-list" }, recent.map(function(turn, idx) {
+      const status = typeof turn.status === "string" ? turn.status : "running";
+      const running = status === "running";
+      const tools = Array.isArray(turn.timeline) ? turn.timeline.filter(function(x) {
+        return x && x.kind === "tool";
+      }) : [];
+      const text = typeof turn.response === "string" && turn.response || typeof turn.reply_text === "string" && turn.reply_text || "";
+      const thinking = typeof turn.thinkingText === "string" ? turn.thinkingText.trim() : "";
+      const started = turn.started_at || turn.created_at;
+      const a = asDate(started);
+      const b = turn.finished_at ? asDate(turn.finished_at) : running ? new Date(typeof props.now === "number" ? props.now : Date.now()) : null;
+      const durSec = a && b ? Math.max(0, (b.getTime() - a.getTime()) / 1e3) : null;
+      const foot = [];
+      if (started) {
+        const clk = fmtClock(started);
+        if (clk) foot.push(clk);
+      }
+      if (durSec !== null) foot.push(t("duration") + " " + fmtSecs(durSec));
+      const toks = totalTokensOf(turn.usage);
+      if (toks !== null) foot.push(t("tokens", { n: fmtNumber(toks) }));
+      if (turn.model) foot.push(String(turn.model));
+      if (turn.sandbox) foot.push(String(turn.sandbox));
+      const body = [];
+      if (tools.length) body.push(h3(ToolGroup, { key: "tools", tools, turn: { status, started_at: started, finished_at: turn.finished_at }, now: props.now, t }));
+      if (thinking) {
+        body.push(h3(
+          "details",
+          { key: "think", className: "ec-thinking-fold", open: running && !text ? true : void 0 },
+          h3("summary", { className: "ec-sync-fold-btn" }, t("groupProcessThinking")),
+          h3("pre", { className: "ec-sync-fold-body" }, thinking)
+        ));
+      }
+      if (text) {
+        body.push(h3(
+          "div",
+          { key: "text", className: "ec-reply-text" },
+          h3(CollapsibleText, { t, text, revealContext: revealCtx })
+        ));
+      } else if (running && !tools.length && !thinking) {
+        body.push(h3("div", { key: "wait", className: "ec-thinking" }, h3(Spinner), h3("span", null, avatarKind === "codex" ? t("codexThinking") : t("thinking"))));
+      }
+      if (turn.error) body.push(h3("div", { key: "err", className: "ec-error-item", role: "alert" }, String(turn.error)));
+      if (foot.length) body.push(h3("div", { key: "foot", className: "ec-foot" }, foot.join(" · ")));
+      return h3(
+        "div",
+        { key: turn.turn_id || turn.id || "gp-" + idx, className: "ec-group-process-card", "data-turn-status": status },
+        SharedTurnBubble({
+          attachments: turn.attachments,
+          userContent: [h3("span", { key: "tag", className: "ec-source-tag" }, "群聊"), cleanGroupTurnPrompt(turn.user_text)],
+          avatarKind,
+          avatarAlt,
+          turnStatus: status,
+          children: body
+        })
+      );
+    })) : null
+  );
+}
+function MessageStream(props) {
+  const t = props.t;
+  const data = props.data;
+  const turns = privateTurns(props.turns);
+  const groupTurns = data && Array.isArray(data.group_turns) ? data.group_turns : [];
+  const sessionId = props.sessionId;
+  const awaitingHere = !!props.awaitingHere;
+  const inner = [];
+  if (data && props.error) {
+    inner.push(h3(
+      "div",
+      { key: "refresh-err", className: "ec-errorbar", role: "alert" },
+      h3("span", null, t("refreshFailed")),
+      h3("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry"))
+    ));
+  }
+  if (!data && props.loading) inner.push(h3(StreamSkeleton, { key: "sk", t }));
+  if (!data && !props.loading && props.error) {
+    inner.push(h3(
+      "div",
+      { key: "load-err", className: "ec-empty", role: "alert" },
+      h3("div", { className: "ec-empty-title" }, t("loadFailed", { msg: props.error })),
+      h3("button", { type: "button", className: "ec-btn", onClick: props.onReload }, t("retry"))
+    ));
+  }
+  if (data) {
+    if (turns.length) {
+      let prevDay = null;
+      turns.forEach(function(turn, idx) {
+        const dk = dayKeyOf(turn && turn.started_at);
+        const label = dayLabelOf(turn && turn.started_at, t);
+        if (label && dk !== prevDay) {
+          inner.push(h3("div", { key: "day-" + idx, className: "ec-day" }, label));
+          prevDay = dk;
+        }
+        inner.push(h3(GeminiTurnBlock, {
+          key: turn && turn.turn_id || "turn-" + idx,
+          t,
+          turn,
+          now: props.now,
+          onRetryTurn: props.onRetryTurn,
+          onHandoffToDeepSeek: props.onHandoffToDeepSeek
+        }));
+      });
+    } else if (!awaitingHere && !groupTurns.length) {
+      inner.push(h3(GeminiEmpty, { key: "empty", t, onPickStarter: props.onPickStarter }));
+    }
+    if (groupTurns.length) {
+      inner.push(h3(GroupProcessPanel, { key: "group-process", kind: "gemini", t, turns: groupTurns, now: props.now, sessionId, defaultOpen: turns.length === 0 }));
+    }
+    if (awaitingHere) {
+      inner.push(h3("div", { key: "awaiting", className: "ec-awaiting" }, h3(Spinner), h3("span", null, t("awaiting"))));
+    }
+  }
+  return SharedTurnStream({
+    t,
+    mode: "near",
+    wrapClassName: "ec-stream-wrap",
+    streamClassName: "ec-stream",
+    innerClassName: "ec-stream-inner",
+    streamRole: "log",
+    streamAriaLabel: t("geminiStreamLabel"),
+    resetDeps: [sessionId, props.scrollReset],
+    followDeps: [turns, groupTurns.length, awaitingHere, props.loading, props.error, sessionId, props.now],
+    jumpBehavior: "smooth",
+    children: inner
+  });
+}
+
+// src/client/composer-shell.js
+var import_react5 = __toESM(require("react"), 1);
+var h4 = import_react5.default.createElement;
+var accepted = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+function imageMime(file) {
+  if (accepted.includes(file.type)) return file.type;
+  const ext = file.name?.match(/\.(png|jpe?g|webp|gif)$/i)?.[1]?.toLowerCase();
+  return ext ? "image/" + (ext === "jpg" ? "jpeg" : ext) : "";
+}
+function readFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reader.onabort = reject;
+    reader.onload = () => resolve(reader.result);
+    reader.readAsDataURL(file);
+  });
+}
+function useAttachmentDraft(scope) {
+  const [state, setState] = import_react5.default.useState({ scope, items: [], error: "" });
+  const serial = import_react5.default.useRef(0);
+  const current = import_react5.default.useRef(state);
+  const update = (next) => {
+    current.current = next;
+    setState(next);
+  };
+  if (scope !== state.scope) update({ scope, items: [], error: "" });
+  const { items, error } = current.current;
+  function patch(id, change) {
+    const queue = current.current;
+    if (!queue.items.some((x) => x.id === id)) return;
+    update({ ...queue, items: queue.items.map((x) => x.id === id ? { ...x, ...change } : x) });
+  }
+  function remove(ids, message = "") {
+    const queue = current.current;
+    if (!queue.items.some((x) => ids.includes(x.id))) return;
+    update({ ...queue, items: queue.items.filter((x) => !ids.includes(x.id)), error: message });
+  }
+  const warn = (error2) => update({ ...current.current, error: error2 });
+  async function upload(file, id) {
+    try {
+      const image = imageMime(file);
+      if (!image && file.path) {
+        patch(id, { attachment: { kind: "local_file", path: file.path, name: file.name } });
+        return;
+      }
+      const preview = await readFile(file);
+      if (!current.current.items.some((x) => x.id === id)) return;
+      if (image) patch(id, { preview });
+      const roomKey = scope.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 80).replace(/\.+$/, "-");
+      const { attachment } = await postJsonRemote("/agy-panel/api/attachments/upload", {
+        roomKey,
+        kind: image ? "image" : "file",
+        name: file.name,
+        mime: image || file.type,
+        dataBase64: preview.split(",")[1]
+      });
+      if (!attachment?.fileName || image && !attachment.url) throw new Error();
+      patch(id, { preview: image ? attachment.url : null, attachment });
+    } catch (err) {
+      remove([id], err?.serverMessage || "附件上传失败，请重新添加。");
+    }
+  }
+  function add(files) {
+    if (current.current.items.length + files.length > 6) return warn("每条消息最多附带 6 个附件。");
+    if (files.some((f) => /\.(exe|bat|cmd|ps1|msi|vbs|scr|com|dll|sh|lnk|pif|hta|cpl|sys|reg|msp|vbe|wsf|wsh)$/i.test(f.name || f.path)))
+      return warn("不支持此类可执行文件。");
+    if (files.some((f) => f.size > 10 * 1024 * 1024)) return warn("单个附件不能超过 10 MiB。");
+    const pending = files.map((f) => ({ id: ++serial.current, name: f.name || f.path?.split(/[\\/]/).pop(), image: !!imageMime(f) }));
+    update({ scope, items: current.current.items.concat(pending), error: "" });
+    files.forEach((file, i) => upload(file, pending[i].id));
+  }
+  return {
+    items,
+    error,
+    warn,
+    add,
+    remove,
+    pending: items.some((x) => !x.attachment),
+    list: items.map((x) => x.attachment).filter(Boolean),
+    clear: () => remove(items.map((x) => x.id))
+  };
+}
+function SharedComposerShell(props) {
+  const t = props.t;
+  const { media, attachmentsDisabled } = props;
+  const picker = import_react5.default.useRef(null);
+  const [drag, setDrag] = import_react5.default.useState(false);
+  const menuRef = import_react5.default.useRef(null);
+  const [showMenu, setShowMenu] = import_react5.default.useState(false);
+  import_react5.default.useEffect(() => {
+    if (!showMenu || typeof document === "undefined") return;
+    const outside = (e) => {
+      if (!menuRef.current?.contains(e.target)) setShowMenu(false);
+    };
+    const escape = (e) => {
+      if (e.key === "Escape") setShowMenu(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [showMenu]);
+  function receive(e, data) {
+    const entries = Array.from(data?.items || []).filter((x) => x.kind === "file").map((x) => x.getAsFile?.()).filter(Boolean);
+    const files = entries.length ? entries : Array.from(data?.files || []);
+    if (!files.length) return;
+    e.preventDefault();
+    if (attachmentsDisabled) return media.warn("出差 DS 仅支持文字，暂不支持附件。");
+    if (!props.textareaProps.disabled) media.add(files);
+  }
+  const attach = attachmentsDisabled ? null : h4(
+    "div",
+    { className: "ec-plus-wrap", ref: menuRef },
+    h4("button", {
+      type: "button",
+      className: "ec-plus-btn",
+      title: "添加文件",
+      "aria-label": "添加文件",
+      "aria-haspopup": "menu",
+      "aria-expanded": showMenu,
+      disabled: props.textareaProps.disabled,
+      onClick: () => setShowMenu((v) => !v)
+    }, h4(
+      "svg",
+      { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round", "aria-hidden": true },
+      h4("path", { d: "M8 3.25v9.5M3.25 8h9.5" })
+    )),
+    showMenu ? h4(
+      "div",
+      { className: "ec-plus-menu", role: "menu", "aria-label": "添加" },
+      h4("span", null, "添加"),
+      h4(
+        "button",
+        {
+          type: "button",
+          role: "menuitem",
+          disabled: props.textareaProps.disabled,
+          onClick: () => {
+            setShowMenu(false);
+            picker.current?.click();
+          }
+        },
+        h4(
+          "svg",
+          { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7 },
+          h4("path", { d: "M20 11.5l-8.5 8.4a6 6 0 01-8.5-8.5l9-9a4 4 0 015.7 5.7l-9 9a2 2 0 01-2.8-2.8l8-8" })
+        ),
+        "文件",
+        h4("small", null, "file")
+      )
+    ) : null
+  );
+  const strip = media.items.length ? h4(
+    "div",
+    { className: "ec-composer-attachments" },
+    media.items.map((item) => h4(
+      "div",
+      { key: item.id, title: item.name, className: item.image ? void 0 : "ec-file-draft" },
+      !item.image ? h4("span", null, item.name) : item.preview ? h4("img", { src: item.preview, alt: item.name }) : null,
+      !item.attachment ? h4(Spinner) : null,
+      h4("button", { type: "button", "aria-label": item.image ? "移除图片" : "移除文件", onClick: () => media.remove([item.id]) }, "×")
+    ))
+  ) : null;
+  const textarea = Object.assign({
+    className: "ec-textarea ec-native-input",
+    rows: 1,
+    value: props.draft,
+    spellCheck: false,
+    onPaste: (e) => receive(e, e.clipboardData)
+  }, props.textareaProps || {});
+  const errorBar = media.error || props.error ? h4(
+    "div",
+    { className: "ec-composer-error", role: "alert" },
+    h4("span", null, media.error || props.error),
+    props.showDismiss === false ? null : h4("button", {
+      type: "button",
+      className: "ec-icon-btn",
+      title: t("dismiss"),
+      "aria-label": t("dismiss"),
+      onClick: media.error ? () => media.warn("") : props.onDismissError
+    }, "✕")
+  ) : null;
+  return h4(
+    "div",
+    { className: props.wrapClassName, "data-native-composer": props.dataNative },
+    props.top || null,
+    errorBar,
+    h4(
+      "div",
+      {
+        className: "ec-composer ec-native-card" + (drag ? " ec-composer--dragover" : ""),
+        onDragOver: (e) => {
+          if (Array.from(e.dataTransfer?.types || []).includes("Files")) {
+            e.preventDefault();
+            setDrag(true);
+          }
+        },
+        onDragLeave: (e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setDrag(false);
+        },
+        onDrop: (e) => {
+          setDrag(false);
+          if (!e.dataTransfer?.files?.length && !Array.from(e.dataTransfer?.items || []).some((item) => item.kind === "file")) return;
+          e.preventDefault();
+          receive(e, e.dataTransfer);
+        }
+      },
+      !attachmentsDisabled ? h4("input", {
+        hidden: true,
+        type: "file",
+        multiple: true,
+        ref: picker,
+        onChange: (e) => {
+          media.add(Array.from(e.target.files));
+          e.target.value = "";
+        }
+      }) : null,
+      strip,
+      h4("textarea", textarea),
+      props.menu || null,
+      h4(
+        "div",
+        { className: "ec-composer-bottom ec-native-row" + (props.voiceActive ? " ec-native-row--voice" : "") },
+        h4("div", { className: "ec-composer-tools" }, attach, props.hint ? h4("div", { className: "ec-composer-hint" }, props.hint) : null),
+        h4("div", { className: "ec-native-trailing" }, props.trailing)
+      )
+    ),
+    props.dock === void 0 ? h4("div", { className: "ec-native-composer-dock", "data-composer-dock": "", "aria-hidden": "true" }) : props.dock
+  );
+}
+function insertAtSelection(el, draft, text, change) {
+  if (!text || typeof text !== "string" || typeof change !== "function") return;
+  let start = draft.length;
+  let end = start;
+  try {
+    if (Number.isInteger(el?.selectionStart) && Number.isInteger(el.selectionEnd)) {
+      start = el.selectionStart;
+      end = el.selectionEnd;
+    }
+  } catch {
+  }
+  if (start < 0 || start > draft.length) start = draft.length;
+  if (end < start || end > draft.length) end = start;
+  const next = draft.slice(0, start) + text + draft.slice(end);
+  change(next);
+  if (!el) return;
+  try {
+    el.focus();
+  } catch {
+    return;
+  }
+  const pos = start + text.length;
+  setTimeout(() => {
+    if (!el.isConnected || el.value !== next) return;
+    try {
+      el.setSelectionRange(pos, pos);
+    } catch {
+    }
+  }, 0);
+}
+
+// src/client/voice.js
+var import_react6 = __toESM(require("react"), 1);
+var h5 = import_react6.default.createElement;
+var useState5 = import_react6.default.useState;
+var useEffect5 = import_react6.default.useEffect;
+var useRef4 = import_react6.default.useRef;
+function ecVoiceEncodeWave(samples) {
+  const bytes = new Uint8Array(44 + samples.length * 2);
+  const view = new DataView(bytes.buffer);
+  const text = function(at, value) {
+    for (let i = 0; i < value.length; i++) bytes[at + i] = value.charCodeAt(i);
+  };
+  text(0, "RIFF");
+  view.setUint32(4, bytes.length - 8, true);
+  text(8, "WAVE");
+  text(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, 16e3, true);
+  view.setUint32(28, 32e3, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  text(36, "data");
+  view.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const value = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(44 + i * 2, Math.round(value * (value < 0 ? 32768 : 32767)), true);
+  }
+  return bytes;
+}
+function ecVoiceAudioBase64(bytes) {
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+  return btoa(text);
+}
+function createEcVoiceCapture() {
+  let stream = null;
+  let recorder = null;
+  let context = null;
+  let levelSource = null;
+  let analyser = null;
+  let levelData = null;
+  const chunks = [];
+  let disposed = false;
+  let disposal = null;
+  const release = function() {
+    if (disposal) return disposal;
+    disposal = async function() {
+      if (recorder && recorder.state === "recording") {
+        try {
+          recorder.stop();
+        } catch (e) {
+        }
+      }
+      if (stream) {
+        try {
+          stream.getTracks().forEach(function(tr) {
+            tr.stop();
+          });
+        } catch (e) {
+        }
+        stream = null;
+      }
+      try {
+        if (levelSource) levelSource.disconnect();
+      } catch (e) {
+      }
+      levelSource = null;
+      analyser = null;
+      levelData = null;
+      const ctx = context;
+      context = null;
+      try {
+        if (ctx && ctx.state !== "closed") await ctx.close();
+      } catch (e) {
+      }
+    }();
+    return disposal;
+  };
+  return {
+    start: async function(onInterrupted) {
+      if (typeof navigator === "undefined" || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") throw new Error("麦克风不可用");
+      if (typeof MediaRecorder === "undefined") throw new Error("当前环境不支持录音");
+      let s;
+      try {
+        s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+      } catch (e) {
+        const name = e && e.name ? e.name : "";
+        throw new Error(name === "NotAllowedError" ? "麦克风权限被拒绝" : name === "NotFoundError" || name === "OverconstrainedError" ? "未找到可用的麦克风" : "无法打开麦克风");
+      }
+      if (disposed) {
+        try {
+          s.getTracks().forEach(function(tr) {
+            tr.stop();
+          });
+        } catch (e) {
+        }
+        throw new Error("已取消录音");
+      }
+      stream = s;
+      const AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext) || null;
+      if (AC) {
+        try {
+          context = new AC();
+        } catch (e) {
+          context = null;
+        }
+      }
+      if (context) {
+        try {
+          if (context.state === "suspended" && typeof context.resume === "function") {
+            try {
+              await context.resume();
+            } catch (e) {
+            }
+          }
+          levelSource = context.createMediaStreamSource(stream);
+          analyser = context.createAnalyser();
+          analyser.fftSize = 512;
+          analyser.smoothingTimeConstant = 0.65;
+          levelData = new Uint8Array(analyser.fftSize);
+          levelSource.connect(analyser);
+        } catch (e) {
+          levelSource = null;
+          analyser = null;
+          levelData = null;
+        }
+      }
+      try {
+        const tracks = typeof stream.getTracks === "function" ? stream.getTracks() : [];
+        tracks.forEach(function(tr) {
+          if (tr && typeof tr.addEventListener === "function") {
+            tr.addEventListener("ended", function() {
+              if (!disposed && typeof onInterrupted === "function") onInterrupted();
+            });
+          }
+        });
+        recorder = new MediaRecorder(stream);
+        recorder.ondataavailable = function(event) {
+          if (!disposed && event && event.data && event.data.size > 0) chunks.push(event.data);
+        };
+        recorder.onerror = function() {
+          if (!disposed && typeof onInterrupted === "function") onInterrupted();
+        };
+        recorder.start();
+      } catch (e) {
+        await release();
+        throw new Error("无法开始录音");
+      }
+    },
+    amplitude: function() {
+      if (!analyser || !levelData) return 0;
+      try {
+        analyser.getByteTimeDomainData(levelData);
+        let sum = 0;
+        for (let i = 0; i < levelData.length; i++) {
+          const v = (levelData[i] - 128) / 128;
+          sum += v * v;
+        }
+        const rms = Math.sqrt(sum / levelData.length);
+        return Math.max(0, Math.min(1, rms * 4.5));
+      } catch (e) {
+        return 0;
+      }
+    },
+    stop: async function(maxDurationSeconds) {
+      if (!recorder || !context || recorder.state !== "recording") {
+        await release();
+        throw new Error("没有正在进行的录音");
+      }
+      try {
+        await new Promise(function(resolve, reject) {
+          recorder.onstop = function() {
+            resolve();
+          };
+          recorder.onerror = function() {
+            reject(new Error("录音失败"));
+          };
+          recorder.stop();
+        });
+        if (stream) {
+          stream.getTracks().forEach(function(tr) {
+            tr.stop();
+          });
+        }
+        const blob = new Blob(chunks, { type: recorder.mimeType });
+        if (blob.size === 0) throw new Error("没有录到声音");
+        const decoded = await context.decodeAudioData(await blob.arrayBuffer());
+        const OfflineCtx = typeof window !== "undefined" && (window.OfflineAudioContext || window.webkitOfflineAudioContext) || null;
+        if (!OfflineCtx) throw new Error("音频重采样不可用");
+        const off = new OfflineCtx(1, Math.max(1, Math.floor(Math.min(decoded.duration, maxDurationSeconds) * 16e3)), 16e3);
+        const source = off.createBufferSource();
+        source.buffer = decoded;
+        source.connect(off.destination);
+        source.start();
+        const rendered = await off.startRendering();
+        return ecVoiceEncodeWave(rendered.getChannelData(0));
+      } finally {
+        disposed = true;
+        await release();
+      }
+    },
+    dispose: async function() {
+      disposed = true;
+      await release();
+    }
+  };
+}
+function EcVoiceWaveform(props) {
+  const svgRef = useRef4(null);
+  const capRef = props.capRef;
+  useEffect5(function() {
+    if (typeof requestAnimationFrame !== "function" || !svgRef.current) return void 0;
+    const nodes = svgRef.current.querySelectorAll ? Array.from(svgRef.current.querySelectorAll("line")).reverse() : [];
+    if (!nodes.length) return void 0;
+    const bars = nodes.map(function(el) {
+      return { el, level: 0 };
+    });
+    let frameId = 0;
+    let prev = -Infinity;
+    const draw = function(now) {
+      if (now - prev >= 50) {
+        prev = now;
+        const c = capRef && capRef.current ? capRef.current : null;
+        let next = 0;
+        if (c && typeof c.amplitude === "function") {
+          try {
+            next = c.amplitude();
+          } catch (e) {
+            next = 0;
+          }
+        }
+        for (let i = 0; i < bars.length; i++) {
+          const bar = bars[i];
+          const prevLevel = bar.level;
+          bar.level = next;
+          next = prevLevel;
+          const half = 1 + Math.min(1, bar.level * 1.4) * 17;
+          bar.el.setAttribute("y1", String(20 - half));
+          bar.el.setAttribute("y2", String(20 + half));
+        }
+      }
+      frameId = requestAnimationFrame(draw);
+    };
+    frameId = requestAnimationFrame(draw);
+    return function() {
+      if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(frameId);
+    };
+  }, [capRef]);
+  return h5(
+    "span",
+    { className: "ec-voice-wave", role: "img", "aria-label": props.label, title: props.label },
+    h5(
+      "svg",
+      { ref: svgRef, className: "ec-voice-wave-svg", viewBox: "0 0 640 40", preserveAspectRatio: "none", "aria-hidden": true },
+      Array.from({ length: 80 }, function(_, idx) {
+        const x = idx * 8 + 4;
+        return h5("line", {
+          key: idx,
+          x1: x,
+          x2: x,
+          y1: 19,
+          y2: 21,
+          stroke: "currentColor",
+          strokeWidth: 3,
+          strokeLinecap: "round",
+          opacity: 0.25 + idx / 120
+        });
+      })
+    )
+  );
+}
+function EcVoiceButton(props) {
+  const t = props.t;
+  const availableNow = function() {
+    try {
+      return typeof props.available === "function" ? props.available() : props.available;
+    } catch (e) {
+      return void 0;
+    }
+  };
+  const availableAtRender = availableNow();
+  const [phase, setPhase] = useState5("idle");
+  const [message, setMessage] = useState5("");
+  const phaseRef = useRef4("idle");
+  phaseRef.current = phase;
+  const capRef = useRef4(null);
+  const genRef = useRef4(0);
+  const abortRef = useRef4(null);
+  const timerRef = useRef4(null);
+  const onTextRef = useRef4(props.onText);
+  onTextRef.current = props.onText;
+  const onActiveChangeRef = useRef4(props.onActiveChange);
+  onActiveChangeRef.current = props.onActiveChange;
+  const expanded = phase !== "idle";
+  useEffect5(function() {
+    if (typeof onActiveChangeRef.current === "function") {
+      try {
+        onActiveChangeRef.current(expanded);
+      } catch (e) {
+      }
+    }
+  }, [expanded]);
+  useEffect5(function() {
+    return function() {
+      if (typeof onActiveChangeRef.current === "function") {
+        try {
+          onActiveChangeRef.current(false);
+        } catch (e) {
+        }
+      }
+    };
+  }, []);
+  const clearTimer = function() {
+    if (timerRef.current) {
+      try {
+        clearTimeout(timerRef.current);
+      } catch (e) {
+      }
+      timerRef.current = null;
+    }
+  };
+  const reset = function() {
+    genRef.current += 1;
+    clearTimer();
+    const cap = capRef.current;
+    capRef.current = null;
+    if (cap) {
+      try {
+        cap.dispose();
+      } catch (e) {
+      }
+    }
+    if (abortRef.current) {
+      try {
+        abortRef.current.abort();
+      } catch (e) {
+      }
+      abortRef.current = null;
+    }
+    setMessage("");
+    setPhase("idle");
+  };
+  useEffect5(function() {
+    return function() {
+      genRef.current += 1;
+      if (timerRef.current) {
+        try {
+          clearTimeout(timerRef.current);
+        } catch (e) {
+        }
+        timerRef.current = null;
+      }
+      const cap = capRef.current;
+      capRef.current = null;
+      if (cap) {
+        try {
+          cap.dispose();
+        } catch (e) {
+        }
+      }
+      if (abortRef.current) {
+        try {
+          abortRef.current.abort();
+        } catch (e) {
+        }
+      }
+    };
+  }, []);
+  useEffect5(function() {
+    reset();
+  }, [props.sessionId]);
+  useEffect5(function() {
+    if (typeof document === "undefined" || typeof document.addEventListener !== "function") return void 0;
+    const onVisibility = function() {
+      if (document.hidden && phaseRef.current === "recording") reset();
+    };
+    const onBlur = function() {
+      if (phaseRef.current === "recording") reset();
+    };
+    const onEscape = function(e) {
+      if (e && e.key === "Escape" && phaseRef.current !== "idle") {
+        if (typeof e.preventDefault === "function") e.preventDefault();
+        reset();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    document.addEventListener("keydown", onEscape);
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("blur", onBlur);
+    return function() {
+      try {
+        document.removeEventListener("visibilitychange", onVisibility);
+      } catch (e) {
+      }
+      try {
+        document.removeEventListener("keydown", onEscape);
+      } catch (e) {
+      }
+      try {
+        if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("blur", onBlur);
+      } catch (e) {
+      }
+    };
+  }, []);
+  const start = async function() {
+    if (props.disabled || phase === "requesting" || phase === "recording" || phase === "transcribing") return;
+    if (availableNow() === false) {
+      setMessage(t("voiceUnavailable"));
+      setPhase("error");
+      return;
+    }
+    if (typeof props.transcribe !== "function") {
+      setMessage(t("voiceUnavailable"));
+      setPhase("error");
+      return;
+    }
+    const gen = ++genRef.current;
+    const cap = createEcVoiceCapture();
+    capRef.current = cap;
+    setMessage("");
+    setPhase("requesting");
+    try {
+      await cap.start(function() {
+        if (gen !== genRef.current || phaseRef.current !== "recording") return;
+        clearTimer();
+        capRef.current = null;
+        try {
+          cap.dispose();
+        } catch (e2) {
+        }
+        setMessage(t("voiceFailed"));
+        setPhase("error");
+      });
+      if (gen !== genRef.current) {
+        try {
+          cap.dispose();
+        } catch (e) {
+        }
+        return;
+      }
+      setPhase("recording");
+      phaseRef.current = "recording";
+      timerRef.current = setTimeout(function() {
+        void stop();
+      }, 12e4);
+    } catch (e) {
+      if (gen !== genRef.current) return;
+      capRef.current = null;
+      try {
+        cap.dispose();
+      } catch (e2) {
+      }
+      const msg = e && e.message ? String(e.message) : "";
+      setMessage(msg && msg.length <= 120 ? msg : t("voiceStartFailed"));
+      setPhase("error");
+    }
+  };
+  const stop = async function() {
+    const cap = capRef.current;
+    if (!cap || phaseRef.current !== "recording") return;
+    clearTimer();
+    const gen = genRef.current;
+    setPhase("transcribing");
+    phaseRef.current = "transcribing";
+    let result = null;
+    try {
+      const bytes = await cap.stop(120);
+      capRef.current = null;
+      if (gen !== genRef.current) return;
+      if (bytes.byteLength > 4 * 1024 * 1024) {
+        setMessage(t("voiceTooLarge"));
+        setPhase("error");
+        return;
+      }
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      abortRef.current = ctrl;
+      result = await props.transcribe({ audioBase64: ecVoiceAudioBase64(bytes) }, ctrl ? ctrl.signal : void 0);
+    } catch (e) {
+      if (gen !== genRef.current) return;
+      capRef.current = null;
+      clearTimer();
+      const msg = e && e.message ? String(e.message) : "";
+      setMessage(msg && msg.length <= 120 ? msg : t("voiceFailed"));
+      setPhase("error");
+      return;
+    }
+    if (gen !== genRef.current) return;
+    abortRef.current = null;
+    if (!result || result.ok !== true) {
+      const msg = result && result.error && typeof result.error.message === "string" ? result.error.message : "";
+      setMessage(msg ? msg.slice(0, 160) : t("voiceFailed"));
+      setPhase("error");
+      return;
+    }
+    const text = result.value && typeof result.value.text === "string" ? result.value.text.trim() : "";
+    if (!text) {
+      setMessage(t("voiceEmpty"));
+      setPhase("error");
+      return;
+    }
+    if (typeof onTextRef.current === "function") onTextRef.current(text);
+    setMessage("");
+    setPhase("idle");
+  };
+  if (phase === "idle") {
+    return h5("button", {
+      type: "button",
+      className: "ec-composer-mic",
+      title: availableAtRender === false ? t("voiceUnavailable") : t("voiceInputTitle"),
+      "aria-label": t("voiceInput"),
+      disabled: !!props.disabled,
+      onClick: start
+    }, EC_MIC_SVG);
+  }
+  const status = phase === "requesting" ? t("voiceRequesting") : phase === "recording" ? t("voiceRecording") : phase === "transcribing" ? t("voiceTranscribing") : message;
+  const wave = phase === "recording" ? h5(EcVoiceWaveform, { capRef, label: t("voiceRecording") }) : h5("span", { className: "ec-voice-status", title: status }, status);
+  return h5(
+    "span",
+    { className: "ec-voice-bar", role: "status", "aria-live": "polite", "data-voice-phase": phase },
+    h5("button", { type: "button", className: "ec-voice-round", title: t("cancel"), "aria-label": t("cancel"), onClick: reset }, "✕"),
+    wave,
+    phase === "recording" ? h5("button", { type: "button", className: "ec-voice-round ec-voice-stop", title: t("voiceStop"), "aria-label": t("voiceStop"), onClick: stop }, h5("span", { className: "ec-voice-square", "aria-hidden": true })) : null,
+    phase === "error" ? h5("button", { type: "button", className: "ec-voice-retry", onClick: start }, t("retry")) : null
+  );
+}
+
+// src/client/workspaces.js
+var h6 = import_react7.default.createElement;
+var useState6 = import_react7.default.useState;
+var useEffect6 = import_react7.default.useEffect;
+var useRef5 = import_react7.default.useRef;
+var DEEPSEEK_MODEL_SEP = "";
+function ComposerBox(props) {
+  const t = props.t;
+  const draft = typeof props.draft === "string" ? props.draft : "";
+  const taRef = useRef5(null);
+  const composingRef = useRef5(false);
+  const voiceActivePair = useState6(false);
+  const voiceActive = voiceActivePair[0];
+  const setVoiceActive = voiceActivePair[1];
+  const overLimit = draft.length > MAX_MESSAGE_CHARS;
+  const hasSession = !!props.sessionId;
+  const runningHere = !!props.runningHere;
+  const busyOther = !!props.busyOther;
+  const sending = !!props.sending;
+  const awaitingHere = !!props.awaitingHere;
+  const stopping = !!props.stopping;
+  const media = useAttachmentDraft("gemini-" + props.sessionId);
+  const canSend = hasSession && !runningHere && !busyOther && !sending && !awaitingHere && !overLimit && !media.pending && (draft.trim().length > 0 || media.list.length > 0);
+  useEffect6(function() {
+    resizeNativeTextarea(taRef.current, draft);
+  }, [draft]);
+  const focusTick = props.focusTick || 0;
+  useEffect6(function() {
+    if (!focusTick) return;
+    if (taRef.current) {
+      try {
+        taRef.current.focus();
+      } catch (e) {
+      }
+    }
+  }, [focusTick]);
+  const submit = function() {
+    if (!canSend) return;
+    if (!media.list.length) return props.onSend();
+    Promise.resolve(props.onSend(media.list)).then((ok) => {
+      if (ok) media.clear();
+    });
+  };
+  const onKeyDown = function(e) {
+    if (e.key !== "Enter") return;
+    if (e.shiftKey) return;
+    const native = e.nativeEvent || {};
+    if (native.isComposing || e.keyCode === 229 || composingRef.current) return;
+    e.preventDefault();
+    submit();
+  };
+  const placeholder = !hasSession ? t("placeholderNoSession") : busyOther ? t("placeholderBusy") : t("geminiComposerPlaceholder");
+  let hint;
+  if (overLimit) hint = h6("span", { className: "ec-over-limit", role: "alert" }, t("tooLong"));
+  else if (draft.length > 27e3) hint = h6("span", null, t("charCount", { n: draft.length }));
+  else hint = busyOther ? h6("span", null, t("busySendDisabled")) : null;
+  const metrics = geminiComposerMetrics(props.data);
+  const insertVoiceText = (text) => insertAtSelection(taRef.current, draft, text, props.setDraft);
+  const voiceDisabled = !hasSession || sending || busyOther || awaitingHere || stopping;
+  const modelSeat = h6(
+    "span",
+    { className: "ec-native-model" },
+    h6("select", {
+      id: "ec-model-select",
+      className: "ec-model-select ec-native-model-select",
+      value: props.model,
+      "aria-label": t("modelLabel"),
+      disabled: !hasSession,
+      onChange: function(e) {
+        props.setModel(e.target.value);
+      }
+    }, MODEL_OPTIONS.map(function(m) {
+      return h6("option", { key: m.id, value: m.id }, m.label);
+    })),
+    h6("span", { className: "ec-native-model-chevron", "aria-hidden": true }, h6("svg", { viewBox: "0 0 12 12", width: 12, height: 12, fill: "none" }, h6("path", { d: "M3 4.5L6 7.5L9 4.5", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round" })))
+  );
+  return SharedComposerShell({
+    t,
+    wrapClassName: "ec-composer-wrap ec-native-composer",
+    dataNative: "gemini",
+    media,
+    error: props.error,
+    showDismiss: true,
+    onDismissError: props.onDismissError,
+    draft,
+    textareaProps: {
+      ref: taRef,
+      value: draft,
+      placeholder,
+      disabled: !hasSession,
+      "aria-label": t("geminiComposerPlaceholder"),
+      onChange: function(e) {
+        props.setDraft(e.target.value);
+      },
+      onKeyDown,
+      onCompositionStart: function() {
+        composingRef.current = true;
+      },
+      onCompositionEnd: function() {
+        composingRef.current = false;
+      }
+    },
+    hint,
+    voiceActive,
+    trailing: [
+      modelSeat,
+      h6(EcVoiceButton, { t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertVoiceText, onActiveChange: setVoiceActive }),
+      runningHere ? h6("button", { type: "button", className: "ec-stop-btn ec-native-primary", title: stopping ? t("stopping") : t("stop"), "aria-label": stopping ? t("stopping") : t("stop"), disabled: stopping, onClick: props.onStop }, EC_STOP_SVG) : h6("button", { type: "button", className: "ec-send-btn ec-native-primary", title: t("send"), "aria-label": t("send"), "aria-busy": sending || awaitingHere ? "true" : void 0, disabled: !canSend, onClick: submit }, EC_SEND_SVG)
+    ],
+    dock: h6(GeminiStatsDock, { t, metrics })
+  });
+}
+function normalizeCodexModels(json) {
+  const list = json && Array.isArray(json.models) ? json.models : [];
+  const out = [];
+  const seen = {};
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (!m || typeof m.slug !== "string" || !m.slug.trim()) continue;
+    const slug = m.slug.trim();
+    if (seen[slug]) continue;
+    seen[slug] = true;
+    const levels = [];
+    const rawLevels = Array.isArray(m.supported_reasoning_levels) ? m.supported_reasoning_levels : [];
+    for (let j = 0; j < rawLevels.length; j++) {
+      const lv = typeof rawLevels[j] === "string" ? rawLevels[j].trim() : "";
+      if (lv && levels.indexOf(lv) === -1) levels.push(lv);
+    }
+    out.push({
+      slug,
+      display_name: typeof m.display_name === "string" && m.display_name.trim() ? m.display_name.trim() : slug,
+      default_reasoning_level: typeof m.default_reasoning_level === "string" ? m.default_reasoning_level : "",
+      supported_reasoning_levels: levels
+    });
+  }
+  return out;
+}
+function codexEffortChoices(models, modelSlug) {
+  const list = Array.isArray(models) ? models : [];
+  let supported = [];
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (!m || m.slug !== modelSlug) continue;
+    supported = Array.isArray(m.supported_reasoning_levels) ? m.supported_reasoning_levels : [];
+    break;
+  }
+  const out = [];
+  for (let i = 0; i < supported.length; i++) {
+    const lv = typeof supported[i] === "string" ? supported[i].trim() : "";
+    if (CODEX_EFFORT_VALUES.indexOf(lv) !== -1 && out.indexOf(lv) === -1) out.push(lv);
+  }
+  return out.length ? out : CODEX_EFFORT_FALLBACK.slice();
+}
+function codexDefaultEffort(models, modelSlug, snapshotEffort) {
+  const levels = codexEffortChoices(models, modelSlug);
+  if (snapshotEffort && levels.indexOf(snapshotEffort) !== -1) return snapshotEffort;
+  const list = Array.isArray(models) ? models : [];
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (m && m.slug === modelSlug && m.default_reasoning_level && levels.indexOf(m.default_reasoning_level) !== -1) return m.default_reasoning_level;
+  }
+  return levels.indexOf("medium") !== -1 ? "medium" : levels[0] || "medium";
+}
+function codexModelDisplay(models, slug) {
+  if (slug === CODEX_DEFAULT_MODEL) return CODEX_DEFAULT_MODEL_LABEL;
+  const list = Array.isArray(models) ? models : [];
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (m && m.slug === slug) return m.display_name || m.slug;
+  }
+  return String(slug || "");
+}
+function normalizeCodexQuota(json) {
+  if (!json || typeof json !== "object" || json.ok !== true) return null;
+  const src = json.quota && typeof json.quota === "object" ? json.quota : {};
+  const normWindow = function(w) {
+    if (!w || typeof w !== "object") return null;
+    const rem = typeof w.remainingPct === "number" && Number.isFinite(w.remainingPct) ? Math.max(0, Math.min(100, w.remainingPct)) : null;
+    const used = typeof w.usedPct === "number" && Number.isFinite(w.usedPct) ? Math.max(0, Math.min(100, w.usedPct)) : null;
+    const mins = typeof w.windowMinutes === "number" && Number.isFinite(w.windowMinutes) ? w.windowMinutes : null;
+    return { remainingPct: rem, usedPct: used, windowMinutes: mins, resetsAt: typeof w.resetsAt === "string" ? w.resetsAt : "" };
+  };
+  const peak = json.peak && typeof json.peak === "object" ? json.peak : null;
+  const sug = json.suggestion && typeof json.suggestion === "object" ? json.suggestion : null;
+  return {
+    ok: src.ok === true,
+    fiveH: normWindow(src.fiveH),
+    weekly: normWindow(src.weekly),
+    planType: typeof src.planType === "string" ? src.planType : "",
+    stale: src.stale === true,
+    code: typeof src.code === "string" ? src.code : "",
+    error: typeof src.error === "string" ? sanitizeCodexErrorText(src.error) : "",
+    available: json.available === true,
+    availableReason: typeof json.availableReason === "string" ? sanitizeCodexErrorText(json.availableReason) : "",
+    peak: peak ? {
+      isPeak: peak.isPeak === true,
+      period: peak.period === "valley" ? "valley" : "peak",
+      label: typeof peak.label === "string" ? peak.label : "",
+      reason: typeof peak.reason === "string" ? sanitizeCodexErrorText(peak.reason) : ""
+    } : null,
+    suggestion: sug ? {
+      memberId: sug.memberId === "codex" ? "codex" : sug.memberId === "deepseek" ? "deepseek" : "",
+      reason: typeof sug.reason === "string" ? sanitizeCodexErrorText(sug.reason) : ""
+    } : null
+  };
+}
+function formatCodexPct(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return Math.round(value * 10) / 10 + "%";
+}
+function codexDiagFlags(quotaJson, snapshot) {
+  const j = quotaJson && typeof quotaJson === "object" ? quotaJson : null;
+  const quota = j && j.quota && typeof j.quota === "object" ? j.quota : null;
+  const s = snapshot && typeof snapshot === "object" ? snapshot : null;
+  const quotaOk = !!(quota && quota.ok === true);
+  const loggedIn = !!(s && s.codex_logged_in === true) || quotaOk && !(quota && quota.code === "cli-not-logged-in");
+  const available = !!(j && j.available === true) || !!(s && s.codex_available === true);
+  return { available, loggedIn, quotaOk };
+}
+function codexTurnMetrics(turns) {
+  const list = Array.isArray(turns) ? turns : [];
+  const num = function(v) {
+    return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
+  };
+  for (let i = list.length - 1; i >= 0; i--) {
+    const turn = list[i];
+    if (!turn || turn.status !== "completed") continue;
+    const usage = turn.usage && typeof turn.usage === "object" ? turn.usage : null;
+    if (!usage) continue;
+    const out = codexUsageFields(usage, num);
+    out.hasAny = out.input !== null || out.cached !== null || out.cacheWrite !== null || out.output !== null || out.reasoning !== null;
+    if (out.hasAny) return out;
+  }
+  return { hasAny: false, input: null, cached: null, cacheWrite: null, output: null, reasoning: null };
+}
+function sanitizeCodexErrorText(value) {
+  let s = String(value === null || value === void 0 ? "" : value).replace(/\s+/g, " ").trim();
+  if (!s) return "";
+  s = s.replace(/(?:[A-Za-z]:[\\/]|\\\\)[^\s"'`<>]*/g, "[path]");
+  s = s.replace(/(^|[\s(])\/(?:[^\s"'`<>]+\/)+[^\s"'`<>]*/g, "$1[path]");
+  s = s.replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, "[redacted]");
+  s = s.replace(/\b(?:sk|sess|tok|pat|ghp|github_pat)[-_][A-Za-z0-9_-]{6,}\b/gi, "[redacted]");
+  s = s.replace(/\b[a-zA-Z0-9_-]{32,}\b/g, "[redacted]");
+  s = s.replace(/((?:token|api[_ -]?key|secret|password|authorization)\s*[=:]\s*)\S+/gi, "$1[redacted]");
+  return s.slice(0, 240);
+}
+var CODEX_ERROR_KEYS = {
+  EMPTY_MESSAGE: "errEmpty",
+  INVALID_MODEL: "codexErrInvalidModel",
+  INVALID_EFFORT: "codexErrInvalidEffort",
+  INVALID_SANDBOX: "codexErrInvalidSandbox",
+  INVALID_SESSION: "codexErrSessionUnavailable",
+  CODEX_BUSY: "codexErrBusy",
+  MESSAGE_TOO_LONG: "errTooLong",
+  SESSION_UNAVAILABLE: "codexErrSessionUnavailable",
+  CODEX_UNAVAILABLE: "codexErrUnavailable",
+  CODEX_FAILED: "codexErrFailed",
+  CODEX_START_FAILED: "codexErrFailed",
+  STATE_WRITE_FAILED: "codexErrFailed",
+  INTERNAL_ERROR: "codexErrFailed",
+  SERVICE_UNAVAILABLE: "codexErrUnavailable",
+  CANCEL_FAILED: "stopFailed",
+  NO_ACTIVE_TURN: "errNoActive"
+};
+function codexErrorText(t, err, fallbackKey) {
+  const code = err && typeof err.code === "string" ? err.code : "";
+  if (code && CODEX_ERROR_KEYS[code]) return t(CODEX_ERROR_KEYS[code]);
+  const msg = sanitizeCodexErrorText(err && (err.serverMessage || err.message));
+  if (msg) return msg;
+  return t(fallbackKey || "sendFailed");
+}
+function codexIsRunningSnapshot(data) {
+  if (!data || typeof data !== "object") return false;
+  if (data.running === true) return true;
+  if (data.active_group_turn && data.active_group_turn.status === "running") return true;
+  const turns = Array.isArray(data.turns) ? data.turns : [];
+  for (let i = 0; i < turns.length; i++) if (turns[i] && turns[i].status === "running") return true;
+  const gturns = Array.isArray(data.group_turns) ? data.group_turns : [];
+  for (let i = 0; i < gturns.length; i++) if (gturns[i] && gturns[i].status === "running") return true;
+  return false;
+}
+function codexSnapshotUrl(sessionId) {
+  return CODEX_SNAPSHOT_URL + "?dsh_session_id=" + encodeURIComponent(String(sessionId || ""));
+}
+var knownCodexBindings = /* @__PURE__ */ new Map();
+function rememberCodexBinding(sessionId, bound) {
+  const id = String(sessionId || "");
+  if (!id) return false;
+  const had = knownCodexBindings.get(id) === true;
+  if (bound === true && !had) {
+    knownCodexBindings.set(id, true);
+    return true;
+  }
+  if (bound !== true && had) {
+    knownCodexBindings.delete(id);
+    return true;
+  }
+  return false;
+}
+function useCodexSnapshot(dshSessionId, active) {
+  const sessionKey = String(dshSessionId || "");
+  const key = sessionKey;
+  const stPair = useState6(function() {
+    return { id: key, data: null, error: null, loading: true };
+  });
+  const st = stPair[0];
+  const setSt = stPair[1];
+  const noncePair = useState6(0);
+  const nonce = noncePair[0];
+  const setNonce2 = noncePair[1];
+  useEffect6(function() {
+    setSt(function(prev) {
+      if (prev.id === key) return prev;
+      return { id: key, data: null, error: null, loading: true };
+    });
+  }, [key]);
+  useEffect6(function() {
+    if (!active || !key) return void 0;
+    let disposed = false;
+    let timer = null;
+    let controller = null;
+    let inFlight = false;
+    const isHidden = function() {
+      return typeof document !== "undefined" && document.visibilityState === "hidden";
+    };
+    const clearTimer = function() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const schedule = function(ms) {
+      if (disposed) return;
+      clearTimer();
+      timer = setTimeout(tick, ms);
+    };
+    const tick = function() {
+      if (disposed || inFlight || isHidden()) return;
+      clearTimer();
+      inFlight = true;
+      controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
+      if (controller) init.signal = controller.signal;
+      fetch(codexSnapshotUrl(key), init).then(function(res) {
+        return res.json().catch(function() {
+          return null;
+        }).then(function(json) {
+          if (!res.ok || !json || json.ok === false) {
+            const msg = json && (json.message || json.error);
+            throw new Error(msg ? String(msg) : "HTTP " + res.status);
+          }
+          return json;
+        });
+      }).then(function(json) {
+        if (disposed) return;
+        inFlight = false;
+        setSt({ id: key, data: json, error: null, loading: false });
+        if (codexIsRunningSnapshot(json)) schedule(CODEX_POLL_RUNNING_MS);
+      }).catch(function(e) {
+        if (disposed) return;
+        inFlight = false;
+        if (e && e.name === "AbortError") return;
+        const msg = String(e && e.message || e || "读取失败").slice(0, 240);
+        setSt(function(prev) {
+          return { id: key, data: prev.id === key ? prev.data : null, error: msg || "读取失败", loading: false };
+        });
+      });
+    };
+    const onVisibility = function() {
+      if (disposed) return;
+      if (isHidden()) {
+        clearTimer();
+        return;
+      }
+      tick();
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+    tick();
+    return function() {
+      disposed = true;
+      clearTimer();
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+      if (controller) {
+        try {
+          controller.abort();
+        } catch (e) {
+        }
+      }
+    };
+  }, [key, nonce, active]);
+  const current = st.id === key ? st : { id: key, data: null, error: null, loading: true };
+  return {
+    data: current.data,
+    error: current.error,
+    loading: !!current.loading && !current.data,
+    reload: function() {
+      setNonce2(function(n) {
+        return n + 1;
+      });
+    }
+  };
+}
+function useCodexQuota(active) {
+  const stPair = useState6({ data: null, error: "", loading: false });
+  const st = stPair[0];
+  const setSt = stPair[1];
+  const noncePair = useState6(0);
+  const nonce = noncePair[0];
+  const setNonce2 = noncePair[1];
+  const forceRef = useRef5(false);
+  useEffect6(function() {
+    if (!active) return void 0;
+    let disposed = false;
+    let timer = null;
+    let controller = null;
+    let inFlight = false;
+    const isHidden = function() {
+      return typeof document !== "undefined" && document.visibilityState === "hidden";
+    };
+    const clearTimer = function() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const schedule = function() {
+      if (disposed) return;
+      clearTimer();
+      timer = setTimeout(tick, CODEX_QUOTA_POLL_MS);
+    };
+    const tick = function() {
+      if (disposed || inFlight || isHidden()) return;
+      clearTimer();
+      inFlight = true;
+      controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const url = CODEX_QUOTA_URL + (forceRef.current ? "?refresh=1" : "");
+      forceRef.current = false;
+      const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
+      if (controller) init.signal = controller.signal;
+      setSt(function(prev) {
+        return { data: prev.data, error: "", loading: true };
+      });
+      fetch(url, init).then(function(res) {
+        return res.json().catch(function() {
+          return null;
+        }).then(function(json) {
+          if (!res.ok || !json || json.ok === false) {
+            const msg = json && (json.message || json.error);
+            throw new Error(msg ? String(msg) : "HTTP " + res.status);
+          }
+          return json;
+        });
+      }).then(function(json) {
+        if (disposed) return;
+        inFlight = false;
+        setSt({ data: json, error: "", loading: false });
+        schedule();
+      }).catch(function(e) {
+        if (disposed) return;
+        inFlight = false;
+        if (e && e.name === "AbortError") return;
+        const msg = String(e && e.message || e || "").slice(0, 160);
+        setSt(function(prev) {
+          return { data: prev.data, error: msg || "unavailable", loading: false };
+        });
+        schedule();
+      });
+    };
+    const onVisibility = function() {
+      if (disposed) return;
+      if (isHidden()) {
+        clearTimer();
+        return;
+      }
+      tick();
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+    tick();
+    return function() {
+      disposed = true;
+      clearTimer();
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+      if (controller) {
+        try {
+          controller.abort();
+        } catch (e) {
+        }
+      }
+    };
+  }, [active, nonce]);
+  return {
+    data: st.data,
+    error: st.error,
+    loading: st.loading,
+    refresh: function(force) {
+      forceRef.current = force === true;
+      setNonce2(function(n) {
+        return n + 1;
+      });
+    }
+  };
+}
+function useRoomStatusSummary(room, anchor, refresh) {
+  const [result, set] = useState6(null);
+  const url = "/agy-panel/api/rooms/status-summary?anchor=" + encodeURIComponent(anchor || "") + "&room_id=" + encodeURIComponent(room || "");
+  useEffect6(function() {
+    if (!room && !anchor) return;
+    let timer, stopped = false, request;
+    function poll() {
+      clearTimeout(timer);
+      if (request) request.abort();
+      if (stopped || document.hidden || document.visibilityState === "hidden") return;
+      const current = new AbortController();
+      request = current;
+      getJsonSameOrigin(url, current.signal).then((data) => {
+        if (!current.signal.aborted) set({ url, data });
+      }).catch(() => {
+        if (!current.signal.aborted) set(null);
+      }).finally(() => {
+        if (!stopped && !current.signal.aborted) timer = setTimeout(poll, 2e3);
+      });
+    }
+    document.addEventListener("visibilitychange", poll);
+    poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      request?.abort();
+      document.removeEventListener("visibilitychange", poll);
+    };
+  }, [url, refresh]);
+  return result?.url === url ? result.data : null;
+}
+function CodexHeader(props) {
+  const t = props.t;
+  const running = props.runningHere === true;
+  return h6(WorkspaceTopBar, {
+    t,
+    employee: "codex",
+    title: props.title || "",
+    cwd: props.cwd || "",
+    nameExtra: [],
+    subExtra: h6(SessionChip, { key: props.codexSessionId, t, id: props.codexSessionId }),
+    statusPill: h6(PanelStatusDot, { t, level: running ? "busy" : props.status?.level || "idle", labelKey: running ? "codexRunning" : props.status?.key || "codexIdle" }),
+    actions: []
+  });
+}
+function CodexTurnBlock(props) {
+  const t = props.t;
+  const turn = props.turn || {};
+  const status = typeof turn.status === "string" ? turn.status : "";
+  const running = status === "running";
+  const failed = status === "failed";
+  const cancelled = status === "cancelled";
+  const userText = String(turn.user_text === null || turn.user_text === void 0 ? "" : turn.user_text);
+  const replyText = String(turn.reply_text === null || turn.reply_text === void 0 ? "" : turn.reply_text);
+  const body = [];
+  const tools = Array.isArray(turn.timeline) ? turn.timeline.filter(function(x) {
+    return x && x.kind === "tool";
+  }) : [];
+  if (tools.length) body.push(h6(ToolGroup, { key: "tools", tools, turn: { status, started_at: turn.created_at, finished_at: turn.finished_at }, now: props.now, t }));
+  if (typeof turn.thinkingText === "string" && turn.thinkingText.trim()) {
+    body.push(h6(
+      "details",
+      { key: "thinking-text", className: "ec-thinking-fold" },
+      h6("summary", { className: "ec-sync-fold-btn" }, t("groupProcessThinking")),
+      h6("pre", { className: "ec-sync-fold-body" }, turn.thinkingText.trim())
+    ));
+  }
+  if (replyText) body.push(h6("div", { key: "text", className: "ec-reply-text" }, replyText));
+  if (running && !replyText && !tools.length) body.push(h6("div", { key: "thinking", className: "ec-thinking" }, h6(Spinner), h6("span", null, t("codexThinking"))));
+  if (failed || cancelled) {
+    const msg = sanitizeCodexErrorText(turn.error) || (failed ? t("codexTurnErrorFallback") : t("cancelledNote"));
+    body.push(h6(
+      "div",
+      { key: "turnerr", className: "ec-error-item", role: "alert" },
+      h6("div", null, msg),
+      turn.source !== "group" && userText && typeof props.onRetry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: function() {
+        props.onRetry(userText);
+      } }, t("retrySend")) : null
+    ));
+  }
+  if (!running && !failed && !cancelled && !replyText) body.push(h6("div", { key: "empty", className: "ec-note" }, t("codexEmptyReply")));
+  const foot = [];
+  const stamp = turn.finished_at || turn.created_at;
+  if (stamp) {
+    const clock = fmtClock(stamp);
+    if (clock) foot.push(clock);
+  }
+  let durSec = null;
+  if ((!running || !asDate(turn.created_at)) && Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) durSec = turn.duration_seconds;
+  else {
+    const a = asDate(turn.created_at);
+    const b = turn.finished_at ? asDate(turn.finished_at) : running ? new Date(typeof props.now === "number" ? props.now : Date.now()) : null;
+    if (a && b) durSec = Math.max(0, (b.getTime() - a.getTime()) / 1e3);
+  }
+  if (durSec !== null) foot.push(t("duration") + " " + fmtSecs(durSec));
+  const toks = totalTokensOf(turn.usage);
+  if (toks !== null) foot.push(t("tokens", { n: fmtNumber(toks) }));
+  if (turn.model) foot.push(String(turn.model));
+  if (turn.effort) foot.push(t("codexEffortTag", { level: String(turn.effort) }));
+  if (turn.sandbox) foot.push(String(turn.sandbox));
+  if (foot.length) body.push(h6("div", { key: "foot", className: "ec-foot" }, foot.join(" · ")));
+  return SharedTurnBubble({
+    attachments: turn.attachments,
+    userContent: userText,
+    assistantClassName: "ec-assistant ec-codex-assistant",
+    turnStatus: status || void 0,
+    avatarKind: "codex",
+    avatarAlt: "ChatGPT",
+    assistantBodyClassName: "ec-assistant-body ec-codex-turn-body",
+    children: body
+  });
+}
+function CodexEmpty(props) {
+  const t = props.t;
+  return h6(
+    "div",
+    { className: "ec-empty" },
+    h6(Avatar, { kind: "codex", size: 64, alt: "ChatGPT" }),
+    h6("div", { className: "ec-empty-title" }, t("codexEmptyTitle")),
+    h6("div", { className: "ec-empty-hint" }, t("codexEmptyHint")),
+    h6("div", { className: "ec-starters" }, STARTERS.map(function(key) {
+      return h6("button", {
+        key,
+        type: "button",
+        className: "ec-starter",
+        onClick: function() {
+          if (typeof props.onPickStarter === "function") props.onPickStarter(t(key));
+        }
+      }, t(key));
+    }))
+  );
+}
+function CodexStatsDock(props) {
+  const t = props.t;
+  const m = props.metrics || { hasAny: false, input: null, cached: null, cacheWrite: null, output: null, reasoning: null };
+  const quota = props.quota || null;
+  const pills = [];
+  if (m.hasAny) {
+    const addStat = function(key, labelKey, value) {
+      if (value === null || value === void 0) return;
+      pills.push(h6(
+        "span",
+        {
+          key: "stat-" + key,
+          className: "ec-stat-pill ec-codex-stat",
+          title: t(labelKey) + " · " + fmtNumber(value),
+          "data-codex-stat": key
+        },
+        h6("span", { className: "ec-codex-stat-label" }, t(labelKey)),
+        h6("span", { className: "ec-codex-stat-val" }, formatCompactTokens(value))
+      ));
+    };
+    addStat("input", "codexUsageInput", m.input);
+    addStat("cached", "codexUsageCached", m.cached);
+    addStat("cacheWrite", "codexUsageCacheWrite", m.cacheWrite);
+    addStat("output", "codexUsageOutput", m.output);
+    addStat("reasoning", "codexUsageReasoning", m.reasoning);
+  } else {
+    pills.push(h6("span", { key: "stat-none", className: "ec-stat-pill ec-codex-stat ec-codex-stat--empty" }, t("codexUsageNone")));
+  }
+  let quotaText = t("codexQuotaUnknown");
+  let quotaTitle = t("codexQuotaUnknown");
+  let quotaEmpty = false;
+  if (quota && quota.ok) {
+    const bits = [];
+    if (quota.fiveH && quota.fiveH.remainingPct !== null) bits.push(t("codexQuotaFiveShort", { pct: formatCodexPct(quota.fiveH.remainingPct) }));
+    if (quota.weekly && quota.weekly.remainingPct !== null) bits.push(t("codexQuotaWeeklyShort", { pct: formatCodexPct(quota.weekly.remainingPct) }));
+    if (bits.length) {
+      quotaText = bits.join(" · ");
+      quotaTitle = quotaText;
+      const fiveReset = quota.fiveH && quota.fiveH.resetsAt ? fmtTime(quota.fiveH.resetsAt) : "";
+      const weekReset = quota.weekly && quota.weekly.resetsAt ? fmtTime(quota.weekly.resetsAt) : "";
+      if (fiveReset || weekReset) quotaTitle += " · " + t("codexQuotaResetsShort", { five: fiveReset || "—", weekly: weekReset || "—" });
+      if (quota.stale) quotaTitle += " · " + t("codexQuotaStale");
+      quotaEmpty = quota.available === false;
+    } else {
+      quotaText = t("codexQuotaEmpty");
+      quotaTitle = t("codexQuotaEmpty");
+      quotaEmpty = true;
+    }
+  }
+  pills.push(h6(
+    "span",
+    {
+      key: "stat-quota",
+      className: "ec-stat-pill ec-codex-quota-pill" + (quotaEmpty ? " ec-codex-quota-pill--empty" : ""),
+      title: quotaTitle,
+      "data-codex-stat": "quota"
+    },
+    h6("span", { className: "ec-codex-quota-label" }, t("codexQuotaLabel")),
+    h6("span", { className: "ec-codex-quota-val" }, quotaText)
+  ));
+  return MemberStatsDock({ className: "ec-codex-dock", pills });
+}
+function CodexComposer(props) {
+  const t = props.t;
+  const draft = typeof props.draft === "string" ? props.draft : "";
+  const taRef = useRef5(null);
+  const composingRef = useRef5(false);
+  const voicePair = useState6(false);
+  const voiceActive = voicePair[0];
+  const setVoiceActive = voicePair[1];
+  const overLimit = draft.length > MAX_MESSAGE_CHARS;
+  const hasSession = !!props.sessionId;
+  const runningHere = !!props.runningHere;
+  const sending = !!props.sending;
+  const awaitingHere = !!props.awaitingHere;
+  const stopping = !!props.stopping;
+  const media = useAttachmentDraft("codex-" + props.sessionId);
+  const canSend = hasSession && !runningHere && !sending && !awaitingHere && !stopping && !overLimit && !media.pending && (draft.trim().length > 0 || media.list.length > 0);
+  useEffect6(function() {
+    resizeNativeTextarea(taRef.current, draft);
+  }, [draft]);
+  const submit = function() {
+    if (!canSend) return;
+    if (typeof props.onSend !== "function") return;
+    if (media.list.length) {
+      const payload = { text: draft, model: props.model || "", effort: props.effort || "", sandbox: props.sandbox || CODEX_DEFAULT_SANDBOX, attachments: media.list };
+      Promise.resolve(props.onSend(payload)).then((ok) => {
+        if (ok) media.clear();
+      });
+      return;
+    }
+    props.onSend({ text: draft, model: props.model || "", effort: props.effort || "", sandbox: props.sandbox || CODEX_DEFAULT_SANDBOX });
+  };
+  const onKeyDown = function(e) {
+    if (!e || e.key !== "Enter") return;
+    if (e.shiftKey) return;
+    const native = e.nativeEvent || {};
+    if (native.isComposing || e.keyCode === 229 || composingRef.current) return;
+    if (typeof e.preventDefault === "function") e.preventDefault();
+    submit();
+  };
+  const insertVoiceText = (text) => insertAtSelection(taRef.current, draft, text, props.setDraft);
+  const models = Array.isArray(props.models) ? props.models : [];
+  const effortOptions = Array.isArray(props.effortOptions) && props.effortOptions.length ? props.effortOptions : CODEX_EFFORT_FALLBACK;
+  const errorText = props.error || props.modelsError || "";
+  const showDismiss = !!(props.error && typeof props.onDismissError === "function");
+  let hint = null;
+  if (overLimit) hint = h6("span", { className: "ec-over-limit", role: "alert" }, t("tooLong"));
+  else if (draft.length > 27e3) hint = h6("span", null, t("charCount", { n: draft.length }));
+  else if (props.sandboxHint === true) hint = h6("span", { className: "ec-codex-sandbox-hint", role: "status" }, t("codexSandboxHint"));
+  const modelOptions = [];
+  const modelOptionSeen = {};
+  const pushModelOption = function(slug, label) {
+    if (!slug || modelOptionSeen[slug]) return;
+    modelOptionSeen[slug] = true;
+    modelOptions.push(h6("option", { key: "m-" + slug, value: slug }, label || codexModelDisplay(models, slug)));
+  };
+  if (!models.some(function(m) {
+    return m && m.slug === CODEX_DEFAULT_MODEL;
+  })) {
+    pushModelOption(CODEX_DEFAULT_MODEL, CODEX_DEFAULT_MODEL_LABEL);
+  }
+  models.forEach(function(m) {
+    if (m && m.slug) pushModelOption(m.slug, codexModelDisplay(models, m.slug));
+  });
+  if (props.model) pushModelOption(props.model);
+  const effortSelectOptions = effortOptions.map(function(lv) {
+    return h6("option", { key: "e-" + lv, value: lv }, t(CODEX_EFFORT_LABEL_KEYS[lv] || "codexEffortMedium"));
+  });
+  const sandboxSelectOptions = CODEX_SANDBOX_MODES.map(function(sb) {
+    return h6("option", { key: "s-" + sb, value: sb }, t(CODEX_SANDBOX_LABEL_KEYS[sb] || "codexSandboxWorkspaceWrite"));
+  });
+  const voiceDisabled = !hasSession || sending || awaitingHere || stopping;
+  return SharedComposerShell({
+    t,
+    wrapClassName: "ec-composer-wrap ec-native-composer ec-codex-composer",
+    dataNative: "codex",
+    media,
+    error: errorText,
+    showDismiss,
+    onDismissError: props.onDismissError,
+    draft,
+    textareaProps: {
+      ref: taRef,
+      value: draft,
+      placeholder: runningHere ? t("codexPlaceholderBusy") : t("codexComposerPlaceholder"),
+      disabled: !hasSession,
+      "aria-label": t("codexComposerPlaceholder"),
+      onChange: function(e) {
+        if (typeof props.setDraft === "function") props.setDraft(e && e.target ? e.target.value : "");
+      },
+      onKeyDown,
+      onCompositionStart: function() {
+        composingRef.current = true;
+      },
+      onCompositionEnd: function() {
+        composingRef.current = false;
+      }
+    },
+    hint,
+    voiceActive,
+    trailing: [
+      h6(
+        "span",
+        { className: "ec-native-model ec-codex-seat" },
+        h6(
+          "select",
+          {
+            className: "ec-model-select ec-native-model-select ec-codex-model-select",
+            value: props.model || "",
+            "aria-label": t("modelLabel"),
+            title: t("modelLabel"),
+            disabled: !hasSession || sending,
+            onChange: function(e) {
+              if (typeof props.onModelChange === "function") props.onModelChange(e && e.target ? e.target.value : "");
+            }
+          },
+          h6("option", { key: "__default", value: "" }, t("codexModelDefault")),
+          modelOptions
+        ),
+        h6("select", {
+          className: "ec-model-select ec-codex-effort-select",
+          value: props.effort || codexDefaultEffort(models, props.model || "", ""),
+          "aria-label": t("codexEffortLabel"),
+          title: t("codexEffortLabel"),
+          disabled: !hasSession || sending,
+          onChange: function(e) {
+            if (typeof props.onEffortChange === "function") props.onEffortChange(e && e.target ? e.target.value : "");
+          }
+        }, effortSelectOptions),
+        h6("select", {
+          className: "ec-model-select ec-codex-sandbox-select",
+          value: props.sandbox || CODEX_DEFAULT_SANDBOX,
+          "aria-label": t("codexSandboxLabel"),
+          title: t("codexSandboxLabel"),
+          disabled: !hasSession || sending,
+          onChange: function(e) {
+            if (typeof props.onSandboxChange === "function") props.onSandboxChange(e && e.target ? e.target.value : "");
+          }
+        }, sandboxSelectOptions)
+      ),
+      h6(EcVoiceButton, { t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertVoiceText, onActiveChange: setVoiceActive }),
+      runningHere ? h6("button", {
+        type: "button",
+        className: "ec-stop-btn ec-native-primary",
+        title: stopping ? t("stopping") : t("stop"),
+        "aria-label": stopping ? t("stopping") : t("stop"),
+        disabled: stopping,
+        onClick: function() {
+          if (typeof props.onStop === "function") props.onStop();
+        }
+      }, EC_STOP_SVG) : h6("button", {
+        type: "button",
+        className: "ec-send-btn ec-native-primary",
+        title: sending ? t("sending") : t("send"),
+        "aria-label": sending ? t("sending") : t("send"),
+        "aria-busy": sending || awaitingHere ? "true" : void 0,
+        disabled: !canSend,
+        onClick: submit
+      }, EC_SEND_SVG)
+    ],
+    dock: h6(CodexStatsDock, { t, metrics: props.metrics, quota: props.quota })
+  });
+}
+function CodexStream(props) {
+  const t = props.t;
+  const data = props.data;
+  const turns = privateTurns(props.turns);
+  const groupTurns = data && Array.isArray(data.group_turns) ? data.group_turns : Array.isArray(props.turns) ? props.turns.filter(function(x) {
+    return x && x.source === "group";
+  }) : [];
+  const awaiting = props.awaiting || null;
+  const inner = [];
+  if (data && props.error) {
+    inner.push(h6(
+      "div",
+      { key: "refresh-err", className: "ec-errorbar", role: "alert" },
+      h6("span", null, t("codexRefreshFailed")),
+      h6("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry"))
+    ));
+  }
+  if (!data && props.loading) {
+    inner.push(h6(
+      "div",
+      { key: "sk", className: "ec-skeleton", role: "status" },
+      h6("div", { className: "ec-skel ec-skel--title" }),
+      h6("div", { className: "ec-skel ec-skel--bubble" }),
+      h6("div", { className: "ec-note" }, t("codexLoadingThread"))
+    ));
+  }
+  if (!data && !props.loading && props.error) {
+    inner.push(h6(
+      "div",
+      { key: "load-err", className: "ec-empty", role: "alert" },
+      h6("div", { className: "ec-empty-title" }, t("codexLoadFailed", { msg: props.error })),
+      h6("button", { type: "button", className: "ec-btn", onClick: props.onReload }, t("retry"))
+    ));
+  }
+  if (data) {
+    if (turns.length) {
+      let prevDay = null;
+      turns.forEach(function(turn, idx) {
+        const dk = dayKeyOf(turn && turn.created_at);
+        const label = dayLabelOf(turn && turn.created_at, t);
+        if (label && dk !== prevDay) {
+          inner.push(h6("div", { key: "day-" + idx, className: "ec-day" }, label));
+          prevDay = dk;
+        }
+        inner.push(h6(CodexTurnBlock, {
+          key: turn && turn.id || "cturn-" + idx,
+          t,
+          turn,
+          now: props.now,
+          onRetry: props.onRetry
+        }));
+      });
+    } else if (!awaiting && !groupTurns.length) {
+      inner.push(h6(CodexEmpty, { key: "empty", t, onPickStarter: props.onPickStarter }));
+    }
+    if (groupTurns.length) {
+      inner.push(h6(GroupProcessPanel, { key: "group-process", kind: "codex", t, turns: groupTurns, now: props.now, sessionId: props.sessionId, defaultOpen: turns.length === 0 }));
+    }
+    if (awaiting) {
+      inner.push(h6(
+        import_react7.default.Fragment,
+        { key: "awaiting" },
+        h6("div", { className: "ec-user-row" }, h6("div", { className: "ec-user-bubble" }, String(awaiting.text || ""))),
+        h6("div", { className: "ec-awaiting" }, h6(Spinner), h6("span", null, t("codexAwaiting")))
+      ));
+    }
+  }
+  return SharedTurnStream({
+    t,
+    mode: "always",
+    wrapClassName: "ec-stream-wrap",
+    streamClassName: "ec-stream ec-codex-stream",
+    innerClassName: "ec-stream-inner",
+    streamRole: "log",
+    streamAriaLabel: t("codexStreamLabel"),
+    followDeps: [props.sessionId, turns.length, groupTurns.length, awaiting && awaiting.text, props.loading, props.scrollReset],
+    children: inner
+  });
+}
+function CodexWorkspace(props) {
+  const t = props.t;
+  const data = props.data || null;
+  const turns = data && Array.isArray(data.turns) ? data.turns : [];
+  const runningHere = !!(props.runningHere || codexIsRunningSnapshot(data));
+  const modelsPair = useState6({ data: [], error: "", loading: true });
+  const modelsState = modelsPair[0];
+  const setModelsState = modelsPair[1];
+  useEffect6(function() {
+    let alive = true;
+    setModelsState(function(prev) {
+      return { data: prev.data, error: "", loading: true };
+    });
+    Promise.resolve().then(function() {
+      return getJsonSameOrigin(CODEX_MODELS_URL);
+    }).then(function(json) {
+      if (alive) setModelsState({ data: normalizeCodexModels(json), error: "", loading: false });
+    }, function(err) {
+      if (!alive) return;
+      const msg = sanitizeCodexErrorText(err && (err.serverMessage || err.message));
+      setModelsState(function(prev) {
+        return { data: prev.data, error: msg || t("codexModelsFailed"), loading: false };
+      });
+    });
+    return function() {
+      alive = false;
+    };
+  }, [props.sessionId]);
+  const models = Array.isArray(props.models) ? props.models : modelsState.data;
+  const modelsError = props.modelsError !== void 0 ? props.modelsError : modelsState.error || "";
+  const modelPair = useState6("");
+  const modelChoice = modelPair[0];
+  const setModelChoice = modelPair[1];
+  const modelTouchedPair = useState6(false);
+  const modelTouched = modelTouchedPair[0];
+  const setModelTouched = modelTouchedPair[1];
+  const effortPair = useState6("");
+  const effortChoice = effortPair[0];
+  const setEffortChoice = effortPair[1];
+  const effortTouchedPair = useState6(false);
+  const effortTouched = effortTouchedPair[0];
+  const setEffortTouched = effortTouchedPair[1];
+  const sandboxPair = useState6("");
+  const sandboxChoice = sandboxPair[0];
+  const setSandboxChoice = sandboxPair[1];
+  useEffect6(function() {
+    setModelChoice("");
+    setModelTouched(false);
+    setEffortChoice("");
+    setEffortTouched(false);
+    setSandboxChoice("");
+  }, [props.sessionId]);
+  const snapshotModel = data && typeof data.model === "string" ? data.model : "";
+  useEffect6(function() {
+    if (modelTouched) return;
+    setModelChoice(function(prev) {
+      return prev === snapshotModel ? prev : snapshotModel;
+    });
+  }, [snapshotModel, modelTouched]);
+  const selectedModel = modelTouched ? modelChoice : modelChoice || snapshotModel || CODEX_DEFAULT_MODEL;
+  const effortOptions = codexEffortChoices(models, selectedModel);
+  const snapshotEffort = data && typeof data.effort === "string" ? data.effort : "";
+  const selectedEffort = effortTouched && effortChoice && effortOptions.indexOf(effortChoice) !== -1 ? effortChoice : codexDefaultEffort(models, selectedModel, snapshotEffort);
+  const snapshotSandbox = data && typeof data.sandbox === "string" && CODEX_SANDBOX_MODES.indexOf(data.sandbox) !== -1 ? data.sandbox : "";
+  const selectedSandbox = sandboxChoice || snapshotSandbox || CODEX_DEFAULT_SANDBOX;
+  const sandboxHint = selectedSandbox !== (snapshotSandbox || CODEX_DEFAULT_SANDBOX);
+  const onModelChange = function(v) {
+    setModelTouched(true);
+    setModelChoice(String(v || ""));
+    setEffortTouched(false);
+    setEffortChoice("");
+  };
+  const onEffortChange = function(v) {
+    setEffortTouched(true);
+    setEffortChoice(String(v || ""));
+  };
+  const onSandboxChange = function(v) {
+    const next = String(v || "");
+    setSandboxChoice(next);
+    if (next && typeof props.onSaveSandbox === "function") props.onSaveSandbox(next);
+  };
+  const metrics = codexTurnMetrics(turns);
+  const quota = normalizeCodexQuota(props.quota);
+  const session = props.session || null;
+  const title = session ? session.displayTitle || session.title || "" : "";
+  const cwd = session && session.cwd || "";
+  return h6(
+    WorkspaceShell,
+    {
+      t,
+      className: "ec-codex",
+      notice: props.notice,
+      topbar: h6(CodexHeader, {
+        status: props.status,
+        t,
+        title,
+        cwd,
+        runningHere,
+        codexSessionId: data && data.session_id
+      })
+    },
+    props.actionError ? h6("div", { key: "action-err", className: "ec-errorbar", role: "alert", style: { margin: "8px 16px 0" } }, h6("span", null, props.actionError)) : null,
+    h6(CodexStream, {
+      key: "stream",
+      t,
+      data,
+      turns,
+      sessionId: props.sessionId,
+      loading: props.snapLoading,
+      error: props.snapError,
+      onReload: props.onReload,
+      awaiting: props.awaitingHere ? { text: props.awaitingText || "" } : null,
+      now: props.now,
+      onRetry: props.onRetryTurn,
+      onPickStarter: props.onPickStarter,
+      scrollReset: props.scrollReset
+    }),
+    h6(CodexComposer, {
+      key: "composer",
+      t,
+      sessionId: props.sessionId,
+      draft: props.draft,
+      setDraft: props.setDraft,
+      models,
+      modelsError,
+      model: selectedModel,
+      effort: selectedEffort,
+      effortOptions,
+      sandbox: selectedSandbox,
+      sandboxHint,
+      onModelChange,
+      onEffortChange,
+      onSandboxChange,
+      runningHere,
+      sending: props.sendingHere === true,
+      awaitingHere: props.awaitingHere === true,
+      stopping: props.stoppingHere === true,
+      error: props.composerError || "",
+      onDismissError: props.onDismissError,
+      onSend: props.onSend,
+      onStop: props.onStop,
+      metrics,
+      quota,
+      voiceTranscribe: props.voiceTranscribe,
+      voiceAvailable: props.voiceAvailable
+    })
+  );
+}
+function GeminiWorkspace(props) {
+  const t = props.t;
+  const data = props.data;
+  const turns = data && Array.isArray(data.turns) ? data.turns : [];
+  const cwd = data && data.session && data.session.cwd || props.session && props.session.cwd || "";
+  return h6(
+    WorkspaceShell,
+    {
+      t,
+      className: "ec-gem",
+      notice: props.notice,
+      topbar: h6(ChatHeader, {
+        t,
+        data,
+        status: data && data.status,
+        binding: data && data.binding,
+        session: props.session,
+        cwd
+      })
+    },
+    props.busyOther ? h6(BusyBanner, { t, title: props.busyTitle, canGo: props.occupiedVisible, onGo: props.onGoOccupied }) : null,
+    props.actionError ? h6("div", { className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" }, h6("span", null, props.actionError)) : null,
+    h6(MessageStream, {
+      t,
+      data,
+      turns,
+      sessionId: props.sessionId,
+      loading: props.snapLoading,
+      error: props.snapError,
+      onReload: props.onReload,
+      awaitingHere: props.awaitingHere,
+      now: props.now,
+      onRetryTurn: props.onRetryTurn,
+      onPickStarter: props.onPickStarter,
+      scrollReset: props.scrollReset,
+      onHandoffToDeepSeek: props.onHandoffToDeepSeek
+    }),
+    h6(ComposerBox, {
+      t,
+      sessionId: props.sessionId,
+      draft: props.draft,
+      setDraft: props.setDraft,
+      model: props.model,
+      setModel: props.setModel,
+      runningHere: props.runningHere,
+      busyOther: props.busyOther,
+      sending: props.sendingHere,
+      awaitingHere: props.awaitingHere,
+      stopping: props.stoppingHere,
+      error: props.composerError,
+      onDismissError: props.onDismissError,
+      onSend: props.onSend,
+      onStop: props.onStop,
+      focusTick: props.focusTick,
+      data: props.data,
+      voiceTranscribe: props.voiceTranscribe,
+      voiceAvailable: props.voiceAvailable
+    })
+  );
+}
+function remoteConnectivityPill(health, connectivity) {
+  if (health && health.configured === false) return { level: "offline", key: "remotePillUnconfigured" };
+  const state = connectivity && typeof connectivity.state === "string" ? connectivity.state : "";
+  if (state === "online") return { level: "ok", key: "remotePillOnline" };
+  if (state === "offline") return { level: "offline", key: "remotePillOffline" };
+  return { level: "offline", key: "remotePillUnknown" };
+}
+function RemoteStatePill(props) {
+  const t = props.t;
+  const info = remoteConnectivityPill(props.health, props.connectivity);
+  const ok = info.level === "ok";
+  return h6(
+    "span",
+    { className: "ec-pill ec-pill--" + (ok ? "ok" : "offline") },
+    h6("span", { className: "ec-pill-dot", style: ok ? void 0 : { background: "var(--dsw-alias-state-idle-primary)" } }),
+    h6("span", null, t(info.key))
+  );
+}
+function RemotePendingItem(props) {
+  const t = props.t;
+  const item = props.item || {};
+  const typeKey = remoteTypeKey(item.type);
+  const title = item.title || item.user_text || item.workspace || item.id || "";
+  const mins = remoteRemainingMinutes(item, props.now);
+  const expired = mins !== null && mins <= 0;
+  return h6(
+    "div",
+    { className: "ec-remote-pending-item" },
+    h6("span", { className: "ec-remote-chip" }, t(typeKey)),
+    h6("span", { className: "ec-remote-pending-line" }, remoteSnippet(title, 80) || t(typeKey)),
+    item.workspace ? h6("span", { className: "ec-remote-meta" }, t("remoteWorkspaceTag", { name: String(item.workspace) })) : null,
+    mins !== null ? h6("span", { className: "ec-remote-remaining" + (expired ? " ec-remote-remaining--expired" : "") }, expired ? t("remoteExpired") : t("remoteRemainingMinutes", { n: mins })) : null
+  );
+}
+function RemotePendingBar(props) {
+  const t = props.t;
+  const data = props.data || null;
+  const pair = useState6(true);
+  const open = pair[0];
+  const setOpen = pair[1];
+  if (!data) {
+    if (props.error) {
+      return h6(
+        "div",
+        { className: "ec-remote-pending ec-remote-pending--error" },
+        h6(
+          "div",
+          { className: "ec-errorbar", role: "alert" },
+          h6("span", null, t("remotePendingError", { msg: String(props.error) })),
+          typeof props.onReload === "function" ? h6("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry")) : null
+        )
+      );
+    }
+    if (props.loading) return h6("div", { className: "ec-remote-pending ec-remote-pending--empty" }, h6("span", { className: "ec-remote-pending-emptytext" }, t("remotePendingLoading")));
+    return null;
+  }
+  const pending = Array.isArray(data.pending) ? data.pending : [];
+  if (!pending.length) return null;
+  const codes = props.codes;
+  const hasTaskCode = pending.some(function(p) {
+    return p && p.type === "task" && p.caller_session_id === props.sessionId && codes && typeof codes.has === "function" && codes.has(p.id);
+  });
+  return h6(
+    "section",
+    { className: "ec-remote-pending", "aria-label": t("remotePendingTitle", { n: pending.length }) },
+    h6("button", {
+      type: "button",
+      className: "ec-remote-pending-head",
+      "aria-expanded": open,
+      onClick: function() {
+        setOpen(function(v) {
+          return !v;
+        });
+      }
+    }, h6("span", null, t("remotePendingTitle", { n: pending.length })), h6("span", { className: "ec-remote-pending-caret", "aria-hidden": true }, open ? "▾" : "▸")),
+    open ? h6("div", { className: "ec-remote-pending-list" }, pending.map(function(item, i) {
+      const key = item && item.id ? String(item.id) : "pending-" + i;
+      return h6(RemotePendingItem, { key, t, item, now: props.now });
+    })) : null,
+    h6(
+      "div",
+      { className: "ec-remote-pending-hint" },
+      h6("span", null, t("remotePendingHint")),
+      hasTaskCode ? h6("span", { className: "ec-remote-pending-extra" }, t("remotePendingTaskCodeHint")) : null
+    )
+  );
+}
+function RemoteApprovalCard(props) {
+  const t = props.t;
+  const entry = props.codeEntry;
+  const pair = useState6("");
+  const copyState = pair[0];
+  const setCopyState = pair[1];
+  if (!entry || typeof entry.code !== "string" || !entry.code) {
+    return h6("div", { className: "ec-remote-wait" }, t("remotePendingNoCode"));
+  }
+  const remaining = remoteCodeRemainingMs(entry, props.now);
+  const expired = remaining !== null && remaining <= 0;
+  const copy = function() {
+    if (expired) return;
+    setCopyState("");
+    Promise.resolve(copyText("/relay " + entry.code)).then(function() {
+      setCopyState("copied");
+    }, function() {
+      setCopyState("failed");
+    });
+  };
+  return h6(
+    "div",
+    { className: "ec-remote-code-card" + (expired ? " ec-remote-code-card--expired" : "") },
+    h6("div", { className: "ec-remote-code-label" }, t("remoteCodeLabel")),
+    h6("div", { className: "ec-remote-code" }, entry.code),
+    h6(
+      "div",
+      { className: "ec-remote-code-row" },
+      h6("button", {
+        type: "button",
+        className: "ec-btn ec-remote-copy-relay",
+        disabled: expired,
+        onClick: copy
+      }, copyState === "copied" ? t("copied") : t("remoteCopyRelay")),
+      remaining !== null ? h6(
+        "span",
+        { className: "ec-remote-code-countdown" + (expired ? " ec-remote-code-expired" : "") },
+        expired ? t("remoteCodeExpired") : t("remoteCodeExpiresIn", { time: formatRemoteCountdown(remaining) })
+      ) : null
+    ),
+    copyState === "failed" ? h6("div", { className: "ec-note", role: "alert" }, t("remoteCopyFailed")) : null
+  );
+}
+function RemoteTask(props) {
+  const t = props.t;
+  const task = props.task || {};
+  const state = typeof task.state === "string" ? task.state : "";
+  const userText = typeof task.user_text === "string" && task.user_text ? task.user_text : typeof task.title === "string" ? task.title : "";
+  const cardKids = [];
+  if (state === "pending") {
+    cardKids.push(h6(
+      "div",
+      { key: "pending", className: "ec-remote-pending-card" },
+      h6(RemoteApprovalCard, { t, codeEntry: props.codeEntry, now: props.now })
+    ));
+  } else if (REMOTE_ACTIVE_STATES.indexOf(state) !== -1) {
+    cardKids.push(h6(Spinner, { key: "active", small: true }));
+    if (typeof task.progress === "string" && task.progress) {
+      cardKids.push(h6(CollapsibleText, { key: "progress", t, text: task.progress, className: "ec-remote-progress" }));
+    }
+    cardKids.push(h6("button", {
+      key: "stop",
+      type: "button",
+      className: "ec-btn ec-remote-stop",
+      disabled: true,
+      title: t("remoteStopUnsupported")
+    }, t("remoteStopUnsupported")));
+  } else if (state === "completed") {
+    const result = typeof task.result === "string" ? task.result : "";
+    cardKids.push(result ? h6(CollapsibleText, { key: "result", t, text: result, className: "ec-remote-result" }) : h6("div", { key: "noresult", className: "ec-note" }, t("remoteNoResult")));
+  } else if (state === "failed" || state === "denied" || state === "expired") {
+    const fallbackKey = state === "denied" ? "remoteTaskDeniedFallback" : state === "expired" ? "remoteTaskExpiredFallback" : "remoteTaskFailedFallback";
+    const errText = typeof task.error === "string" && task.error ? task.error : typeof task.progress === "string" && task.progress ? task.progress : t(fallbackKey);
+    cardKids.push(h6(
+      "div",
+      { key: "err", className: "ec-error-item ec-remote-error", role: "alert" },
+      h6("div", { className: "ec-remote-error-state" }, t(remoteStateKey(state))),
+      h6("div", { className: "ec-remote-error-text" }, String(errText))
+    ));
+  } else if (state === "cancelled") {
+    cardKids.push(h6("div", { key: "cancel", className: "ec-note" }, t("remoteStateCancelled") + (task.error ? " · " + String(task.error) : "")));
+  } else {
+    cardKids.push(h6("div", { key: "unknown", className: "ec-note" }, t("remoteUnknownStateNote", { state: String(state || "?").slice(0, 40) })));
+  }
+  const metaParts = [];
+  if (task.workspace) metaParts.push(t("remoteWorkspaceTag", { name: String(task.workspace) }));
+  if (task.approval === "intranet") metaParts.push(t("remoteApprovalIntranetTag"));
+  else if (task.approval === "local") metaParts.push(t("remoteApprovalLocalTag"));
+  const created = task.created_at ? fmtTime(task.created_at) : "";
+  const finished = task.finished_at ? fmtTime(task.finished_at) : "";
+  if (created) metaParts.push(created);
+  if (finished && finished !== created) metaParts.push("→ " + finished);
+  if (REMOTE_ACTIVE_STATES.includes(state)) metaParts.unshift(t(remoteStateKey(state)));
+  const card = h6(
+    "div",
+    { className: "ec-group-msg-card" },
+    cardKids.length ? cardKids : null,
+    metaParts.length ? h6("div", { className: "ec-remote-meta-row" }, metaParts.join(" · ")) : null
+  );
+  return SharedTurnBubble({
+    userRowClassName: "ec-user-row ec-remote-user-row",
+    userBubbleClassName: "ec-user-bubble ec-remote-user-bubble",
+    userContent: [
+      task.source === "tool" ? h6("div", { className: "ec-remote-via-row" }, h6("span", { className: "ec-source-tag" }, t("remoteViaDeepSeek"))) : null,
+      h6(CollapsibleText, { t, text: userText, className: "ec-remote-user-text" })
+    ],
+    assistantClassName: "ec-assistant ec-remote-assistant",
+    avatarTag: "span",
+    avatarKind: "intranet",
+    avatarAlt: t("remoteEmployeeName"),
+    assistantBodyClassName: "ec-assistant-body ec-remote-assistant-body",
+    children: card
+  });
+}
+function RemoteComposer(props) {
+  const t = props.t;
+  const draft = typeof props.draft === "string" ? props.draft : "";
+  const hasSession = !!props.sessionId;
+  const overLimit = draft.length > MAX_MESSAGE_CHARS;
+  const sending = !!props.sending;
+  const disabledReason = props.disabledReason || "";
+  const canSend = hasSession && !sending && !disabledReason && !overLimit && draft.trim().length > 0;
+  const taRef = useRef5(null);
+  const composingRef = useRef5(false);
+  const voiceActivePair = useState6(false);
+  const voiceActive = voiceActivePair[0];
+  const setVoiceActive = voiceActivePair[1];
+  useEffect6(function() {
+    resizeNativeTextarea(taRef.current, draft);
+  }, [draft]);
+  const submit = function() {
+    if (!canSend) return;
+    if (typeof props.onSend === "function") props.onSend();
+  };
+  const onKeyDown = function(e) {
+    if (e.key !== "Enter") return;
+    if (e.shiftKey) return;
+    const native = e.nativeEvent || {};
+    if (native.isComposing || e.keyCode === 229 || composingRef.current) return;
+    e.preventDefault();
+    submit();
+  };
+  const insertRemoteVoiceText = (text) => insertAtSelection(taRef.current, draft, text, props.onChange);
+  const voiceDisabled = !hasSession || sending || !!disabledReason;
+  let hint;
+  if (overLimit) hint = h6("span", { className: "ec-over-limit", role: "alert" }, t("tooLong"));
+  else if (disabledReason) hint = h6("span", { className: "ec-remote-hint-warn" }, disabledReason);
+  else if (draft.length > 27e3) hint = h6("span", null, t("charCount", { n: draft.length }));
+  else hint = null;
+  return SharedComposerShell({
+    t,
+    wrapClassName: "ec-composer-wrap ec-native-composer ec-remote-composer",
+    dataNative: "intranet",
+    attachmentsDisabled: true,
+    media: useAttachmentDraft(props.sessionId),
+    top: h6(
+      "div",
+      { className: "ec-remote-composer-top" },
+      h6(
+        "span",
+        { className: "ec-remote-workspace-label", title: props.workspaceTitle || "" },
+        t("remoteComposerWorkspace", { name: props.workspaceName || t("remoteComposerNoWorkspace") })
+      ),
+      h6(
+        "label",
+        { className: "ec-remote-approval" },
+        h6("input", {
+          type: "checkbox",
+          checked: !!props.approvalIntranet,
+          disabled: sending,
+          onChange: function(e) {
+            if (typeof props.onApprovalChange === "function") props.onApprovalChange(!!(e && e.target && e.target.checked));
+          }
+        }),
+        h6("span", null, t("remoteApprovalToggle"))
+      )
+    ),
+    error: props.error,
+    showDismiss: true,
+    onDismissError: function() {
+      if (typeof props.onDismissError === "function") props.onDismissError();
+    },
+    draft,
+    textareaProps: {
+      ref: taRef,
+      value: draft,
+      placeholder: props.placeholder || t("remotePlaceholder"),
+      disabled: !hasSession,
+      "aria-label": props.placeholder || t("remotePlaceholder"),
+      onChange: function(e) {
+        if (typeof props.onChange === "function") props.onChange(e && e.target ? e.target.value : "");
+      },
+      onKeyDown,
+      onCompositionStart: function() {
+        composingRef.current = true;
+      },
+      onCompositionEnd: function() {
+        composingRef.current = false;
+      }
+    },
+    hint,
+    voiceActive,
+    trailing: [
+      h6(EcVoiceButton, { t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertRemoteVoiceText, onActiveChange: setVoiceActive }),
+      h6("button", { type: "button", className: "ec-send-btn ec-native-primary", title: sending ? t("sending") : t("send"), "aria-label": sending ? t("sending") : t("send"), "aria-busy": sending ? "true" : void 0, disabled: !canSend, onClick: submit }, EC_SEND_SVG)
+    ]
+  });
+}
+function RemoteWorkspace(props) {
+  const t = props.t;
+  const data = props.data || null;
+  const sessionId = props.sessionId || "";
+  const selected = props.session || null;
+  const health = props.health || { available: true, configured: true };
+  const session = data && data.session ? data.session : null;
+  const connectivity = data && data.connectivity ? data.connectivity : null;
+  const tasks = data && Array.isArray(data.tasks) ? data.tasks : [];
+  const pending = data && Array.isArray(data.pending) ? data.pending : [];
+  const codes = props.codes && typeof props.codes.get === "function" && typeof props.codes.has === "function" ? props.codes : /* @__PURE__ */ new Map();
+  const pendingNew = !!(session && session.pending_new_session === true) || !!(props.pendingNew && props.pendingNew.sessionId === sessionId && sessionId);
+  const contentSig = tasks.map(function(t2) {
+    if (!t2) return "";
+    return [t2.id || "", t2.state || "", t2.progress || "", t2.result || "", t2.error || "", t2.finished_at || ""].join("");
+  }).join("") + "" + codes.size + "" + Array.from(codes.keys()).join(",") + "" + (pendingNew ? "1" : "0") + "" + (props.sending ? "1" : "0") + "" + (props.loading ? "1" : "0") + "" + (props.error || "");
+  const needsTick = pending.length > 0 || !!(data && Number(data.active_count) > 0) || codes.size > 0;
+  const tickNow = useNow(!!needsTick);
+  const now = needsTick ? tickNow : Date.now();
+  const latestTask = remoteLastTask(data);
+  const remoteSessionId = session && typeof session.remote_session_id === "string" && session.remote_session_id ? session.remote_session_id : "";
+  const workspaceName = (selected && selected.cwd ? baseName(selected.cwd) : "") || latestTask && latestTask.workspace || "";
+  const title = workspaceName || selected && selected.displayTitle || t("remoteWorkspaceFallbackTitle");
+  const remoteCopy = useSessionCopy(sessionId, remoteSessionId);
+  const subKids = [];
+  if (remoteSessionId) {
+    subKids.push(h6("button", {
+      key: "rid",
+      type: "button",
+      className: "ec-conv-chip",
+      title: remoteSessionId + " · " + t("remoteCopyRemoteSession"),
+      onClick: props.unavailable ? void 0 : remoteCopy.copy
+    }, h6("span", null, shortId(remoteSessionId, 8)), remoteCopy.feedback));
+  } else {
+    subKids.push(h6("span", { key: "rid", className: "ec-conv-none" }, t("remoteNoRemoteSession")));
+  }
+  if (remoteCopy.failed) subKids.push(h6("span", { key: "copyfail", className: "ec-note", role: "alert" }, t("remoteCopyFailed")));
+  if (sessionId) subKids.push(h6("span", { key: "lsid", className: "ec-note" }, t("remoteLocalSessionShort", { id: shortId(sessionId, 8) })));
+  const topbar = h6(WorkspaceTopBar, {
+    t,
+    employee: "ds_intranet",
+    title,
+    cwd: selected && selected.cwd || "",
+    statusPill: h6(RemoteStatePill, { t, health, connectivity }),
+    subExtra: subKids,
+    actions: []
+  });
+  const body = [];
+  if (props.actionError) {
+    body.push(h6("div", { key: "actionerr", className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" }, h6("span", null, props.actionError)));
+  }
+  if (props.error) {
+    body.push(h6(
+      "div",
+      { key: "snaperr", className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" },
+      h6("span", null, t("remoteSnapshotFailed", { msg: String(props.error) })),
+      typeof props.onReload === "function" ? h6("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry")) : null
+    ));
+  }
+  body.push(h6(EcErrorBoundary, {
+    key: "remote-pending-boundary",
+    renderFallback: function(err, retry) {
+      const msg = String(err && err.message || err || "").slice(0, 200);
+      return h6(
+        "div",
+        { className: "ec-remote-pending ec-remote-pending--empty" },
+        h6(
+          "div",
+          { className: "ec-errorbar", role: "alert" },
+          h6("span", null, t("remotePendingBarError", { msg })),
+          typeof retry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+        )
+      );
+    }
+  }, h6(RemotePendingBar, { t, sessionId, data, error: props.error, loading: props.loading, now, codes, onReload: props.onReload })));
+  const streamKids = [];
+  if (!data) {
+    if (props.loading) streamKids.push(h6("div", { key: "loading", className: "ec-remote-loading" }, h6(Spinner), h6("span", null, t("remoteLoading"))));
+    else if (!props.error) streamKids.push(h6("div", { key: "loading", className: "ec-remote-loading" }, h6(Spinner), h6("span", null, t("remoteLoading"))));
+  } else if (!tasks.length) {
+    streamKids.push(h6(
+      "div",
+      { key: "empty", className: "ec-empty" },
+      h6(Avatar, { kind: "intranet", size: 64, alt: t("remoteEmployeeName") }),
+      h6("div", { className: "ec-empty-title" }, t("remoteEmptyTitle")),
+      h6("div", { className: "ec-empty-hint" }, t("remoteEmptyHint"))
+    ));
+  } else {
+    tasks.forEach(function(task, i) {
+      const taskId = task && task.id ? String(task.id) : "task-" + i;
+      streamKids.push(h6(EcErrorBoundary, {
+        key: "task-" + taskId,
+        renderFallback: function(err, retry) {
+          const msg = String(err && err.message || err || "").slice(0, 200);
+          return h6(
+            "div",
+            { className: "ec-remote-card" },
+            h6("div", { className: "ec-error-item", role: "alert" }, t("remoteTaskCardError", { msg })),
+            typeof retry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+          );
+        }
+      }, h6(RemoteTask, { t, task, codeEntry: taskId ? codes.get(taskId) : null, now })));
+    });
+  }
+  if (pendingNew) {
+    const resetAt = props.pendingNew && props.pendingNew.sessionId === sessionId && props.pendingNew.reset_at ? props.pendingNew.reset_at : session && session.reset_at ? session.reset_at : "";
+    streamKids.push(h6(
+      "div",
+      { key: "new-marker", className: "ec-remote-marker", role: "status" },
+      h6("span", null, t("remoteNewMarker")),
+      resetAt ? h6("span", { className: "ec-remote-meta" }, t("remoteNewResetAt", { time: fmtTime(resetAt) })) : null
+    ));
+  }
+  body.push(SharedTurnStream({
+    t,
+    mode: "near",
+    elementKey: "stream-wrap",
+    wrapClassName: "ec-remote-stream-wrap",
+    streamClassName: "ec-remote-stream",
+    innerClassName: "ec-remote-stream-inner",
+    resetDeps: [sessionId],
+    followDeps: [contentSig],
+    jumpBehavior: "auto",
+    children: streamKids
+  }));
+  body.push(h6(EcErrorBoundary, {
+    key: "remote-composer-boundary",
+    renderFallback: function(err, retry) {
+      const msg = String(err && err.message || err || "").slice(0, 200);
+      return h6(
+        "div",
+        { className: "ec-composer-wrap ec-remote-composer" },
+        h6("div", { className: "ec-remote-loading" }, t("remoteComposerError", { msg })),
+        typeof retry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+      );
+    }
+  }, h6(RemoteComposer, {
+    t,
+    sessionId,
+    draft: props.draft,
+    onChange: props.onDraftChange,
+    onSend: props.onSend,
+    workspaceName,
+    workspaceTitle: selected && selected.cwd || "",
+    approvalIntranet: props.approvalIntranet,
+    onApprovalChange: props.onApprovalChange,
+    sending: !!props.sending,
+    disabledReason: props.disabledReason,
+    placeholder: props.placeholder,
+    error: props.composerError,
+    onDismissError: props.onDismissComposerError,
+    voiceTranscribe: props.voiceTranscribe,
+    voiceAvailable: props.voiceAvailable
+  })));
+  return h6(WorkspaceShell, {
+    t,
+    className: "ec-remote",
+    topbar,
+    notice: props.notice
+  }, body);
+}
+
 // src/client/deepseek-embed.js
-var import_react10 = __toESM(require("react"), 1);
-var h9 = import_react10.default.createElement;
-var useState8 = import_react10.default.useState;
-var useEffect8 = import_react10.default.useEffect;
-var useRef7 = import_react10.default.useRef;
+var import_react8 = __toESM(require("react"), 1);
+var h7 = import_react8.default.createElement;
+var useState7 = import_react8.default.useState;
+var useEffect7 = import_react8.default.useEffect;
+var useRef6 = import_react8.default.useRef;
 function matchWorkspace(workspaces, cwd) {
   if (!workspaces || !Array.isArray(workspaces.items) || !cwd) return null;
   const want = normalizePath(cwd);
@@ -9894,19 +8186,19 @@ function DeepSeekWorkspace(props) {
   const dsStatus = props.dsStatus || { level: "idle", key: "dsIdle" };
   const error = props.error || "";
   if (!session) {
-    return h9(
+    return h7(
       "div",
       { className: "ec-ds" },
-      h9(
+      h7(
         "div",
         { className: "ec-ds-empty" },
-        h9(Avatar, { kind: "deepseek", size: 64, alt: "DeepSeek" }),
-        h9("div", { className: "ec-empty-title" }, t("dsEmptyTitle")),
-        h9("div", { className: "ec-empty-hint" }, t("dsEmptyHint")),
-        h9("button", { type: "button", className: "ec-btn ec-btn--primary", onClick: props.onNew }, "+ " + t("dsNewChat")),
-        error ? h9("div", { className: "ec-error-item", role: "alert" }, error) : null
+        h7(Avatar, { kind: "deepseek", size: 64, alt: "DeepSeek" }),
+        h7("div", { className: "ec-empty-title" }, t("dsEmptyTitle")),
+        h7("div", { className: "ec-empty-hint" }, t("dsEmptyHint")),
+        h7("button", { type: "button", className: "ec-btn ec-btn--primary", onClick: props.onNew }, "+ " + t("dsNewChat")),
+        error ? h7("div", { className: "ec-error-item", role: "alert" }, error) : null
       ),
-      h9("div", { className: "ec-ds-note" }, t("dsNote"))
+      h7("div", { className: "ec-ds-note" }, t("dsNote"))
     );
   }
   const ws = matchWorkspace(props.workspaces, session.cwd);
@@ -9926,42 +8218,42 @@ function DeepSeekWorkspace(props) {
     { k: "dsModel", v: modelText },
     { k: "dsLastActive", v: fmtTime(session.updatedAt) || "—" }
   ];
-  return h9(
+  return h7(
     "div",
     { className: "ec-ds" },
-    h9(
+    h7(
       "div",
       { className: "ec-ds-card" },
-      h9(
+      h7(
         "div",
         { className: "ec-ds-head" },
-        h9(Avatar, { kind: "deepseek", size: 64, alt: "DeepSeek", dot: { level: dsStatus.level, label: t(dsStatus.key) }, dotSize: 12 }),
-        h9(
+        h7(Avatar, { kind: "deepseek", size: 64, alt: "DeepSeek", dot: { level: dsStatus.level, label: t(dsStatus.key) }, dotSize: 12 }),
+        h7(
           "div",
           { className: "ec-ds-name" },
-          h9("span", { className: "ec-ds-name-text" }, "DeepSeek"),
-          h9(PanelStatusDot, { t, level: dsStatus.level === "busy" ? "busy" : dsStatus.level === "warn" ? "warn" : "ok", labelKey: dsStatus.key || "dsIdle" }),
-          h9("span", { className: "ec-chat-sub" }, t("dsWorkbench"))
+          h7("span", { className: "ec-ds-name-text" }, "DeepSeek"),
+          h7(PanelStatusDot, { t, level: dsStatus.level === "busy" ? "busy" : dsStatus.level === "warn" ? "warn" : "ok", labelKey: dsStatus.key || "dsIdle" }),
+          h7("span", { className: "ec-chat-sub" }, t("dsWorkbench"))
         )
       ),
-      h9("h2", { className: "ec-ds-title" }, title),
-      h9("div", { className: "ec-ds-rows" }, rows.map(function(row) {
-        return h9(
+      h7("h2", { className: "ec-ds-title" }, title),
+      h7("div", { className: "ec-ds-rows" }, rows.map(function(row) {
+        return h7(
           "div",
           { key: row.k, className: "ec-ds-row" },
-          h9("span", { className: "ec-ds-k" }, t(row.k)),
-          h9("span", { className: "ec-ds-v" + (row.mono ? " ec-ds-v--mono" : ""), title: row.title || void 0 }, row.v)
+          h7("span", { className: "ec-ds-k" }, t(row.k)),
+          h7("span", { className: "ec-ds-v" + (row.mono ? " ec-ds-v--mono" : ""), title: row.title || void 0 }, row.v)
         );
       })),
-      h9(
+      h7(
         "div",
         { className: "ec-ds-actions" },
-        h9("button", { type: "button", className: "ec-btn ec-btn--primary", onClick: props.onEnter }, t("dsEnterNative")),
-        h9("button", { type: "button", className: "ec-btn", onClick: props.onNew }, "+ " + t("dsNewChat"))
+        h7("button", { type: "button", className: "ec-btn ec-btn--primary", onClick: props.onEnter }, t("dsEnterNative")),
+        h7("button", { type: "button", className: "ec-btn", onClick: props.onNew }, "+ " + t("dsNewChat"))
       ),
-      error ? h9("div", { className: "ec-error-item", role: "alert" }, error) : null
+      error ? h7("div", { className: "ec-error-item", role: "alert" }, error) : null
     ),
-    h9("div", { className: "ec-ds-note" }, t("dsNote"))
+    h7("div", { className: "ec-ds-note" }, t("dsNote"))
   );
 }
 var diagErrorQueue = [];
@@ -10327,7 +8619,7 @@ function scheduleDiagReport(reason, delayMs) {
   }
 }
 function DeepSeekFixedChatView(props) {
-  return h9(import_react10.default.Fragment, null, props.renderSlot("conversation.session", { view: "chat" }));
+  return h7(import_react8.default.Fragment, null, props.renderSlot("conversation.session", { view: "chat" }));
 }
 function isTimelineJumpClick(target) {
   if (!target || typeof target.closest !== "function") return false;
@@ -10346,7 +8638,7 @@ function DeepSeekNativeConversation(props) {
     return s && s.byId ? s.byId[sessionId] && s.byId[sessionId].blank : void 0;
   }) : void 0;
   if (!session || !conversation || typeof props.renderFactorySlot !== "function") {
-    return h9("div", { className: "ec-native-status", role: "alert" }, "原生对话接口不可用");
+    return h7("div", { className: "ec-native-status", role: "alert" }, "原生对话接口不可用");
   }
   const active = conversation.activeTargets.size > 0 || !session.blank && !session.awaitingFirstTurn || session.running;
   const shellPhase = active ? "active" : session.promptAttempted ? "engaging" : "blank";
@@ -10364,10 +8656,10 @@ function DeepSeekNativeConversation(props) {
     } catch (err) {
     }
   };
-  return h9(
+  return h7(
     "div",
     { className: "ec-native-wrap", "data-native-session": sessionId, onClick: onNativeClick },
-    h9(
+    h7(
       "div",
       { className: "ec-native-surface" },
       props.renderFactorySlot("conversation.content", {
@@ -10385,11 +8677,11 @@ function DeepSeekNativeConversation(props) {
 function DeepSeekNativeHost(props) {
   const t = props && props.t || translate;
   const sessionId = typeof props.sessionId === "string" ? props.sessionId : "";
-  const heldRef = useRef7(null);
-  const heldPair = useState8(null);
+  const heldRef = useRef6(null);
+  const heldPair = useState7(null);
   const held = heldPair[0];
   const setHeld = heldPair[1];
-  useEffect8(function() {
+  useEffect7(function() {
     let active = true;
     let reference = heldRef.current;
     if (!sessionId) {
@@ -10478,16 +8770,16 @@ function DeepSeekNativeHost(props) {
       }
     });
   }
-  if (!sessionId) return h9("div", { className: "ec-native-empty" }, t("noSessionSelected"));
-  if (!held || held.sessionId !== sessionId) return h9("div", { className: "ec-native-status", role: "status" }, t("loading"));
-  if (held.error || !held.reference) return h9("div", { className: "ec-errorbar", role: "alert" }, "原生 DeepSeek 会话暂不可用：" + String(held.error || "no reference"));
+  if (!sessionId) return h7("div", { className: "ec-native-empty" }, t("noSessionSelected"));
+  if (!held || held.sessionId !== sessionId) return h7("div", { className: "ec-native-status", role: "status" }, t("loading"));
+  if (held.error || !held.reference) return h7("div", { className: "ec-errorbar", role: "alert" }, "原生 DeepSeek 会话暂不可用：" + String(held.error || "no reference"));
   if (typeof props.SessionProvider !== "function" || typeof props.renderSlot !== "function") {
-    return h9("div", { className: "ec-errorbar", role: "alert" }, "原生 DeepSeek 会话宿主接口不可用");
+    return h7("div", { className: "ec-errorbar", role: "alert" }, "原生 DeepSeek 会话宿主接口不可用");
   }
-  return h9(
+  return h7(
     "div",
     { className: "ec-native-host", "data-ec-native-host": sessionId },
-    h9(
+    h7(
       props.SessionProvider,
       { session: held.reference },
       props.renderSlot("employeeCenter.deepseek.conversation", { chooseWorkspace })
@@ -10500,20 +8792,20 @@ function DeepSeekWorkspaceNative(props) {
   const dsStatus = props.dsStatus || { level: "idle", key: "dsIdle" };
   const title = selected ? selected.displayTitle || selected.title || shortId(selected.id, 18) : "";
   const cwd = selected && selected.cwd ? selected.cwd : "";
-  const topbar = h9(WorkspaceTopBar, {
+  const topbar = h7(WorkspaceTopBar, {
     t,
     employee: "deepseek",
     title,
     cwd,
-    statusPill: h9(PanelStatusDot, { t, level: dsStatus.level === "busy" ? "busy" : dsStatus.level === "warn" ? "warn" : "ok", labelKey: dsStatus.key || "dsIdle" }),
-    subExtra: h9(SessionChip, { key: selected?.id, t, id: selected?.id }),
+    statusPill: h7(PanelStatusDot, { t, level: dsStatus.level === "busy" ? "busy" : dsStatus.level === "warn" ? "warn" : "ok", labelKey: dsStatus.key || "dsIdle" }),
+    subExtra: h7(SessionChip, { key: selected?.id, t, id: selected?.id }),
     actions: []
   });
   const fallbackCard = function(err, retry) {
-    return h9(
+    return h7(
       "div",
       { className: "ec-ws-fallback" },
-      h9(DeepSeekWorkspace, {
+      h7(DeepSeekWorkspace, {
         t,
         session: selected,
         dsStatus,
@@ -10522,28 +8814,28 @@ function DeepSeekWorkspaceNative(props) {
         onNew: props.onNew,
         error: null
       }),
-      h9(
+      h7(
         "div",
         { className: "ec-errorbar", role: "alert" },
-        h9("span", null, t("dsWorkspaceError", { msg: String(err && err.message || err || "") })),
-        typeof retry === "function" ? h9("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+        h7("span", null, t("dsWorkspaceError", { msg: String(err && err.message || err || "") })),
+        typeof retry === "function" ? h7("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
       )
     );
   };
   let content;
   if (!selected) {
-    content = h9(
+    content = h7(
       "div",
       { className: "ec-ds-workspace-empty" },
-      h9(Avatar, { kind: "deepseek", size: 64, alt: "DeepSeek" }),
-      h9("div", { className: "ec-empty-title" }, t("dsEmptyTitle")),
-      h9("div", { className: "ec-empty-hint" }, t("dsEmptyHint")),
-      h9("button", { type: "button", className: "ec-btn ec-btn--primary", onClick: props.onNew }, "+ " + t("dsNewChat"))
+      h7(Avatar, { kind: "deepseek", size: 64, alt: "DeepSeek" }),
+      h7("div", { className: "ec-empty-title" }, t("dsEmptyTitle")),
+      h7("div", { className: "ec-empty-hint" }, t("dsEmptyHint")),
+      h7("button", { type: "button", className: "ec-btn ec-btn--primary", onClick: props.onNew }, "+ " + t("dsNewChat"))
     );
   } else if (typeof props.renderFactorySlot !== "function") {
     content = fallbackCard(new Error("renderFactorySlot unavailable"));
   } else {
-    content = h9(
+    content = h7(
       EcErrorBoundary,
       { resetKey: selected.id, renderFallback: fallbackCard },
       props.renderFactorySlot("employeeCenter.deepseek.host", {
@@ -10552,20 +8844,20 @@ function DeepSeekWorkspaceNative(props) {
       })
     );
   }
-  return h9(
+  return h7(
     WorkspaceShell,
     { t, className: "ec-dsv2", topbar, notice: props.notice },
-    props.error ? h9("div", { className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" }, h9("span", null, props.error)) : null,
+    props.error ? h7("div", { className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" }, h7("span", null, props.error)) : null,
     content
   );
 }
 setEcErrorReporter(pushDiagError);
 
 // src/client/drawers.js
-var import_react11 = __toESM(require("react"), 1);
-var h10 = import_react11.default.createElement;
-var useState9 = import_react11.default.useState;
-var useEffect9 = import_react11.default.useEffect;
+var import_react9 = __toESM(require("react"), 1);
+var h8 = import_react9.default.createElement;
+var useState8 = import_react9.default.useState;
+var useEffect8 = import_react9.default.useEffect;
 function PendingInboxBar(props) {
   const t = props.t;
   const items = Array.isArray(props.items) ? props.items : [];
@@ -10573,14 +8865,14 @@ function PendingInboxBar(props) {
   const loaded = props.loaded === true;
   const failed = !loaded && !!props.error;
   let badge = null;
-  if (failed) badge = h10("span", { className: "ec-inbox-badge ec-inbox-badge--unknown", "aria-hidden": true }, t("groupInboxCountUnknown"));
-  else if (loaded) badge = h10("span", { className: "ec-inbox-badge" + (count > 0 ? "" : " ec-inbox-badge--zero"), "aria-hidden": true }, String(count));
+  if (failed) badge = h8("span", { className: "ec-inbox-badge ec-inbox-badge--unknown", "aria-hidden": true }, t("groupInboxCountUnknown"));
+  else if (loaded) badge = h8("span", { className: "ec-inbox-badge" + (count > 0 ? "" : " ec-inbox-badge--zero"), "aria-hidden": true }, String(count));
   const note = typeof props.note === "string" ? props.note : "";
-  return h10(
+  return h8(
     "div",
     { className: "ec-inbox-bar" },
-    h10("span", { className: "ec-inbox-bar-note", role: note ? "status" : void 0, title: note || void 0 }, note),
-    h10("button", {
+    h8("span", { className: "ec-inbox-bar-note", role: note ? "status" : void 0, title: note || void 0 }, note),
+    h8("button", {
       type: "button",
       className: "ec-inbox-bar-btn",
       "aria-haspopup": "dialog",
@@ -10588,13 +8880,13 @@ function PendingInboxBar(props) {
       "aria-label": loaded ? t("groupInboxOpenAria", { n: count }) : t("groupInboxTitle"),
       title: t("groupInboxHint"),
       onClick: props.onOpen
-    }, h10("span", null, t("groupInboxTitle")), badge)
+    }, h8("span", null, t("groupInboxTitle")), badge)
   );
 }
 function PendingInboxDrawer(props) {
   const t = props.t;
   const open = !!props.open;
-  useEffect9(function() {
+  useEffect8(function() {
     if (!open || typeof document === "undefined") return void 0;
     const onKey = function(e) {
       if (e && e.key === "Escape") {
@@ -10616,23 +8908,23 @@ function PendingInboxDrawer(props) {
   const failedFirst = !props.loaded && !!props.error;
   let body;
   if (loadingFirst) {
-    body = h10("div", { className: "ec-inbox-empty" }, h10(Spinner, { small: true }), h10("span", null, t("groupInboxLoading")));
+    body = h8("div", { className: "ec-inbox-empty" }, h8(Spinner, { small: true }), h8("span", null, t("groupInboxLoading")));
   } else if (failedFirst) {
-    body = h10(
+    body = h8(
       "div",
       { className: "ec-inbox-empty" },
-      h10("span", { role: "alert" }, t("groupInboxLoadFailed", { msg: props.error })),
-      h10("button", { type: "button", className: "ec-link", onClick: props.onRetry }, t("groupInboxRetry"))
+      h8("span", { role: "alert" }, t("groupInboxLoadFailed", { msg: props.error })),
+      h8("button", { type: "button", className: "ec-link", onClick: props.onRetry }, t("groupInboxRetry"))
     );
   } else {
     body = [
-      props.error ? h10("div", { key: "stale", className: "ec-note", role: "status" }, t("groupInboxStaleNotice") + " " + t("groupInboxLoadFailed", { msg: props.error })) : null,
-      items.length ? h10("div", { key: "list", className: "ec-inbox-list" }, items.map(function(item, idx) {
+      props.error ? h8("div", { key: "stale", className: "ec-note", role: "status" }, t("groupInboxStaleNotice") + " " + t("groupInboxLoadFailed", { msg: props.error })) : null,
+      items.length ? h8("div", { key: "list", className: "ec-inbox-list" }, items.map(function(item, idx) {
         const it = item || {};
         const where = groupInboxWhere(t, it);
         const member = typeof it.memberName === "string" && it.memberName ? it.memberName : "";
         const when = groupInboxWhen(t, it, now);
-        return h10(
+        return h8(
           "button",
           {
             key: String(it.id || "inbox-" + idx),
@@ -10643,70 +8935,70 @@ function PendingInboxDrawer(props) {
               if (typeof props.onJump === "function") props.onJump(it);
             }
           },
-          h10(
+          h8(
             "span",
             { className: "ec-inbox-item-head" },
-            h10("span", { className: "ec-inbox-item-type ec-inbox-item-type--" + String(it.type || "") }, groupInboxTypeLabel(t, it.type)),
-            h10("span", { className: "ec-inbox-item-where" }, where),
-            h10("span", { className: "ec-inbox-item-go", "aria-hidden": true }, t("groupInboxGo") + " →")
+            h8("span", { className: "ec-inbox-item-type ec-inbox-item-type--" + String(it.type || "") }, groupInboxTypeLabel(t, it.type)),
+            h8("span", { className: "ec-inbox-item-where" }, where),
+            h8("span", { className: "ec-inbox-item-go", "aria-hidden": true }, t("groupInboxGo") + " →")
           ),
-          h10("span", { className: "ec-inbox-item-summary" }, groupInboxSummaryOf(t, it)),
-          h10(
+          h8("span", { className: "ec-inbox-item-summary" }, groupInboxSummaryOf(t, it)),
+          h8(
             "span",
             { className: "ec-inbox-item-meta" },
-            member ? h10("span", null, t("groupInboxMember", { name: member })) : null,
-            when ? h10("span", null, when) : null,
-            it.hasCode === true ? h10("span", { className: "ec-inbox-code-hint" }, t("groupInboxCodeHint")) : null
+            member ? h8("span", null, t("groupInboxMember", { name: member })) : null,
+            when ? h8("span", null, when) : null,
+            it.hasCode === true ? h8("span", { className: "ec-inbox-code-hint" }, t("groupInboxCodeHint")) : null
           )
         );
       })) : null,
-      !items.length && !props.error ? h10("div", { key: "empty", className: "ec-inbox-empty" }, h10("span", null, t("groupInboxEmpty"))) : null
+      !items.length && !props.error ? h8("div", { key: "empty", className: "ec-inbox-empty" }, h8("span", null, t("groupInboxEmpty"))) : null
     ];
   }
   const fallback = function(err) {
-    return h10(
+    return h8(
       "div",
       { className: "ec-drawer-layer" },
-      h10("div", { className: "ec-drawer-mask", onClick: props.onClose }),
-      h10(
+      h8("div", { className: "ec-drawer-mask", onClick: props.onClose }),
+      h8(
         "aside",
         { className: "ec-drawer ec-inbox-drawer", role: "dialog", "aria-modal": "true", "aria-label": t("groupInboxTitle") },
-        h10(
+        h8(
           "div",
           { className: "ec-drawer-head" },
-          h10("div", { className: "ec-drawer-title" }, t("groupInboxTitle")),
-          h10("button", { type: "button", className: "ec-icon-btn ec-group-drawer-close", title: t("dismiss"), "aria-label": t("dismiss"), onClick: props.onClose }, "✕")
+          h8("div", { className: "ec-drawer-title" }, t("groupInboxTitle")),
+          h8("button", { type: "button", className: "ec-icon-btn ec-group-drawer-close", title: t("dismiss"), "aria-label": t("dismiss"), onClick: props.onClose }, "✕")
         ),
-        h10(
+        h8(
           "div",
           { className: "ec-drawer-body" },
-          h10("div", { className: "ec-errorbar", role: "alert" }, h10("span", null, t("groupInboxLoadFailed", { msg: String(err && err.message || err || "") })))
+          h8("div", { className: "ec-errorbar", role: "alert" }, h8("span", null, t("groupInboxLoadFailed", { msg: String(err && err.message || err || "") })))
         )
       )
     );
   };
-  return h10(
+  return h8(
     EcErrorBoundary,
     { resetKey: open ? "open" : "closed", renderFallback: fallback },
-    h10(
+    h8(
       "div",
       { className: "ec-drawer-layer" },
-      h10("div", { className: "ec-drawer-mask", onClick: props.onClose }),
-      h10(
+      h8("div", { className: "ec-drawer-mask", onClick: props.onClose }),
+      h8(
         "aside",
         { className: "ec-drawer ec-inbox-drawer", role: "dialog", "aria-modal": "true", "aria-label": t("groupInboxTitleN", { n: items.length }) },
-        h10(
+        h8(
           "div",
           { className: "ec-drawer-head" },
-          h10(
+          h8(
             "div",
             { className: "ec-drawer-headcol" },
-            h10("div", { className: "ec-drawer-title" }, t("groupInboxTitleN", { n: items.length })),
-            h10("div", { className: "ec-note" }, t("groupInboxHint"))
+            h8("div", { className: "ec-drawer-title" }, t("groupInboxTitleN", { n: items.length })),
+            h8("div", { className: "ec-note" }, t("groupInboxHint"))
           ),
-          h10("button", { type: "button", className: "ec-icon-btn ec-group-drawer-close", title: t("dismiss"), "aria-label": t("dismiss"), onClick: props.onClose }, "✕")
+          h8("button", { type: "button", className: "ec-icon-btn ec-group-drawer-close", title: t("dismiss"), "aria-label": t("dismiss"), onClick: props.onClose }, "✕")
         ),
-        h10("div", { className: "ec-drawer-body" }, body)
+        h8("div", { className: "ec-drawer-body" }, body)
       )
     )
   );
@@ -10743,13 +9035,13 @@ function buildRows(visible, known, statuses, employee, t, activeSessionId, remot
   return rows;
 }
 function MemoryRepoDrawer({ t, onClose }) {
-  const [data, setData] = useState9(null);
-  const [error, setError] = useState9("");
-  const [busy, setBusy] = useState9(false);
+  const [data, setData] = useState8(null);
+  const [error, setError] = useState8("");
+  const [busy, setBusy] = useState8(false);
   const load = function() {
     return getJsonSameOrigin("/agy-panel/api/memory-repo/summary").then(setData);
   };
-  useEffect9(function() {
+  useEffect8(function() {
     load().catch(function() {
       setError("记忆库暂不可用");
     });
@@ -10764,40 +9056,40 @@ function MemoryRepoDrawer({ t, onClose }) {
     });
   };
   const preview = function(file, value) {
-    return h10(
+    return h8(
       "details",
       { key: file },
-      h10("summary", null, file),
-      h10("pre", { style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, value)
+      h8("summary", null, file),
+      h8("pre", { style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, value)
     );
   };
-  return h10(
+  return h8(
     "div",
     { className: "ec-drawer-layer" },
-    h10("div", { className: "ec-drawer-mask", onClick: onClose }),
-    h10(
+    h8("div", { className: "ec-drawer-mask", onClick: onClose }),
+    h8(
       "aside",
       { className: "ec-drawer ec-inbox-drawer", role: "dialog", "aria-label": t("memoryRepoTitle") },
-      h10(
+      h8(
         "div",
         { className: "ec-drawer-head" },
-        h10("strong", null, t("memoryRepoTitle")),
-        h10("button", { type: "button", className: "ec-link", onClick: onClose }, t("dismiss"))
+        h8("strong", null, t("memoryRepoTitle")),
+        h8("button", { type: "button", className: "ec-link", onClick: onClose }, t("dismiss"))
       ),
-      h10(
+      h8(
         "div",
         { className: "ec-drawer-body" },
-        error ? h10("div", { role: "alert" }, error) : null,
-        data ? h10(
+        error ? h8("div", { role: "alert" }, error) : null,
+        data ? h8(
           "div",
           null,
-          h10("code", null, data.repoDir),
-          h10("button", { type: "button", className: "ec-link", onClick: function() {
+          h8("code", null, data.repoDir),
+          h8("button", { type: "button", className: "ec-link", onClick: function() {
             copyText(data.repoDir).catch(function() {
               setError(t("clipboardFailed"));
             });
           } }, t("memoryRepoCopy")),
-          h10("button", { type: "button", className: "ec-link ec-file-link", title: t("groupRevealTitle", { path: data.repoDir }), onClick: function() {
+          h8("button", { type: "button", className: "ec-link ec-file-link", title: t("groupRevealTitle", { path: data.repoDir }), onClick: function() {
             revealPath(data.repoDir, {}).then(function() {
             }, function(err) {
               setError(revealErrorText(t, err));
@@ -10806,12 +9098,12 @@ function MemoryRepoDrawer({ t, onClose }) {
           preview("user_core.md", data.files.userCore),
           Object.keys(data.files.bonds).map((id) => preview("bonds/" + id + ".md", data.files.bonds[id])),
           preview("journal · 最近月份", data.files.latestJournal),
-          h10("h4", null, "最近提交"),
-          data.commits.map((c) => h10(
+          h8("h4", null, "最近提交"),
+          data.commits.map((c) => h8(
             "div",
             { key: c.hash },
             c.hash.slice(0, 7) + " " + c.message,
-            c.message.startsWith("distill(") ? h10("button", {
+            c.message.startsWith("distill(") ? h8("button", {
               type: "button",
               className: "ec-link",
               disabled: busy,
@@ -10822,6 +9114,1691 @@ function MemoryRepoDrawer({ t, onClose }) {
           ))
         ) : null
       )
+    )
+  );
+}
+
+// src/client/member-panel.js
+var import_react10 = __toESM(require("react"), 1);
+var h9 = import_react10.default.createElement;
+var sandboxNames = { "read-only": "只读", "workspace-write": "工作区可写", "danger-full-access": "完全访问" };
+var option = (value, text) => h9("option", { key: value, value }, text);
+var button = (text, onClick, disabled) => h9("button", { type: "button", className: "ec-btn", onClick, disabled }, text);
+var field = (label, control) => h9("label", { className: "ec-group-field" }, label, control);
+var notice = (error) => error ? h9("div", { role: "alert", className: "ec-errorbar" }, error) : null;
+function MemberConfigCard({ entry, group, anchor, t, onUpdateGroup, onClose, cardRef }) {
+  const { m, name, label, avatar, mention, dm } = entry;
+  const codex = m.provider === "codex";
+  const gemini = m.provider === "gemini";
+  const remote = m.id === "ds_intranet";
+  const provider = remote ? "内网" : gemini ? "Antigravity" : codex ? "Codex" : "本地";
+  const [displayName, rename] = import_react10.default.useState(name);
+  const [enabled, enable] = import_react10.default.useState(m.enabled !== false);
+  const [modelId, chooseModel] = import_react10.default.useState(m.modelId || (codex ? CODEX_DEFAULT_MODEL : ""));
+  const [effort, chooseEffort] = import_react10.default.useState(m.defaultEffort || (codex ? "medium" : gemini ? "high" : "auto"));
+  const [sandbox, chooseSandbox] = import_react10.default.useState(group.codexSandbox || CODEX_DEFAULT_SANDBOX);
+  const [models, setModels] = import_react10.default.useState([]);
+  const [saving, setSaving] = import_react10.default.useState(false);
+  const [error, setError] = import_react10.default.useState("");
+  const lock = import_react10.default.useRef(false);
+  import_react10.default.useEffect(() => {
+    if (!codex) return;
+    let live = true;
+    getJsonSameOrigin(CODEX_MODELS_URL).then((data) => {
+      if (live) setModels(normalizeCodexModels(data));
+    }, () => {
+    });
+    return () => {
+      live = false;
+    };
+  }, [codex]);
+  const choices = new Map(codex ? models.map((x) => [x.slug, x.display_name]) : MODEL_OPTIONS.map((x) => [x.id, x.label]));
+  if (codex && !choices.has(CODEX_DEFAULT_MODEL)) choices.set(CODEX_DEFAULT_MODEL, CODEX_DEFAULT_MODEL);
+  if (gemini) choices.set("", "跟随默认");
+  if (!choices.has(modelId)) choices.set(modelId, modelId);
+  const known = models.find((x) => x.slug === modelId);
+  const levels = codex ? known?.supported_reasoning_levels.length ? codexEffortChoices(models, modelId) : ["low", "medium", "high", "xhigh"] : gemini ? ["low", "medium", "high"] : ["auto", "normal", "high"];
+  const fallback = known?.default_reasoning_level || (gemini ? "high" : codex ? "medium" : "auto");
+  const selected = levels.includes(effort) ? effort : levels.includes(fallback) ? fallback : levels[0];
+  const effortLabel = (v) => v === "auto" ? "自动" : v === "normal" ? "普通" : t(CODEX_EFFORT_LABEL_KEYS[v]);
+  async function locate() {
+    setError("");
+    try {
+      const { personas } = await getJsonSameOrigin(PERSONA_LIST_URL);
+      const file = personas?.find((x) => x?.memberId === m.id);
+      if (!file?.path) return setError("未找到该成员的人设文件。");
+      await revealPath(file.path, { groupId: group.id, anchorId: anchor });
+    } catch (err) {
+      setError(revealErrorText(t, err));
+    }
+  }
+  async function save() {
+    if (lock.current) return;
+    const clean = displayName.trim();
+    if (!clean || clean.length > 40) return setError("显示名需为 1–40 字。");
+    lock.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      const employee = { id: m.id, displayName: clean, modelId, defaultEffort: remote ? m.defaultEffort || "auto" : selected };
+      await postJsonRemote(EMPLOYEE_SAVE_URL, { group_id: group.id, employee });
+      const members = group.members.map((item) => {
+        const { id, provider: provider2, displayName: displayName2, modelId: modelId2, defaultEffort, defaultChannel, supportedChannels, roleName, prompt, keywords } = item;
+        const member = { id, provider: provider2, displayName: displayName2, modelId: modelId2, defaultEffort, defaultChannel, supportedChannels, roleName, prompt, keywords, enabled: item.enabled !== false };
+        return id === m.id ? { ...member, ...employee, enabled } : member;
+      });
+      const patch = { group_id: group.id, members };
+      if (!enabled && group.synthesis && group.synthesisExecutor === m.id) patch.synthesis = false;
+      if (codex) {
+        if (anchor) await postJsonRemote(CODEX_PREFS_URL, { dsh_session_id: anchor, sandbox });
+        patch.codexSandbox = sandbox;
+      }
+      await onUpdateGroup(patch);
+      onClose();
+    } catch (err) {
+      setError(remoteErrorText(t, err, "groupDistSaveFailed"));
+    } finally {
+      lock.current = false;
+      setSaving(false);
+    }
+  }
+  return h9(
+    "div",
+    { className: "ec-qq-member-card", ref: cardRef, role: "dialog", "aria-label": name },
+    h9(
+      "div",
+      { className: "ec-member-profile" },
+      avatar(44),
+      h9("div", null, h9("strong", null, name), h9("small", null, provider + " · " + label)),
+      button("×", onClose, saving)
+    ),
+    notice(error),
+    h9(ToggleSwitch, { label: t("groupEnableHere"), checked: enabled, disabled: saving, onChange: enable }),
+    h9("small", null, "显示名、模型和思考强度同步到所有群。"),
+    field("显示名", h9("input", {
+      className: "ec-group-input",
+      value: displayName,
+      maxLength: 40,
+      disabled: saving,
+      onChange: (e) => rename(e.target.value)
+    })),
+    field("模型", codex || gemini ? h9("select", {
+      className: "ec-group-select",
+      value: modelId,
+      disabled: saving,
+      onChange: (e) => chooseModel(e.target.value)
+    }, Array.from(choices, ([id, text]) => option(id, text))) : h9("span", null, modelId || (remote ? "内网远端配置" : "跟随本机 DSH"))),
+    field("思考强度", h9("select", {
+      className: "ec-group-select",
+      value: remote ? "" : selected,
+      disabled: saving || remote,
+      onChange: (e) => chooseEffort(e.target.value)
+    }, remote ? option("", "由内网远端控制") : levels.map((v) => option(v, effortLabel(v))))),
+    gemini ? h9("small", null, "选择「跟随默认」时按思考强度匹配 Neon 档位。指定模型时优先使用所选模型。") : null,
+    codex ? field("执行权限", h9("select", {
+      className: "ec-group-select",
+      "data-codex-sandbox": "1",
+      value: sandbox,
+      disabled: saving,
+      onChange: (e) => chooseSandbox(e.target.value)
+    }, CODEX_SANDBOX_MODES.map((v) => option(v, sandboxNames[v])))) : null,
+    button(t("groupShowPersona"), locate, saving),
+    h9("button", { type: "button", className: "ec-btn ec-btn--primary", onClick: save, disabled: saving }, saving ? "保存中…" : t("groupSaveMember")),
+    h9("div", { className: "ec-member-actions" }, button("@TA 发言", mention, saving), button("进入私聊", dm, saving))
+  );
+}
+function GroupMemberPanel(props) {
+  const { members, busy, t } = props;
+  const [selected, select] = import_react10.default.useState("");
+  const [saving, setSaving] = import_react10.default.useState(false);
+  const [error, setError] = import_react10.default.useState("");
+  const lock = import_react10.default.useRef(false);
+  const card = import_react10.default.useRef(null);
+  import_react10.default.useEffect(() => {
+    if (!selected) return;
+    const outside = (e) => {
+      if (!card.current?.contains(e.target)) select("");
+    };
+    const escape = (e) => {
+      if (e.key === "Escape") select("");
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [selected]);
+  const groups = [[], [], []];
+  for (const m of members) {
+    const off = m.enabled === false;
+    const rest = !off && restingBadge(props.cooldowns?.[m.id]);
+    const working = !off && !rest && busy.has(m.id);
+    const label = off ? "已停用" : rest ? rest.props.title : working ? "回复中" : "在线";
+    const level = off ? "idle" : rest ? "warn" : working ? "busy" : "ok";
+    const name = m.displayName || m.id;
+    const avatar = (size) => h9(Avatar, { kind: groupMemberAvatarKind(m), size, alt: name, dot: { level, label } });
+    const mention = () => {
+      select("");
+      props.onMention(name);
+    };
+    const dm = () => {
+      select("");
+      props.onOpenMemberDm(groupMemberDmEmployee({ memberId: m.id }, m));
+    };
+    groups[off ? 2 : rest ? 1 : 0].push({ m, name, label, working, rest, avatar, mention, dm });
+  }
+  groups[0].sort((a, b) => Number(b.working) - Number(a.working));
+  function row({ m, name, label, working, rest, avatar, mention, dm }) {
+    return h9(
+      "div",
+      { key: m.id, className: "ec-qq-member-row", title: label },
+      h9(
+        "button",
+        { type: "button", onClick: () => {
+          select(m.id);
+          setError("");
+        } },
+        avatar(30),
+        h9("span", { className: "ec-qq-member-name" }, h9("span", { className: "ec-group-head-member-name" }, name)),
+        m.id === "ds_intranet" ? h9("span", { className: "ec-group-head-channel" }, "内网") : null,
+        rest ? h9("small", null, "休假") : working ? h9("small", null, label) : null
+      ),
+      h9("div", { className: "ec-qq-member-quick" }, button("@", mention), button("私聊", dm))
+    );
+  }
+  const { group, onUpdateGroup } = props;
+  const anchor = group.anchorSessionId || props.anchorId;
+  const local = members.filter((m) => m.enabled !== false && m.id !== "ds_intranet");
+  const current = groups.flat().find((x) => x.m.id === selected);
+  async function update(patch) {
+    if (lock.current) return;
+    lock.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      await onUpdateGroup({ group_id: group.id, ...patch });
+    } catch (err) {
+      setError(remoteErrorText(t, err, "groupDistSaveFailed"));
+    } finally {
+      lock.current = false;
+      setSaving(false);
+    }
+  }
+  return h9(
+    "aside",
+    { className: "ec-qq-member-panel" },
+    h9(
+      "section",
+      { className: "ec-group-side-settings" },
+      h9("h4", null, t("groupDistributionTitle")),
+      notice(error),
+      h9("label", { className: "ec-group-side-row" }, t("groupModelLabel"), h9("select", {
+        className: "ec-group-select ec-group-side-select",
+        "data-synthesis-select": "1",
+        disabled: saving,
+        value: group.synthesis ? group.synthesisExecutor : "",
+        onChange: (e) => update(e.target.value ? { synthesis: true, synthesisExecutor: e.target.value } : { synthesis: false })
+      }, option("", t("groupSynthesisOff")), local.map((m) => option(m.id, m.displayName || m.id)))),
+      h9(ToggleSwitch, {
+        label: t("groupAutoRelay"),
+        checked: group.autoHandoff !== false,
+        disabled: saving,
+        onChange: (autoHandoff) => update({ autoHandoff, autoHandoffMaxHops: 10 })
+      }),
+      h9(ToggleSwitch, {
+        label: t("groupCleanVoice"),
+        checked: group.voiceCleanup !== false,
+        disabled: saving,
+        onChange: (voiceCleanup) => update({ voiceCleanup })
+      }),
+      h9(WebBridge, { t, roomId: group.id, messages: group.messages || [], anchor, title: props.sessionTitle || group.name })
+    ),
+    h9(
+      "section",
+      { className: "ec-group-side-members" },
+      groups.map((items, i) => items.length ? h9(
+        "section",
+        { key: i },
+        h9("h4", null, ["在线 / 工作中", "休假中", "已停用"][i] + " · " + items.length),
+        items.map(row)
+      ) : null)
+    ),
+    current ? h9(MemberConfigCard, {
+      key: current.m.id,
+      entry: current,
+      group,
+      anchor,
+      t,
+      onUpdateGroup,
+      cardRef: card,
+      onClose: () => select("")
+    }) : null
+  );
+}
+
+// src/client/group.js
+var import_react11 = __toESM(require("react"), 1);
+var h10 = import_react11.default.createElement;
+var useState9 = import_react11.default.useState;
+var useEffect9 = import_react11.default.useEffect;
+var useRef7 = import_react11.default.useRef;
+function GroupRunPill(props) {
+  const t = props.t;
+  const status = typeof props.status === "string" ? props.status : "";
+  const reason = typeof props.reason === "string" && props.reason.trim() ? props.reason.trim() : "";
+  const cls = status === "running" ? "running" : status === "queued" || status === "pending_approval" || status === "needs_user" || status === "partial" || status === "waiting_handoff" || status === "needs_handoff" || status === "skipped" ? "warn" : status === "failed" || status === "timeout" ? "failed" : status === "done" ? "ok" : "idle";
+  const spin = status === "running";
+  const dotStyle = cls === "warn" ? { background: "var(--dsw-alias-state-warn-primary)" } : cls === "failed" ? { background: "var(--dsw-alias-state-error-primary)" } : cls === "idle" ? { background: "var(--dsw-alias-state-idle-primary)" } : void 0;
+  return h10(
+    "span",
+    {
+      className: "ec-pill ec-pill--" + cls,
+      title: reason || void 0,
+      "data-route-reason": reason || void 0
+    },
+    spin ? h10(Spinner, { small: true }) : h10("span", { className: "ec-pill-dot", style: dotStyle }),
+    h10("span", null, t(groupStatusKey(status))),
+    reason && props.showReason === true ? h10("span", { className: "ec-group-run-pill-reason" }, reason) : null
+  );
+}
+function GROUP_channelLabel(t, channel) {
+  if (channel === "intranet") return t("groupChannelIntranet");
+  if (channel === "agy") return t("groupChannelAgy");
+  if (channel === "codex") return t("groupChannelCodex");
+  if (channel === "gemini-app") return t("groupChannelGeminiAppShort");
+  if (channel === "local") return t("groupChannelLocal");
+  return "";
+}
+function GroupMemberRunCard(props) {
+  const t = props.t;
+  const member = props.member || {};
+  const meta = props.meta || {
+    id: member.memberId || "",
+    provider: member.memberId === "gemini" ? "gemini" : member.memberId === "codex" ? "codex" : "deepseek",
+    displayName: member.memberId === "codex" ? "ChatGPT" : member.memberId || "",
+    roleName: ""
+  };
+  const status = member.status || "queued";
+  const memberId = member.memberId || meta.id || "";
+  const channel = member.channel || "local";
+  const copyPair = useState9("");
+  const copyState = copyPair[0];
+  const setCopyState = copyPair[1];
+  const key = (props.run && props.run.id ? props.run.id : "") + "|" + memberId;
+  const codeEntry = props.codes && typeof props.codes.get === "function" ? props.codes.get(key) : null;
+  const claimError = props.claimErrors && typeof props.claimErrors.get === "function" ? props.claimErrors.get(key) : "";
+  const remaining = codeEntry && codeEntry.expiresAt ? Date.parse(codeEntry.expiresAt) - props.now : null;
+  const expired = remaining !== null && Number.isFinite(remaining) && remaining <= 0;
+  const copyCode = function() {
+    if (!codeEntry || expired) return;
+    setCopyState("");
+    Promise.resolve(copyText("/relay " + codeEntry.code)).then(function() {
+      setCopyState("copied");
+      if (typeof props.onReload === "function") props.onReload();
+    }, function() {
+      setCopyState("failed");
+    });
+  };
+  const channelLabel = GROUP_channelLabel(t, channel);
+  const dmEmployee = groupMemberDmEmployee(member, meta);
+  const canOpenDm = typeof props.onOpenMemberDm === "function";
+  const openDm = function() {
+    if (canOpenDm) props.onOpenMemberDm(dmEmployee);
+  };
+  const errMentionsDm = typeof member.error === "string" && member.error.indexOf("私聊") !== -1;
+  const kids = [];
+  kids.push(h10(
+    "div",
+    { key: "head", className: "ec-group-member-run-head" },
+    h10(Avatar, { kind: groupMemberAvatarKind(meta), size: 26, alt: meta.displayName || memberId }),
+    h10("span", { className: "ec-group-member-run-name" }, meta.displayName || memberId),
+    channelLabel ? h10("span", { className: "ec-group-tag" + (channel === "intranet" ? " ec-group-tag--intranet" : "") }, channelLabel) : null,
+    h10(GroupRunPill, { t, status })
+  ));
+  if (status === "queued") {
+    kids.push(h10("div", { key: "queued", className: "ec-group-note" }, t("groupQueuedText") + (member.waitReason ? " · " + String(member.waitReason) : "") + (member.error ? " · " + String(member.error) : "")));
+  } else if (status === "running") {
+    kids.push(h10(
+      "div",
+      { key: "running", className: "ec-group-note" },
+      h10(Spinner, { small: true }),
+      " " + t("groupRunningText") + (member.waitReason ? " · " + String(member.waitReason) : ""),
+      canOpenDm ? h10("button", { type: "button", className: "ec-link ec-group-open-dm", onClick: openDm }, t("groupOpenMemberDm")) : null
+    ));
+  } else if (status === "pending_approval") {
+    kids.push(h10("div", { key: "wait", className: "ec-note" }, member.waitReason ? String(member.waitReason) : t("groupStatusPendingApproval")));
+    if (codeEntry && typeof codeEntry.code === "string" && codeEntry.code) {
+      kids.push(h10(
+        "div",
+        { key: "code", className: "ec-remote-code-card" + (expired ? " ec-remote-code-card--expired" : "") },
+        h10("div", { className: "ec-remote-code-label" }, t("remoteCodeLabel")),
+        h10("div", { className: "ec-remote-code" }, codeEntry.code),
+        h10(
+          "div",
+          { className: "ec-remote-code-row" },
+          h10("button", { type: "button", className: "ec-btn ec-remote-copy-relay", disabled: expired, onClick: copyCode }, copyState === "copied" ? t("copied") : t("remoteCopyRelay")),
+          remaining !== null && Number.isFinite(remaining) ? h10("span", { className: "ec-remote-code-countdown" + (expired ? " ec-remote-code-expired" : "") }, expired ? t("remoteCodeExpired") : t("remoteCodeExpiresIn", { time: formatRemoteCountdown(remaining) })) : null
+        ),
+        copyState === "failed" ? h10("div", { className: "ec-note", role: "alert" }, t("remoteCopyFailed")) : null
+      ));
+    } else if (claimError) {
+      kids.push(h10("div", { key: "claimerr", className: "ec-note ec-group-claim-error", role: "alert" }, String(claimError)));
+    } else {
+      kids.push(h10("div", { key: "claiming", className: "ec-note" }, h10(Spinner, { small: true }), " " + t("groupClaimingCode")));
+    }
+  } else if (status === "needs_user") {
+    kids.push(h10(
+      "div",
+      { key: "needs", className: "ec-group-needs" },
+      h10("div", null, t("groupNeedsUserText") + (member.waitReason ? " · " + String(member.waitReason) : "")),
+      h10("button", {
+        type: "button",
+        className: "ec-btn ec-group-open-hub ec-group-open-dm",
+        disabled: !canOpenDm,
+        onClick: openDm
+      }, canOpenDm ? t("groupOpenInDmApproval") : t("groupOpenInHub"))
+    ));
+  } else if (status === "failed" || status === "timeout") {
+    kids.push(h10(
+      "div",
+      { key: "failed", className: "ec-error-item ec-group-member-error", role: "alert" },
+      h10("div", { className: "ec-group-member-error-title" }, t(groupStatusKey(status))),
+      h10(
+        "div",
+        null,
+        member.error ? String(member.error) : t(status === "timeout" ? "groupMemberTimeoutFallback" : "groupMemberFailedFallback"),
+        canOpenDm && errMentionsDm ? h10("button", { type: "button", className: "ec-link ec-group-open-dm", onClick: openDm }, t("groupOpenMemberDmView")) : null
+      )
+    ));
+  } else if (status === "cancelled") {
+    kids.push(h10(
+      "div",
+      { key: "cancelled", className: "ec-group-cancel-note" },
+      t("groupStatusCancelled") + (member.error ? " · " + String(member.error) : ""),
+      canOpenDm && errMentionsDm ? h10("button", { type: "button", className: "ec-link ec-group-open-dm", onClick: openDm }, t("groupOpenMemberDmView")) : null
+    ));
+  } else if (status === "done") {
+    if (!props.hasMessage && member.text) kids.push(h10(CollapsibleText, { key: "done-text", t, text: String(member.text), className: "ec-group-msg-text" }));
+    else if (!props.hasMessage) kids.push(h10("div", { key: "done-note", className: "ec-note" }, t("groupDoneInMessages")));
+    else kids.push(h10("div", { key: "done-note", className: "ec-note" }, t("groupDoneInMessages")));
+  } else {
+    kids.push(h10("div", { key: "unknown", className: "ec-note" }, t("groupStatusUnknown") + (member.error ? " · " + String(member.error) : "")));
+  }
+  return h10("div", {
+    className: "ec-group-member-run" + (props.highlight === true ? " ec-group-member-highlight" : ""),
+    "data-member-id": memberId,
+    "data-remote-request-id": typeof member.remoteRequestId === "string" && member.remoteRequestId ? member.remoteRequestId : void 0
+  }, kids);
+}
+function GroupRunCard(props) {
+  const t = props.t;
+  const group = props.group || {};
+  const run = props.run;
+  if (!run || !run.id) return null;
+  const messages = Array.isArray(props.messages) ? props.messages : [];
+  const members = Array.isArray(run.members) ? run.members : [];
+  const calledCount = Array.isArray(run.called) ? run.called.length : members.length;
+  const modelList = groupModelMembers(group);
+  const allowed = members.filter(function(m) {
+    if (!m) return false;
+    const meta = modelList.find(function(x) {
+      return x && x.id === m.memberId;
+    });
+    return !!meta || m.memberId === "deepseek" || m.memberId === "gemini" || m.memberId === "codex";
+  });
+  const reasons = groupRouteReasonArray(run.routeReason);
+  const routeText = reasons.length ? reasons.join("；") : "";
+  const synth = run.synthesis && run.synthesis.status && run.synthesis.status !== "none" ? run.synthesis : null;
+  const configuredSynthMember = !synth && Array.isArray(group.members) ? group.members.find(function(m) {
+    return m && m.id === (group.synthesisExecutor || "gemini");
+  }) : null;
+  const configuredSynthProvider = synth ? groupSynthesisExecutorOf(synth) : configuredSynthMember ? configuredSynthMember.provider : group.synthesisExecutor === "deepseek" ? "deepseek" : "gemini";
+  const synthLabel = synth && typeof synth.roleName === "string" && synth.roleName ? synth.roleName : configuredSynthMember && configuredSynthMember.displayName ? configuredSynthMember.displayName + "·整合" : groupSynthesisRoleName(configuredSynthProvider);
+  const synthAvatarKind = configuredSynthProvider === "gemini" ? "gemini" : configuredSynthProvider === "codex" ? "codex" : "deepseek";
+  const hasSynthMessage = groupRunHasSynthesisMessage(messages, run.id);
+  const integPair = useState9(false);
+  const integrating = integPair[0];
+  const setIntegrating = integPair[1];
+  const integErrPair = useState9("");
+  const integErr = integErrPair[0];
+  const setIntegErr = integErrPair[1];
+  const doneMemberCount = allowed.filter(function(m) {
+    return m && m.status === "done" && typeof m.text === "string" && m.text.trim();
+  }).length;
+  const synthFinished = hasSynthMessage || !!(synth && synth.status === "done");
+  const synthRunning = !!(synth && synth.status === "running");
+  const canIntegrate = !synthFinished && !synthRunning && doneMemberCount >= 2 && (run.status === "done" || run.status === "partial") && typeof props.onIntegrate === "function";
+  const doIntegrate = function() {
+    if (integrating || typeof props.onIntegrate !== "function") return;
+    setIntegrating(true);
+    setIntegErr("");
+    Promise.resolve().then(function() {
+      return props.onIntegrate({ group_id: group.id, run_id: run.id });
+    }).then(function() {
+      setIntegrating(false);
+      if (typeof props.onReload === "function") props.onReload();
+    }, function(err) {
+      setIntegrating(false);
+      setIntegErr(remoteErrorText(t, err, "groupIntegrateFailed"));
+    });
+  };
+  const tracePair = useState9(false);
+  const traceOpen = tracePair[0];
+  const setTraceOpen = tracePair[1];
+  const rawTraces = run.contextTraces && typeof run.contextTraces === "object" ? run.contextTraces : null;
+  const traceRows = rawTraces ? allowed.map(function(m) {
+    const trace = rawTraces[m.memberId];
+    if (!trace || typeof trace !== "object") return null;
+    const meta = modelList.find(function(x) {
+      return x && x.id === m.memberId;
+    }) || null;
+    return { memberId: m.memberId, name: meta && meta.displayName || (m.displayName || m.memberId), trace };
+  }).filter(Boolean) : [];
+  return h10(
+    "div",
+    {
+      className: "ec-group-run-card" + (props.terminal ? " ec-group-run-card--terminal" : "") + (props.highlight === true ? " ec-group-highlight" : ""),
+      "data-run-id": run.id
+    },
+    h10(
+      "div",
+      { className: "ec-group-run-head" },
+      h10(GroupRunPill, { t, status: run.status || "queued", reason: routeText || void 0 }),
+      h10("span", { className: "ec-group-run-title" }, t(props.terminal ? "groupLastRunTitle" : "groupCurrentRunTitle")),
+      h10("span", { className: "ec-pill ec-pill--idle" }, h10("span", null, t(groupCallModeKey(run.callMode)))),
+      h10("button", { type: "button", className: "ec-link ec-group-run-refresh", onClick: function() {
+        if (typeof props.onReload === "function") props.onReload();
+      } }, t("refresh")),
+      !props.terminal && typeof props.onCancel === "function" ? h10("button", {
+        type: "button",
+        className: "ec-link ec-group-run-cancel",
+        disabled: props.canceling === true,
+        onClick: function() {
+          props.onCancel(run.id);
+        }
+      }, props.canceling === true ? t("groupCancelling") : t("groupRunCancelBtn")) : null
+    ),
+    routeText ? h10("div", { className: "ec-group-route-reason" }, t("groupRouteReasonLabel") + "：" + routeText) : null,
+    allowed.length ? h10("div", { className: "ec-group-run-members" }, allowed.map(function(m) {
+      const meta = modelList.find(function(x) {
+        return x && x.id === m.memberId;
+      }) || null;
+      const key = "m-" + m.memberId;
+      const hasMsg = groupRunHasMemberMessage(messages, run.id, m);
+      return h10(GroupMemberRunCard, { key, t, groupId: group.id, run, member: m, meta, hasMessage: hasMsg, codes: props.codes, claimErrors: props.claimErrors, now: props.now, onOpenHub: props.onOpenHub, onOpenMemberDm: props.onOpenMemberDm, onReload: props.onReload, onCancel: props.onCancel, canceling: props.canceling, highlight: !!(props.highlight === true && (props.highlightMemberId && props.highlightMemberId === m.memberId || props.highlightRemoteRequestId && props.highlightRemoteRequestId === m.remoteRequestId)) });
+    })) : null,
+    synth ? h10(
+      "div",
+      { className: "ec-group-synth" },
+      h10(
+        "div",
+        { className: "ec-group-synth-head" },
+        h10(Avatar, { kind: synthAvatarKind, size: 22, alt: synthLabel }),
+        h10("span", { className: "ec-group-synth-name" }, synthLabel),
+        h10(GroupRunPill, { t, status: synth.status })
+      ),
+      synth.status === "done" ? hasSynthMessage ? h10("div", { className: "ec-note" }, t("groupDoneInMessages")) : synth.text ? h10(CollapsibleText, { t, text: String(synth.text), className: "ec-group-msg-text" }) : null : synth.status === "failed" ? h10("div", { className: "ec-error-item", role: "alert" }, synth.error ? String(synth.error) : t("groupSynthesisFailedFallback")) : synth.status === "cancelled" ? h10("div", { className: "ec-group-cancel-note" }, synth.error ? String(synth.error) : t("groupSynthesisCancelledFallback")) : h10("div", { className: "ec-note" }, synth.status === "queued" ? t("groupStatusQueued") : t("groupStatusRunning"))
+    ) : null,
+    // v5: while the handoff is unresolved the synthesis card states that it is
+    // waiting — no fake "generating" spinner.
+    !synth && run.status === "waiting_handoff" ? h10(
+      "div",
+      { className: "ec-group-synth ec-group-synth--waiting", role: "status" },
+      h10(
+        "div",
+        { className: "ec-group-synth-head" },
+        h10(Avatar, { kind: synthAvatarKind, size: 22, alt: synthLabel }),
+        h10("span", { className: "ec-group-synth-name" }, synthLabel),
+        h10("span", { className: "ec-group-tag ec-group-tag--waiting" }, t("groupStatusWaitingHandoff"))
+      ),
+      h10("div", { className: "ec-note" }, t(calledCount >= 2 ? "groupHandoffWaitSynthesisMulti" : "groupHandoffWaitSynthesisSingle"))
+    ) : null,
+    // Slim default: synthesis is OFF; an explicit one-click integration is
+    // offered only for finished runs with at least two successful members.
+    canIntegrate ? h10(
+      "div",
+      { className: "ec-group-integrate-row" },
+      h10("button", {
+        type: "button",
+        className: "ec-btn ec-group-integrate-btn",
+        disabled: integrating,
+        title: t("groupIntegrateHint"),
+        "aria-busy": integrating ? "true" : void 0,
+        onClick: doIntegrate
+      }, integrating ? t("groupIntegrateRunning") : t("groupIntegrateBtn")),
+      integErr ? h10("span", { className: "ec-group-integrate-error", role: "alert" }, integErr) : null
+    ) : null,
+    traceRows.length ? h10(
+      "div",
+      { className: "ec-group-context-trace" },
+      h10("button", {
+        type: "button",
+        className: "ec-link ec-group-context-btn",
+        "aria-expanded": traceOpen ? "true" : "false",
+        onClick: function() {
+          setTraceOpen(!traceOpen);
+        }
+      }, t("groupContextTraceBtn") + (traceOpen ? " ▾" : " ▸")),
+      traceOpen ? h10(
+        "div",
+        { className: "ec-group-context-list" },
+        traceRows.map(function(row) {
+          const tr = row.trace;
+          const recent = tr.recent && typeof tr.recent === "object" ? tr.recent : {};
+          const hot = recent.hot && typeof recent.hot === "object" ? recent.hot : {};
+          const cards = recent.cards && typeof recent.cards === "object" ? recent.cards : {};
+          const expanded = Array.isArray(recent.expanded) ? recent.expanded : [];
+          const omitted = (Number(hot.omittedCount) || 0) + (Number(cards.omittedCount) || 0);
+          return h10(
+            "div",
+            { key: "trace-" + row.memberId, className: "ec-group-context-member", "data-member-id": row.memberId },
+            h10(
+              "div",
+              { className: "ec-group-context-head" },
+              h10("strong", null, row.name),
+              h10("span", { className: "ec-note" }, t("groupContextTraceSummary", { cards: Array.isArray(cards.turnIds) ? cards.turnIds.length : 0, expand: expanded.length }))
+            ),
+            h10("div", { className: "ec-note" }, t("groupContextTraceHot", { hot: Array.isArray(hot.messageIds) ? hot.messageIds.length : 0, trunc: Array.isArray(hot.truncatedMessageIds) ? hot.truncatedMessageIds.length : 0 }) + (omitted ? " · " + t("groupContextTraceOmitted", { n: omitted }) : ""))
+          );
+        })
+      ) : null
+    ) : null
+  );
+}
+function GroupTurnCards(props) {
+  const t = props.t;
+  const turns = Array.isArray(props.turns) ? props.turns : [];
+  const messages = Array.isArray(props.messages) ? props.messages : [];
+  const pair = useState9(false);
+  const open = pair[0];
+  const setOpen = pair[1];
+  const expandedPair = useState9("");
+  const expandedId = expandedPair[0];
+  const setExpandedId = expandedPair[1];
+  if (!turns.length) return null;
+  const msgById = /* @__PURE__ */ new Map();
+  messages.forEach(function(m) {
+    if (m && m.id) msgById.set(m.id, m);
+  });
+  const shown = turns.slice(-8).reverse();
+  const tap = function(id) {
+    setExpandedId(expandedId === id ? "" : id);
+  };
+  return h10(
+    "div",
+    { className: "ec-group-turn-cards" },
+    h10("button", {
+      type: "button",
+      className: "ec-link ec-group-turn-cards-toggle",
+      "aria-expanded": open ? "true" : "false",
+      onClick: function() {
+        setOpen(!open);
+      }
+    }, (open ? t("groupTurnCardsHide") : t("groupTurnCardsToggle", { n: turns.length })) + (open ? " ▾" : " ▸")),
+    open ? h10("div", { className: "ec-group-turn-cards-list" }, shown.map(function(card) {
+      if (!card || !card.turnId) return null;
+      const rows = [];
+      const addRow = function(key, label, status, summary, messageId) {
+        const rowKey = card.turnId + ":" + key;
+        const entry = messageId ? msgById.get(messageId) : null;
+        const full = entry && typeof entry.text === "string" ? entry.text : "";
+        const isOpen = expandedId === rowKey;
+        rows.push(
+          h10(
+            "div",
+            { key: rowKey, className: "ec-group-turn-row", "data-member-id": key },
+            h10(
+              "div",
+              { className: "ec-group-turn-row-head" },
+              h10("span", { className: "ec-group-turn-row-name" }, label + "（" + (status || "") + "）"),
+              h10("span", { className: "ec-group-turn-row-summary" }, summary || t("groupTurnNoText")),
+              messageId ? h10("button", { type: "button", className: "ec-link ec-group-turn-expand", "aria-expanded": isOpen ? "true" : "false", onClick: function() {
+                tap(rowKey);
+              } }, isOpen ? t("groupTurnCollapse") : t("groupTurnExpand")) : null
+            ),
+            isOpen ? h10("div", { className: "ec-group-turn-original" }, full || t("groupTurnOriginalMissing")) : null
+          )
+        );
+      };
+      (Array.isArray(card.members) ? card.members : []).forEach(function(m) {
+        if (!m) return;
+        addRow(m.memberId || "member", m.displayName || m.memberId || "成员", m.status, m.localSummary, m.messageId);
+      });
+      if (card.synthesisRef && (card.synthesisRef.localSummary || card.synthesisRef.messageId)) {
+        const s = card.synthesisRef;
+        addRow("synthesis", s.roleName || s.displayName || "整合", s.status || "done", s.localSummary, s.messageId);
+      }
+      return h10(
+        "div",
+        { key: "turn-" + card.turnId, className: "ec-group-turn-card", "data-turn-id": card.turnId },
+        h10(
+          "div",
+          { className: "ec-group-turn-head" },
+          h10("span", { className: "ec-group-turn-id" }, t("groupTurnCardTitle", { id: card.turnId })),
+          h10("span", { className: "ec-pill ec-pill--idle" }, card.status || "")
+        ),
+        h10("div", { className: "ec-group-turn-user" }, h10("span", { className: "ec-note" }, t("groupTurnUserLabel")), card.userModelTextExcerpt || t("groupTurnNoText")),
+        rows
+      );
+    })) : null
+  );
+}
+function GroupMessageActions(props) {
+  const t = props.t;
+  const pair = useState9("");
+  const copyState = pair[0];
+  const setCopyState = pair[1];
+  const doCopy = function() {
+    Promise.resolve(copyText(String(props.text || ""))).then(function() {
+      setCopyState("copied");
+      if (typeof props.onReload === "function") props.onReload();
+    }, function() {
+      setCopyState("failed");
+    });
+  };
+  return h10(
+    "div",
+    { className: "ec-group-msg-actions" },
+    h10("button", { type: "button", className: "ec-link ec-group-msg-action", onClick: doCopy }, copyState === "copied" ? t("copied") : t("copy")),
+    copyState === "failed" ? h10("span", { className: "ec-note", role: "alert" }, t("groupCopyFailed")) : null
+  );
+}
+function groupHandoffTarget(group, handoff) {
+  if (!handoff || typeof handoff !== "object" || Array.isArray(handoff)) return null;
+  const to = typeof handoff.to === "string" ? handoff.to.trim() : "";
+  const task = typeof handoff.task === "string" ? handoff.task.trim() : "";
+  if (!to || !task || task.length > 300) return null;
+  const report = typeof handoff.report === "string" && handoff.report.trim() ? handoff.report.trim() : "";
+  if (report.length > 260) return null;
+  const members = group && Array.isArray(group.members) ? group.members : [];
+  const target = members.find(function(m) {
+    return m && m.id === to && m.enabled !== false;
+  }) || null;
+  if (!target) return null;
+  const effort = groupNormalizeEffortChoice(handoff.effort);
+  return { target, to, task, report, effort };
+}
+function groupHandoffInstruction(handoff) {
+  const task = String(handoff && handoff.task ? handoff.task : "").trim();
+  const report = String(handoff && handoff.report ? handoff.report : "").trim();
+  return "请接手：" + task + (report ? "（参考报告：" + report + "）" : "");
+}
+function GroupHandoffCard(props) {
+  const t = props.t;
+  const info = props.info;
+  const busyPair = useState9(false);
+  const busy = busyPair[0];
+  const setBusy = busyPair[1];
+  const errPair = useState9("");
+  const error = errPair[0];
+  const setError = errPair[1];
+  if (!info) return null;
+  const name = info.target.displayName || info.to;
+  const card = props.card || {};
+  const countdown = card.state === "countdown";
+  const checking = card.state === "checking_quota";
+  const dispatched = card.state === "dispatched";
+  const canCancel = countdown || checking || props.queued;
+  const running = props.running === true && !canCancel && !dispatched;
+  const remaining = Math.max(0, Math.ceil((card.dueAt - (props.now || Date.now())) / 1e3));
+  const status = countdown && remaining ? t("groupRelayCountdown", Object.assign({}, card, { n: remaining })) : checking || countdown ? t("groupRelayChecking") : props.queued ? t("groupRelayQueue") : dispatched ? t(card.auto ? "groupRelaySent" : "groupRelayManual") : card.state === "cancelled" ? t("groupRelayCancelled") : card.reason ? t({
+    disabled: "groupRelayDisabled",
+    single: "groupRelaySingle",
+    obsolete: "groupRelayObsolete",
+    limit: "groupRelayLimit",
+    visited: "groupRelayVisited",
+    intranet: "groupRelayIntranet",
+    restart: "groupRelayRestart",
+    unknown: "groupRelayUnknown",
+    exhausted: "groupRelayExhausted",
+    resting: "groupRelayResting",
+    target: "groupRelayTarget"
+  }[card.reason] || "groupRelayFailed", card) : "";
+  const doSend = function() {
+    if (busy || running) return;
+    setBusy(true);
+    setError("");
+    Promise.resolve().then(function() {
+      return props.onHandoffSend(props.sourceMessageId, countdown);
+    }).then(function() {
+      setBusy(false);
+    }, function() {
+      setBusy(false);
+      setError(t("groupHandoffFailed"));
+    });
+  };
+  return h10(
+    "div",
+    { className: "ec-group-handoff-card", "data-handoff-to": info.to },
+    h10(
+      "div",
+      { className: "ec-group-handoff-head" },
+      h10("span", { className: "ec-group-handoff-badge" }, t("groupHandoffBadge")),
+      info.effort ? h10("span", { className: "ec-group-handoff-effort" }, t(info.effort === "high" ? "groupHandoffEffortHigh" : "groupHandoffEffortNormal")) : null,
+      h10("span", { className: "ec-group-handoff-task" }, t("groupHandoffSuggestion", { name, task: info.task }))
+    ),
+    info.report ? h10("div", { className: "ec-group-handoff-report" }, t("groupHandoffReport", { path: info.report })) : null,
+    status ? h10("div", { className: "ec-group-handoff-hint", role: "status" }, status) : null,
+    h10(
+      "div",
+      { className: "ec-group-handoff-actions" },
+      canCancel ? h10("button", { type: "button", className: "ec-btn", onClick: function() {
+        Promise.resolve().then(function() {
+          return props.onHandoffCancel(props.sourceMessageId);
+        }).catch(function() {
+          setError(t("groupHandoffFailed"));
+        });
+      } }, t("cancel")) : null,
+      checking || dispatched ? null : h10("button", {
+        type: "button",
+        className: "ec-btn ec-btn--primary ec-group-handoff-go",
+        disabled: busy || running,
+        title: running ? t("groupHandoffRunningHint") : void 0,
+        onClick: doSend
+      }, busy ? t("groupHandoffSending") : countdown ? t("groupRelayNow") : t("groupHandoffGo", { name })),
+      canCancel || dispatched ? null : h10("button", {
+        type: "button",
+        className: "ec-btn ec-group-handoff-fill",
+        disabled: busy,
+        onClick: function() {
+          if (typeof props.onHandoffFill === "function") props.onHandoffFill(info, name);
+        }
+      }, t("groupHandoffFill"))
+    ),
+    running ? h10("div", { className: "ec-group-handoff-hint" }, t("groupHandoffRunningHint")) : null,
+    error && !dispatched && card.state !== "cancelled" ? h10("div", { className: "ec-group-handoff-error", role: "alert" }, error) : null
+  );
+}
+function GroupMessageItem(props) {
+  const t = props.t;
+  const msg = props.msg || {};
+  const role = msg.role === "user" ? "user" : msg.role === "system" ? "system" : "member";
+  const text = typeof msg.text === "string" ? msg.text : "";
+  const cleanupPair = useState9(false);
+  const cleanupOpen = cleanupPair[0];
+  const setCleanupOpen = cleanupPair[1];
+  const revealErrPair = useState9("");
+  const revealError = revealErrPair[0];
+  const setRevealError = revealErrPair[1];
+  const revealContext = { groupId: props.group && props.group.id || "", anchorId: props.anchorId || "" };
+  if (msg.meta?.kind === "quota_notice") return h10(
+    "div",
+    { className: "ec-assistant" },
+    h10(Avatar, { kind: groupMemberAvatarKind({ id: msg.memberId }), size: 28 }),
+    h10(
+      "div",
+      { className: "ec-group-msg-card" },
+      h10("strong", null, msg.displayName || msg.memberId),
+      h10("small", { className: "ec-group-tag" }, "休假通知"),
+      h10("div", null, text)
+    )
+  );
+  if (role === "system") {
+    const report = msg.meta?.externalReport;
+    if (report) return h10(
+      "div",
+      { className: "ec-web-box" },
+      h10("small", null, t("webReport")),
+      h10("strong", null, report.title),
+      h10("span", null, text.split("\n").slice(1, -1).join("\n")),
+      h10("button", { type: "button", className: "ec-link ec-file-link", title: t("groupRevealTitle", { path: report.relPath }), onClick: function() {
+        revealPath(report.relPath, revealContext).then(function() {
+        }, function(err) {
+          setRevealError(revealErrorText(t, err));
+        });
+      } }, report.relPath),
+      h10("button", { type: "button", className: "ec-link", onClick: () => copyText(report.relPath).catch(() => {
+      }) }, t("copy")),
+      revealError ? h10("div", { className: "ec-note ec-group-reveal-error", role: "alert" }, revealError) : null
+    );
+    const rec = msg.handoffRecord;
+    return h10("div", { className: "ec-group-sys" }, h10("span", null, rec ? t(rec.auto ? "groupRelayRecord" : "groupRelayConfirm", rec) : text));
+  }
+  if (role === "user") {
+    const cleanup = msg.cleanup && msg.cleanup.changed === true && typeof msg.modelText === "string" && msg.modelText !== text ? msg.cleanup : null;
+    return h10(
+      "div",
+      { className: "ec-user-row ec-group-user-row" },
+      h10(
+        "div",
+        { className: "ec-group-user-col" },
+        h10("div", { className: "ec-user-bubble ec-group-user-bubble" }, h10(MessageAttachments, { attachments: msg.attachments }), h10(CollapsibleText, { t, text, className: "ec-group-msg-text", mentionMembers: props.group && Array.isArray(props.group.members) ? props.group.members : [], revealContext })),
+        cleanup ? h10(
+          "div",
+          { className: "ec-group-cleanup" },
+          h10("button", {
+            type: "button",
+            className: "ec-link ec-group-cleanup-badge",
+            "aria-expanded": cleanupOpen ? "true" : "false",
+            onClick: function() {
+              setCleanupOpen(!cleanupOpen);
+            }
+          }, cleanupOpen ? t("groupVoiceCleanupHide") : t("groupVoiceCleanupBadge", { n: Number(cleanup.removedChars) || 0 })),
+          cleanupOpen ? h10(
+            "div",
+            { className: "ec-group-cleanup-diff" },
+            h10("div", { className: "ec-note" }, t("groupVoiceCleanupSent")),
+            h10("div", { className: "ec-group-cleanup-sent" }, msg.modelText)
+          ) : null
+        ) : null,
+        h10(GroupMessageActions, {
+          t,
+          text,
+          onReload: props.onReload
+        })
+      )
+    );
+  }
+  const memberMeta = (props.group && Array.isArray(props.group.members) ? props.group.members : []).find(function(m) {
+    return m && m.id === msg.memberId;
+  });
+  const displayName = msg.displayName || memberMeta && memberMeta.displayName || (msg.memberId === "gemini" ? "Gemini" : "DeepSeek");
+  const roleName = msg.roleName || memberMeta && memberMeta.roleName || "";
+  const isSynth = isGroupSynthesisRoleName(msg.roleName);
+  const isGeminiApp = msg.channel === "gemini-app";
+  const kind = memberMeta ? groupMemberAvatarKind(memberMeta) : msg.memberId === "gemini" ? "gemini" : "deepseek";
+  return h10(
+    "div",
+    { className: "ec-assistant ec-group-assistant", "data-channel": typeof msg.channel === "string" ? msg.channel : void 0 },
+    h10("span", { className: "ec-assistant-av" }, h10(Avatar, { kind, size: 28, alt: displayName })),
+    h10(
+      "div",
+      { className: "ec-assistant-body ec-group-msg-col" },
+      h10(
+        "div",
+        { className: "ec-group-msg-head" },
+        // v5 manual import: the source badge IS the name ("Gemini · 经 Gemini App（手动）"),
+        // so the header never reads as an ordinary Antigravity reply.
+        h10("span", { className: "ec-group-msg-name" + (isGeminiApp ? " ec-group-msg-name--gemini-app" : "") }, isGeminiApp ? t("groupChannelGeminiApp") : displayName),
+        isSynth ? h10("span", { className: "ec-group-tag ec-group-tag--integration" }, roleName || t("groupIntegrationTag")) : null,
+        msg.channel === "intranet" ? h10("span", { className: "ec-group-tag ec-group-tag--intranet" }, t("groupChannelIntranet")) : null
+      ),
+      h10("div", { className: "ec-group-msg-card" }, h10(CollapsibleText, { t, text, className: "ec-group-msg-text", mentionMembers: props.group && Array.isArray(props.group.members) ? props.group.members : [], revealContext })),
+      h10(GroupMessageActions, {
+        t,
+        text,
+        onReload: props.onReload
+      }),
+      function() {
+        const hInfo = groupHandoffTarget(props.group, msg.handoff);
+        const hRunning = props.busyMemberIds && typeof props.busyMemberIds.has === "function" ? !!hInfo && props.busyMemberIds.has(hInfo.to) : props.groupRunning === true;
+        return h10(GroupHandoffCard, {
+          t,
+          info: hInfo,
+          sourceMessageId: msg.id,
+          card: msg.autoHandoff,
+          now: props.now,
+          queued: !!(msg.autoHandoff && msg.autoHandoff.auto && (props.group.runs || []).some(function(r) {
+            return r.id === msg.autoHandoff.childRunId && r.status === "queued";
+          })),
+          onHandoffCancel: props.onHandoffCancel,
+          running: hRunning,
+          onHandoffSend: props.onHandoffSend,
+          onHandoffFill: props.onHandoffFill
+        });
+      }()
+    )
+  );
+}
+function groupMentionAt(text, caret) {
+  const s = typeof text === "string" ? text : "";
+  const raw = Number.isFinite(caret) ? caret : s.length;
+  const pos = Math.max(0, Math.min(raw, s.length));
+  const before = s.slice(0, pos);
+  const m = /(^|[\s,，。；;、])@([^\s@]{0,20})$/.exec(before);
+  if (!m) return null;
+  const query = m[2];
+  return { start: pos - query.length - 1, end: pos, query };
+}
+function groupMentionCandidates(enabledMembers, query, t) {
+  const list = [];
+  const members = Array.isArray(enabledMembers) ? enabledMembers : [];
+  let hasDeepSeek = false;
+  for (let i = 0; i < members.length; i++) {
+    const m = members[i];
+    if (!m || m.enabled === false) continue;
+    if (m.provider === "deepseek") hasDeepSeek = true;
+    const insert = String(m.displayName || m.id || "");
+    if (!insert) continue;
+    list.push({
+      member: m,
+      key: "member-" + String(m.id || insert),
+      insert,
+      label: insert,
+      // v22: `@gpt` / `@codex` / `@ChatGPT` all match the codex member
+      // (mirrors group-store.js memberMentionAliases).
+      search: (insert + " " + memberMentionAliases(m).join(" ")).toLowerCase()
+    });
+  }
+  list.push({
+    key: "all",
+    insert: "all",
+    label: t ? t("groupMentionAll") : "全员",
+    search: "all 全员 everyone @all"
+  });
+  if (hasDeepSeek) {
+    list.push({
+      key: "intranet",
+      insert: "出差DS",
+      label: t ? t("groupMentionIntranet") : "出差 DS（内网）",
+      search: "出差ds 出差 ds 内网ds 内网 ds intranet 出差ds"
+    });
+  }
+  const q = String(query || "").trim().toLowerCase();
+  if (!q) return list;
+  return list.filter(function(item) {
+    return item.search.indexOf(q) !== -1;
+  });
+}
+function GroupComposer(props) {
+  const t = props.t;
+  const group = props.group || null;
+  const groupId = group && typeof group.id === "string" ? group.id : "";
+  const draftPair = useState9("");
+  const draft = draftPair[0];
+  const setDraftState = (value) => {
+    groupDrafts.set(groupId, value);
+    draftPair[1](value);
+  };
+  const draftRef = useRef7("");
+  draftRef.current = draft;
+  const groupRef = useRef7(groupId);
+  groupRef.current = groupId;
+  const confirmPair = useState9(null);
+  const pendingConfirm = confirmPair[0];
+  const setPendingConfirm = confirmPair[1];
+  const sendPair = useState9(false);
+  const sending = sendPair[0];
+  const setSending = sendPair[1];
+  const errPair = useState9("");
+  const error = errPair[0];
+  const setError = errPair[1];
+  const voiceActivePair = useState9(false);
+  const voiceActive = voiceActivePair[0];
+  const setVoiceActive = voiceActivePair[1];
+  const taRef = useRef7(null);
+  const composingRef = useRef7(false);
+  const sendingRef = useRef7(false);
+  const opLockRef = useRef7(false);
+  const seqRef = useRef7(0);
+  const mentionPair = useState9(null);
+  const mention = mentionPair[0];
+  const setMention = mentionPair[1];
+  const updateMentionFrom = function(text, caret) {
+    const seg = groupMentionAt(text, caret);
+    if (!seg) {
+      setMention(null);
+      return;
+    }
+    setMention({ start: seg.start, end: seg.end, query: seg.query, index: 0 });
+  };
+  useEffect9(function() {
+    seqRef.current += 1;
+    opLockRef.current = false;
+    sendingRef.current = false;
+    draftRef.current = groupDrafts.get(groupId);
+    draftPair[1](draftRef.current);
+    setMention(null);
+    setPendingConfirm(null);
+    setSending(false);
+    setError("");
+  }, [groupId]);
+  useEffect9(function() {
+    return function() {
+      seqRef.current += 1;
+      opLockRef.current = false;
+      sendingRef.current = false;
+    };
+  }, []);
+  useEffect9(function() {
+    resizeNativeTextarea(taRef.current, draft);
+  }, [draft]);
+  const fillSeqRef = useRef7(0);
+  useEffect9(function() {
+    const fill = props.fillDraft;
+    if (!fill || typeof fill !== "object") return;
+    const seq = typeof fill.seq === "number" ? fill.seq : 0;
+    if (!seq || seq === fillSeqRef.current) return;
+    fillSeqRef.current = seq;
+    const prev = fill.mode === "append" ? draftRef.current : "";
+    const text = prev + (prev && !/\s$/.test(prev) ? " " : "") + (typeof fill.text === "string" ? fill.text : "");
+    draftRef.current = text;
+    setDraftState(text);
+    setMention(null);
+    setPendingConfirm(null);
+    setError("");
+    try {
+      taRef.current?.focus();
+      requestAnimationFrame(() => taRef.current?.setSelectionRange?.(text.length, text.length));
+    } catch (e) {
+    }
+  }, [props.fillDraft && props.fillDraft.seq]);
+  const allModelMembers = groupModelMembers(group);
+  const enabledMembers = allModelMembers.filter(function(m) {
+    return m && m.enabled !== false;
+  });
+  const media = useAttachmentDraft(groupId);
+  const autoRoute = groupPreviewRoute(group, draft);
+  const calledIds = autoRoute.called || [];
+  const overLimit = draft.length > GROUP_MAX_TEXT_CHARS;
+  let routeErrorText = "";
+  if (autoRoute.error) routeErrorText = t(groupRouteErrorKey(autoRoute.error));
+  const runningHere = props.runningHere === true;
+  const canSend = !!groupId && !runningHere && !props.stopping && !sending && !overLimit && !media.pending && (draft.trim().length > 0 || media.list.length > 0) && !routeErrorText && calledIds.length > 0;
+  useEffect9(() => {
+    if (runningHere) setPendingConfirm(null);
+  }, [runningHere]);
+  const mentionItems = mention ? groupMentionCandidates(enabledMembers, mention.query, t) : [];
+  const mentionActive = mention && mentionItems.length ? Math.min(Math.max(0, mention.index | 0), mentionItems.length - 1) : -1;
+  const groupVoiceDisabled = !groupId || sending;
+  const insertGroupVoiceText = (text) => insertAtSelection(taRef.current, draftRef.current || "", text, (next) => {
+    draftRef.current = next;
+    setDraftState(next);
+    if (pendingConfirm) setPendingConfirm(null);
+    if (error) setError("");
+  });
+  const buildSendPayload = function(text, gid) {
+    const payload = { group_id: gid, text, request_id: groupMakeRequestId() };
+    if (media.list.length) payload.attachments = media.list;
+    return payload;
+  };
+  const doSend = function(payload, text, gid, seq) {
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    setSending(true);
+    setError("");
+    Promise.resolve().then(function() {
+      return props.onSend(payload);
+    }).then(function() {
+      media.clear();
+      if (groupDrafts.get(gid) === text) groupDrafts.delete(gid);
+      if (seqRef.current !== seq || groupRef.current !== gid) return;
+      sendingRef.current = false;
+      setSending(false);
+      opLockRef.current = false;
+      if (groupRef.current === gid && draftRef.current === text) {
+        draftRef.current = "";
+        setDraftState("");
+      }
+    }, function(err) {
+      if (seqRef.current !== seq || groupRef.current !== gid) return;
+      sendingRef.current = false;
+      setSending(false);
+      opLockRef.current = false;
+      setError(remoteErrorText(t, err, "groupSendFailed"));
+    });
+  };
+  const calledNames = calledIds.map(function(id) {
+    const m = enabledMembers.find(function(x) {
+      return x && x.id === id;
+    });
+    return m && (m.displayName || m.id) || id;
+  });
+  const doSubmit = function() {
+    const text = draft;
+    const gid = groupId;
+    const seq = seqRef.current;
+    opLockRef.current = true;
+    setError("");
+    doSend(buildSendPayload(text, gid), text, gid, seq);
+  };
+  const submit = function() {
+    if (!canSend) return;
+    if (opLockRef.current || sendingRef.current) return;
+    if (autoRoute.callMode === "all_unmentioned") {
+      setPendingConfirm({ text: draft, calledIds: calledIds.slice(), calledNames });
+      return;
+    }
+    doSubmit();
+  };
+  const confirmAllSend = function() {
+    if (!canSend) return;
+    if (!pendingConfirm || opLockRef.current || sendingRef.current) return;
+    setPendingConfirm(null);
+    doSubmit();
+  };
+  const cancelConfirmAll = function() {
+    setPendingConfirm(null);
+    try {
+      if (taRef.current) taRef.current.focus();
+    } catch (e) {
+    }
+  };
+  const selectMention = function(item) {
+    if (!item || !mention) return;
+    const base = draftRef.current || "";
+    const start = Math.max(0, Math.min(mention.start, base.length));
+    const end = Math.max(start, Math.min(mention.end, base.length));
+    const inserted = "@" + item.insert + " ";
+    const next = base.slice(0, start) + inserted + base.slice(end);
+    draftRef.current = next;
+    setDraftState(next);
+    setMention(null);
+    if (pendingConfirm) setPendingConfirm(null);
+    if (error) setError("");
+    const el = taRef.current;
+    try {
+      if (el) {
+        el.focus();
+        const pos = start + inserted.length;
+        setTimeout(function() {
+          try {
+            if (el && el.isConnected) el.setSelectionRange(pos, pos);
+          } catch (e) {
+          }
+        }, 0);
+      }
+    } catch (e) {
+    }
+  };
+  const onKeyDown = function(e) {
+    if (!e) return;
+    const native = e.nativeEvent || {};
+    const composing = native.isComposing || e.keyCode === 229 || composingRef.current;
+    if (runningHere && e.key === "Enter" && !e.shiftKey && !composing) {
+      e.preventDefault?.();
+      return;
+    }
+    if (e.key === "Escape" && pendingConfirm) {
+      if (typeof e.preventDefault === "function") e.preventDefault();
+      cancelConfirmAll();
+      return;
+    }
+    if (!composing && !e.shiftKey && mention && mentionItems.length) {
+      if (e.key === "ArrowDown") {
+        if (typeof e.preventDefault === "function") e.preventDefault();
+        setMention(Object.assign({}, mention, { index: (mentionActive + 1) % mentionItems.length }));
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        if (typeof e.preventDefault === "function") e.preventDefault();
+        setMention(Object.assign({}, mention, { index: (mentionActive - 1 + mentionItems.length) % mentionItems.length }));
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        if (typeof e.preventDefault === "function") e.preventDefault();
+        selectMention(mentionItems[mentionActive]);
+        return;
+      }
+      if (e.key === "Escape") {
+        if (typeof e.preventDefault === "function") e.preventDefault();
+        setMention(null);
+        return;
+      }
+    }
+    if (e.key !== "Enter") return;
+    if (e.shiftKey) return;
+    if (composing) return;
+    if (typeof e.preventDefault === "function") e.preventDefault();
+    submit();
+  };
+  let hint;
+  if (overLimit) hint = h10("span", { className: "ec-over-limit", role: "alert" }, t("groupTextTooLong", { max: GROUP_MAX_TEXT_CHARS }));
+  else if (draft.length > 17e3) hint = h10("span", null, t("charCount", { n: draft.length }));
+  else hint = null;
+  const sendTitle = sending ? t("sending") : t("send");
+  return SharedComposerShell({
+    t,
+    wrapClassName: "ec-composer-wrap ec-native-composer ec-group-composer",
+    dataNative: "group",
+    media,
+    // Sending without an explicit @member calls everyone enabled: confirm first.
+    top: [
+      pendingConfirm ? h10(
+        "div",
+        { className: "ec-group-confirm-all", role: "alertdialog", "aria-label": t("groupConfirmAllLabel") },
+        h10("span", { className: "ec-group-confirm-all-text" }, t("groupConfirmAllText", { names: pendingConfirm.calledNames.join("、") })),
+        h10("button", { type: "button", className: "ec-btn ec-btn--primary ec-group-confirm-all-send", disabled: !canSend, onClick: confirmAllSend }, t("groupConfirmAllSend")),
+        h10("button", { type: "button", className: "ec-btn ec-group-confirm-all-cancel", disabled: sending, onClick: cancelConfirmAll }, t("groupConfirmAllCancel"))
+      ) : null,
+      routeErrorText ? h10("div", { className: "ec-group-route-error", role: "alert" }, routeErrorText) : null
+    ],
+    error,
+    showDismiss: true,
+    onDismissError: function() {
+      setError("");
+    },
+    draft,
+    textareaProps: {
+      ref: taRef,
+      value: draft,
+      placeholder: runningHere ? t("groupRunningPlaceholder") : t("groupComposerPlaceholder"),
+      "aria-label": t("groupComposerPlaceholder"),
+      "aria-autocomplete": mention && mentionItems.length ? "list" : "none",
+      "aria-expanded": mention && mentionItems.length ? "true" : "false",
+      "aria-controls": mention && mentionItems.length ? "ec-group-mention-menu" : void 0,
+      "aria-activedescendant": mention && mentionItems.length ? "ec-group-mention-opt-" + mentionActive : void 0,
+      disabled: !groupId,
+      onChange: function(e) {
+        const v = e && e.target ? e.target.value : "";
+        draftRef.current = v;
+        setDraftState(v);
+        if (pendingConfirm) setPendingConfirm(null);
+        const caret = e && e.target && Number.isFinite(e.target.selectionStart) ? e.target.selectionStart : v.length;
+        const composingNow = composingRef.current || !!(e && e.nativeEvent && e.nativeEvent.isComposing);
+        if (composingNow) setMention(null);
+        else updateMentionFrom(v, caret);
+        if (error) setError("");
+      },
+      onSelect: function(e) {
+        const el = e && e.target;
+        if (!el || typeof el.value !== "string") return;
+        const start = el.selectionStart;
+        const end = el.selectionEnd;
+        if (Number.isFinite(start) && Number.isFinite(end) && start !== end) {
+          setMention(null);
+          return;
+        }
+        updateMentionFrom(el.value, Number.isFinite(end) ? end : el.value.length);
+      },
+      onBlur: function() {
+        setMention(null);
+      },
+      onKeyDown,
+      onCompositionStart: function() {
+        composingRef.current = true;
+        setMention(null);
+      },
+      onCompositionEnd: function(e) {
+        composingRef.current = false;
+        const el = e && e.target || taRef.current;
+        if (el && typeof el.value === "string") {
+          const caret = Number.isFinite(el.selectionStart) ? el.selectionStart : el.value.length;
+          updateMentionFrom(el.value, caret);
+        }
+      }
+    },
+    menu: mention && mentionItems.length ? h10(
+      "div",
+      { id: "ec-group-mention-menu", className: "ec-group-mention-menu", role: "listbox", "aria-label": t("groupMentionMenuLabel") },
+      mentionItems.map(function(item, ii) {
+        const active = ii === mentionActive;
+        return h10("button", {
+          key: item.key,
+          id: "ec-group-mention-opt-" + ii,
+          type: "button",
+          role: "option",
+          "aria-selected": active ? "true" : "false",
+          className: "ec-group-mention-item" + (active ? " ec-group-mention-item--active" : ""),
+          onMouseDown: function(e) {
+            if (e && typeof e.preventDefault === "function") e.preventDefault();
+          },
+          onMouseEnter: function() {
+            if (mention) setMention(Object.assign({}, mention, { index: ii }));
+          },
+          onClick: function() {
+            selectMention(item);
+          }
+        }, h10("span", { className: "ec-group-mention-name" }, "@" + item.insert));
+      })
+    ) : null,
+    hint,
+    voiceActive,
+    trailing: [
+      h10(EcVoiceButton, { t, sessionId: groupId, disabled: groupVoiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertGroupVoiceText, onActiveChange: setVoiceActive }),
+      runningHere ? h10("button", {
+        type: "button",
+        className: "ec-stop-btn ec-native-primary",
+        disabled: !!props.stopping,
+        "aria-label": t("stop"),
+        title: t(props.stopping ? "stopping" : "stop"),
+        onClick: () => props.onStop()
+      }, EC_STOP_SVG) : h10("button", { type: "button", className: "ec-send-btn ec-native-primary", title: sendTitle, "aria-label": sendTitle, "aria-busy": sending ? "true" : void 0, disabled: !canSend, onClick: submit }, EC_SEND_SVG)
+    ]
+  });
+}
+function GroupWorkspace(props) {
+  const t = props.t;
+  const group = props.group && typeof props.group === "object" ? props.group : null;
+  const groupId = group && typeof group.id === "string" ? group.id : "";
+  const messages = group && Array.isArray(group.messages) ? group.messages : [];
+  const activeRuns = groupActiveRunsOf(group);
+  const activeRun = activeRuns.length ? activeRuns[0] : null;
+  const activeBusyMembers = groupActiveBusyMembers(activeRuns);
+  const runs = group && Array.isArray(group.runs) ? group.runs : [];
+  const latestRun = runs.length ? runs[runs.length - 1] : null;
+  const latestDoneIntegrable = !!latestRun && latestRun.status === "done" && Array.isArray(latestRun.called) && latestRun.called.length >= 2 && (Array.isArray(latestRun.members) ? latestRun.members : []).filter(function(m) {
+    return m && m.status === "done" && typeof m.text === "string" && m.text.trim();
+  }).length >= 2;
+  const terminalRun = !activeRuns.length && latestRun && (latestRun.status === "failed" || latestRun.status === "cancelled" || latestRun.status === "partial" || latestDoneIntegrable) ? latestRun : null;
+  const modelMembers = groupModelMembers(group);
+  const groupCodes = props.groupCodes && typeof props.groupCodes.get === "function" ? props.groupCodes : /* @__PURE__ */ new Map();
+  const claimErrors = props.groupClaimErrors && typeof props.groupClaimErrors.get === "function" ? props.groupClaimErrors : /* @__PURE__ */ new Map();
+  const needsTick = !!activeRun || groupCodes.size > 0 || messages.some(function(m) {
+    return m && m.autoHandoff && m.autoHandoff.state === "countdown";
+  });
+  const tickNow = useNow(!!needsTick);
+  const now = needsTick ? tickNow : Date.now();
+  const composerFillPair = useState9(null);
+  const composerFill = composerFillPair[0];
+  const setComposerFill = composerFillPair[1];
+  const cancelPair = useState9(false);
+  const canceling = cancelPair[0];
+  const setCanceling = cancelPair[1];
+  const actionErrPair = useState9("");
+  const actionError = actionErrPair[0];
+  const setActionError = actionErrPair[1];
+  const streamRef = useRef7(null);
+  const nearBottomRef = useRef7(true);
+  const anchorPair = useState9(null);
+  const anchorHighlight = anchorPair[0];
+  const setAnchorHighlight = anchorPair[1];
+  const jumpPair = useState9(false);
+  const showJump = jumpPair[0];
+  const setShowJump = jumpPair[1];
+  const contentSig = messages.map(function(m) {
+    if (!m) return "";
+    return [m.id || "", m.role || "", m.text || "", m.memberId || ""].join("");
+  }).join("") + "" + (activeRun ? [activeRun.id, activeRun.status || "", (activeRun.members || []).map(function(m) {
+    return [m && m.memberId, m && m.status, m && m.text, m && m.error, m && m.waitReason].join(":");
+  }).join("|"), activeRun.synthesis ? (activeRun.synthesis.status || "") + ":" + (activeRun.synthesis.text || "") + ":" + (activeRun.synthesis.error || "") : ""].join("") : "") + "" + (terminalRun ? [terminalRun.id, terminalRun.status || ""].join(":") : "") + "" + Array.from(groupCodes.keys()).join(",") + "" + groupId;
+  const onStreamScroll = function(e) {
+    const el = e && e.currentTarget || streamRef.current;
+    let near = true;
+    if (el) {
+      const height = typeof el.scrollHeight === "number" ? el.scrollHeight : 0;
+      const top = typeof el.scrollTop === "number" ? el.scrollTop : 0;
+      const client = typeof el.clientHeight === "number" ? el.clientHeight : 0;
+      near = height - top - client < 48;
+    }
+    nearBottomRef.current = near;
+    setShowJump(!near);
+  };
+  const scrollGroupToBottom = function() {
+    const el = streamRef.current;
+    if (el) {
+      try {
+        const top = typeof el.scrollHeight === "number" ? el.scrollHeight : 0;
+        if (typeof el.scrollTo === "function") el.scrollTo({ top, behavior: "auto" });
+        else el.scrollTop = top;
+      } catch (e) {
+        try {
+          el.scrollTop = el.scrollHeight;
+        } catch (e2) {
+        }
+      }
+    }
+    nearBottomRef.current = true;
+    setShowJump(false);
+  };
+  useEffect9(function() {
+    nearBottomRef.current = true;
+    setShowJump(false);
+    scrollGroupToBottom();
+    setComposerFill(null);
+    setCanceling(false);
+    setActionError("");
+    setAnchorHighlight(null);
+  }, [groupId]);
+  useEffect9(function() {
+    if (!nearBottomRef.current) return;
+    scrollGroupToBottom();
+  }, [contentSig]);
+  useEffect9(function() {
+    const ft = props.focusTarget;
+    if (!ft || ft.groupId !== groupId) return void 0;
+    const jumpSeq = ft.jumpSeq || 0;
+    setAnchorHighlight({ runId: ft.runId || "", memberId: ft.memberId || "", remoteRequestId: ft.remoteRequestId || "", stamp: jumpSeq });
+    let tries = 0;
+    let retryTimer = null;
+    const locate = function() {
+      try {
+        const root = streamRef.current;
+        if (!root || typeof root.querySelector !== "function") return false;
+        let el = null;
+        if (ft.memberId) {
+          const mid = String(ft.memberId).replace(/["\\]/g, "\\$&");
+          el = root.querySelector('[data-member-id="' + mid + '"]');
+        }
+        if (!el && ft.remoteRequestId) {
+          const rid = String(ft.remoteRequestId).replace(/["\\]/g, "\\$&");
+          el = root.querySelector('[data-remote-request-id="' + rid + '"]');
+        }
+        if (!el && ft.runId) {
+          const rid = String(ft.runId).replace(/["\\]/g, "\\$&");
+          el = root.querySelector('[data-run-id="' + rid + '"]');
+        }
+        if (!el) return false;
+        if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "center", behavior: "smooth" });
+        return true;
+      } catch (e) {
+        return false;
+      }
+    };
+    if (!locate()) {
+      retryTimer = setInterval(function() {
+        tries += 1;
+        if (locate() || tries >= 8) {
+          clearInterval(retryTimer);
+          retryTimer = null;
+        }
+      }, 250);
+    }
+    const clearTimer = setTimeout(function() {
+      setAnchorHighlight(null);
+    }, 2600);
+    return function() {
+      if (retryTimer) clearInterval(retryTimer);
+      clearTimeout(clearTimer);
+    };
+  }, [groupId, props.focusTarget && props.focusTarget.jumpSeq]);
+  const synthRunning = runs.some((run) => run?.synthesis?.status === "running");
+  const runningHere = activeRuns.length > 0 || synthRunning;
+  const doCancel = function(runId) {
+    const targetRunId = typeof runId === "string" && runId ? runId : "";
+    if (!activeRuns.length && !synthRunning || canceling) return;
+    setCanceling(true);
+    setActionError("");
+    Promise.resolve().then(function() {
+      return targetRunId ? props.onCancelGroup(targetRunId) : props.onCancelGroup();
+    }).then(function() {
+      setCanceling(false);
+    }, function(err) {
+      setCanceling(false);
+      setActionError(remoteErrorText(t, err, "groupCancelFailed"));
+    });
+  };
+  const fillHandoff = function(info, name) {
+    if (!info) return;
+    setComposerFill({
+      seq: Date.now() + Math.random(),
+      text: "@" + (name || info.to) + " " + groupHandoffInstruction(info)
+    });
+  };
+  const sendHandoff = function(sourceMessageId, immediate) {
+    return props.onCardAction("trigger", { group_id: groupId, sourceMessageId, immediate: immediate === true });
+  };
+  const cancelHandoff = function(sourceMessageId) {
+    return props.onCardAction("cancel-auto", { group_id: groupId, sourceMessageId });
+  };
+  if (!group) {
+    let body2;
+    if (props.loading) body2 = h10("div", { className: "ec-empty" }, h10(Spinner), h10("div", { className: "ec-empty-hint" }, t("groupLoading")));
+    else if (props.error) body2 = h10(
+      "div",
+      { className: "ec-errorbar", role: "alert", style: { margin: "12px 16px 0" } },
+      h10("span", null, t("groupLoadFailed", { msg: props.error || t("groupLoadErrorGeneric") })),
+      typeof props.onRetry === "function" ? h10("button", { type: "button", className: "ec-link", onClick: props.onRetry }, t("retry")) : null
+    );
+    else body2 = h10("div", { className: "ec-empty" }, h10(GroupGlyph, { size: 44 }), h10("div", { className: "ec-empty-title" }, t("groupEmptyRoomTitle")), h10("div", { className: "ec-empty-hint" }, t("groupEmptyRoomHint")));
+    return h10(WorkspaceShell, { t, className: "ec-group" }, body2);
+  }
+  const streamKids = [];
+  if (!messages.length && !activeRuns.length && !terminalRun) {
+    streamKids.push(h10(
+      "div",
+      { key: "empty", className: "ec-empty ec-group-empty" },
+      h10(GroupGlyph, { size: 40 }),
+      h10("div", { className: "ec-empty-title" }, t("groupEmptyRoomTitle")),
+      h10("div", { className: "ec-empty-hint" }, t("groupEmptyRoomHint"))
+    ));
+  }
+  messages.forEach(function(msg, i) {
+    const key = msg && msg.id ? String(msg.id) : "msg-" + i;
+    streamKids.push(h10(EcErrorBoundary, {
+      key: "msg-" + key,
+      renderFallback: function(err, retry) {
+        return h10(
+          "div",
+          { className: "ec-group-msg-error", role: "alert" },
+          t("groupMessageRenderFailed", { msg: String(err && err.message || err || "") }),
+          typeof retry === "function" ? h10("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+        );
+      }
+    }, h10(GroupMessageItem, {
+      t,
+      msg,
+      group,
+      onReload: props.onRetry,
+      anchorId: props.anchorId || "",
+      groupRunning: activeRuns.length > 0,
+      busyMemberIds: activeBusyMembers,
+      onHandoffSend: sendHandoff,
+      onHandoffCancel: cancelHandoff,
+      now,
+      onHandoffFill: fillHandoff
+    })));
+  });
+  const runFallback = function(err, retry) {
+    return h10(
+      "div",
+      { className: "ec-group-run-card" },
+      h10("div", { className: "ec-error-item", role: "alert" }, t("groupRunRenderFailed", { msg: String(err && err.message || err || "") })),
+      typeof retry === "function" ? h10("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+    );
+  };
+  if (activeRuns.length) {
+    activeRuns.forEach(function(aRun) {
+      streamKids.push(h10(
+        EcErrorBoundary,
+        { key: "run-" + aRun.id, resetKey: aRun.id, renderFallback: runFallback },
+        h10(GroupRunCard, {
+          t,
+          group,
+          run: aRun,
+          messages,
+          codes: groupCodes,
+          claimErrors,
+          now,
+          highlight: !!(anchorHighlight && anchorHighlight.runId === aRun.id),
+          highlightMemberId: anchorHighlight ? anchorHighlight.memberId || "" : "",
+          highlightRemoteRequestId: anchorHighlight ? anchorHighlight.remoteRequestId || "" : "",
+          onOpenHub: props.onOpenHub,
+          onOpenMemberDm: props.onOpenMemberDm,
+          onReload: props.onRetry,
+          onIntegrate: props.onIntegrate,
+          onCancel: function() {
+            doCancel(aRun.id);
+          },
+          canceling
+        })
+      ));
+    });
+  } else if (terminalRun) {
+    streamKids.push(h10(
+      EcErrorBoundary,
+      { key: "run-terminal-" + terminalRun.id, resetKey: terminalRun.id, renderFallback: runFallback },
+      h10(GroupRunCard, {
+        t,
+        group,
+        run: terminalRun,
+        messages,
+        codes: groupCodes,
+        claimErrors,
+        now,
+        terminal: true,
+        highlight: !!(anchorHighlight && terminalRun && anchorHighlight.runId === terminalRun.id),
+        highlightMemberId: anchorHighlight ? anchorHighlight.memberId || "" : "",
+        highlightRemoteRequestId: anchorHighlight ? anchorHighlight.remoteRequestId || "" : "",
+        onOpenHub: props.onOpenHub,
+        onOpenMemberDm: props.onOpenMemberDm,
+        onReload: props.onRetry,
+        onIntegrate: props.onIntegrate,
+        onCancel: doCancel,
+        canceling
+      })
+    ));
+  }
+  const stream = h10("div", {
+    key: "stream",
+    ref: streamRef,
+    className: "ec-remote-stream ec-group-stream",
+    onScroll: onStreamScroll
+  }, h10("div", { className: "ec-remote-stream-inner" }, streamKids));
+  const jump = showJump ? h10("button", { key: "jump", type: "button", className: "ec-jump", onClick: function() {
+    scrollGroupToBottom();
+  } }, "↓ " + t("backToLatest")) : null;
+  const body = [];
+  if (props.error) {
+    body.push(h10(
+      "div",
+      { key: "refresh-err", className: "ec-errorbar", role: "alert", style: { margin: "8px 16px 0" } },
+      h10("span", null, t("groupRefreshFailed", { msg: props.error || t("groupLoadErrorGeneric") })),
+      typeof props.onRetry === "function" ? h10("button", { type: "button", className: "ec-link", onClick: props.onRetry }, t("retry")) : null
+    ));
+  }
+  if (actionError) {
+    body.push(h10(
+      "div",
+      { key: "action-err", className: "ec-errorbar", role: "alert", style: { margin: "8px 16px 0" } },
+      h10("span", null, actionError),
+      h10("button", { type: "button", className: "ec-link", onClick: function() {
+        setActionError("");
+      } }, t("dismiss"))
+    ));
+  }
+  body.push(h10(GroupTurnCards, {
+    key: "turn-cards",
+    t,
+    turns: Array.isArray(group.turns) ? group.turns : [],
+    messages
+  }));
+  body.push(h10("div", { key: "stream-wrap", className: "ec-remote-stream-wrap" }, stream, jump));
+  body.push(h10(EcErrorBoundary, {
+    key: "group-composer-boundary",
+    renderFallback: function(err, retry) {
+      return h10(
+        "div",
+        { className: "ec-composer-wrap ec-group-composer" },
+        h10("div", { className: "ec-errorbar", role: "alert" }, h10("span", null, t("groupComposerError", { msg: String(err && err.message || err || "") })), typeof retry === "function" ? h10("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null)
+      );
+    }
+  }, h10(GroupComposer, {
+    t,
+    group,
+    onSend: props.onSendGroup,
+    runningHere,
+    stopping: canceling,
+    onStop: () => doCancel(),
+    fillDraft: composerFill,
+    voiceTranscribe: props.voiceTranscribe,
+    voiceAvailable: props.voiceAvailable
+  })));
+  return h10(
+    WorkspaceShell,
+    { t, className: "ec-group" },
+    h10(
+      "div",
+      { className: "ec-group-main-layout" },
+      h10("div", { className: "ec-group-chat-col" }, body),
+      props.groupPanelOpen !== false ? h10(EcErrorBoundary, {
+        key: "group-panel",
+        resetKey: groupId,
+        renderFallback: (_, retry) => h10("button", { type: "button", className: "ec-btn", onClick: retry }, t("groupPanelRetry"))
+      }, h10(GroupMemberPanel, {
+        key: groupId,
+        t,
+        members: modelMembers,
+        busy: activeBusyMembers,
+        cooldowns: props.cooldowns,
+        onMention: (name) => setComposerFill({ seq: Date.now() + Math.random(), mode: "append", text: "@" + name + " " }),
+        onOpenMemberDm: props.onOpenMemberDm,
+        group,
+        anchorId: props.anchorId,
+        sessionTitle: props.sessionTitle,
+        onUpdateGroup: props.onUpdateGroup
+      })) : null
     )
   );
 }

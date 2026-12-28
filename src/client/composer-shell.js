@@ -168,3 +168,28 @@ export function SharedComposerShell(props) {
       ? h('div', { className: 'ec-native-composer-dock', 'data-composer-dock': '', 'aria-hidden': 'true' })
       : props.dock)
 }
+
+// Insert transcribed text into the current selection and restore the caret
+// after React applies the controlled value.
+export function insertAtSelection(el, draft, text, change) {
+  if (!text || typeof text !== 'string' || typeof change !== 'function') return
+  let start = draft.length
+  let end = start
+  try {
+    if (Number.isInteger(el?.selectionStart) && Number.isInteger(el.selectionEnd)) {
+      start = el.selectionStart
+      end = el.selectionEnd
+    }
+  } catch { /* no selection support */ }
+  if (start < 0 || start > draft.length) start = draft.length
+  if (end < start || end > draft.length) end = start
+  const next = draft.slice(0, start) + text + draft.slice(end)
+  change(next)
+  if (!el) return
+  try { el.focus() } catch { return }
+  const pos = start + text.length
+  setTimeout(() => {
+    if (!el.isConnected || el.value !== next) return
+    try { el.setSelectionRange(pos, pos) } catch { /* no selection support */ }
+  }, 0)
+}

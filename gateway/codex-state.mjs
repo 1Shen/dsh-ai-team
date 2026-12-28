@@ -1,3 +1,4 @@
+import { codexUsageFields } from './usage.mjs'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -86,23 +87,12 @@ export function finiteCount(v) {
 /** Normalize Codex usage to the four public token counters (or null). */
 export function normalizeCodexUsage(raw) {
   if (!isPlainObject(raw)) return null
-  const pick = (...keys) => {
-    for (const key of keys) {
-      if (raw[key] !== undefined && raw[key] !== null) {
-        const n = finiteCount(raw[key])
-        if (n !== null) return n
-      }
-    }
-    return null
-  }
-  const input = pick('input_tokens', 'inputTokens')
-  const cached = pick('cached_input_tokens', 'cachedInputTokens')
-  const output = pick('output_tokens', 'outputTokens')
-  const reasoning = pick('reasoning_output_tokens', 'reasoningOutputTokens')
-  if (input === null && cached === null && output === null && reasoning === null) return null
+  const { input, cached, cacheWrite, output, reasoning } = codexUsageFields(raw, finiteCount)
+  if (cacheWrite === null && input === null && cached === null && output === null && reasoning === null) return null
   return {
     input_tokens: input || 0,
     cached_input_tokens: cached || 0,
+    ...(cacheWrite !== null ? { cache_write_input_tokens: cacheWrite } : {}),
     output_tokens: output || 0,
     reasoning_output_tokens: reasoning || 0,
   }

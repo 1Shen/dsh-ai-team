@@ -1,3 +1,4 @@
+import { geminiUsageFields } from '../../gateway/usage.mjs'
 import React from 'react'
 const h = React.createElement
 const useState = React.useState
@@ -295,13 +296,7 @@ export function geminiComposerMetrics(data) {
       : (meta && meta.usage && typeof meta.usage === 'object' ? meta.usage
         : (meta && meta.last_step_usage && typeof meta.last_step_usage === 'object' ? meta.last_step_usage : null))
     if (!raw) continue
-    const usage = {
-      input_tokens: raw.input_tokens ?? raw.prompt_tokens ?? raw.inputTokens,
-      cache_read_tokens: raw.cache_read_tokens ?? raw.cached_tokens ?? raw.cacheReadTokens,
-      cache_write_tokens: raw.cache_write_tokens ?? raw.cacheWriteTokens,
-      output_tokens: raw.output_tokens ?? raw.completion_tokens ?? raw.outputTokens,
-      total_tokens: raw.total_tokens ?? raw.totalTokens,
-    }
+    const usage = geminiUsageFields(raw)
     if (Number.isFinite(usage.cache_write_tokens)) { cacheWriteSum += Math.max(0, usage.cache_write_tokens); hasWrite = true }
     const tokens = totalTokensOf(usage)
     if (typeof usage.input_tokens === 'number' && Number.isFinite(usage.input_tokens)) { inputSum += Math.max(0, usage.input_tokens); hasInput = true }
