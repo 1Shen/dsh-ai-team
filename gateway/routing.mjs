@@ -19,7 +19,7 @@ export const MAX_MESSAGES_PER_GROUP = 500
 export const MAX_RUNS_PER_GROUP = 30
 export function resolveLegacyMemoriesPath(dir) { return path.join(dir, 'memories.json') }
 export const MAX_MEMBERS_PER_GROUP = 8
-export const MAX_GROUP_NAME_CHARS = 40
+export const MAX_GROUP_NAME_CHARS = 80
 export const MAX_USER_TEXT_CHARS = 20_000
 export const MAX_MEMBER_PROMPT_CHARS = 4_000
 export const MAX_ROLE_NAME_CHARS = 60

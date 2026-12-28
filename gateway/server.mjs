@@ -24,6 +24,7 @@ import {createUserMemoryDistiller,resolveMemoryRepoDir,buildPersonalMemoryPrefix
 import {createMemberCooldown} from './cooldown.mjs'
 import {redactSensitiveText} from './routing.mjs'
 import {createMcp} from './mcp-server.mjs'
+import {createDirectDm} from './direct-dm.mjs'
 
 // The SQLite room document retains the original channelId, including legacy DM rows.
 export function readGroupHistory(store, args, codes = []) {
@@ -185,7 +186,12 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
   const store=createGroupStore(groupDir,{layout:'rooms',db})
   delete process.env.TEAM_GATEWAY_HOST_TOKEN
   const {host,deepseek,relay}=hostAdapter(callback,emit)
-  const resolve=async sessionId=>host('/session/resolve',{sessionId}).catch(()=>({cwd:store.listGroupSummaries().find(r=>r.anchorSessionId===sessionId)?.cwd}))
+  const directDm=createDirectDm({db,groupDir,createSession:async cwd=>host('/session/create',{cwd})})
+  const resolve=async sessionId=>{
+    const direct=directDm.resolveAnchor(sessionId)
+    if(direct)return direct
+    return host('/session/resolve',{sessionId}).catch(()=>({cwd:store.listGroupSummaries().find(r=>r.anchorSessionId===sessionId)?.cwd}))
+  }
   const server={getPort:()=>port,getProtocol:()=>'http:'}
   const exportDir=path.join(groupDir,'memory-export')
   const distiller=createUserMemoryDistiller({db,exportDir,legacyRepoDir:resolveMemoryRepoDir(groupDir),legacyMemoriesPath:resolveLegacyMemoriesPath(groupDir),
@@ -245,7 +251,7 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
   const web=createGeminiWebBridge({store,dir:groupDir,pluginVersion:'0.26.0'})
   const group=createGroupResource({attachments,server,store,runner,distiller,memberCooldown:cooldown,geminiWebBridge:web,
     resolveCwdForSession:async id=>(await resolve(id))?.cwd,peekGemini:dm.peek,peekCodex:id=>panel.peekActivity(id),getRelayBridge:()=>relay,
-    onCodexSandboxChange:(anchor,sandbox)=>panel.updatePrefs({dsh_session_id:anchor,sandbox}),groupDir,dataDir:dir})
+    onCodexSandboxChange:(anchor,sandbox)=>panel.updatePrefs({dsh_session_id:anchor,sandbox}),groupDir,dataDir:dir,directDm})
   const invoke=createMcp(db,()=>store.listEmployees().filter(e=>e.builtin).map(e=>({...e,...cooldown.getState(e.id)})),
     async(id,args)=>{
       if(cooldown.isResting(id))throw Error('resting')
@@ -299,7 +305,7 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
       const request=new Request('http://127.0.0.1:'+port+'/agy-panel'+url.pathname+url.search,{method:req.method,
         headers:{host:'127.0.0.1:'+port,'x-dsh-employee-center':'1','content-type':'application/json'},body:body || undefined})
       const route=url.pathname.startsWith('/api/codex/')?codexRoutes:
-        /^\/api\/(attachments|fs|group|rooms|employees|personas|memory-repo|gemini-web|inbox)(\/|$)/.test(url.pathname)?group:dm.route
+        /^\/api\/(attachments|fs|group|rooms|direct-dm|employees|personas|memory-repo|gemini-web|inbox)(\/|$)/.test(url.pathname)?group:dm.route
       const result=await route(request)
       res.writeHead(result.status,Object.fromEntries(result.headers))
       res.end(Buffer.from(await result.arrayBuffer()))

@@ -131,11 +131,11 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       name: g.name,
       title: g.name,
       cwd: g.cwd || '',
+      archived: g.archived === true,
       ...(roomLayout ? {
         kind: g.kind === 'native' ? 'native' : 'legacy-group',
         anchorSessionId: typeof g.anchorSessionId === 'string' && g.anchorSessionId ? g.anchorSessionId : null,
         lastMode: ROOM_MODE_RE.test(String(g.lastMode || '')) ? g.lastMode : 'group',
-        archived: g.archived === true,
       } : {}),
       createdAt: g.createdAt,
       updatedAt: g.updatedAt,

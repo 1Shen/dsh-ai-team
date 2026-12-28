@@ -58,9 +58,9 @@ export function defaultReveal(target, isDirectory, platform, launch = spawn) {
   })
 }
 
-export function createFsReveal({ store = null, platform = process.platform, spawnExplorer = null } = {}) {
+export function createFsReveal({ store = null, platform = process.platform, spawnExplorer = null, resolveCwdForAnchor = null } = {}) {
   const realOrNull = p => { try { return p ? fs.realpathSync(p) : null } catch { return null } }
-  function roomCwd(body) {
+  async function roomCwd(body) {
     const gid = typeof body?.group_id === 'string' ? body.group_id.trim() : ''
     const anchor = typeof body?.anchor_session_id === 'string' ? body.anchor_session_id.trim() : ''
     let room = null
@@ -68,10 +68,18 @@ export function createFsReveal({ store = null, platform = process.platform, spaw
     if (!room && anchor && store?.listGroupSummaries) {
       try { room = store.listGroupSummaries().find(g => g && g.anchorSessionId === anchor) || null } catch { room = null }
     }
-    return room && typeof room.cwd === 'string' ? room.cwd : ''
+    if (room && typeof room.cwd === 'string' && room.cwd) return room.cwd
+    if (anchor && typeof resolveCwdForAnchor === 'function') {
+      try {
+        const info = await resolveCwdForAnchor(anchor)
+        const cwd = typeof info === 'string' ? info : (info && typeof info.cwd === 'string' ? info.cwd : '')
+        if (cwd) return cwd
+      } catch { /* fall through */ }
+    }
+    return ''
   }
   async function reveal(body = {}) {
-    const cwd = roomCwd(body)
+    const cwd = await roomCwd(body)
     const candidate = normalizeRevealPath(body.path, cwd)
     const realTarget = realOrNull(candidate)
     if (!realTarget) throw fail(404, 'FILE_NOT_FOUND', '文件不存在或无法访问。')

@@ -2,7 +2,9 @@ import { defaultMembersTemplate } from './routing.mjs'
 import { MAX_ATTACHMENT_BODY_BYTES, UPLOAD_PATH } from './attachments.mjs'
 import { checkRequest, MAX_BODY_BYTES, ROUTE_PREFIX } from './routes-dm.mjs'
 import { buildInboxItems } from './inbox.mjs'
-import { createFsReveal } from './fs-reveal.mjs'
+import { createFsReveal, normalizeRevealPath } from './fs-reveal.mjs'
+import fs from 'node:fs'
+import path from 'node:path'
 
 export const GROUP_WRITE_PATHS = [
   ROUTE_PREFIX + UPLOAD_PATH,
@@ -19,6 +21,7 @@ export const GROUP_WRITE_PATHS = [
   ROUTE_PREFIX + '/api/employees/save',
   ROUTE_PREFIX + '/api/employees/delete',
   ROUTE_PREFIX + '/api/fs/reveal',
+  ROUTE_PREFIX + '/api/direct-dm/ensure',
   ROUTE_PREFIX + '/api/group/create',
   ROUTE_PREFIX + '/api/group/update',
   ROUTE_PREFIX + '/api/group/send',
@@ -61,8 +64,29 @@ function errorToResponse(err, fallbackCode = 'INTERNAL_ERROR', fallbackMessage =
   return fail(500, fallbackCode, fallbackMessage)
 }
 
-export function createGroupResource({ attachments, distiller = null, memberCooldown = null, geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex, onCodexSandboxChange = null, groupDir = '', dataDir = '', fsReveal = null }) {
-  const fsRevealApi = fsReveal || createFsReveal({ store, groupDir, dataDir })
+function validGroupCwd(raw) {
+  if (typeof raw !== 'string') return ''
+  const cwd = raw.trim()
+  if (!cwd || cwd.length > 1024) return ''
+  let normalized = ''
+  try { normalized = normalizeRevealPath(cwd, '') } catch { return '' }
+  if (!path.isAbsolute(normalized) || /^[\\/]{2}/.test(normalized)) return ''
+  try { if (!fs.statSync(normalized).isDirectory()) return '' } catch { return '' }
+  return normalized
+}
+
+export function createGroupResource({ attachments, distiller = null, memberCooldown = null, geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex, onCodexSandboxChange = null, groupDir = '', dataDir = '', fsReveal = null, directDm = null }) {
+  const fsRevealApi = fsReveal || createFsReveal({ store, groupDir, dataDir, resolveCwdForAnchor: resolveCwdForSession })
+  function directRunning(employeeId, anchor) {
+    if (employeeId === 'gemini') return !!(peekGemini?.(anchor)?.running)
+    if (employeeId === 'codex') return !!(peekCodex?.(anchor)?.running)
+    return false
+  }
+  function allHiddenSessionIds() {
+    const base = typeof store.listInternalSessionIds === 'function' ? store.listInternalSessionIds() : []
+    const direct = directDm && typeof directDm.hiddenSessionIds === 'function' ? directDm.hiddenSessionIds() : []
+    return [...new Set([...base, ...direct])]
+  }
   async function cwdFromSourceSession(sourceId) {
     if (typeof sourceId !== 'string' || !sourceId || typeof resolveCwdForSession !== 'function') return null
     try {
@@ -197,6 +221,14 @@ export function createGroupResource({ attachments, distiller = null, memberCoold
           return errorToResponse(err, 'ROOMS_LIST_FAILED', '读取房间列表失败，请稍后重试。')
         }
       }
+      if (sub === '/api/direct-dm/list') {
+        try {
+          if (!directDm) return fail(503, 'DIRECT_DM_UNAVAILABLE', '真私聊暂不可用。')
+          return jsonResponse(directDm.list({ isRunning: directRunning }), 200)
+        } catch (err) {
+          return errorToResponse(err, 'DIRECT_DM_LIST_FAILED', '读取真私聊列表失败，请稍后重试。')
+        }
+      }
       if (sub === '/api/rooms/snapshot') {
         try {
           const roomId = url.searchParams.get('room_id') || url.searchParams.get('group_id') || ''
@@ -209,7 +241,7 @@ export function createGroupResource({ attachments, distiller = null, memberCoold
             room = store.getGroupDetail(roomId, { before, limit })
             if (!room) return fail(404, 'GROUP_NOT_FOUND', '找不到该房间。')
           }
-          const hiddenSessionIds = typeof store.listInternalSessionIds === 'function' ? store.listInternalSessionIds() : []
+          const hiddenSessionIds = allHiddenSessionIds()
           return jsonResponse({
             ok: true,
             generated_at: new Date(now()).toISOString(),
@@ -249,7 +281,7 @@ export function createGroupResource({ attachments, distiller = null, memberCoold
             generated_at: new Date(now()).toISOString(),
             groups,
             ...(group ? { group } : {}),
-            hiddenSessionIds: typeof store.listInternalSessionIds === 'function' ? store.listInternalSessionIds() : [],
+            hiddenSessionIds: allHiddenSessionIds(),
             capabilities: runner.capabilities(),
           }, 200)
         } catch (err) {
@@ -319,6 +351,14 @@ export function createGroupResource({ attachments, distiller = null, memberCoold
           return jsonResponse(await fsRevealApi.reveal(body), 200)
         }
         catch (err) { return errorToResponse(err, 'REVEAL_FAILED', '无法打开资源管理器定位文件。') }
+      }
+      if (sub === '/api/direct-dm/ensure') {
+        try {
+          if (!directDm) return fail(503, 'DIRECT_DM_UNAVAILABLE', '真私聊暂不可用。')
+          return jsonResponse(await directDm.ensure(body), 200)
+        } catch (err) {
+          return errorToResponse(err, 'DIRECT_DM_ENSURE_FAILED', '创建真私聊失败，请稍后重试。')
+        }
       }
       if (sub === '/api/memory-repo/revert' && distiller) {
         if (typeof body.hash !== 'string' || !/^[0-9a-f]{7,40}$/.test(body.hash))
@@ -417,11 +457,24 @@ export function createGroupResource({ attachments, distiller = null, memberCoold
       }
 
       if (sub === '/api/group/create') {
-        const sourceCwd = await cwdFromSourceSession(body.source_session_id)
+        let explicitCwd = ''
+        if (body.cwd !== undefined) {
+          explicitCwd = validGroupCwd(body.cwd)
+          if (!explicitCwd) return fail(400, 'INVALID_CWD', '工作区目录不合法，需为本机已存在的绝对目录路径。')
+        }
+        let name = body.name
+        if (name === undefined) {
+          name = '新会话'
+        } else {
+          name = typeof name === 'string' ? name.trim() : ''
+          if (!name || name.length > 80) return fail(400, 'INVALID_NAME', '群名需为 1–80 字。')
+        }
+        const sourceCwd = explicitCwd ? '' : await cwdFromSourceSession(body.source_session_id)
+        const targetCwd = explicitCwd || sourceCwd
         if (typeof runner.createGroupWithAnchor !== 'function') return fail(503, 'ANCHOR_CREATE_UNAVAILABLE', '房间会话暂不可用，无法创建群聊。')
         const created = await runner.createGroupWithAnchor({
-          name: body.name,
-          ...(sourceCwd ? { cwd: sourceCwd } : {}),
+          name,
+          ...(targetCwd ? { cwd: targetCwd } : {}),
           ...(typeof body.anchor_session_id === 'string' && body.anchor_session_id.trim() ? { anchorSessionId: body.anchor_session_id.trim() } : {}),
         })
         return jsonResponse({

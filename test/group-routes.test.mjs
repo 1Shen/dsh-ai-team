@@ -117,15 +117,17 @@ test('group HTTP routes: snapshot auto-seed, create/update/send/claim-code/cance
   const notFound = await combined(makeReq('GET', '/agy-panel/api/group/snapshot?group_id=g-doesnotexist'))
   assert.equal(notFound.status, 404)
 
-  // 4) POST /api/group/create ignores client-supplied cwd
+  // 4) waveF T1: POST /api/group/create accepts an explicit existing absolute cwd
+  const explicitCwd = path.join(dir, 'ws-explicit')
+  fs.mkdirSync(explicitCwd, { recursive: true })
   const cRes = await combined(makeReq('POST', '/agy-panel/api/group/create', {
     headers: postHeaders,
-    body: { name: '专项群', cwd: 'C:\\Windows\\System32' },
+    body: { name: '专项群', cwd: explicitCwd },
   }))
   assert.equal(cRes.status, 200)
   const created = (await cRes.json()).group
   assert.equal(created.name, '专项群')
-  assert.equal(created.cwd, workDir, 'must ignore client cwd and use Host default cwd')
+  assert.equal(created.cwd, explicitCwd, 'explicit existing absolute cwd is honored')
 
   // 5) POST /api/group/update validates members & keeps hubSessionId/cwd immutable
   const badUpd = await combined(makeReq('POST', '/agy-panel/api/group/update', {
@@ -142,7 +144,7 @@ test('group HTTP routes: snapshot auto-seed, create/update/send/claim-code/cance
   const updJson = await okUpd.json()
   assert.equal(updJson.group.approval, 'intranet')
   assert.equal(updJson.group.hubSessionId, created.hubSessionId)
-  assert.equal(updJson.group.cwd, workDir)
+  assert.equal(updJson.group.cwd, explicitCwd)
 
   // 6) POST /api/group/send -> immediate return with no verification_code; claim-code burn-on-read 200 then 410
   const sendRes = await combined(makeReq('POST', '/agy-panel/api/group/send', {
