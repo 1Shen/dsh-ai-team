@@ -1114,3 +1114,12 @@ export function ImageLightbox({ image, onClose }) {
   }, h('img', { src: image.url, alt: image.name || '图片' }),
   h('button', { type: 'button', className: 'ec-btn', 'aria-label': '关闭预览', onClick: onClose }, '×'))
 }
+
+export function ToggleSwitch({ checked, disabled, label, onChange, 'aria-label': ariaLabel, dataAttr }) {
+  return h('button', {
+    ...dataAttr, type: 'button', role: 'switch', disabled, 'aria-label': ariaLabel || label,
+    'aria-checked': checked ? 'true' : 'false', className: 'ec-switch' + (checked ? ' ec-switch--on' : ''),
+    onClick: () => { if (!disabled) onChange(!checked) },
+  }, label, h('span', { className: 'ec-switch-track', 'aria-hidden': true },
+    h('span', { className: 'ec-switch-thumb' })))
+}

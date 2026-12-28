@@ -157,6 +157,7 @@ __export(index_exports, {
   MAX_MESSAGE_CHARS: () => MAX_MESSAGE_CHARS,
   MAX_TIMELINE_ITEMS: () => MAX_TIMELINE_ITEMS,
   MODEL_OPTIONS: () => MODEL_OPTIONS,
+  MemberConfigCard: () => MemberConfigCard,
   MemberStatsDock: () => MemberStatsDock,
   MemoryRepoDrawer: () => MemoryRepoDrawer,
   MessageAttachments: () => MessageAttachments,
@@ -219,6 +220,7 @@ __export(index_exports, {
   ThreadPanel: () => ThreadPanel,
   ThreadTurn: () => ThreadTurn,
   TimelineItem: () => TimelineItem,
+  ToggleSwitch: () => ToggleSwitch,
   ToolDetail: () => ToolDetail,
   ToolGroup: () => ToolGroup,
   VIEW_LABEL_KEYS: () => VIEW_LABEL_KEYS,
@@ -1290,10 +1292,10 @@ function setTranslate(fn) {
 }
 
 // src/client/api.js
-var import_react7 = __toESM(require("react"), 1);
+var import_react10 = __toESM(require("react"), 1);
 
 // src/client/member-panel.js
-var import_react2 = __toESM(require("react"), 1);
+var import_react8 = __toESM(require("react"), 1);
 
 // src/client/primitives.js
 var import_react = __toESM(require("react"), 1);
@@ -2585,130 +2587,40 @@ function ImageLightbox({ image, onClose }) {
     h("button", { type: "button", className: "ec-btn", "aria-label": "关闭预览", onClick: onClose }, "×")
   );
 }
-
-// src/client/member-panel.js
-var h2 = import_react2.default.createElement;
-function GroupMemberPanel(props) {
-  const { members, busy, t } = props;
-  const [selected, select] = import_react2.default.useState("");
-  const [saving, setSaving] = import_react2.default.useState(false);
-  const [error, setError] = import_react2.default.useState("");
-  const lock = import_react2.default.useRef(false);
-  const card = import_react2.default.useRef(null);
-  import_react2.default.useEffect(() => {
-    if (!selected) return;
-    const outside = (e) => {
-      if (!card.current?.contains(e.target)) select("");
-    };
-    const escape = (e) => {
-      if (e.key === "Escape") select("");
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [selected]);
-  const groups = [[], [], []];
-  for (const m of members) {
-    const off = m.enabled === false;
-    const rest = !off && restingBadge(props.cooldowns?.[m.id]);
-    const working = !off && !rest && busy.has(m.id);
-    const label = off ? "已停用" : rest ? rest.props.title : working ? "回复中" : "在线";
-    const level = off ? "idle" : rest ? "warn" : working ? "busy" : "ok";
-    const name = m.displayName || m.id;
-    const avatar = (size) => h2(Avatar, { kind: groupMemberAvatarKind(m), size, alt: name, dot: { level, label } });
-    const mention = () => {
-      select("");
-      props.onMention(name);
-    };
-    const dm = () => {
-      select("");
-      props.onOpenMemberDm(groupMemberDmEmployee({ memberId: m.id }, m));
-    };
-    groups[off ? 2 : rest ? 1 : 0].push({ m, name, label, working, rest, avatar, mention, dm });
-  }
-  groups[0].sort((a, b) => Number(b.working) - Number(a.working));
-  const button = (text, onClick, disabled) => h2("button", { type: "button", className: "ec-btn", onClick, disabled }, text);
-  function row({ m, name, label, working, rest, avatar, mention, dm }) {
-    return h2(
-      "div",
-      { key: m.id, className: "ec-qq-member-row", title: label },
-      h2(
-        "button",
-        { type: "button", onClick: () => {
-          select(m.id);
-          setError("");
-        } },
-        avatar(30),
-        h2("span", { className: "ec-qq-member-name" }, h2("span", { className: "ec-group-head-member-name" }, name)),
-        m.id === "ds_intranet" ? h2("span", { className: "ec-group-head-channel" }, "内网") : null,
-        rest ? h2("small", null, "休假") : working ? h2("small", null, label) : null
-      ),
-      h2("div", { className: "ec-qq-member-quick" }, button("@", mention), button("私聊", dm))
-    );
-  }
-  function profile({ m, name, label, avatar, mention, dm }) {
-    const provider = { gemini: "Antigravity", codex: "Codex", ds_intranet: "内网" }[m.id] || "本地";
-    async function toggle() {
-      if (lock.current) return;
-      lock.current = true;
-      setSaving(true);
-      setError("");
-      try {
-        await props.onToggleMemberEnabled(m.id, m.enabled === false);
-      } catch (err) {
-        setError(remoteErrorText(t, err, "groupDistSaveFailed"));
-      } finally {
-        lock.current = false;
-        setSaving(false);
-      }
+function ToggleSwitch({ checked, disabled, label, onChange, "aria-label": ariaLabel, dataAttr }) {
+  return h("button", {
+    ...dataAttr,
+    type: "button",
+    role: "switch",
+    disabled,
+    "aria-label": ariaLabel || label,
+    "aria-checked": checked ? "true" : "false",
+    className: "ec-switch" + (checked ? " ec-switch--on" : ""),
+    onClick: () => {
+      if (!disabled) onChange(!checked);
     }
-    return h2(
-      "div",
-      { className: "ec-qq-member-card", ref: card, role: "dialog", "aria-label": name },
-      avatar(44),
-      h2("strong", null, name),
-      h2("span", null, provider + " · " + label),
-      m.modelId ? h2("small", null, m.modelId) : null,
-      h2("div", null, button("@TA 发言", mention), button("进入私聊", dm)),
-      button(m.enabled === false ? "本群启用" : "本群停用", toggle, saving),
-      error ? h2("div", { role: "alert", className: "ec-errorbar" }, error) : null
-    );
-  }
-  const current = groups.flat().find((x) => x.m.id === selected);
-  return h2(
-    "aside",
-    { className: "ec-qq-member-panel" },
-    groups.map((items, i) => items.length ? h2(
-      "section",
-      { key: i },
-      h2("h4", null, ["在线 / 工作中", "休假中", "已停用"][i] + " · " + items.length),
-      items.map(row)
-    ) : null),
-    current ? profile(current) : null
-  );
+  }, label, h(
+    "span",
+    { className: "ec-switch-track", "aria-hidden": true },
+    h("span", { className: "ec-switch-thumb" })
+  ));
 }
 
-// src/client/group.js
-var import_react6 = __toESM(require("react"), 1);
-
 // src/client/navigation.js
-var import_react3 = __toESM(require("react"), 1);
-var h3 = import_react3.default.createElement;
-var useState2 = import_react3.default.useState;
-var useEffect2 = import_react3.default.useEffect;
-var useRef2 = import_react3.default.useRef;
+var import_react2 = __toESM(require("react"), 1);
+var h2 = import_react2.default.createElement;
+var useState2 = import_react2.default.useState;
+var useEffect2 = import_react2.default.useEffect;
+var useRef2 = import_react2.default.useRef;
 function GroupGlyph(props) {
   const size = props && props.size || 22;
-  return h3(
+  return h2(
     "svg",
     { width: size, height: size, viewBox: "0 0 24 24", fill: "none", "aria-hidden": true, className: "ec-group-glyph" },
-    h3("circle", { cx: 9, cy: 8.5, r: 3.1, stroke: "currentColor", strokeWidth: 1.7 }),
-    h3("path", { d: "M2.8 19c.5-3.2 2.9-5.1 6.2-5.1s5.7 1.9 6.2 5.1", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" }),
-    h3("circle", { cx: 17.1, cy: 9.5, r: 2.4, stroke: "currentColor", strokeWidth: 1.6 }),
-    h3("path", { d: "M15.2 14.4c2.9.1 4.9 1.6 5.7 4.1", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" })
+    h2("circle", { cx: 9, cy: 8.5, r: 3.1, stroke: "currentColor", strokeWidth: 1.7 }),
+    h2("path", { d: "M2.8 19c.5-3.2 2.9-5.1 6.2-5.1s5.7 1.9 6.2 5.1", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" }),
+    h2("circle", { cx: 17.1, cy: 9.5, r: 2.4, stroke: "currentColor", strokeWidth: 1.6 }),
+    h2("path", { d: "M15.2 14.4c2.9.1 4.9 1.6 5.7 4.1", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" })
   );
 }
 function EmployeeRail(props) {
@@ -2718,7 +2630,7 @@ function EmployeeRail(props) {
     const st = props.statusFor(emp.id);
     const active = props.employee === emp.id;
     const label = (emp.title || emp.name) + " · " + st.label;
-    return h3(
+    return h2(
       "button",
       {
         key: emp.id,
@@ -2732,14 +2644,14 @@ function EmployeeRail(props) {
           props.onChange(emp.id);
         }
       },
-      h3("span", { className: "ec-emp-ind", "aria-hidden": true }),
-      h3(Avatar, { kind: emp.id, size: 40, alt: emp.name, dot: { level: st.level, label: st.label, spinning: st.spinning === true } })
+      h2("span", { className: "ec-emp-ind", "aria-hidden": true }),
+      h2(Avatar, { kind: emp.id, size: 40, alt: emp.name, dot: { level: st.level, label: st.label, spinning: st.spinning === true } })
     );
   });
   if (props.showGroup === true) {
     const glabel = t("groupEntry") + (props.groupRunning ? " · " + t("groupRunning") : "");
-    kids.push(h3("span", { key: "group-sep", className: "ec-rail-sep", "aria-hidden": true }));
-    kids.push(h3(
+    kids.push(h2("span", { key: "group-sep", className: "ec-rail-sep", "aria-hidden": true }));
+    kids.push(h2(
       "button",
       {
         key: "group-entry",
@@ -2752,16 +2664,16 @@ function EmployeeRail(props) {
           if (typeof props.onGroup === "function") props.onGroup();
         }
       },
-      props.groupMode ? null : h3("span", { className: "ec-emp-ind", "aria-hidden": true }),
-      h3(
+      props.groupMode ? null : h2("span", { className: "ec-emp-ind", "aria-hidden": true }),
+      h2(
         "span",
         { className: "ec-group-avatar ec-group-avatar--rail" },
-        h3(GroupGlyph, { size: 22 }),
-        props.groupRunning ? h3("span", { className: "ec-group-run-dot" }, h3(Spinner, { small: true })) : null
+        h2(GroupGlyph, { size: 22 }),
+        props.groupRunning ? h2("span", { className: "ec-group-run-dot" }, h2(Spinner, { small: true })) : null
       )
     ));
   }
-  return h3("nav", { className: "ec-rail" + (props.narrowRail ? " ec-rail--mid" : ""), "aria-label": t("employeesLabel") }, kids);
+  return h2("nav", { className: "ec-rail" + (props.narrowRail ? " ec-rail--mid" : ""), "aria-label": t("employeesLabel") }, kids);
 }
 function MobileStrip(props) {
   const t = props.t;
@@ -2770,7 +2682,7 @@ function MobileStrip(props) {
     const st = props.statusFor(emp.id);
     const active = props.employee === emp.id;
     const label = (emp.title || emp.name) + " · " + st.label;
-    return h3(
+    return h2(
       "button",
       {
         key: emp.id,
@@ -2784,12 +2696,12 @@ function MobileStrip(props) {
           props.onChange(emp.id);
         }
       },
-      h3(Avatar, { kind: emp.id, size: 28, alt: emp.name, dot: { level: st.level, label: st.label, spinning: st.spinning === true } }),
-      h3("span", { className: "ec-mstrip-name" }, emp.name)
+      h2(Avatar, { kind: emp.id, size: 28, alt: emp.name, dot: { level: st.level, label: st.label, spinning: st.spinning === true } }),
+      h2("span", { className: "ec-mstrip-name" }, emp.name)
     );
   });
   if (props.showGroup === true) {
-    kids.push(h3(
+    kids.push(h2(
       "button",
       {
         key: "group-entry",
@@ -2802,35 +2714,35 @@ function MobileStrip(props) {
           if (typeof props.onGroup === "function") props.onGroup();
         }
       },
-      h3(
+      h2(
         "span",
         { className: "ec-group-avatar ec-group-avatar--strip" },
-        h3(GroupGlyph, { size: 18 }),
-        props.groupRunning ? h3("span", { className: "ec-group-run-dot" }, h3(Spinner, { small: true })) : null
+        h2(GroupGlyph, { size: 18 }),
+        props.groupRunning ? h2("span", { className: "ec-group-run-dot" }, h2(Spinner, { small: true })) : null
       ),
-      h3("span", { className: "ec-mstrip-name" }, t("groupEntry"))
+      h2("span", { className: "ec-mstrip-name" }, t("groupEntry"))
     ));
   }
-  return h3("div", { className: "ec-mobile-strip", role: "tablist", "aria-label": t("employeesLabel") }, kids);
+  return h2("div", { className: "ec-mobile-strip", role: "tablist", "aria-label": t("employeesLabel") }, kids);
 }
 function FolderGlyph(props) {
   const size = props && props.size || 13;
-  return h3(
+  return h2(
     "svg",
     { width: size, height: size, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true, className: "ec-folder-icon" },
-    h3("path", { d: "M1.8 4.2c0-.7.5-1.2 1.2-1.2h3l1.3 1.5h5.7c.7 0 1.2.5 1.2 1.2v5.8c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2V4.2Z", stroke: "currentColor", strokeWidth: 1.3, strokeLinejoin: "round" })
+    h2("path", { d: "M1.8 4.2c0-.7.5-1.2 1.2-1.2h3l1.3 1.5h5.7c.7 0 1.2.5 1.2 1.2v5.8c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2V4.2Z", stroke: "currentColor", strokeWidth: 1.3, strokeLinejoin: "round" })
   );
 }
 var VIEW_LABEL_KEYS = { "workspace-tree": "viewTree", "workspace": "viewWorkspace", "flat": "viewFlat" };
-var EC_ARCHIVE_SVG = h3(
+var EC_ARCHIVE_SVG = h2(
   "svg",
   { width: 14, height: 14, "data-icon": "dsw-icon-archive-outline-regular", "aria-hidden": true },
-  h3("use", { href: "#dsw-icon-archive-outline-regular" })
+  h2("use", { href: "#dsw-icon-archive-outline-regular" })
 );
-var EC_MORE_SVG = h3(
+var EC_MORE_SVG = h2(
   "svg",
   { width: 14, height: 14, "data-icon": "dsw-icon-ellipsis-outline-regular", "aria-hidden": true },
-  h3("use", { href: "#dsw-icon-ellipsis-outline-regular" })
+  h2("use", { href: "#dsw-icon-ellipsis-outline-regular" })
 );
 function SessionsPaneInner(props) {
   const t = props.t;
@@ -2882,7 +2794,7 @@ function SessionsPaneInner(props) {
     const canMore = !s.legacyRoom && typeof props.onOpenSessionMenu === "function";
     const hasActions = canArchive || canMore;
     const archivingThis = !!props.archivingSessionId && props.archivingSessionId === s.id;
-    return h3(
+    return h2(
       "div",
       {
         key: "row-" + s.id,
@@ -2908,18 +2820,18 @@ function SessionsPaneInner(props) {
           if (openRowMenu(s, title, x, y) && typeof e.preventDefault === "function") e.preventDefault();
         } : void 0
       },
-      h3(
+      h2(
         "span",
         { className: "ec-session-top" },
-        h3("span", { className: "ec-session-name" }, title),
-        h3(
+        h2("span", { className: "ec-session-name" }, title),
+        h2(
           "span",
           { className: "ec-session-trail" },
-          h3("span", { className: "ec-session-time" }, fmtRowTime(s.updatedAt)),
-          hasActions ? h3(
+          h2("span", { className: "ec-session-time" }, fmtRowTime(s.updatedAt)),
+          hasActions ? h2(
             "span",
             { className: "ec-session-actions" },
-            canArchive ? h3("button", {
+            canArchive ? h2("button", {
               key: "archive",
               type: "button",
               className: "ec-session-act",
@@ -2931,7 +2843,7 @@ function SessionsPaneInner(props) {
                 props.onArchiveSession(s);
               }
             }, EC_ARCHIVE_SVG) : null,
-            canMore ? h3("button", {
+            canMore ? h2("button", {
               key: "more",
               type: "button",
               className: "ec-session-act",
@@ -2955,12 +2867,12 @@ function SessionsPaneInner(props) {
           ) : null
         )
       ),
-      h3(
+      h2(
         "span",
         { className: "ec-session-sub" },
-        row.employeeRunning ? h3(Spinner, { small: true }) : null,
-        h3("span", { className: "ec-session-summary" }, row.summary),
-        row.showBind ? h3("span", { className: "ec-session-bound", title: t("boundGemini"), "aria-label": t("boundGemini") }, "✦") : null
+        row.employeeRunning ? h2(Spinner, { small: true }) : null,
+        h2("span", { className: "ec-session-summary" }, row.summary),
+        row.showBind ? h2("span", { className: "ec-session-bound", title: t("boundGemini"), "aria-label": t("boundGemini") }, "✦") : null
       )
     );
   };
@@ -2972,7 +2884,7 @@ function SessionsPaneInner(props) {
     const canToggle = section.type === "workspace" && (rowCount > 0 || childCount > 0);
     const headKids2 = [];
     if (canToggle) {
-      headKids2.push(h3("button", {
+      headKids2.push(h2("button", {
         key: "toggle",
         type: "button",
         className: "ec-ws-toggle",
@@ -2987,16 +2899,16 @@ function SessionsPaneInner(props) {
         }
       }, collapsed ? "▸" : "▾"));
     } else {
-      headKids2.push(h3("span", { key: "toggle", className: "ec-ws-toggle ec-ws-toggle--static", "aria-hidden": true }, section.type === "workspace" ? "▾" : "·"));
+      headKids2.push(h2("span", { key: "toggle", className: "ec-ws-toggle ec-ws-toggle--static", "aria-hidden": true }, section.type === "workspace" ? "▾" : "·"));
     }
-    if (section.type === "workspace") headKids2.push(h3(FolderGlyph, { key: "folder", size: 13 }));
-    headKids2.push(h3("span", { key: "title", className: "ec-ws-group-title", title: section.path || section.title }, section.title));
+    if (section.type === "workspace") headKids2.push(h2(FolderGlyph, { key: "folder", size: 13 }));
+    headKids2.push(h2("span", { key: "title", className: "ec-ws-group-title", title: section.path || section.title }, section.title));
     if (section.running) {
-      headKids2.push(h3("span", { key: "run", className: "ec-ws-run", title: t("workspaceRunning"), "aria-label": t("workspaceRunning") }, h3(Spinner, { small: true })));
+      headKids2.push(h2("span", { key: "run", className: "ec-ws-run", title: t("workspaceRunning"), "aria-label": t("workspaceRunning") }, h2(Spinner, { small: true })));
     }
-    headKids2.push(h3("span", { key: "count", className: "ec-ws-count" }, String(section.count)));
+    headKids2.push(h2("span", { key: "count", className: "ec-ws-count" }, String(section.count)));
     if (section.type === "workspace" && section.workspaceId && props.onNewRoom) {
-      headKids2.push(h3("button", {
+      headKids2.push(h2("button", {
         key: "create",
         type: "button",
         className: "ec-ws-new",
@@ -3014,21 +2926,21 @@ function SessionsPaneInner(props) {
     }
     const body2 = [];
     if (!collapsed) {
-      if (rowCount) body2.push(h3("div", { key: "rows", className: "ec-ws-rows" }, section.rows.map(renderRow)));
+      if (rowCount) body2.push(h2("div", { key: "rows", className: "ec-ws-rows" }, section.rows.map(renderRow)));
       if (childCount) {
         for (let i = 0; i < section.children.length; i++) {
-          body2.push(h3(import_react3.default.Fragment, { key: "child-" + (section.children[i].key || i) }, renderSection(section.children[i], depth + 1)));
+          body2.push(h2(import_react2.default.Fragment, { key: "child-" + (section.children[i].key || i) }, renderSection(section.children[i], depth + 1)));
         }
       }
     }
-    return h3(
+    return h2(
       "div",
       {
         key: section.key || "sec-" + depth + "-" + (section.title || ""),
         className: "ec-ws-group" + (depth > 0 ? " ec-ws-group--nested" : "") + (section.type === "ungrouped" ? " ec-ws-group--ungrouped" : ""),
         "data-workspace-id": section.workspaceId || void 0
       },
-      h3("div", {
+      h2("div", {
         className: "ec-ws-group-head",
         onDoubleClick: function(e) {
           if (!canToggle || typeof props.onToggleWorkspace !== "function") return;
@@ -3036,28 +2948,28 @@ function SessionsPaneInner(props) {
           props.onToggleWorkspace(section.workspaceId);
         }
       }, headKids2),
-      body2.length ? h3("div", { className: "ec-ws-group-body" }, body2) : null
+      body2.length ? h2("div", { className: "ec-ws-group-body" }, body2) : null
     );
   };
   const body = [];
   if (viewMode === "flat") {
     const flatRows = Array.isArray(tree.flat) ? tree.flat : [];
-    if (flatRows.length) body.push(h3("div", { key: "flat", className: "ec-ws-rows" }, flatRows.map(renderRow)));
+    if (flatRows.length) body.push(h2("div", { key: "flat", className: "ec-ws-rows" }, flatRows.map(renderRow)));
   } else {
     const sections = Array.isArray(tree.sections) ? tree.sections : [];
-    for (let i = 0; i < sections.length; i++) body.push(h3(import_react3.default.Fragment, { key: "sec-" + (sections[i].key || i) }, renderSection(sections[i], 0)));
+    for (let i = 0; i < sections.length; i++) body.push(h2(import_react2.default.Fragment, { key: "sec-" + (sections[i].key || i) }, renderSection(sections[i], 0)));
   }
   if (!body.length) {
-    body.push(h3(
+    body.push(h2(
       "div",
       { key: "empty", className: "ec-sessions-empty" },
-      h3("span", null, t("sessionsEmpty")),
-      h3("span", { className: "ec-note" }, t("sessionsEmptyHint"))
+      h2("span", null, t("sessionsEmpty")),
+      h2("span", { className: "ec-note" }, t("sessionsEmptyHint"))
     ));
   }
   const headKids = [
-    h3("span", { key: "title", className: "ec-sessions-title" }, t("sessionsTitle")),
-    typeof props.onNewRoom === "function" ? h3("button", {
+    h2("span", { key: "title", className: "ec-sessions-title" }, t("sessionsTitle")),
+    typeof props.onNewRoom === "function" ? h2("button", {
       key: "new-room",
       type: "button",
       className: "ec-sessions-new" + (props.newRoomBusy ? " ec-sessions-new--busy" : ""),
@@ -3068,12 +2980,12 @@ function SessionsPaneInner(props) {
         props.onNewRoom();
       }
     }, props.newRoomBusy ? t("roomNewCreating") : "+ " + t("roomNewConversation")) : null,
-    h3(
+    h2(
       "div",
       { key: "switch", className: "ec-view-switch", role: "tablist", "aria-label": t("viewModeLabel") },
       VIEW_MODES.map(function(m) {
         const active = viewMode === m;
-        return h3("button", {
+        return h2("button", {
           key: m,
           type: "button",
           role: "tab",
@@ -3088,14 +3000,14 @@ function SessionsPaneInner(props) {
     )
   ];
   if (props.onCollapse) {
-    headKids.push(h3("button", { key: "collapse", type: "button", className: "ec-icon-btn", title: t("sessionsCollapse"), "aria-label": t("sessionsCollapse"), onClick: props.onCollapse }, "«"));
+    headKids.push(h2("button", { key: "collapse", type: "button", className: "ec-icon-btn", title: t("sessionsCollapse"), "aria-label": t("sessionsCollapse"), onClick: props.onCollapse }, "«"));
   }
-  return h3(
+  return h2(
     "aside",
     { className: "ec-sessions" + (variant === "inline" ? " ec-inline-sessions" : "") + (variant === "full" ? " ec-sessions--full" : ""), "aria-label": t("sessionsTitle") },
-    h3("div", { className: "ec-sessions-head" }, headKids),
-    h3("div", { className: "ec-sessions-scroll" }, body),
-    fallbackMenu ? h3(
+    h2("div", { className: "ec-sessions-head" }, headKids),
+    h2("div", { className: "ec-sessions-scroll" }, body),
+    fallbackMenu ? h2(
       "div",
       {
         className: "ec-session-menu",
@@ -3105,7 +3017,7 @@ function SessionsPaneInner(props) {
           if (e && typeof e.stopPropagation === "function") e.stopPropagation();
         }
       },
-      h3("button", {
+      h2("button", {
         type: "button",
         role: "menuitem",
         className: "ec-session-menu-item",
@@ -3114,7 +3026,7 @@ function SessionsPaneInner(props) {
           setFallbackMenu(null);
           if (typeof props.onArchiveSession === "function") props.onArchiveSession(target);
         }
-      }, EC_ARCHIVE_SVG, h3("span", null, t("archiveSession")))
+      }, EC_ARCHIVE_SVG, h2("span", null, t("archiveSession")))
     ) : null
   );
 }
@@ -3122,79 +3034,79 @@ function SessionsPane(props) {
   const t = props && props.t || translate;
   const variant = props && props.variant || "inline";
   const fallback = function(err, retry) {
-    return h3(
+    return h2(
       "aside",
       { className: "ec-sessions" + (variant === "inline" ? " ec-inline-sessions" : "") + (variant === "full" ? " ec-sessions--full" : ""), "aria-label": t("sessionsTitle") },
-      h3("div", { className: "ec-sessions-head" }, h3("span", { className: "ec-sessions-title" }, t("sessionsTitle"))),
-      h3(
+      h2("div", { className: "ec-sessions-head" }, h2("span", { className: "ec-sessions-title" }, t("sessionsTitle"))),
+      h2(
         "div",
         { className: "ec-sessions-scroll" },
-        h3(
+        h2(
           "div",
           { className: "ec-errorbar", role: "alert" },
-          h3("span", null, t("sessionsError", { msg: String(err && err.message || err || "") })),
-          h3("button", { type: "button", className: "ec-link", onClick: retry }, t("retry"))
+          h2("span", null, t("sessionsError", { msg: String(err && err.message || err || "") })),
+          h2("button", { type: "button", className: "ec-link", onClick: retry }, t("retry"))
         )
       )
     );
   };
-  return h3(EcErrorBoundary, { renderFallback: fallback }, h3(SessionsPaneInner, props));
+  return h2(EcErrorBoundary, { renderFallback: fallback }, h2(SessionsPaneInner, props));
 }
 function WorkspaceTopBar(props) {
   const emp = employeeById(props.employee) || EMPLOYEES[0];
-  return h3(
+  return h2(
     "div",
     { className: "ec-chat-head ec-shell-bar" },
-    h3(
+    h2(
       "div",
       { className: "ec-chat-id" },
-      h3(Avatar, { kind: props.employee, size: 34, alt: emp.name }),
-      h3(
+      h2(Avatar, { kind: props.employee, size: 34, alt: emp.name }),
+      h2(
         "div",
         { className: "ec-chat-idcol" },
-        h3(
+        h2(
           "div",
           { className: "ec-chat-line" },
-          h3("span", { className: "ec-chat-name" }, emp.name),
+          h2("span", { className: "ec-chat-name" }, emp.name),
           props.nameExtra || null,
           props.statusPill || null
         ),
-        h3(
+        h2(
           "div",
           { className: "ec-chat-sub" },
-          props.title ? h3("span", { className: "ec-chat-title", title: props.title }, props.title) : null,
-          props.cwd ? h3("span", { className: "ec-chat-cwd", title: props.cwd }, props.cwd) : null,
+          props.title ? h2("span", { className: "ec-chat-title", title: props.title }, props.title) : null,
+          props.cwd ? h2("span", { className: "ec-chat-cwd", title: props.cwd }, props.cwd) : null,
           props.subExtra || null
         )
       )
     ),
-    h3("div", { className: "ec-chat-actions" }, props.actions || null)
+    h2("div", { className: "ec-chat-actions" }, props.actions || null)
   );
 }
 function HandoffNotice(props) {
   if (!props.text) return null;
-  return h3(
+  return h2(
     "div",
     { className: "ec-handoff-note", role: "status" },
-    h3("span", { className: "ec-handoff-icon", "aria-hidden": true }, "ⓘ"),
-    h3("span", null, props.text)
+    h2("span", { className: "ec-handoff-icon", "aria-hidden": true }, "ⓘ"),
+    h2("span", null, props.text)
   );
 }
 function WorkspaceShell(props) {
-  return h3(
+  return h2(
     "div",
     { className: "ec-workspace-shell" + (props.className ? " " + props.className : "") },
     props.topbar || null,
-    props.notice ? h3(HandoffNotice, { t: props.t, text: props.notice }) : null,
-    h3("div", { className: "ec-ws-shell-body" }, props.children)
+    props.notice ? h2(HandoffNotice, { t: props.t, text: props.notice }) : null,
+    h2("div", { className: "ec-ws-shell-body" }, props.children)
   );
 }
 function DeepSeekStatePill(props) {
   const t = props.t;
   const dsStatus = props.dsStatus || { level: "idle", key: "dsIdle" };
   const pillCls = dsStatus.level === "busy" ? "ec-pill--running" : dsStatus.level === "warn" ? "ec-pill--warn" : "ec-pill--idle";
-  const dot = dsStatus.level === "busy" ? h3(Spinner) : h3("span", { className: "ec-pill-dot", style: dsStatus.level === "warn" ? { background: "var(--dsw-alias-state-warn-primary)" } : void 0 });
-  return h3("span", { className: "ec-pill " + pillCls }, dot, h3("span", null, t(dsStatus.key)));
+  const dot = dsStatus.level === "busy" ? h2(Spinner) : h2("span", { className: "ec-pill-dot", style: dsStatus.level === "warn" ? { background: "var(--dsw-alias-state-warn-primary)" } : void 0 });
+  return h2("span", { className: "ec-pill " + pillCls }, dot, h2("span", null, t(dsStatus.key)));
 }
 function ChatHeader(props) {
   const t = props.t;
@@ -3234,29 +3146,29 @@ function ChatHeader(props) {
   };
   const copyLabel = copied ? t("copied") : failed ? t("copyFailed") : "";
   const nameExtra = [
-    h3("span", { key: "model", className: "ec-model-chip", title: modelId || t("modelUnset") }, modelDisplay(modelId) || t("modelUnset"))
+    h2("span", { key: "model", className: "ec-model-chip", title: modelId || t("modelUnset") }, modelDisplay(modelId) || t("modelUnset"))
   ];
   const subExtra = [];
   if (convId) {
-    subExtra.push(h3("button", { key: "conv", type: "button", className: "ec-conv-chip", title: t("copyBinding") + " · " + convId, onClick: onCopy }, shortId(convId, 8) + (copied ? " ✓" : "")));
+    subExtra.push(h2("button", { key: "conv", type: "button", className: "ec-conv-chip", title: t("copyBinding") + " · " + convId, onClick: onCopy }, shortId(convId, 8) + (copied ? " ✓" : "")));
   } else {
-    subExtra.push(h3("span", { key: "nobind", className: "ec-conv-none" }, t("bindingNone")));
+    subExtra.push(h2("span", { key: "nobind", className: "ec-conv-none" }, t("bindingNone")));
   }
   if (copyLabel) {
-    subExtra.push(h3("span", { key: "copy", className: "ec-note", role: "status", style: failed ? { color: "var(--dsw-alias-state-error-primary)" } : void 0 }, copyLabel));
+    subExtra.push(h2("span", { key: "copy", className: "ec-note", role: "status", style: failed ? { color: "var(--dsw-alias-state-error-primary)" } : void 0 }, copyLabel));
   }
-  if (status && status.detail) subExtra.push(h3("span", { key: "detail", className: "ec-chat-detail", title: String(status.detail) }, String(status.detail)));
+  if (status && status.detail) subExtra.push(h2("span", { key: "detail", className: "ec-chat-detail", title: String(status.detail) }, String(status.detail)));
   const actions = [
-    h3("button", { key: "process", type: "button", className: "ec-btn", onClick: props.onOpenProcess }, t("process")),
-    h3("button", { key: "native", type: "button", className: "ec-btn", title: t("openOriginalTitle"), onClick: props.onEnterNative }, t("openNativeDetail"))
+    h2("button", { key: "process", type: "button", className: "ec-btn", onClick: props.onOpenProcess }, t("process")),
+    h2("button", { key: "native", type: "button", className: "ec-btn", title: t("openOriginalTitle"), onClick: props.onEnterNative }, t("openNativeDetail"))
   ];
-  return h3(WorkspaceTopBar, {
+  return h2(WorkspaceTopBar, {
     t,
     employee: "gemini",
     title,
     cwd,
     nameExtra,
-    statusPill: h3(PanelStatusDot, {
+    statusPill: h2(PanelStatusDot, {
       t,
       level: status && (status.state === "thinking" || status.state === "tool") ? "busy" : status && status.state === "failed" ? "error" : "ok",
       labelKey: status && status.state === "tool" ? "gsTool" : status && status.state === "thinking" ? "gsThinking" : status && status.state === "failed" ? "gsFailed" : "gsIdle"
@@ -3267,18 +3179,18 @@ function ChatHeader(props) {
 }
 function BusyBanner(props) {
   const t = props.t;
-  return h3(
+  return h2(
     "div",
     { className: "ec-busy", role: "status" },
-    h3("span", { className: "ec-busy-icon", "aria-hidden": true }, "ⓘ"),
-    h3("span", null, props.title ? t("busyOther", { title: props.title }) : t("busyOtherUnknown")),
-    props.canGo ? h3("button", { type: "button", className: "ec-link-btn", onClick: props.onGo }, t("goView")) : null
+    h2("span", { className: "ec-busy-icon", "aria-hidden": true }, "ⓘ"),
+    h2("span", null, props.title ? t("busyOther", { title: props.title }) : t("busyOtherUnknown")),
+    props.canGo ? h2("button", { type: "button", className: "ec-link-btn", onClick: props.onGo }, t("goView")) : null
   );
 }
 function WebBridge({ t, roomId, messages, anchor, title }) {
   const [status, setStatus] = useState2({});
   const [panel, show] = useState2("");
-  const [notice, notify] = useState2("");
+  const [notice2, notify] = useState2("");
   const [prompt, setPrompt] = useState2("");
   const [busy, setBusy] = useState2(false);
   const base = "/agy-panel/api/gemini-web/";
@@ -3286,7 +3198,7 @@ function WebBridge({ t, roomId, messages, anchor, title }) {
   useEffect2(() => {
     if (!roomId) refresh();
   }, []);
-  const button = (label, onClick, title2) => h3("button", { type: "button", className: "ec-btn", disabled: busy, onClick, title: title2 }, label);
+  const button2 = (label, onClick, title2) => h2("button", { type: "button", className: "ec-btn", disabled: busy, onClick, title: title2 }, label);
   async function run(action, body = {}) {
     setBusy(true);
     notify("");
@@ -3312,41 +3224,41 @@ function WebBridge({ t, roomId, messages, anchor, title }) {
       setBusy(false);
     }
   }
-  return h3(
+  return h2(
     "span",
     null,
-    roomId ? button(t("webResearch"), () => {
+    roomId ? button2(t("webResearch"), () => {
       const last = messages.slice().reverse().find((m) => m.role === "user");
       setPrompt(groupDrafts.get(roomId) || (last?.text || "").slice(0, 1200));
       notify("");
       show("research");
     }) : [
-      button((status.running ? "● " : "○ ") + "Gemini Web", () => run("open")),
-      button("⚙", () => {
+      button2((status.running ? "● " : "○ ") + "Gemini Web", () => run("open")),
+      button2("⚙", () => {
         refresh();
         notify("");
         show("pair");
       }, t("webPair"))
     ],
-    panel ? h3(
+    panel ? h2(
       "div",
       { className: "ec-web-modal" },
-      h3(
+      h2(
         "div",
         { className: "ec-web-box", role: "dialog", "aria-modal": true },
-        h3("strong", null, t(roomId ? "webResearch" : "webPair")),
+        h2("strong", null, t(roomId ? "webResearch" : "webPair")),
         roomId ? [
-          h3("textarea", { value: prompt, onChange: (e) => setPrompt(e.target.value) }),
-          button(t("webFill"), () => {
+          h2("textarea", { value: prompt, onChange: (e) => setPrompt(e.target.value) }),
+          button2(t("webFill"), () => {
             if (prompt.trim()) run("send-prompt", { roomId, anchor_session_id: anchor, title, prompt, openWindow: true });
           })
         ] : [
-          h3("span", null, t("webInstall") + " " + (status.port || "—")),
-          button(t("webCopy"), () => run("token")),
-          button(t("webRotate"), () => run("token", { rotate: true }))
+          h2("span", null, t("webInstall") + " " + (status.port || "—")),
+          button2(t("webCopy"), () => run("token")),
+          button2(t("webRotate"), () => run("token", { rotate: true }))
         ],
-        h3("span", { role: "status" }, notice),
-        button(t("webClose"), () => show(""))
+        h2("span", { role: "status" }, notice2),
+        button2(t("webClose"), () => show(""))
       )
     ) : null
   );
@@ -3369,17 +3281,17 @@ function RoomModeBar(props) {
     else if (emp.id === "gemini") items.push({ key: "dm:" + emp.id, label: emp.name, title: emp.name + (geminiStatus && geminiStatus.label ? " · " + geminiStatus.label : ""), panelStatus: geminiStatus });
     else items.push({ key: "dm:" + emp.id, label: emp.name, title: emp.name, panelStatus: props.intranetStatus });
   }
-  return h3(
+  return h2(
     "div",
     { className: "ec-room-bar", role: "group", "aria-label": t("roomModeLabel"), "data-room-id": props.roomId || void 0 },
-    h3(
+    h2(
       "div",
       { className: "ec-room-modes" },
-      h3(WebBridge, { t }),
+      h2(WebBridge, { t }),
       items.map(function(it) {
         const active = mode === it.key;
         const badge = restingBadge(props.cooldowns?.[it.key.slice(3)]);
-        return h3(
+        return h2(
           "button",
           {
             key: it.key,
@@ -3391,24 +3303,625 @@ function RoomModeBar(props) {
               if (!active && typeof props.onMode === "function") props.onMode(it.key);
             }
           },
-          it.key === "group" && props.groupRunning ? h3(Spinner, { small: true }) : null,
-          h3("span", null, it.label),
+          it.key === "group" && props.groupRunning ? h2(Spinner, { small: true }) : null,
+          h2("span", null, it.label),
           badge,
-          !badge && it.codexStatus ? h3(PanelStatusDot, { t, codex: true, level: it.codexStatus.level, label: codexStatusLabel }) : null,
-          !badge && it.panelStatus ? h3(PanelStatusDot, { t, level: it.panelStatus.level === "idle" && it.key !== "dm:ds_intranet" ? "ok" : it.panelStatus.level, label: it.panelStatus.label }) : null
+          !badge && it.codexStatus ? h2(PanelStatusDot, { t, codex: true, level: it.codexStatus.level, label: codexStatusLabel }) : null,
+          !badge && it.panelStatus ? h2(PanelStatusDot, { t, level: it.panelStatus.level === "idle" && it.key !== "dm:ds_intranet" ? "ok" : it.panelStatus.level, label: it.panelStatus.label }) : null
         );
       })
     ),
-    h3("button", { type: "button", className: "ec-link", onClick: props.onMemoryRepo }, t("memoryRepoTitle"))
+    h2("button", { type: "button", className: "ec-link", onClick: props.onMemoryRepo }, t("memoryRepoTitle"))
+  );
+}
+
+// src/client/workspaces.js
+var import_react7 = __toESM(require("react"), 1);
+
+// src/client/turn-stream.js
+var import_react3 = __toESM(require("react"), 1);
+var h3 = import_react3.default.createElement;
+var useState3 = import_react3.default.useState;
+var useEffect3 = import_react3.default.useEffect;
+var useRef3 = import_react3.default.useRef;
+function privateTurns(turns) {
+  return (Array.isArray(turns) ? turns : []).filter((turn) => turn && turn.source !== "group" && turn.meta?.source !== "group" && !parseGroupSyncPrompt(turn.user_text));
+}
+function SharedTurnBubble(props) {
+  const assistantProps = { key: "assistant", className: props.assistantClassName || "ec-assistant" };
+  if (props.turnStatus) assistantProps["data-turn-status"] = props.turnStatus;
+  const avatarTag = props.avatarTag || "div";
+  return h3(
+    import_react3.default.Fragment,
+    null,
+    h3(
+      "div",
+      { key: "user", className: props.userRowClassName || "ec-user-row" },
+      h3("div", { className: props.userBubbleClassName || "ec-user-bubble" }, props.userContent, h3(MessageAttachments, props))
+    ),
+    h3(
+      "div",
+      assistantProps,
+      h3(avatarTag, { className: "ec-assistant-av" }, h3(Avatar, { kind: props.avatarKind, size: 28, alt: props.avatarAlt })),
+      h3("div", { className: props.assistantBodyClassName || "ec-assistant-body" }, props.children)
+    )
+  );
+}
+function SharedTurnStream(props) {
+  const t = props.t;
+  const scrollRef = useRef3(null);
+  const nearRef = useRef3(true);
+  const jumpPair = useState3(false);
+  const showJump = jumpPair[0];
+  const setShowJump = jumpPair[1];
+  const followAlways = props.mode === "always";
+  const scrollToBottom = function(smooth) {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (smooth) {
+      try {
+        el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+      } catch (e) {
+        el.scrollTop = el.scrollHeight;
+      }
+      return;
+    }
+    try {
+      const top = typeof el.scrollHeight === "number" ? el.scrollHeight : 0;
+      if (typeof el.scrollTo === "function") el.scrollTo({ top, behavior: "auto" });
+      else el.scrollTop = top;
+    } catch (e) {
+      try {
+        el.scrollTop = el.scrollHeight;
+      } catch (e2) {
+      }
+    }
+  };
+  const jumpBottom = function() {
+    nearRef.current = true;
+    setShowJump(false);
+    scrollToBottom(props.jumpBehavior === "smooth");
+  };
+  const onScroll = function(e) {
+    if (followAlways) return;
+    const el = e && e.currentTarget || scrollRef.current;
+    if (!el) return;
+    const height = typeof el.scrollHeight === "number" ? el.scrollHeight : 0;
+    const top = typeof el.scrollTop === "number" ? el.scrollTop : 0;
+    const client = typeof el.clientHeight === "number" ? el.clientHeight : 0;
+    const dist = height - top - client;
+    const near = dist < 48;
+    nearRef.current = near;
+    setShowJump(!near);
+  };
+  useEffect3(function() {
+    if (!props.resetDeps) return;
+    nearRef.current = true;
+    setShowJump(false);
+    scrollToBottom(false);
+  }, props.resetDeps || []);
+  useEffect3(function() {
+    if (followAlways) {
+      const el = scrollRef.current;
+      if (el) {
+        try {
+          el.scrollTop = el.scrollHeight;
+        } catch (e) {
+        }
+      }
+      return;
+    }
+    if (!nearRef.current) return;
+    scrollToBottom(false);
+  }, props.followDeps || []);
+  const streamProps = { className: props.streamClassName, ref: scrollRef };
+  if (!followAlways) streamProps.onScroll = onScroll;
+  if (props.streamRole) streamProps.role = props.streamRole;
+  if (props.streamAriaLabel) streamProps["aria-label"] = props.streamAriaLabel;
+  if (props.elementKey) streamProps.key = props.elementKey;
+  return h3(
+    "div",
+    { className: props.wrapClassName || "ec-stream-wrap" },
+    h3("div", streamProps, h3("div", { className: props.innerClassName || "ec-stream-inner" }, props.children)),
+    showJump ? h3("button", { key: "jump", type: "button", className: "ec-jump", onClick: jumpBottom }, "↓ " + t("backToLatest")) : null
+  );
+}
+function GeminiTurnBlock(props) {
+  const t = props.t;
+  const turn = props.turn || {};
+  const now = props.now;
+  const rawUserText = visibleDmText(String(turn.user_text || ""));
+  const retryUserText = rawUserText;
+  const timeline = Array.isArray(turn.timeline) ? turn.timeline : [];
+  const tools = [];
+  const errors = [];
+  const assistantTexts = [];
+  let textTruncated = false;
+  for (let i = 0; i < timeline.length; i++) {
+    const item = timeline[i];
+    if (!item) continue;
+    if (item.kind === "tool") tools.push(item);
+    else if (item.kind === "error" && item.text) errors.push(item);
+    else if (item.kind === "assistant" && typeof item.text === "string" && item.text.trim()) {
+      assistantTexts.push(item.text);
+      if (item.text_truncated) textTruncated = true;
+    }
+  }
+  const text = assistantTexts.join("\n\n");
+  const finalText = typeof turn.response === "string" && turn.response.trim() ? turn.response : text;
+  const displayText = finalText;
+  const status = turn.status || "";
+  const running = status === "running";
+  const failed = status === "failed";
+  const cancelled = status === "cancelled";
+  const hasRunningTool = tools.some(function(x) {
+    return x && x.state === "running";
+  });
+  const body = [];
+  if (tools.length) body.push(h3(ToolGroup, { key: "tools", tools, turn, now, t, onOpenJob: props.onOpenJob }));
+  if (typeof turn.thinkingText === "string" && turn.thinkingText.trim()) {
+    body.push(h3(
+      "details",
+      { key: "thinking-text", className: "ec-thinking-fold" },
+      h3("summary", { className: "ec-sync-fold-btn" }, t("groupProcessThinking")),
+      h3("pre", { className: "ec-sync-fold-body" }, turn.thinkingText.trim())
+    ));
+  }
+  errors.forEach(function(it, i) {
+    body.push(h3("div", { key: "tlerr-" + i, className: "ec-error-item", role: "alert" }, String(it.text || "")));
+  });
+  if (displayText) body.push(h3("div", { key: "text", className: "ec-reply-text" }, displayText));
+  if (text && textTruncated) body.push(h3("div", { key: "trunc", className: "ec-note" }, t("truncated")));
+  if (running && !displayText && !hasRunningTool) {
+    body.push(h3("div", { key: "thinking", className: "ec-thinking" }, h3(Spinner), h3("span", null, t("thinking"))));
+  }
+  if (!running && !failed && !cancelled && !displayText && !tools.length && !errors.length) {
+    body.push(h3("div", { key: "empty", className: "ec-note" }, t("emptyReply")));
+  }
+  if (failed || cancelled) {
+    const msg = turn.error ? String(turn.error) : failed ? t("turnErrorFallback") : t("cancelledNote");
+    body.push(h3(
+      "div",
+      { key: "turnerr", className: "ec-error-item", role: "alert" },
+      h3("div", null, msg),
+      turn.user_text ? h3("button", { type: "button", className: "ec-link", onClick: function() {
+        if (props.onRetryTurn) props.onRetryTurn(retryUserText);
+      } }, t("retrySend")) : null
+    ));
+  }
+  const foot = [];
+  if (turn.finished_at) foot.push(fmtClock(turn.finished_at));
+  else if (turn.started_at) foot.push(fmtClock(turn.started_at));
+  let durSec = null;
+  if (Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) durSec = turn.duration_seconds;
+  else {
+    const a = asDate(turn.started_at);
+    const b = turn.finished_at ? asDate(turn.finished_at) : running ? new Date(now) : null;
+    if (a && b) durSec = Math.max(0, (b.getTime() - a.getTime()) / 1e3);
+  }
+  if (durSec !== null) foot.push(t("duration") + " " + fmtSecs(durSec));
+  const toks = totalTokensOf(turn.usage);
+  if (toks !== null) foot.push(t("tokens", { n: fmtNumber(toks) }));
+  if (turn.model) foot.push(modelDisplay(turn.model));
+  if (foot.length) body.push(h3("div", { key: "foot", className: "ec-foot" }, foot.join(" · ")));
+  if (!running && finalText && typeof props.onHandoffToDeepSeek === "function") {
+    body.push(h3(
+      "div",
+      { key: "handoff", className: "ec-handoff-row" },
+      h3("button", {
+        type: "button",
+        className: "ec-handoff-btn",
+        title: t("handoffToDeepSeek"),
+        onClick: function() {
+          props.onHandoffToDeepSeek(finalText);
+        }
+      }, t("handoffToDeepSeek"))
+    ));
+  }
+  const userBubble = rawUserText;
+  return SharedTurnBubble({
+    attachments: turn.attachments,
+    userContent: [turn.source === "command" ? h3("span", { className: "ec-source-tag" }, t("sourceCommand")) : null, userBubble],
+    avatarKind: "gemini",
+    avatarAlt: "Gemini",
+    children: body
+  });
+}
+function GeminiEmpty(props) {
+  const t = props.t;
+  return h3(
+    "div",
+    { className: "ec-empty" },
+    h3(Avatar, { kind: "gemini", size: 64, alt: "Gemini" }),
+    h3("div", { className: "ec-empty-title" }, t("emptyTitle")),
+    h3("div", { className: "ec-empty-hint" }, t("emptyHint")),
+    h3("div", { className: "ec-starters" }, STARTERS.map(function(key) {
+      return h3("button", {
+        key,
+        type: "button",
+        className: "ec-starter",
+        onClick: function() {
+          if (props.onPickStarter) props.onPickStarter(t(key));
+        }
+      }, t(key));
+    }))
+  );
+}
+function StreamSkeleton(props) {
+  const t = props.t;
+  return h3(
+    "div",
+    { className: "ec-skeleton", role: "status" },
+    h3("div", { className: "ec-skel ec-skel--title" }),
+    h3("div", { className: "ec-skel ec-skel--bubble" }),
+    h3("div", { className: "ec-skel ec-skel--line" }),
+    h3("div", { className: "ec-skel ec-skel--line2" }),
+    h3("div", { className: "ec-skel ec-skel--line3" }),
+    h3("div", { className: "ec-note" }, t("loadingThread"))
+  );
+}
+function cleanGroupTurnPrompt(raw) {
+  let s = visibleDmText(String(raw || ""));
+  const parsed = parseGroupSyncPrompt(s);
+  if (parsed && typeof parsed.body === "string" && parsed.body.trim()) s = parsed.body;
+  s = s.replace(/^\[群聊设定[^\]]*\][\s\S]*?(?:\n\n|$)/, "").replace(/^\[人设\][\s\S]*?(?:\n\n|$)/, "").trim();
+  return s || "（群聊消息）";
+}
+function GroupProcessPanel(props) {
+  const t = props.t;
+  const list = Array.isArray(props.turns) ? props.turns.filter(Boolean) : [];
+  const hasRunning = list.some(function(x) {
+    return x && x.status === "running";
+  });
+  const openPair = useState3(function() {
+    return hasRunning || props.defaultOpen === true;
+  });
+  const open = openPair[0];
+  const setOpen = openPair[1];
+  useEffect3(function() {
+    if (hasRunning || props.defaultOpen === true) setOpen(true);
+  }, [hasRunning, props.defaultOpen]);
+  if (!list.length) return null;
+  const recent = list.slice(-10);
+  const avatarKind = props.kind === "codex" ? "codex" : "gemini";
+  const avatarAlt = avatarKind === "codex" ? "ChatGPT" : "Gemini";
+  const revealCtx = props.sessionId ? { anchorId: props.sessionId } : null;
+  return h3(
+    "div",
+    { className: "ec-group-process-panel" + (hasRunning ? " ec-group-process-panel--running" : ""), "data-group-process": avatarKind },
+    h3(
+      "button",
+      {
+        type: "button",
+        className: "ec-group-process-toggle",
+        "aria-expanded": open ? "true" : "false",
+        onClick: function() {
+          setOpen(function(v) {
+            return !v;
+          });
+        }
+      },
+      hasRunning ? h3(Spinner, { small: true }) : null,
+      h3("span", null, hasRunning ? t("groupProcessRunning") : t("groupProcessToggle", { n: list.length })),
+      h3("span", { className: "ec-group-process-caret", "aria-hidden": true }, open ? "▾" : "▸")
+    ),
+    open ? h3("div", { className: "ec-group-process-list" }, recent.map(function(turn, idx) {
+      const status = typeof turn.status === "string" ? turn.status : "running";
+      const running = status === "running";
+      const tools = Array.isArray(turn.timeline) ? turn.timeline.filter(function(x) {
+        return x && x.kind === "tool";
+      }) : [];
+      const text = typeof turn.response === "string" && turn.response || typeof turn.reply_text === "string" && turn.reply_text || "";
+      const thinking = typeof turn.thinkingText === "string" ? turn.thinkingText.trim() : "";
+      const started = turn.started_at || turn.created_at;
+      const a = asDate(started);
+      const b = turn.finished_at ? asDate(turn.finished_at) : running ? new Date(typeof props.now === "number" ? props.now : Date.now()) : null;
+      const durSec = a && b ? Math.max(0, (b.getTime() - a.getTime()) / 1e3) : null;
+      const foot = [];
+      if (started) {
+        const clk = fmtClock(started);
+        if (clk) foot.push(clk);
+      }
+      if (durSec !== null) foot.push(t("duration") + " " + fmtSecs(durSec));
+      const toks = totalTokensOf(turn.usage);
+      if (toks !== null) foot.push(t("tokens", { n: fmtNumber(toks) }));
+      if (turn.model) foot.push(String(turn.model));
+      if (turn.sandbox) foot.push(String(turn.sandbox));
+      const body = [];
+      if (tools.length) body.push(h3(ToolGroup, { key: "tools", tools, turn: { status, started_at: started, finished_at: turn.finished_at }, now: props.now, t }));
+      if (thinking) {
+        body.push(h3(
+          "details",
+          { key: "think", className: "ec-thinking-fold", open: running && !text ? true : void 0 },
+          h3("summary", { className: "ec-sync-fold-btn" }, t("groupProcessThinking")),
+          h3("pre", { className: "ec-sync-fold-body" }, thinking)
+        ));
+      }
+      if (text) {
+        body.push(h3(
+          "div",
+          { key: "text", className: "ec-reply-text" },
+          h3(CollapsibleText, { t, text, revealContext: revealCtx })
+        ));
+      } else if (running && !tools.length && !thinking) {
+        body.push(h3("div", { key: "wait", className: "ec-thinking" }, h3(Spinner), h3("span", null, avatarKind === "codex" ? t("codexThinking") : t("thinking"))));
+      }
+      if (turn.error) body.push(h3("div", { key: "err", className: "ec-error-item", role: "alert" }, String(turn.error)));
+      if (foot.length) body.push(h3("div", { key: "foot", className: "ec-foot" }, foot.join(" · ")));
+      return h3(
+        "div",
+        { key: turn.turn_id || turn.id || "gp-" + idx, className: "ec-group-process-card", "data-turn-status": status },
+        SharedTurnBubble({
+          attachments: turn.attachments,
+          userContent: [h3("span", { key: "tag", className: "ec-source-tag" }, "群聊"), cleanGroupTurnPrompt(turn.user_text)],
+          avatarKind,
+          avatarAlt,
+          turnStatus: status,
+          children: body
+        })
+      );
+    })) : null
+  );
+}
+function MessageStream(props) {
+  const t = props.t;
+  const data = props.data;
+  const turns = privateTurns(props.turns);
+  const groupTurns = data && Array.isArray(data.group_turns) ? data.group_turns : [];
+  const sessionId = props.sessionId;
+  const awaitingHere = !!props.awaitingHere;
+  const inner = [];
+  if (data && props.error) {
+    inner.push(h3(
+      "div",
+      { key: "refresh-err", className: "ec-errorbar", role: "alert" },
+      h3("span", null, t("refreshFailed")),
+      h3("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry"))
+    ));
+  }
+  if (!data && props.loading) inner.push(h3(StreamSkeleton, { key: "sk", t }));
+  if (!data && !props.loading && props.error) {
+    inner.push(h3(
+      "div",
+      { key: "load-err", className: "ec-empty", role: "alert" },
+      h3("div", { className: "ec-empty-title" }, t("loadFailed", { msg: props.error })),
+      h3("button", { type: "button", className: "ec-btn", onClick: props.onReload }, t("retry"))
+    ));
+  }
+  if (data) {
+    if (turns.length) {
+      let prevDay = null;
+      turns.forEach(function(turn, idx) {
+        const dk = dayKeyOf(turn && turn.started_at);
+        const label = dayLabelOf(turn && turn.started_at, t);
+        if (label && dk !== prevDay) {
+          inner.push(h3("div", { key: "day-" + idx, className: "ec-day" }, label));
+          prevDay = dk;
+        }
+        inner.push(h3(GeminiTurnBlock, {
+          key: turn && turn.turn_id || "turn-" + idx,
+          t,
+          turn,
+          now: props.now,
+          onRetryTurn: props.onRetryTurn,
+          onOpenJob: props.onOpenJob,
+          onHandoffToDeepSeek: props.onHandoffToDeepSeek
+        }));
+      });
+    } else if (!awaitingHere && !groupTurns.length) {
+      inner.push(h3(GeminiEmpty, { key: "empty", t, onPickStarter: props.onPickStarter }));
+    }
+    if (groupTurns.length) {
+      inner.push(h3(GroupProcessPanel, { key: "group-process", kind: "gemini", t, turns: groupTurns, now: props.now, sessionId, defaultOpen: turns.length === 0 }));
+    }
+    if (awaitingHere) {
+      inner.push(h3("div", { key: "awaiting", className: "ec-awaiting" }, h3(Spinner), h3("span", null, t("awaiting"))));
+    }
+  }
+  return SharedTurnStream({
+    t,
+    mode: "near",
+    wrapClassName: "ec-stream-wrap",
+    streamClassName: "ec-stream",
+    innerClassName: "ec-stream-inner",
+    streamRole: "log",
+    streamAriaLabel: t("rightTitle"),
+    resetDeps: [sessionId, props.scrollReset],
+    followDeps: [turns, groupTurns.length, awaitingHere, props.loading, props.error, sessionId, props.now],
+    jumpBehavior: "smooth",
+    children: inner
+  });
+}
+
+// src/client/composer-shell.js
+var import_react4 = __toESM(require("react"), 1);
+var h4 = import_react4.default.createElement;
+var accepted = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+function readImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reader.onabort = reject;
+    reader.onload = () => resolve(reader.result);
+    reader.readAsDataURL(file);
+  });
+}
+function useAttachmentDraft(scope) {
+  const [state, setState] = import_react4.default.useState({ scope, items: [], error: "" });
+  const serial = import_react4.default.useRef(0);
+  const current = import_react4.default.useRef(state);
+  const update = (next) => {
+    current.current = next;
+    setState(next);
+  };
+  if (scope !== state.scope) update({ scope, items: [], error: "" });
+  const { items, error } = current.current;
+  function patch(id, change) {
+    const queue = current.current;
+    if (!queue.items.some((x) => x.id === id)) return;
+    update({ ...queue, items: queue.items.map((x) => x.id === id ? { ...x, ...change } : x) });
+  }
+  function remove(ids, message = "") {
+    const queue = current.current;
+    if (!queue.items.some((x) => ids.includes(x.id))) return;
+    update({ ...queue, items: queue.items.filter((x) => !ids.includes(x.id)), error: message });
+  }
+  const warn = (error2) => update({ ...current.current, error: error2 });
+  async function upload(file, id) {
+    try {
+      const preview = await readImage(file);
+      if (!current.current.items.some((x) => x.id === id)) return;
+      patch(id, { preview });
+      const roomKey = scope.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 80).replace(/\.+$/, "-");
+      const { attachment } = await postJsonRemote("/agy-panel/api/attachments/upload", {
+        roomKey,
+        name: file.name,
+        mime: file.type,
+        dataBase64: preview.split(",")[1]
+      });
+      if (!attachment?.url) throw new Error();
+      patch(id, { preview: attachment.url, attachment });
+    } catch (err) {
+      remove([id], err?.serverMessage || "图片上传失败，请重新添加。");
+    }
+  }
+  function add(files) {
+    if (current.current.items.length + files.length > 6) return warn("每条消息最多附带 6 张图片。");
+    if (files.some((f) => !accepted.includes(f.type))) return warn("仅支持 PNG、JPEG、WebP 和 GIF 图片。");
+    if (files.some((f) => f.size > 10 * 1024 * 1024)) return warn("单张图片不能超过 10 MiB。");
+    const pending = files.map((f) => ({ id: ++serial.current, name: f.name }));
+    update({ scope, items: current.current.items.concat(pending), error: "" });
+    files.forEach((file, i) => upload(file, pending[i].id));
+  }
+  return {
+    items,
+    error,
+    warn,
+    add,
+    remove,
+    pending: items.some((x) => !x.attachment),
+    list: items.map((x) => x.attachment).filter(Boolean),
+    clear: () => remove(items.map((x) => x.id))
+  };
+}
+function SharedComposerShell(props) {
+  const t = props.t;
+  const { media, attachmentsDisabled, insertText } = props;
+  const picker = import_react4.default.useRef(null);
+  const [drag, setDrag] = import_react4.default.useState(false);
+  function receive(e, data) {
+    const entries = Array.from(data?.items || []).filter((x) => x.kind === "file").map((x) => x.getAsFile?.()).filter(Boolean);
+    const files = entries.length ? entries : Array.from(data?.files || []);
+    if (!files.length) return;
+    const isImage = (file) => (file.type || "").startsWith("image/");
+    const images = files.filter(isImage);
+    const paths = files.filter((file) => !isImage(file) && file.path).map((file) => "`" + file.path + "`");
+    if (!images.length && !paths.length) return;
+    e.preventDefault();
+    if (images.length && attachmentsDisabled) return media.warn("出差 DS 仅支持文字，暂不支持发图。");
+    if (props.textareaProps.disabled) return;
+    if (paths.length) insertText(paths.join(" "));
+    if (images.length) media.add(images);
+  }
+  const attach = attachmentsDisabled ? null : h4("button", {
+    type: "button",
+    className: "ec-attach-btn",
+    title: "添加图片",
+    "aria-label": "添加图片",
+    disabled: props.textareaProps.disabled,
+    onClick: () => picker.current?.click()
+  }, h4(
+    "svg",
+    { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 1.7 },
+    h4("rect", { x: 3, y: 4, width: 18, height: 16, rx: 3 }),
+    h4("circle", { cx: 9, cy: 10, r: 2 }),
+    h4("path", { d: "M4 18l5-4 3 2 5-6 4 5" })
+  ));
+  const strip = media.items.length ? h4(
+    "div",
+    { className: "ec-composer-attachments" },
+    media.items.map((item) => h4(
+      "div",
+      { key: item.id, title: item.name },
+      item.preview ? h4("img", { src: item.preview, alt: item.name }) : null,
+      !item.attachment ? h4(Spinner) : null,
+      h4("button", { type: "button", "aria-label": "移除图片", onClick: () => media.remove([item.id]) }, "×")
+    ))
+  ) : null;
+  const textarea = Object.assign({
+    className: "ec-textarea ec-native-input",
+    rows: 1,
+    value: props.draft,
+    spellCheck: false,
+    onPaste: (e) => receive(e, e.clipboardData)
+  }, props.textareaProps || {});
+  const errorBar = media.error || props.error ? h4(
+    "div",
+    { className: "ec-composer-error", role: "alert" },
+    h4("span", null, media.error || props.error),
+    props.showDismiss === false ? null : h4("button", {
+      type: "button",
+      className: "ec-icon-btn",
+      title: t("dismiss"),
+      "aria-label": t("dismiss"),
+      onClick: media.error ? () => media.warn("") : props.onDismissError
+    }, "✕")
+  ) : null;
+  return h4(
+    "div",
+    { className: props.wrapClassName, "data-native-composer": props.dataNative },
+    props.top || null,
+    errorBar,
+    h4(
+      "div",
+      {
+        className: "ec-composer ec-native-card" + (drag ? " ec-composer--dragover" : ""),
+        onDragOver: (e) => {
+          if (Array.from(e.dataTransfer?.types || []).includes("Files")) {
+            e.preventDefault();
+            setDrag(true);
+          }
+        },
+        onDragLeave: (e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setDrag(false);
+        },
+        onDrop: (e) => {
+          setDrag(false);
+          if (!e.dataTransfer?.files?.length && !Array.from(e.dataTransfer?.items || []).some((item) => item.kind === "file")) return;
+          e.preventDefault();
+          receive(e, e.dataTransfer);
+        }
+      },
+      !attachmentsDisabled ? h4("input", {
+        hidden: true,
+        type: "file",
+        multiple: true,
+        accept: accepted.join(","),
+        ref: picker,
+        onChange: (e) => {
+          media.add(Array.from(e.target.files));
+          e.target.value = "";
+        }
+      }) : null,
+      strip,
+      h4("textarea", textarea),
+      props.menu || null,
+      h4(
+        "div",
+        { className: "ec-composer-bottom ec-native-row" + (props.voiceActive ? " ec-native-row--voice" : "") },
+        props.hint ? h4("div", { className: "ec-composer-tools ec-composer-hint" }, attach, props.hint) : h4("div", { className: "ec-composer-tools" }, attach),
+        h4("div", { className: "ec-native-trailing" }, props.trailing)
+      )
+    ),
+    props.dock === void 0 ? h4("div", { className: "ec-native-composer-dock", "data-composer-dock": "", "aria-hidden": "true" }) : props.dock
   );
 }
 
 // src/client/voice.js
-var import_react4 = __toESM(require("react"), 1);
-var h4 = import_react4.default.createElement;
-var useState3 = import_react4.default.useState;
-var useEffect3 = import_react4.default.useEffect;
-var useRef3 = import_react4.default.useRef;
+var import_react5 = __toESM(require("react"), 1);
+var h5 = import_react5.default.createElement;
+var useState4 = import_react5.default.useState;
+var useEffect4 = import_react5.default.useEffect;
+var useRef4 = import_react5.default.useRef;
 function ecVoiceEncodeWave(samples) {
   const bytes = new Uint8Array(44 + samples.length * 2);
   const view = new DataView(bytes.buffer);
@@ -3613,9 +4126,9 @@ function createEcVoiceCapture() {
   };
 }
 function EcVoiceWaveform(props) {
-  const svgRef = useRef3(null);
+  const svgRef = useRef4(null);
   const capRef = props.capRef;
-  useEffect3(function() {
+  useEffect4(function() {
     if (typeof requestAnimationFrame !== "function" || !svgRef.current) return void 0;
     const nodes = svgRef.current.querySelectorAll ? Array.from(svgRef.current.querySelectorAll("line")).reverse() : [];
     if (!nodes.length) return void 0;
@@ -3653,15 +4166,15 @@ function EcVoiceWaveform(props) {
       if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(frameId);
     };
   }, [capRef]);
-  return h4(
+  return h5(
     "span",
     { className: "ec-voice-wave", role: "img", "aria-label": props.label, title: props.label },
-    h4(
+    h5(
       "svg",
       { ref: svgRef, className: "ec-voice-wave-svg", viewBox: "0 0 640 40", preserveAspectRatio: "none", "aria-hidden": true },
       Array.from({ length: 80 }, function(_, idx) {
         const x = idx * 8 + 4;
-        return h4("line", {
+        return h5("line", {
           key: idx,
           x1: x,
           x2: x,
@@ -3686,20 +4199,20 @@ function EcVoiceButton(props) {
     }
   };
   const availableAtRender = availableNow();
-  const [phase, setPhase] = useState3("idle");
-  const [message, setMessage] = useState3("");
-  const phaseRef = useRef3("idle");
+  const [phase, setPhase] = useState4("idle");
+  const [message, setMessage] = useState4("");
+  const phaseRef = useRef4("idle");
   phaseRef.current = phase;
-  const capRef = useRef3(null);
-  const genRef = useRef3(0);
-  const abortRef = useRef3(null);
-  const timerRef = useRef3(null);
-  const onTextRef = useRef3(props.onText);
+  const capRef = useRef4(null);
+  const genRef = useRef4(0);
+  const abortRef = useRef4(null);
+  const timerRef = useRef4(null);
+  const onTextRef = useRef4(props.onText);
   onTextRef.current = props.onText;
-  const onActiveChangeRef = useRef3(props.onActiveChange);
+  const onActiveChangeRef = useRef4(props.onActiveChange);
   onActiveChangeRef.current = props.onActiveChange;
   const expanded = phase !== "idle";
-  useEffect3(function() {
+  useEffect4(function() {
     if (typeof onActiveChangeRef.current === "function") {
       try {
         onActiveChangeRef.current(expanded);
@@ -3707,7 +4220,7 @@ function EcVoiceButton(props) {
       }
     }
   }, [expanded]);
-  useEffect3(function() {
+  useEffect4(function() {
     return function() {
       if (typeof onActiveChangeRef.current === "function") {
         try {
@@ -3747,7 +4260,7 @@ function EcVoiceButton(props) {
     setMessage("");
     setPhase("idle");
   };
-  useEffect3(function() {
+  useEffect4(function() {
     return function() {
       genRef.current += 1;
       if (timerRef.current) {
@@ -3773,10 +4286,10 @@ function EcVoiceButton(props) {
       }
     };
   }, []);
-  useEffect3(function() {
+  useEffect4(function() {
     reset();
   }, [props.sessionId]);
-  useEffect3(function() {
+  useEffect4(function() {
     if (typeof document === "undefined" || typeof document.addEventListener !== "function") return void 0;
     const onVisibility = function() {
       if (document.hidden && phaseRef.current === "recording") reset();
@@ -3909,7 +4422,7 @@ function EcVoiceButton(props) {
     setPhase("idle");
   };
   if (phase === "idle") {
-    return h4("button", {
+    return h5("button", {
       type: "button",
       className: "ec-composer-mic",
       title: availableAtRender === false ? t("voiceUnavailable") : t("voiceInputTitle"),
@@ -3919,206 +4432,2512 @@ function EcVoiceButton(props) {
     }, EC_MIC_SVG);
   }
   const status = phase === "requesting" ? t("voiceRequesting") : phase === "recording" ? t("voiceRecording") : phase === "transcribing" ? t("voiceTranscribing") : message;
-  const wave = phase === "recording" ? h4(EcVoiceWaveform, { capRef, label: t("voiceRecording") }) : h4("span", { className: "ec-voice-status", title: status }, status);
-  return h4(
+  const wave = phase === "recording" ? h5(EcVoiceWaveform, { capRef, label: t("voiceRecording") }) : h5("span", { className: "ec-voice-status", title: status }, status);
+  return h5(
     "span",
     { className: "ec-voice-bar", role: "status", "aria-live": "polite", "data-voice-phase": phase },
-    h4("button", { type: "button", className: "ec-voice-round", title: t("cancel"), "aria-label": t("cancel"), onClick: reset }, "✕"),
+    h5("button", { type: "button", className: "ec-voice-round", title: t("cancel"), "aria-label": t("cancel"), onClick: reset }, "✕"),
     wave,
-    phase === "recording" ? h4("button", { type: "button", className: "ec-voice-round ec-voice-stop", title: t("voiceStop"), "aria-label": t("voiceStop"), onClick: stop }, h4("span", { className: "ec-voice-square", "aria-hidden": true })) : null,
-    phase === "error" ? h4("button", { type: "button", className: "ec-voice-retry", onClick: start }, t("retry")) : null
+    phase === "recording" ? h5("button", { type: "button", className: "ec-voice-round ec-voice-stop", title: t("voiceStop"), "aria-label": t("voiceStop"), onClick: stop }, h5("span", { className: "ec-voice-square", "aria-hidden": true })) : null,
+    phase === "error" ? h5("button", { type: "button", className: "ec-voice-retry", onClick: start }, t("retry")) : null
   );
 }
 
-// src/client/composer-shell.js
-var import_react5 = __toESM(require("react"), 1);
-var h5 = import_react5.default.createElement;
-var accepted = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-function readImage(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = reader.onabort = reject;
-    reader.onload = () => resolve(reader.result);
-    reader.readAsDataURL(file);
+// src/client/drawers.js
+var import_react6 = __toESM(require("react"), 1);
+var h6 = import_react6.default.createElement;
+var useState5 = import_react6.default.useState;
+var useEffect5 = import_react6.default.useEffect;
+function RemoteTaskPill(props) {
+  const t = props.t;
+  const state = typeof props.state === "string" ? props.state : "";
+  const key = remoteStateKey(state);
+  const known = key !== "remoteStateUnknown";
+  const cls = state === "pending" ? "warn" : REMOTE_ACTIVE_STATES.indexOf(state) !== -1 ? "running" : state === "completed" ? "ok" : state === "failed" || state === "denied" || state === "expired" ? "failed" : "idle";
+  const spin = cls === "running";
+  const dotStyle = cls === "warn" ? { background: "var(--dsw-alias-state-warn-primary)" } : cls === "failed" ? { background: "var(--dsw-alias-state-error-primary)" } : cls === "idle" ? { background: "var(--dsw-alias-state-idle-primary)" } : void 0;
+  return h6(
+    "span",
+    { className: "ec-pill ec-pill--" + cls },
+    spin ? h6(Spinner) : h6("span", { className: "ec-pill-dot", style: dotStyle }),
+    h6("span", null, t(key)),
+    !known && state ? h6("span", { className: "ec-remote-rawstate" }, " " + String(state).slice(0, 40)) : null
+  );
+}
+function RemoteRecordCard(props) {
+  const t = props.t;
+  const r = props.record || {};
+  const state = typeof r.state === "string" ? r.state : "";
+  const kids = [];
+  const head = [h6("span", { key: "type", className: "ec-remote-chip" }, t(remoteTypeKey(r.type))), h6(RemoteTaskPill, { key: "state", t, state })];
+  if (r.source === "tool") head.push(h6("span", { key: "via", className: "ec-source-tag" }, t("remoteViaDeepSeek")));
+  if (r.created_at) head.push(h6("span", { key: "time", className: "ec-remote-meta" }, fmtTime(r.created_at)));
+  kids.push(h6("div", { key: "head", className: "ec-remote-record-head" }, head));
+  if (typeof r.title === "string" && r.title) kids.push(h6("div", { key: "title", className: "ec-remote-record-title" }, r.title));
+  if (typeof r.user_text === "string" && r.user_text) {
+    kids.push(h6(CollapsibleText, { key: "user_text", t, text: r.user_text, className: "ec-remote-record-text" }));
+  }
+  if (typeof r.progress === "string" && r.progress && state !== "completed" && state !== "failed" && state !== "denied" && state !== "expired") {
+    kids.push(h6(CollapsibleText, { key: "progress", t, text: r.progress, className: "ec-remote-record-text" }));
+  }
+  if (typeof r.result === "string" && r.result) {
+    kids.push(h6(CollapsibleText, { key: "result", t, text: r.result, className: "ec-remote-record-text" }));
+  }
+  if (typeof r.error === "string" && r.error) {
+    kids.push(h6("div", { key: "error", className: "ec-error-item", role: "alert" }, r.error));
+  }
+  const meta = [];
+  if (r.workspace) meta.push(t("remoteWorkspaceTag", { name: String(r.workspace) }));
+  if (r.approval === "intranet") meta.push(t("remoteApprovalIntranetTag"));
+  else if (r.approval === "local") meta.push(t("remoteApprovalLocalTag"));
+  if (r.finished_at) meta.push(fmtTime(r.finished_at));
+  if (meta.length) kids.push(h6("div", { key: "meta", className: "ec-remote-record-meta" }, meta.join(" · ")));
+  return h6("div", { className: "ec-remote-record" }, kids);
+}
+function RemoteRecordsDrawerInner(props) {
+  const t = props.t;
+  useEffect5(function() {
+    const onKey = function(e) {
+      if (e && e.key === "Escape" && typeof props.onClose === "function") props.onClose();
+    };
+    if (typeof document !== "undefined") document.addEventListener("keydown", onKey);
+    return function() {
+      if (typeof document !== "undefined") document.removeEventListener("keydown", onKey);
+    };
+  }, [props.onClose]);
+  const data = props.data || null;
+  const records = data && Array.isArray(data.records) ? data.records.slice(0, 30) : [];
+  let body;
+  if (!data) {
+    if (props.loading) body = h6("div", { className: "ec-remote-loading" }, h6(Spinner), h6("span", null, t("remoteRecordsLoading")));
+    else if (props.error) {
+      body = h6(
+        "div",
+        { className: "ec-errorbar", role: "alert" },
+        h6("span", null, t("remoteRecordsError", { msg: String(props.error) })),
+        typeof props.onReload === "function" ? h6("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry")) : null
+      );
+    } else body = h6("div", { className: "ec-remote-empty" }, h6("div", { className: "ec-empty-title" }, t("remoteRecordsEmpty")));
+  } else {
+    const kids = [];
+    if (props.error) {
+      kids.push(h6(
+        "div",
+        { key: "err", className: "ec-errorbar", role: "alert" },
+        h6("span", null, t("remoteRecordsError", { msg: String(props.error) })),
+        typeof props.onReload === "function" ? h6("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry")) : null
+      ));
+    }
+    if (!records.length) {
+      kids.push(h6(
+        "div",
+        { key: "empty", className: "ec-remote-empty" },
+        h6("div", { className: "ec-empty-title" }, t("remoteRecordsEmpty")),
+        h6("div", { className: "ec-empty-hint" }, t("remoteRecordsEmptyHint"))
+      ));
+    } else {
+      kids.push(h6("div", { key: "list", className: "ec-remote-records-list" }, records.map(function(r, i) {
+        const key = r && r.id ? String(r.id) : "record-" + i;
+        return h6(RemoteRecordCard, { key, t, record: r, now: props.now });
+      })));
+    }
+    body = kids;
+  }
+  return h6(
+    "div",
+    { className: "ec-drawer-layer" },
+    h6("div", { className: "ec-drawer-mask", onClick: props.onClose }),
+    h6(
+      "aside",
+      { className: "ec-drawer ec-remote-records-drawer", role: "dialog", "aria-modal": "true", "aria-label": t("remoteRecordsTitle") },
+      h6(
+        "div",
+        { className: "ec-drawer-head" },
+        h6(
+          "div",
+          { className: "ec-drawer-headcol" },
+          h6("div", { className: "ec-drawer-title" }, t("remoteRecordsTitle")),
+          h6("div", { className: "ec-remote-meta" }, t("remoteRecordsSubtitle"))
+        ),
+        h6("button", {
+          type: "button",
+          className: "ec-icon-btn ec-remote-drawer-close",
+          title: t("dismiss"),
+          "aria-label": t("dismiss"),
+          onClick: props.onClose
+        }, "✕")
+      ),
+      h6("div", { className: "ec-drawer-body" }, body)
+    )
+  );
+}
+function RemoteRecordsDrawer(props) {
+  const t = props.t;
+  return h6(EcErrorBoundary, {
+    renderFallback: function(err, retry) {
+      const msg = String(err && err.message || err || "").slice(0, 200);
+      return h6(
+        "div",
+        { className: "ec-drawer-layer" },
+        h6("div", { className: "ec-drawer-mask", onClick: props.onClose }),
+        h6(
+          "aside",
+          { className: "ec-drawer ec-remote-records-drawer", role: "dialog", "aria-modal": "true", "aria-label": t("remoteRecordsTitle") },
+          h6(
+            "div",
+            { className: "ec-drawer-head" },
+            h6("div", { className: "ec-drawer-title" }, t("remoteRecordsTitle")),
+            h6("button", {
+              type: "button",
+              className: "ec-icon-btn ec-remote-drawer-close",
+              title: t("dismiss"),
+              "aria-label": t("dismiss"),
+              onClick: props.onClose
+            }, "✕")
+          ),
+          h6(
+            "div",
+            { className: "ec-drawer-body" },
+            h6(
+              "div",
+              { className: "ec-errorbar", role: "alert" },
+              h6("span", null, t("remoteRecordsError", { msg })),
+              typeof retry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+            )
+          )
+        )
+      );
+    }
+  }, h6(RemoteRecordsDrawerInner, props));
+}
+function PendingInboxBar(props) {
+  const t = props.t;
+  const items = Array.isArray(props.items) ? props.items : [];
+  const count = items.length;
+  const loaded = props.loaded === true;
+  const failed = !loaded && !!props.error;
+  let badge = null;
+  if (failed) badge = h6("span", { className: "ec-inbox-badge ec-inbox-badge--unknown", "aria-hidden": true }, t("groupInboxCountUnknown"));
+  else if (loaded) badge = h6("span", { className: "ec-inbox-badge" + (count > 0 ? "" : " ec-inbox-badge--zero"), "aria-hidden": true }, String(count));
+  const note = typeof props.note === "string" ? props.note : "";
+  return h6(
+    "div",
+    { className: "ec-inbox-bar" },
+    h6("span", { className: "ec-inbox-bar-note", role: note ? "status" : void 0, title: note || void 0 }, note),
+    h6("button", {
+      type: "button",
+      className: "ec-inbox-bar-btn",
+      "aria-haspopup": "dialog",
+      "aria-expanded": !!props.open,
+      "aria-label": loaded ? t("groupInboxOpenAria", { n: count }) : t("groupInboxTitle"),
+      title: t("groupInboxHint"),
+      onClick: props.onOpen
+    }, h6("span", null, t("groupInboxTitle")), badge)
+  );
+}
+function PendingInboxDrawer(props) {
+  const t = props.t;
+  const open = !!props.open;
+  useEffect5(function() {
+    if (!open || typeof document === "undefined") return void 0;
+    const onKey = function(e) {
+      if (e && e.key === "Escape") {
+        try {
+          props.onClose();
+        } catch (e2) {
+        }
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return function() {
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  if (!open) return null;
+  const items = Array.isArray(props.items) ? props.items : [];
+  const now = typeof props.now === "number" ? props.now : Date.now();
+  const loadingFirst = !props.loaded && props.loading;
+  const failedFirst = !props.loaded && !!props.error;
+  let body;
+  if (loadingFirst) {
+    body = h6("div", { className: "ec-inbox-empty" }, h6(Spinner, { small: true }), h6("span", null, t("groupInboxLoading")));
+  } else if (failedFirst) {
+    body = h6(
+      "div",
+      { className: "ec-inbox-empty" },
+      h6("span", { role: "alert" }, t("groupInboxLoadFailed", { msg: props.error })),
+      h6("button", { type: "button", className: "ec-link", onClick: props.onRetry }, t("groupInboxRetry"))
+    );
+  } else {
+    body = [
+      props.error ? h6("div", { key: "stale", className: "ec-note", role: "status" }, t("groupInboxStaleNotice") + " " + t("groupInboxLoadFailed", { msg: props.error })) : null,
+      items.length ? h6("div", { key: "list", className: "ec-inbox-list" }, items.map(function(item, idx) {
+        const it = item || {};
+        const where = groupInboxWhere(t, it);
+        const member = typeof it.memberName === "string" && it.memberName ? it.memberName : "";
+        const when = groupInboxWhen(t, it, now);
+        return h6(
+          "button",
+          {
+            key: String(it.id || "inbox-" + idx),
+            type: "button",
+            className: "ec-inbox-item",
+            title: t("groupInboxGo"),
+            onClick: function() {
+              if (typeof props.onJump === "function") props.onJump(it);
+            }
+          },
+          h6(
+            "span",
+            { className: "ec-inbox-item-head" },
+            h6("span", { className: "ec-inbox-item-type ec-inbox-item-type--" + String(it.type || "") }, groupInboxTypeLabel(t, it.type)),
+            h6("span", { className: "ec-inbox-item-where" }, where),
+            h6("span", { className: "ec-inbox-item-go", "aria-hidden": true }, t("groupInboxGo") + " →")
+          ),
+          h6("span", { className: "ec-inbox-item-summary" }, groupInboxSummaryOf(t, it)),
+          h6(
+            "span",
+            { className: "ec-inbox-item-meta" },
+            member ? h6("span", null, t("groupInboxMember", { name: member })) : null,
+            when ? h6("span", null, when) : null,
+            it.hasCode === true ? h6("span", { className: "ec-inbox-code-hint" }, t("groupInboxCodeHint")) : null
+          )
+        );
+      })) : null,
+      !items.length && !props.error ? h6("div", { key: "empty", className: "ec-inbox-empty" }, h6("span", null, t("groupInboxEmpty"))) : null
+    ];
+  }
+  const fallback = function(err) {
+    return h6(
+      "div",
+      { className: "ec-drawer-layer" },
+      h6("div", { className: "ec-drawer-mask", onClick: props.onClose }),
+      h6(
+        "aside",
+        { className: "ec-drawer ec-inbox-drawer", role: "dialog", "aria-modal": "true", "aria-label": t("groupInboxTitle") },
+        h6(
+          "div",
+          { className: "ec-drawer-head" },
+          h6("div", { className: "ec-drawer-title" }, t("groupInboxTitle")),
+          h6("button", { type: "button", className: "ec-icon-btn ec-group-drawer-close", title: t("dismiss"), "aria-label": t("dismiss"), onClick: props.onClose }, "✕")
+        ),
+        h6(
+          "div",
+          { className: "ec-drawer-body" },
+          h6("div", { className: "ec-errorbar", role: "alert" }, h6("span", null, t("groupInboxLoadFailed", { msg: String(err && err.message || err || "") })))
+        )
+      )
+    );
+  };
+  return h6(
+    EcErrorBoundary,
+    { resetKey: open ? "open" : "closed", renderFallback: fallback },
+    h6(
+      "div",
+      { className: "ec-drawer-layer" },
+      h6("div", { className: "ec-drawer-mask", onClick: props.onClose }),
+      h6(
+        "aside",
+        { className: "ec-drawer ec-inbox-drawer", role: "dialog", "aria-modal": "true", "aria-label": t("groupInboxTitleN", { n: items.length }) },
+        h6(
+          "div",
+          { className: "ec-drawer-head" },
+          h6(
+            "div",
+            { className: "ec-drawer-headcol" },
+            h6("div", { className: "ec-drawer-title" }, t("groupInboxTitleN", { n: items.length })),
+            h6("div", { className: "ec-note" }, t("groupInboxHint"))
+          ),
+          h6("button", { type: "button", className: "ec-icon-btn ec-group-drawer-close", title: t("dismiss"), "aria-label": t("dismiss"), onClick: props.onClose }, "✕")
+        ),
+        h6("div", { className: "ec-drawer-body" }, body)
+      )
+    )
+  );
+}
+function buildRows(visible, known, statuses, employee, t, activeSessionId, remoteKnown) {
+  const rows = visible.map(function(s) {
+    const kb = known.get(s.id);
+    const bound = !!(kb && kb.bound);
+    const st = statuses && typeof statuses.get === "function" ? statuses.get(s.id) : null;
+    let summary = "";
+    let remoteBusy = false;
+    if (employee === "gemini") {
+      summary = bound ? kb.excerpt || t("boundGemini") : t("noGeminiYet");
+    } else if (employee === "ds_intranet") {
+      const entry = remoteKnown && typeof remoteKnown.get === "function" ? remoteKnown.get(s.id) : null;
+      const remoteSnap = entry && entry.snapshot ? entry.snapshot : entry;
+      summary = remoteRowSummary(remoteSnap, s.id, t);
+      remoteBusy = entry && entry.busy !== void 0 ? !!entry.busy : remoteRowBusy(remoteSnap, s.id);
+    } else {
+      const dir = baseName(s.cwd);
+      summary = (dir ? dir + " · " : "") + t(dsCodeOfStatus(st).key);
+    }
+    const running = !!activeSessionId && activeSessionId === s.id || !!(kb && (kb.running || kb.activeTurnId));
+    const employeeRunning = employee === "deepseek" ? !!(st && (st.running || pendingKindOf(st))) : employee === "ds_intranet" ? remoteBusy : running;
+    return {
+      session: s,
+      bound,
+      showBind: employee === "gemini" && bound,
+      summary,
+      running,
+      employeeRunning
+    };
+  });
+  return rows;
+}
+function MemoryRepoDrawer({ t, onClose }) {
+  const [data, setData] = useState5(null);
+  const [error, setError] = useState5("");
+  const [busy, setBusy] = useState5(false);
+  const load = function() {
+    return getJsonSameOrigin("/agy-panel/api/memory-repo/summary").then(setData);
+  };
+  useEffect5(function() {
+    load().catch(function() {
+      setError("记忆库暂不可用");
+    });
+  }, []);
+  const revert = function(hash) {
+    setBusy(true);
+    setError("");
+    postJsonRemote("/agy-panel/api/memory-repo/revert", { hash }).then(load).catch(function() {
+      setError("撤销或刷新失败，请检查本地记忆库");
+    }).finally(function() {
+      setBusy(false);
+    });
+  };
+  const preview = function(file, value) {
+    return h6(
+      "details",
+      { key: file },
+      h6("summary", null, file),
+      h6("pre", { style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, value)
+    );
+  };
+  return h6(
+    "div",
+    { className: "ec-drawer-layer" },
+    h6("div", { className: "ec-drawer-mask", onClick: onClose }),
+    h6(
+      "aside",
+      { className: "ec-drawer ec-inbox-drawer", role: "dialog", "aria-label": t("memoryRepoTitle") },
+      h6(
+        "div",
+        { className: "ec-drawer-head" },
+        h6("strong", null, t("memoryRepoTitle")),
+        h6("button", { type: "button", className: "ec-link", onClick: onClose }, t("dismiss"))
+      ),
+      h6(
+        "div",
+        { className: "ec-drawer-body" },
+        error ? h6("div", { role: "alert" }, error) : null,
+        data ? h6(
+          "div",
+          null,
+          h6("code", null, data.repoDir),
+          h6("button", { type: "button", className: "ec-link", onClick: function() {
+            copyText(data.repoDir).catch(function() {
+              setError(t("clipboardFailed"));
+            });
+          } }, t("memoryRepoCopy")),
+          h6("button", { type: "button", className: "ec-link ec-file-link", title: t("groupRevealTitle", { path: data.repoDir }), onClick: function() {
+            revealPath(data.repoDir, {}).then(function() {
+            }, function(err) {
+              setError(revealErrorText(t, err));
+            });
+          } }, t("revealInExplorer")),
+          preview("user_core.md", data.files.userCore),
+          Object.keys(data.files.bonds).map((id) => preview("bonds/" + id + ".md", data.files.bonds[id])),
+          preview("journal · 最近月份", data.files.latestJournal),
+          h6("h4", null, "最近提交"),
+          data.commits.map((c) => h6(
+            "div",
+            { key: c.hash },
+            c.hash.slice(0, 7) + " " + c.message,
+            c.message.startsWith("distill(") ? h6("button", {
+              type: "button",
+              className: "ec-link",
+              disabled: busy,
+              onClick: function() {
+                revert(c.hash);
+              }
+            }, t("memoryRepoRevert")) : null
+          ))
+        ) : null
+      )
+    )
+  );
+}
+
+// src/client/workspaces.js
+var h7 = import_react7.default.createElement;
+var useState6 = import_react7.default.useState;
+var useEffect6 = import_react7.default.useEffect;
+var useRef5 = import_react7.default.useRef;
+var DEEPSEEK_MODEL_SEP = "";
+function ComposerBox(props) {
+  const t = props.t;
+  const draft = typeof props.draft === "string" ? props.draft : "";
+  const taRef = useRef5(null);
+  const composingRef = useRef5(false);
+  const voiceActivePair = useState6(false);
+  const voiceActive = voiceActivePair[0];
+  const setVoiceActive = voiceActivePair[1];
+  const overLimit = draft.length > MAX_MESSAGE_CHARS;
+  const hasSession = !!props.sessionId;
+  const runningHere = !!props.runningHere;
+  const busyOther = !!props.busyOther;
+  const sending = !!props.sending;
+  const awaitingHere = !!props.awaitingHere;
+  const stopping = !!props.stopping;
+  const media = useAttachmentDraft("gemini-" + props.sessionId);
+  const canSend = hasSession && !runningHere && !busyOther && !sending && !awaitingHere && !overLimit && !media.pending && (draft.trim().length > 0 || media.list.length > 0);
+  useEffect6(function() {
+    resizeNativeTextarea(taRef.current, draft);
+  }, [draft]);
+  const focusTick = props.focusTick || 0;
+  useEffect6(function() {
+    if (!focusTick) return;
+    if (taRef.current) {
+      try {
+        taRef.current.focus();
+      } catch (e) {
+      }
+    }
+  }, [focusTick]);
+  const submit = function() {
+    if (!canSend) return;
+    if (!media.list.length) return props.onSend();
+    Promise.resolve(props.onSend(media.list)).then((ok) => {
+      if (ok) media.clear();
+    });
+  };
+  const onKeyDown = function(e) {
+    if (e.key !== "Enter") return;
+    if (e.shiftKey) return;
+    const native = e.nativeEvent || {};
+    if (native.isComposing || e.keyCode === 229 || composingRef.current) return;
+    e.preventDefault();
+    submit();
+  };
+  const placeholder = !hasSession ? t("placeholderNoSession") : busyOther ? t("placeholderBusy") : t("geminiComposerPlaceholder");
+  let hint;
+  if (overLimit) hint = h7("span", { className: "ec-over-limit", role: "alert" }, t("tooLong"));
+  else if (draft.length > 27e3) hint = h7("span", null, t("charCount", { n: draft.length }));
+  else hint = busyOther ? h7("span", null, t("busySendDisabled")) : null;
+  const metrics = geminiComposerMetrics(props.data);
+  const insertVoiceText = function(text) {
+    if (typeof text !== "string" || !text) return;
+    const el = taRef.current;
+    let start = draft.length;
+    let end = draft.length;
+    try {
+      if (el && Number.isFinite(el.selectionStart) && Number.isFinite(el.selectionEnd)) {
+        start = el.selectionStart;
+        end = el.selectionEnd;
+      }
+    } catch (e) {
+    }
+    if (start < 0 || start > draft.length) start = draft.length;
+    if (end < start || end > draft.length) end = start;
+    const next = draft.slice(0, start) + text + draft.slice(end);
+    props.setDraft(next);
+    try {
+      if (el) {
+        el.focus();
+        const pos = start + text.length;
+        setTimeout(function() {
+          try {
+            if (el && el.isConnected) el.setSelectionRange(pos, pos);
+          } catch (e) {
+          }
+        }, 0);
+      }
+    } catch (e) {
+    }
+  };
+  const voiceDisabled = !hasSession || sending || busyOther || awaitingHere || stopping;
+  const modelSeat = h7(
+    "span",
+    { className: "ec-native-model" },
+    h7("select", {
+      id: "ec-model-select",
+      className: "ec-model-select ec-native-model-select",
+      value: props.model,
+      "aria-label": t("modelLabel"),
+      disabled: !hasSession,
+      onChange: function(e) {
+        props.setModel(e.target.value);
+      }
+    }, MODEL_OPTIONS.map(function(m) {
+      return h7("option", { key: m.id, value: m.id }, m.label);
+    })),
+    h7("span", { className: "ec-native-model-chevron", "aria-hidden": true }, h7("svg", { viewBox: "0 0 12 12", width: 12, height: 12, fill: "none" }, h7("path", { d: "M3 4.5L6 7.5L9 4.5", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round" })))
+  );
+  return SharedComposerShell({
+    t,
+    wrapClassName: "ec-composer-wrap ec-native-composer",
+    dataNative: "gemini",
+    media,
+    insertText: insertVoiceText,
+    error: props.error,
+    showDismiss: true,
+    onDismissError: props.onDismissError,
+    draft,
+    textareaProps: {
+      ref: taRef,
+      value: draft,
+      placeholder,
+      disabled: !hasSession,
+      "aria-label": t("geminiComposerPlaceholder"),
+      onChange: function(e) {
+        props.setDraft(e.target.value);
+      },
+      onKeyDown,
+      onCompositionStart: function() {
+        composingRef.current = true;
+      },
+      onCompositionEnd: function() {
+        composingRef.current = false;
+      }
+    },
+    hint,
+    voiceActive,
+    trailing: [
+      modelSeat,
+      h7(EcVoiceButton, { t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertVoiceText, onActiveChange: setVoiceActive }),
+      runningHere ? h7("button", { type: "button", className: "ec-stop-btn ec-native-primary", title: stopping ? t("stopping") : t("stop"), "aria-label": stopping ? t("stopping") : t("stop"), disabled: stopping, onClick: props.onStop }, EC_STOP_SVG) : h7("button", { type: "button", className: "ec-send-btn ec-native-primary", title: t("send"), "aria-label": t("send"), "aria-busy": sending || awaitingHere ? "true" : void 0, disabled: !canSend, onClick: submit }, EC_SEND_SVG)
+    ],
+    dock: h7(GeminiStatsDock, { t, metrics })
   });
 }
-function useAttachmentDraft(scope) {
-  const [state, setState] = import_react5.default.useState({ scope, items: [], error: "" });
-  const serial = import_react5.default.useRef(0);
-  const current = import_react5.default.useRef(state);
-  const update = (next) => {
-    current.current = next;
-    setState(next);
-  };
-  if (scope !== state.scope) update({ scope, items: [], error: "" });
-  const { items, error } = current.current;
-  function patch(id, change) {
-    const queue = current.current;
-    if (!queue.items.some((x) => x.id === id)) return;
-    update({ ...queue, items: queue.items.map((x) => x.id === id ? { ...x, ...change } : x) });
-  }
-  function remove(ids, message = "") {
-    const queue = current.current;
-    if (!queue.items.some((x) => ids.includes(x.id))) return;
-    update({ ...queue, items: queue.items.filter((x) => !ids.includes(x.id)), error: message });
-  }
-  const warn = (error2) => update({ ...current.current, error: error2 });
-  async function upload(file, id) {
-    try {
-      const preview = await readImage(file);
-      if (!current.current.items.some((x) => x.id === id)) return;
-      patch(id, { preview });
-      const roomKey = scope.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 80).replace(/\.+$/, "-");
-      const { attachment } = await postJsonRemote("/agy-panel/api/attachments/upload", {
-        roomKey,
-        name: file.name,
-        mime: file.type,
-        dataBase64: preview.split(",")[1]
-      });
-      if (!attachment?.url) throw new Error();
-      patch(id, { preview: attachment.url, attachment });
-    } catch (err) {
-      remove([id], err?.serverMessage || "图片上传失败，请重新添加。");
+function normalizeCodexModels(json) {
+  const list = json && Array.isArray(json.models) ? json.models : [];
+  const out = [];
+  const seen = {};
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (!m || typeof m.slug !== "string" || !m.slug.trim()) continue;
+    const slug = m.slug.trim();
+    if (seen[slug]) continue;
+    seen[slug] = true;
+    const levels = [];
+    const rawLevels = Array.isArray(m.supported_reasoning_levels) ? m.supported_reasoning_levels : [];
+    for (let j = 0; j < rawLevels.length; j++) {
+      const lv = typeof rawLevels[j] === "string" ? rawLevels[j].trim() : "";
+      if (lv && levels.indexOf(lv) === -1) levels.push(lv);
     }
+    out.push({
+      slug,
+      display_name: typeof m.display_name === "string" && m.display_name.trim() ? m.display_name.trim() : slug,
+      default_reasoning_level: typeof m.default_reasoning_level === "string" ? m.default_reasoning_level : "",
+      supported_reasoning_levels: levels
+    });
   }
-  function add(files) {
-    if (current.current.items.length + files.length > 6) return warn("每条消息最多附带 6 张图片。");
-    if (files.some((f) => !accepted.includes(f.type))) return warn("仅支持 PNG、JPEG、WebP 和 GIF 图片。");
-    if (files.some((f) => f.size > 10 * 1024 * 1024)) return warn("单张图片不能超过 10 MiB。");
-    const pending = files.map((f) => ({ id: ++serial.current, name: f.name }));
-    update({ scope, items: current.current.items.concat(pending), error: "" });
-    files.forEach((file, i) => upload(file, pending[i].id));
+  return out;
+}
+function codexEffortChoices(models, modelSlug) {
+  const list = Array.isArray(models) ? models : [];
+  let supported = [];
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (!m || m.slug !== modelSlug) continue;
+    supported = Array.isArray(m.supported_reasoning_levels) ? m.supported_reasoning_levels : [];
+    break;
   }
+  const out = [];
+  for (let i = 0; i < supported.length; i++) {
+    const lv = typeof supported[i] === "string" ? supported[i].trim() : "";
+    if (CODEX_EFFORT_VALUES.indexOf(lv) !== -1 && out.indexOf(lv) === -1) out.push(lv);
+  }
+  return out.length ? out : CODEX_EFFORT_FALLBACK.slice();
+}
+function codexDefaultEffort(models, modelSlug, snapshotEffort) {
+  const levels = codexEffortChoices(models, modelSlug);
+  if (snapshotEffort && levels.indexOf(snapshotEffort) !== -1) return snapshotEffort;
+  const list = Array.isArray(models) ? models : [];
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (m && m.slug === modelSlug && m.default_reasoning_level && levels.indexOf(m.default_reasoning_level) !== -1) return m.default_reasoning_level;
+  }
+  return levels.indexOf("medium") !== -1 ? "medium" : levels[0] || "medium";
+}
+function codexModelDisplay(models, slug) {
+  if (slug === CODEX_DEFAULT_MODEL) return CODEX_DEFAULT_MODEL_LABEL;
+  const list = Array.isArray(models) ? models : [];
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (m && m.slug === slug) return m.display_name || m.slug;
+  }
+  return String(slug || "");
+}
+function normalizeCodexQuota(json) {
+  if (!json || typeof json !== "object" || json.ok !== true) return null;
+  const src = json.quota && typeof json.quota === "object" ? json.quota : {};
+  const normWindow = function(w) {
+    if (!w || typeof w !== "object") return null;
+    const rem = typeof w.remainingPct === "number" && Number.isFinite(w.remainingPct) ? Math.max(0, Math.min(100, w.remainingPct)) : null;
+    const used = typeof w.usedPct === "number" && Number.isFinite(w.usedPct) ? Math.max(0, Math.min(100, w.usedPct)) : null;
+    const mins = typeof w.windowMinutes === "number" && Number.isFinite(w.windowMinutes) ? w.windowMinutes : null;
+    return { remainingPct: rem, usedPct: used, windowMinutes: mins, resetsAt: typeof w.resetsAt === "string" ? w.resetsAt : "" };
+  };
+  const peak = json.peak && typeof json.peak === "object" ? json.peak : null;
+  const sug = json.suggestion && typeof json.suggestion === "object" ? json.suggestion : null;
   return {
-    items,
-    error,
-    warn,
-    add,
-    remove,
-    pending: items.some((x) => !x.attachment),
-    list: items.map((x) => x.attachment).filter(Boolean),
-    clear: () => remove(items.map((x) => x.id))
+    ok: src.ok === true,
+    fiveH: normWindow(src.fiveH),
+    weekly: normWindow(src.weekly),
+    planType: typeof src.planType === "string" ? src.planType : "",
+    stale: src.stale === true,
+    code: typeof src.code === "string" ? src.code : "",
+    error: typeof src.error === "string" ? sanitizeCodexErrorText(src.error) : "",
+    available: json.available === true,
+    availableReason: typeof json.availableReason === "string" ? sanitizeCodexErrorText(json.availableReason) : "",
+    peak: peak ? {
+      isPeak: peak.isPeak === true,
+      period: peak.period === "valley" ? "valley" : "peak",
+      label: typeof peak.label === "string" ? peak.label : "",
+      reason: typeof peak.reason === "string" ? sanitizeCodexErrorText(peak.reason) : ""
+    } : null,
+    suggestion: sug ? {
+      memberId: sug.memberId === "codex" ? "codex" : sug.memberId === "deepseek" ? "deepseek" : "",
+      reason: typeof sug.reason === "string" ? sanitizeCodexErrorText(sug.reason) : ""
+    } : null
   };
 }
-function SharedComposerShell(props) {
-  const t = props.t;
-  const { media, attachmentsDisabled, insertText } = props;
-  const picker = import_react5.default.useRef(null);
-  const [drag, setDrag] = import_react5.default.useState(false);
-  function receive(e, data) {
-    const entries = Array.from(data?.items || []).filter((x) => x.kind === "file").map((x) => x.getAsFile?.()).filter(Boolean);
-    const files = entries.length ? entries : Array.from(data?.files || []);
-    if (!files.length) return;
-    const isImage = (file) => (file.type || "").startsWith("image/");
-    const images = files.filter(isImage);
-    const paths = files.filter((file) => !isImage(file) && file.path).map((file) => "`" + file.path + "`");
-    if (!images.length && !paths.length) return;
-    e.preventDefault();
-    if (images.length && attachmentsDisabled) return media.warn("出差 DS 仅支持文字，暂不支持发图。");
-    if (props.textareaProps.disabled) return;
-    if (paths.length) insertText(paths.join(" "));
-    if (images.length) media.add(images);
+function formatCodexPct(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return Math.round(value * 10) / 10 + "%";
+}
+function codexDiagFlags(quotaJson, snapshot) {
+  const j = quotaJson && typeof quotaJson === "object" ? quotaJson : null;
+  const quota = j && j.quota && typeof j.quota === "object" ? j.quota : null;
+  const s = snapshot && typeof snapshot === "object" ? snapshot : null;
+  const quotaOk = !!(quota && quota.ok === true);
+  const loggedIn = !!(s && s.codex_logged_in === true) || quotaOk && !(quota && quota.code === "cli-not-logged-in");
+  const available = !!(j && j.available === true) || !!(s && s.codex_available === true);
+  return { available, loggedIn, quotaOk };
+}
+function codexTurnMetrics(turns) {
+  const list = Array.isArray(turns) ? turns : [];
+  const num = function(v) {
+    return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
+  };
+  for (let i = list.length - 1; i >= 0; i--) {
+    const turn = list[i];
+    if (!turn || turn.status !== "completed") continue;
+    const usage = turn.usage && typeof turn.usage === "object" ? turn.usage : null;
+    if (!usage) continue;
+    const out = {
+      hasAny: false,
+      input: num(usage.input_tokens),
+      cached: num(usage.cached_input_tokens),
+      cacheWrite: num(usage.cache_write_input_tokens),
+      output: num(usage.output_tokens),
+      reasoning: num(usage.reasoning_output_tokens)
+    };
+    out.hasAny = out.input !== null || out.cached !== null || out.cacheWrite !== null || out.output !== null || out.reasoning !== null;
+    if (out.hasAny) return out;
   }
-  const attach = attachmentsDisabled ? null : h5("button", {
-    type: "button",
-    className: "ec-attach-btn",
-    title: "添加图片",
-    "aria-label": "添加图片",
-    disabled: props.textareaProps.disabled,
-    onClick: () => picker.current?.click()
-  }, h5(
-    "svg",
-    { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 1.7 },
-    h5("rect", { x: 3, y: 4, width: 18, height: 16, rx: 3 }),
-    h5("circle", { cx: 9, cy: 10, r: 2 }),
-    h5("path", { d: "M4 18l5-4 3 2 5-6 4 5" })
-  ));
-  const strip = media.items.length ? h5(
-    "div",
-    { className: "ec-composer-attachments" },
-    media.items.map((item) => h5(
-      "div",
-      { key: item.id, title: item.name },
-      item.preview ? h5("img", { src: item.preview, alt: item.name }) : null,
-      !item.attachment ? h5(Spinner) : null,
-      h5("button", { type: "button", "aria-label": "移除图片", onClick: () => media.remove([item.id]) }, "×")
-    ))
-  ) : null;
-  const textarea = Object.assign({
-    className: "ec-textarea ec-native-input",
-    rows: 1,
-    value: props.draft,
-    spellCheck: false,
-    onPaste: (e) => receive(e, e.clipboardData)
-  }, props.textareaProps || {});
-  const errorBar = media.error || props.error ? h5(
-    "div",
-    { className: "ec-composer-error", role: "alert" },
-    h5("span", null, media.error || props.error),
-    props.showDismiss === false ? null : h5("button", {
-      type: "button",
-      className: "ec-icon-btn",
-      title: t("dismiss"),
-      "aria-label": t("dismiss"),
-      onClick: media.error ? () => media.warn("") : props.onDismissError
-    }, "✕")
-  ) : null;
-  return h5(
-    "div",
-    { className: props.wrapClassName, "data-native-composer": props.dataNative },
-    props.top || null,
-    errorBar,
-    h5(
-      "div",
-      {
-        className: "ec-composer ec-native-card" + (drag ? " ec-composer--dragover" : ""),
-        onDragOver: (e) => {
-          if (Array.from(e.dataTransfer?.types || []).includes("Files")) {
-            e.preventDefault();
-            setDrag(true);
+  return { hasAny: false, input: null, cached: null, cacheWrite: null, output: null, reasoning: null };
+}
+function sanitizeCodexErrorText(value) {
+  let s = String(value === null || value === void 0 ? "" : value).replace(/\s+/g, " ").trim();
+  if (!s) return "";
+  s = s.replace(/(?:[A-Za-z]:[\\/]|\\\\)[^\s"'`<>]*/g, "[path]");
+  s = s.replace(/(^|[\s(])\/(?:[^\s"'`<>]+\/)+[^\s"'`<>]*/g, "$1[path]");
+  s = s.replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, "[redacted]");
+  s = s.replace(/\b(?:sk|sess|tok|pat|ghp|github_pat)[-_][A-Za-z0-9_-]{6,}\b/gi, "[redacted]");
+  s = s.replace(/\b[a-zA-Z0-9_-]{32,}\b/g, "[redacted]");
+  s = s.replace(/((?:token|api[_ -]?key|secret|password|authorization)\s*[=:]\s*)\S+/gi, "$1[redacted]");
+  return s.slice(0, 240);
+}
+var CODEX_ERROR_KEYS = {
+  EMPTY_MESSAGE: "errEmpty",
+  INVALID_MODEL: "codexErrInvalidModel",
+  INVALID_EFFORT: "codexErrInvalidEffort",
+  INVALID_SANDBOX: "codexErrInvalidSandbox",
+  INVALID_SESSION: "codexErrSessionUnavailable",
+  CODEX_BUSY: "codexErrBusy",
+  MESSAGE_TOO_LONG: "errTooLong",
+  SESSION_UNAVAILABLE: "codexErrSessionUnavailable",
+  CODEX_UNAVAILABLE: "codexErrUnavailable",
+  CODEX_FAILED: "codexErrFailed",
+  CODEX_START_FAILED: "codexErrFailed",
+  STATE_WRITE_FAILED: "codexErrFailed",
+  INTERNAL_ERROR: "codexErrFailed",
+  SERVICE_UNAVAILABLE: "codexErrUnavailable",
+  CANCEL_FAILED: "stopFailed",
+  NO_ACTIVE_TURN: "errNoActive"
+};
+function codexErrorText(t, err, fallbackKey) {
+  const code = err && typeof err.code === "string" ? err.code : "";
+  if (code && CODEX_ERROR_KEYS[code]) return t(CODEX_ERROR_KEYS[code]);
+  const msg = sanitizeCodexErrorText(err && (err.serverMessage || err.message));
+  if (msg) return msg;
+  return t(fallbackKey || "sendFailed");
+}
+function codexIsRunningSnapshot(data) {
+  if (!data || typeof data !== "object") return false;
+  if (data.running === true) return true;
+  if (data.active_group_turn && data.active_group_turn.status === "running") return true;
+  const turns = Array.isArray(data.turns) ? data.turns : [];
+  for (let i = 0; i < turns.length; i++) if (turns[i] && turns[i].status === "running") return true;
+  const gturns = Array.isArray(data.group_turns) ? data.group_turns : [];
+  for (let i = 0; i < gturns.length; i++) if (gturns[i] && gturns[i].status === "running") return true;
+  return false;
+}
+function codexSnapshotUrl(sessionId) {
+  return CODEX_SNAPSHOT_URL + "?dsh_session_id=" + encodeURIComponent(String(sessionId || ""));
+}
+var knownCodexBindings = /* @__PURE__ */ new Map();
+function rememberCodexBinding(sessionId, bound) {
+  const id = String(sessionId || "");
+  if (!id) return false;
+  const had = knownCodexBindings.get(id) === true;
+  if (bound === true && !had) {
+    knownCodexBindings.set(id, true);
+    return true;
+  }
+  if (bound !== true && had) {
+    knownCodexBindings.delete(id);
+    return true;
+  }
+  return false;
+}
+function useCodexSnapshot(dshSessionId, active) {
+  const sessionKey = String(dshSessionId || "");
+  const key = sessionKey;
+  const stPair = useState6(function() {
+    return { id: key, data: null, error: null, loading: true };
+  });
+  const st = stPair[0];
+  const setSt = stPair[1];
+  const noncePair = useState6(0);
+  const nonce = noncePair[0];
+  const setNonce2 = noncePair[1];
+  useEffect6(function() {
+    setSt(function(prev) {
+      if (prev.id === key) return prev;
+      return { id: key, data: null, error: null, loading: true };
+    });
+  }, [key]);
+  useEffect6(function() {
+    if (!active || !key) return void 0;
+    let disposed = false;
+    let timer = null;
+    let controller = null;
+    let inFlight = false;
+    const isHidden = function() {
+      return typeof document !== "undefined" && document.visibilityState === "hidden";
+    };
+    const clearTimer = function() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const schedule = function(ms) {
+      if (disposed) return;
+      clearTimer();
+      timer = setTimeout(tick, ms);
+    };
+    const tick = function() {
+      if (disposed || inFlight || isHidden()) return;
+      clearTimer();
+      inFlight = true;
+      controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
+      if (controller) init.signal = controller.signal;
+      fetch(codexSnapshotUrl(key), init).then(function(res) {
+        return res.json().catch(function() {
+          return null;
+        }).then(function(json) {
+          if (!res.ok || !json || json.ok === false) {
+            const msg = json && (json.message || json.error);
+            throw new Error(msg ? String(msg) : "HTTP " + res.status);
           }
-        },
-        onDragLeave: (e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) setDrag(false);
-        },
-        onDrop: (e) => {
-          setDrag(false);
-          if (!e.dataTransfer?.files?.length && !Array.from(e.dataTransfer?.items || []).some((item) => item.kind === "file")) return;
-          e.preventDefault();
-          receive(e, e.dataTransfer);
+          return json;
+        });
+      }).then(function(json) {
+        if (disposed) return;
+        inFlight = false;
+        setSt({ id: key, data: json, error: null, loading: false });
+        if (codexIsRunningSnapshot(json)) schedule(CODEX_POLL_RUNNING_MS);
+      }).catch(function(e) {
+        if (disposed) return;
+        inFlight = false;
+        if (e && e.name === "AbortError") return;
+        const msg = String(e && e.message || e || "读取失败").slice(0, 240);
+        setSt(function(prev) {
+          return { id: key, data: prev.id === key ? prev.data : null, error: msg || "读取失败", loading: false };
+        });
+      });
+    };
+    const onVisibility = function() {
+      if (disposed) return;
+      if (isHidden()) {
+        clearTimer();
+        return;
+      }
+      tick();
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+    tick();
+    return function() {
+      disposed = true;
+      clearTimer();
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+      if (controller) {
+        try {
+          controller.abort();
+        } catch (e) {
         }
+      }
+    };
+  }, [key, nonce, active]);
+  const current = st.id === key ? st : { id: key, data: null, error: null, loading: true };
+  return {
+    data: current.data,
+    error: current.error,
+    loading: !!current.loading && !current.data,
+    reload: function() {
+      setNonce2(function(n) {
+        return n + 1;
+      });
+    }
+  };
+}
+function useCodexQuota(active) {
+  const stPair = useState6({ data: null, error: "", loading: false });
+  const st = stPair[0];
+  const setSt = stPair[1];
+  const noncePair = useState6(0);
+  const nonce = noncePair[0];
+  const setNonce2 = noncePair[1];
+  const forceRef = useRef5(false);
+  useEffect6(function() {
+    if (!active) return void 0;
+    let disposed = false;
+    let timer = null;
+    let controller = null;
+    let inFlight = false;
+    const isHidden = function() {
+      return typeof document !== "undefined" && document.visibilityState === "hidden";
+    };
+    const clearTimer = function() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const schedule = function() {
+      if (disposed) return;
+      clearTimer();
+      timer = setTimeout(tick, CODEX_QUOTA_POLL_MS);
+    };
+    const tick = function() {
+      if (disposed || inFlight || isHidden()) return;
+      clearTimer();
+      inFlight = true;
+      controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const url = CODEX_QUOTA_URL + (forceRef.current ? "?refresh=1" : "");
+      forceRef.current = false;
+      const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
+      if (controller) init.signal = controller.signal;
+      setSt(function(prev) {
+        return { data: prev.data, error: "", loading: true };
+      });
+      fetch(url, init).then(function(res) {
+        return res.json().catch(function() {
+          return null;
+        }).then(function(json) {
+          if (!res.ok || !json || json.ok === false) {
+            const msg = json && (json.message || json.error);
+            throw new Error(msg ? String(msg) : "HTTP " + res.status);
+          }
+          return json;
+        });
+      }).then(function(json) {
+        if (disposed) return;
+        inFlight = false;
+        setSt({ data: json, error: "", loading: false });
+        schedule();
+      }).catch(function(e) {
+        if (disposed) return;
+        inFlight = false;
+        if (e && e.name === "AbortError") return;
+        const msg = String(e && e.message || e || "").slice(0, 160);
+        setSt(function(prev) {
+          return { data: prev.data, error: msg || "unavailable", loading: false };
+        });
+        schedule();
+      });
+    };
+    const onVisibility = function() {
+      if (disposed) return;
+      if (isHidden()) {
+        clearTimer();
+        return;
+      }
+      tick();
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+    tick();
+    return function() {
+      disposed = true;
+      clearTimer();
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+      if (controller) {
+        try {
+          controller.abort();
+        } catch (e) {
+        }
+      }
+    };
+  }, [active, nonce]);
+  return {
+    data: st.data,
+    error: st.error,
+    loading: st.loading,
+    refresh: function(force) {
+      forceRef.current = force === true;
+      setNonce2(function(n) {
+        return n + 1;
+      });
+    }
+  };
+}
+function useRoomStatusSummary(room, anchor, refresh) {
+  const [result, set] = useState6(null);
+  const url = "/agy-panel/api/rooms/status-summary?anchor=" + encodeURIComponent(anchor || "") + "&room_id=" + encodeURIComponent(room || "");
+  useEffect6(function() {
+    if (!room && !anchor) return;
+    let timer, stopped = false, request;
+    function poll() {
+      clearTimeout(timer);
+      if (request) request.abort();
+      if (stopped || document.hidden || document.visibilityState === "hidden") return;
+      const current = new AbortController();
+      request = current;
+      getJsonSameOrigin(url, current.signal).then((data) => {
+        if (!current.signal.aborted) set({ url, data });
+      }).catch(() => {
+        if (!current.signal.aborted) set(null);
+      }).finally(() => {
+        if (!stopped && !current.signal.aborted) timer = setTimeout(poll, 2e3);
+      });
+    }
+    document.addEventListener("visibilitychange", poll);
+    poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      request?.abort();
+      document.removeEventListener("visibilitychange", poll);
+    };
+  }, [url, refresh]);
+  return result?.url === url ? result.data : null;
+}
+function CodexHeader(props) {
+  const t = props.t;
+  const running = props.runningHere === true;
+  const resetting = props.resetting === true;
+  const resetDisabled = running || resetting || !props.sessionId;
+  const modelText = props.modelLabel || t("codexModelDefault");
+  const sandboxKey = props.sandbox && CODEX_SANDBOX_LABEL_KEYS[props.sandbox] ? CODEX_SANDBOX_LABEL_KEYS[props.sandbox] : "";
+  const nameExtra = [h7("span", { key: "codex-model", className: "ec-model-chip", title: modelText }, modelText)];
+  if (sandboxKey) {
+    nameExtra.push(h7("span", { key: "codex-sandbox", className: "ec-model-chip ec-codex-sandbox-badge", title: t("codexSandboxLabel") + "：" + t(sandboxKey) }, t(sandboxKey)));
+  }
+  return h7(WorkspaceTopBar, {
+    t,
+    employee: "codex",
+    title: props.title || "",
+    cwd: props.cwd || "",
+    nameExtra,
+    statusPill: h7(PanelStatusDot, { t, level: running ? "busy" : props.status?.level || "idle", labelKey: running ? "codexRunning" : props.status?.key || "codexIdle" }),
+    actions: [
+      h7("button", {
+        key: "reset",
+        type: "button",
+        className: "ec-btn ec-codex-reset-btn",
+        disabled: resetDisabled,
+        title: running ? t("codexResetRunningHint") : t("codexReset"),
+        onClick: function() {
+          if (!resetDisabled && typeof props.onReset === "function") props.onReset();
+        }
+      }, resetting ? t("codexResetting") : t("codexReset"))
+    ]
+  });
+}
+function CodexTurnBlock(props) {
+  const t = props.t;
+  const turn = props.turn || {};
+  const status = typeof turn.status === "string" ? turn.status : "";
+  const running = status === "running";
+  const failed = status === "failed";
+  const cancelled = status === "cancelled";
+  const userText = String(turn.user_text === null || turn.user_text === void 0 ? "" : turn.user_text);
+  const replyText = String(turn.reply_text === null || turn.reply_text === void 0 ? "" : turn.reply_text);
+  const body = [];
+  const tools = Array.isArray(turn.timeline) ? turn.timeline.filter(function(x) {
+    return x && x.kind === "tool";
+  }) : [];
+  if (tools.length) body.push(h7(ToolGroup, { key: "tools", tools, turn: { status, started_at: turn.created_at, finished_at: turn.finished_at }, now: props.now, t }));
+  if (typeof turn.thinkingText === "string" && turn.thinkingText.trim()) {
+    body.push(h7(
+      "details",
+      { key: "thinking-text", className: "ec-thinking-fold" },
+      h7("summary", { className: "ec-sync-fold-btn" }, t("groupProcessThinking")),
+      h7("pre", { className: "ec-sync-fold-body" }, turn.thinkingText.trim())
+    ));
+  }
+  if (replyText) body.push(h7("div", { key: "text", className: "ec-reply-text" }, replyText));
+  if (running && !replyText && !tools.length) body.push(h7("div", { key: "thinking", className: "ec-thinking" }, h7(Spinner), h7("span", null, t("codexThinking"))));
+  if (failed || cancelled) {
+    const msg = sanitizeCodexErrorText(turn.error) || (failed ? t("codexTurnErrorFallback") : t("cancelledNote"));
+    body.push(h7(
+      "div",
+      { key: "turnerr", className: "ec-error-item", role: "alert" },
+      h7("div", null, msg),
+      turn.source !== "group" && userText && typeof props.onRetry === "function" ? h7("button", { type: "button", className: "ec-link", onClick: function() {
+        props.onRetry(userText);
+      } }, t("retrySend")) : null
+    ));
+  }
+  if (!running && !failed && !cancelled && !replyText) body.push(h7("div", { key: "empty", className: "ec-note" }, t("codexEmptyReply")));
+  const foot = [];
+  const stamp = turn.finished_at || turn.created_at;
+  if (stamp) {
+    const clock = fmtClock(stamp);
+    if (clock) foot.push(clock);
+  }
+  let durSec = null;
+  if ((!running || !asDate(turn.created_at)) && Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) durSec = turn.duration_seconds;
+  else {
+    const a = asDate(turn.created_at);
+    const b = turn.finished_at ? asDate(turn.finished_at) : running ? new Date(typeof props.now === "number" ? props.now : Date.now()) : null;
+    if (a && b) durSec = Math.max(0, (b.getTime() - a.getTime()) / 1e3);
+  }
+  if (durSec !== null) foot.push(t("duration") + " " + fmtSecs(durSec));
+  const toks = totalTokensOf(turn.usage);
+  if (toks !== null) foot.push(t("tokens", { n: fmtNumber(toks) }));
+  if (turn.model) foot.push(String(turn.model));
+  if (turn.effort) foot.push(t("codexEffortTag", { level: String(turn.effort) }));
+  if (turn.sandbox) foot.push(String(turn.sandbox));
+  if (foot.length) body.push(h7("div", { key: "foot", className: "ec-foot" }, foot.join(" · ")));
+  return SharedTurnBubble({
+    attachments: turn.attachments,
+    userContent: userText,
+    assistantClassName: "ec-assistant ec-codex-assistant",
+    turnStatus: status || void 0,
+    avatarKind: "codex",
+    avatarAlt: "ChatGPT",
+    assistantBodyClassName: "ec-assistant-body ec-codex-turn-body",
+    children: body
+  });
+}
+function CodexEmpty(props) {
+  const t = props.t;
+  return h7(
+    "div",
+    { className: "ec-empty" },
+    h7(Avatar, { kind: "codex", size: 64, alt: "ChatGPT" }),
+    h7("div", { className: "ec-empty-title" }, t("codexEmptyTitle")),
+    h7("div", { className: "ec-empty-hint" }, t("codexEmptyHint")),
+    h7("div", { className: "ec-starters" }, STARTERS.map(function(key) {
+      return h7("button", {
+        key,
+        type: "button",
+        className: "ec-starter",
+        onClick: function() {
+          if (typeof props.onPickStarter === "function") props.onPickStarter(t(key));
+        }
+      }, t(key));
+    }))
+  );
+}
+function CodexStatsDock(props) {
+  const t = props.t;
+  const m = props.metrics || { hasAny: false, input: null, cached: null, cacheWrite: null, output: null, reasoning: null };
+  const quota = props.quota || null;
+  const pills = [];
+  if (m.hasAny) {
+    const addStat = function(key, labelKey, value) {
+      if (value === null || value === void 0) return;
+      pills.push(h7(
+        "span",
+        {
+          key: "stat-" + key,
+          className: "ec-stat-pill ec-codex-stat",
+          title: t(labelKey) + " · " + fmtNumber(value),
+          "data-codex-stat": key
+        },
+        h7("span", { className: "ec-codex-stat-label" }, t(labelKey)),
+        h7("span", { className: "ec-codex-stat-val" }, formatCompactTokens(value))
+      ));
+    };
+    addStat("input", "codexUsageInput", m.input);
+    addStat("cached", "codexUsageCached", m.cached);
+    addStat("cacheWrite", "codexUsageCacheWrite", m.cacheWrite);
+    addStat("output", "codexUsageOutput", m.output);
+    addStat("reasoning", "codexUsageReasoning", m.reasoning);
+  } else {
+    pills.push(h7("span", { key: "stat-none", className: "ec-stat-pill ec-codex-stat ec-codex-stat--empty" }, t("codexUsageNone")));
+  }
+  let quotaText = t("codexQuotaUnknown");
+  let quotaTitle = t("codexQuotaUnknown");
+  let quotaEmpty = false;
+  if (quota && quota.ok) {
+    const bits = [];
+    if (quota.fiveH && quota.fiveH.remainingPct !== null) bits.push(t("codexQuotaFiveShort", { pct: formatCodexPct(quota.fiveH.remainingPct) }));
+    if (quota.weekly && quota.weekly.remainingPct !== null) bits.push(t("codexQuotaWeeklyShort", { pct: formatCodexPct(quota.weekly.remainingPct) }));
+    if (bits.length) {
+      quotaText = bits.join(" · ");
+      quotaTitle = quotaText;
+      const fiveReset = quota.fiveH && quota.fiveH.resetsAt ? fmtTime(quota.fiveH.resetsAt) : "";
+      const weekReset = quota.weekly && quota.weekly.resetsAt ? fmtTime(quota.weekly.resetsAt) : "";
+      if (fiveReset || weekReset) quotaTitle += " · " + t("codexQuotaResetsShort", { five: fiveReset || "—", weekly: weekReset || "—" });
+      if (quota.stale) quotaTitle += " · " + t("codexQuotaStale");
+      quotaEmpty = quota.available === false;
+    } else {
+      quotaText = t("codexQuotaEmpty");
+      quotaTitle = t("codexQuotaEmpty");
+      quotaEmpty = true;
+    }
+  }
+  pills.push(h7(
+    "span",
+    {
+      key: "stat-quota",
+      className: "ec-stat-pill ec-codex-quota-pill" + (quotaEmpty ? " ec-codex-quota-pill--empty" : ""),
+      title: quotaTitle,
+      "data-codex-stat": "quota"
+    },
+    h7("span", { className: "ec-codex-quota-label" }, t("codexQuotaLabel")),
+    h7("span", { className: "ec-codex-quota-val" }, quotaText)
+  ));
+  return MemberStatsDock({ className: "ec-codex-dock", pills });
+}
+function CodexComposer(props) {
+  const t = props.t;
+  const draft = typeof props.draft === "string" ? props.draft : "";
+  const taRef = useRef5(null);
+  const composingRef = useRef5(false);
+  const voicePair = useState6(false);
+  const voiceActive = voicePair[0];
+  const setVoiceActive = voicePair[1];
+  const overLimit = draft.length > MAX_MESSAGE_CHARS;
+  const hasSession = !!props.sessionId;
+  const runningHere = !!props.runningHere;
+  const sending = !!props.sending;
+  const awaitingHere = !!props.awaitingHere;
+  const stopping = !!props.stopping;
+  const media = useAttachmentDraft("codex-" + props.sessionId);
+  const canSend = hasSession && !runningHere && !sending && !awaitingHere && !stopping && !overLimit && !media.pending && (draft.trim().length > 0 || media.list.length > 0);
+  useEffect6(function() {
+    resizeNativeTextarea(taRef.current, draft);
+  }, [draft]);
+  const submit = function() {
+    if (!canSend) return;
+    if (typeof props.onSend !== "function") return;
+    if (media.list.length) {
+      const payload = { text: draft, model: props.model || "", effort: props.effort || "", sandbox: props.sandbox || CODEX_DEFAULT_SANDBOX, attachments: media.list };
+      Promise.resolve(props.onSend(payload)).then((ok) => {
+        if (ok) media.clear();
+      });
+      return;
+    }
+    props.onSend({ text: draft, model: props.model || "", effort: props.effort || "", sandbox: props.sandbox || CODEX_DEFAULT_SANDBOX });
+  };
+  const onKeyDown = function(e) {
+    if (!e || e.key !== "Enter") return;
+    if (e.shiftKey) return;
+    const native = e.nativeEvent || {};
+    if (native.isComposing || e.keyCode === 229 || composingRef.current) return;
+    if (typeof e.preventDefault === "function") e.preventDefault();
+    submit();
+  };
+  const insertVoiceText = function(text) {
+    if (typeof text !== "string" || !text) return;
+    const el = taRef.current;
+    let start = draft.length;
+    let end = draft.length;
+    try {
+      if (el && Number.isFinite(el.selectionStart) && Number.isFinite(el.selectionEnd)) {
+        start = el.selectionStart;
+        end = el.selectionEnd;
+      }
+    } catch (e) {
+    }
+    if (start < 0 || start > draft.length) start = draft.length;
+    if (end < start || end > draft.length) end = start;
+    const next = draft.slice(0, start) + text + draft.slice(end);
+    if (typeof props.setDraft === "function") props.setDraft(next);
+    try {
+      if (el) {
+        el.focus();
+        const pos = start + text.length;
+        setTimeout(function() {
+          try {
+            if (el && el.isConnected) el.setSelectionRange(pos, pos);
+          } catch (e) {
+          }
+        }, 0);
+      }
+    } catch (e) {
+    }
+  };
+  const models = Array.isArray(props.models) ? props.models : [];
+  const effortOptions = Array.isArray(props.effortOptions) && props.effortOptions.length ? props.effortOptions : CODEX_EFFORT_FALLBACK;
+  const errorText = props.error || props.modelsError || "";
+  const showDismiss = !!(props.error && typeof props.onDismissError === "function");
+  let hint = null;
+  if (overLimit) hint = h7("span", { className: "ec-over-limit", role: "alert" }, t("tooLong"));
+  else if (draft.length > 27e3) hint = h7("span", null, t("charCount", { n: draft.length }));
+  else if (props.sandboxHint === true) hint = h7("span", { className: "ec-codex-sandbox-hint", role: "status" }, t("codexSandboxHint"));
+  const modelOptions = [];
+  const modelOptionSeen = {};
+  const pushModelOption = function(slug, label) {
+    if (!slug || modelOptionSeen[slug]) return;
+    modelOptionSeen[slug] = true;
+    modelOptions.push(h7("option", { key: "m-" + slug, value: slug }, label || codexModelDisplay(models, slug)));
+  };
+  if (!models.some(function(m) {
+    return m && m.slug === CODEX_DEFAULT_MODEL;
+  })) {
+    pushModelOption(CODEX_DEFAULT_MODEL, CODEX_DEFAULT_MODEL_LABEL);
+  }
+  models.forEach(function(m) {
+    if (m && m.slug) pushModelOption(m.slug, codexModelDisplay(models, m.slug));
+  });
+  if (props.model) pushModelOption(props.model);
+  const effortSelectOptions = effortOptions.map(function(lv) {
+    return h7("option", { key: "e-" + lv, value: lv }, t(CODEX_EFFORT_LABEL_KEYS[lv] || "codexEffortMedium"));
+  });
+  const sandboxSelectOptions = CODEX_SANDBOX_MODES.map(function(sb) {
+    return h7("option", { key: "s-" + sb, value: sb }, t(CODEX_SANDBOX_LABEL_KEYS[sb] || "codexSandboxWorkspaceWrite"));
+  });
+  const voiceDisabled = !hasSession || sending || awaitingHere || stopping;
+  return SharedComposerShell({
+    t,
+    wrapClassName: "ec-composer-wrap ec-native-composer ec-codex-composer",
+    dataNative: "codex",
+    media,
+    insertText: insertVoiceText,
+    error: errorText,
+    showDismiss,
+    onDismissError: props.onDismissError,
+    draft,
+    textareaProps: {
+      ref: taRef,
+      value: draft,
+      placeholder: runningHere ? t("codexPlaceholderBusy") : t("codexComposerPlaceholder"),
+      disabled: !hasSession,
+      "aria-label": t("codexComposerPlaceholder"),
+      onChange: function(e) {
+        if (typeof props.setDraft === "function") props.setDraft(e && e.target ? e.target.value : "");
       },
-      !attachmentsDisabled ? h5("input", {
-        hidden: true,
-        type: "file",
-        multiple: true,
-        accept: accepted.join(","),
-        ref: picker,
-        onChange: (e) => {
-          media.add(Array.from(e.target.files));
-          e.target.value = "";
+      onKeyDown,
+      onCompositionStart: function() {
+        composingRef.current = true;
+      },
+      onCompositionEnd: function() {
+        composingRef.current = false;
+      }
+    },
+    hint,
+    voiceActive,
+    trailing: [
+      h7(
+        "span",
+        { className: "ec-native-model ec-codex-seat" },
+        h7(
+          "select",
+          {
+            className: "ec-model-select ec-native-model-select ec-codex-model-select",
+            value: props.model || "",
+            "aria-label": t("modelLabel"),
+            title: t("modelLabel"),
+            disabled: !hasSession || sending,
+            onChange: function(e) {
+              if (typeof props.onModelChange === "function") props.onModelChange(e && e.target ? e.target.value : "");
+            }
+          },
+          h7("option", { key: "__default", value: "" }, t("codexModelDefault")),
+          modelOptions
+        ),
+        h7("select", {
+          className: "ec-model-select ec-codex-effort-select",
+          value: props.effort || codexDefaultEffort(models, props.model || "", ""),
+          "aria-label": t("codexEffortLabel"),
+          title: t("codexEffortLabel"),
+          disabled: !hasSession || sending,
+          onChange: function(e) {
+            if (typeof props.onEffortChange === "function") props.onEffortChange(e && e.target ? e.target.value : "");
+          }
+        }, effortSelectOptions),
+        h7("select", {
+          className: "ec-model-select ec-codex-sandbox-select",
+          value: props.sandbox || CODEX_DEFAULT_SANDBOX,
+          "aria-label": t("codexSandboxLabel"),
+          title: t("codexSandboxLabel"),
+          disabled: !hasSession || sending,
+          onChange: function(e) {
+            if (typeof props.onSandboxChange === "function") props.onSandboxChange(e && e.target ? e.target.value : "");
+          }
+        }, sandboxSelectOptions)
+      ),
+      h7(EcVoiceButton, { t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertVoiceText, onActiveChange: setVoiceActive }),
+      runningHere ? h7("button", {
+        type: "button",
+        className: "ec-stop-btn ec-native-primary",
+        title: stopping ? t("stopping") : t("stop"),
+        "aria-label": stopping ? t("stopping") : t("stop"),
+        disabled: stopping,
+        onClick: function() {
+          if (typeof props.onStop === "function") props.onStop();
         }
-      }) : null,
-      strip,
-      h5("textarea", textarea),
-      props.menu || null,
-      h5(
+      }, EC_STOP_SVG) : h7("button", {
+        type: "button",
+        className: "ec-send-btn ec-native-primary",
+        title: sending ? t("sending") : t("send"),
+        "aria-label": sending ? t("sending") : t("send"),
+        "aria-busy": sending || awaitingHere ? "true" : void 0,
+        disabled: !canSend,
+        onClick: submit
+      }, EC_SEND_SVG)
+    ],
+    dock: h7(CodexStatsDock, { t, metrics: props.metrics, quota: props.quota })
+  });
+}
+function CodexStream(props) {
+  const t = props.t;
+  const data = props.data;
+  const turns = privateTurns(props.turns);
+  const groupTurns = data && Array.isArray(data.group_turns) ? data.group_turns : Array.isArray(props.turns) ? props.turns.filter(function(x) {
+    return x && x.source === "group";
+  }) : [];
+  const awaiting = props.awaiting || null;
+  const inner = [];
+  if (data && props.error) {
+    inner.push(h7(
+      "div",
+      { key: "refresh-err", className: "ec-errorbar", role: "alert" },
+      h7("span", null, t("codexRefreshFailed")),
+      h7("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry"))
+    ));
+  }
+  if (!data && props.loading) {
+    inner.push(h7(
+      "div",
+      { key: "sk", className: "ec-skeleton", role: "status" },
+      h7("div", { className: "ec-skel ec-skel--title" }),
+      h7("div", { className: "ec-skel ec-skel--bubble" }),
+      h7("div", { className: "ec-note" }, t("codexLoadingThread"))
+    ));
+  }
+  if (!data && !props.loading && props.error) {
+    inner.push(h7(
+      "div",
+      { key: "load-err", className: "ec-empty", role: "alert" },
+      h7("div", { className: "ec-empty-title" }, t("codexLoadFailed", { msg: props.error })),
+      h7("button", { type: "button", className: "ec-btn", onClick: props.onReload }, t("retry"))
+    ));
+  }
+  if (data) {
+    if (turns.length) {
+      let prevDay = null;
+      turns.forEach(function(turn, idx) {
+        const dk = dayKeyOf(turn && turn.created_at);
+        const label = dayLabelOf(turn && turn.created_at, t);
+        if (label && dk !== prevDay) {
+          inner.push(h7("div", { key: "day-" + idx, className: "ec-day" }, label));
+          prevDay = dk;
+        }
+        inner.push(h7(CodexTurnBlock, {
+          key: turn && turn.id || "cturn-" + idx,
+          t,
+          turn,
+          now: props.now,
+          onRetry: props.onRetry
+        }));
+      });
+    } else if (!awaiting && !groupTurns.length) {
+      inner.push(h7(CodexEmpty, { key: "empty", t, onPickStarter: props.onPickStarter }));
+    }
+    if (groupTurns.length) {
+      inner.push(h7(GroupProcessPanel, { key: "group-process", kind: "codex", t, turns: groupTurns, now: props.now, sessionId: props.sessionId, defaultOpen: turns.length === 0 }));
+    }
+    if (awaiting) {
+      inner.push(h7(
+        import_react7.default.Fragment,
+        { key: "awaiting" },
+        h7("div", { className: "ec-user-row" }, h7("div", { className: "ec-user-bubble" }, String(awaiting.text || ""))),
+        h7("div", { className: "ec-awaiting" }, h7(Spinner), h7("span", null, t("codexAwaiting")))
+      ));
+    }
+  }
+  return SharedTurnStream({
+    t,
+    mode: "always",
+    wrapClassName: "ec-stream-wrap",
+    streamClassName: "ec-stream ec-codex-stream",
+    innerClassName: "ec-stream-inner",
+    streamRole: "log",
+    streamAriaLabel: t("codexStreamLabel"),
+    followDeps: [props.sessionId, turns.length, groupTurns.length, awaiting && awaiting.text, props.loading, props.scrollReset],
+    children: inner
+  });
+}
+function CodexWorkspace(props) {
+  const t = props.t;
+  const data = props.data || null;
+  const turns = data && Array.isArray(data.turns) ? data.turns : [];
+  const runningHere = !!(props.runningHere || codexIsRunningSnapshot(data));
+  const modelsPair = useState6({ data: [], error: "", loading: true });
+  const modelsState = modelsPair[0];
+  const setModelsState = modelsPair[1];
+  useEffect6(function() {
+    let alive = true;
+    setModelsState(function(prev) {
+      return { data: prev.data, error: "", loading: true };
+    });
+    Promise.resolve().then(function() {
+      return getJsonSameOrigin(CODEX_MODELS_URL);
+    }).then(function(json) {
+      if (alive) setModelsState({ data: normalizeCodexModels(json), error: "", loading: false });
+    }, function(err) {
+      if (!alive) return;
+      const msg = sanitizeCodexErrorText(err && (err.serverMessage || err.message));
+      setModelsState(function(prev) {
+        return { data: prev.data, error: msg || t("codexModelsFailed"), loading: false };
+      });
+    });
+    return function() {
+      alive = false;
+    };
+  }, [props.sessionId]);
+  const models = Array.isArray(props.models) ? props.models : modelsState.data;
+  const modelsError = props.modelsError !== void 0 ? props.modelsError : modelsState.error || "";
+  const modelPair = useState6("");
+  const modelChoice = modelPair[0];
+  const setModelChoice = modelPair[1];
+  const modelTouchedPair = useState6(false);
+  const modelTouched = modelTouchedPair[0];
+  const setModelTouched = modelTouchedPair[1];
+  const effortPair = useState6("");
+  const effortChoice = effortPair[0];
+  const setEffortChoice = effortPair[1];
+  const effortTouchedPair = useState6(false);
+  const effortTouched = effortTouchedPair[0];
+  const setEffortTouched = effortTouchedPair[1];
+  const sandboxPair = useState6("");
+  const sandboxChoice = sandboxPair[0];
+  const setSandboxChoice = sandboxPair[1];
+  useEffect6(function() {
+    setModelChoice("");
+    setModelTouched(false);
+    setEffortChoice("");
+    setEffortTouched(false);
+    setSandboxChoice("");
+  }, [props.sessionId]);
+  const snapshotModel = data && typeof data.model === "string" ? data.model : "";
+  useEffect6(function() {
+    if (modelTouched) return;
+    setModelChoice(function(prev) {
+      return prev === snapshotModel ? prev : snapshotModel;
+    });
+  }, [snapshotModel, modelTouched]);
+  const selectedModel = modelTouched ? modelChoice : modelChoice || snapshotModel || CODEX_DEFAULT_MODEL;
+  const effortOptions = codexEffortChoices(models, selectedModel);
+  const snapshotEffort = data && typeof data.effort === "string" ? data.effort : "";
+  const selectedEffort = effortTouched && effortChoice && effortOptions.indexOf(effortChoice) !== -1 ? effortChoice : codexDefaultEffort(models, selectedModel, snapshotEffort);
+  const snapshotSandbox = data && typeof data.sandbox === "string" && CODEX_SANDBOX_MODES.indexOf(data.sandbox) !== -1 ? data.sandbox : "";
+  const selectedSandbox = sandboxChoice || snapshotSandbox || CODEX_DEFAULT_SANDBOX;
+  const sandboxHint = selectedSandbox !== (snapshotSandbox || CODEX_DEFAULT_SANDBOX);
+  const onModelChange = function(v) {
+    setModelTouched(true);
+    setModelChoice(String(v || ""));
+    setEffortTouched(false);
+    setEffortChoice("");
+  };
+  const onEffortChange = function(v) {
+    setEffortTouched(true);
+    setEffortChoice(String(v || ""));
+  };
+  const onSandboxChange = function(v) {
+    const next = String(v || "");
+    setSandboxChoice(next);
+    if (next && typeof props.onSaveSandbox === "function") props.onSaveSandbox(next);
+  };
+  const metrics = codexTurnMetrics(turns);
+  const quota = normalizeCodexQuota(props.quota);
+  const session = props.session || null;
+  const title = session ? session.displayTitle || session.title || "" : "";
+  const cwd = session && session.cwd || "";
+  const modelLabel2 = selectedModel ? codexModelDisplay(models, selectedModel) || selectedModel : t("codexModelDefault");
+  return h7(
+    WorkspaceShell,
+    {
+      t,
+      className: "ec-codex",
+      notice: props.notice,
+      topbar: h7(CodexHeader, {
+        status: props.status,
+        t,
+        sessionId: props.sessionId,
+        title,
+        cwd,
+        modelLabel: modelLabel2,
+        sandbox: selectedSandbox,
+        runningHere,
+        resetting: props.resettingHere === true,
+        onReset: props.onReset
+      })
+    },
+    props.actionError ? h7("div", { key: "action-err", className: "ec-errorbar", role: "alert", style: { margin: "8px 16px 0" } }, h7("span", null, props.actionError)) : null,
+    h7(CodexStream, {
+      key: "stream",
+      t,
+      data,
+      turns,
+      sessionId: props.sessionId,
+      loading: props.snapLoading,
+      error: props.snapError,
+      onReload: props.onReload,
+      awaiting: props.awaitingHere ? { text: props.awaitingText || "" } : null,
+      now: props.now,
+      onRetry: props.onRetryTurn,
+      onPickStarter: props.onPickStarter,
+      scrollReset: props.scrollReset
+    }),
+    h7(CodexComposer, {
+      key: "composer",
+      t,
+      sessionId: props.sessionId,
+      draft: props.draft,
+      setDraft: props.setDraft,
+      models,
+      modelsError,
+      model: selectedModel,
+      effort: selectedEffort,
+      effortOptions,
+      sandbox: selectedSandbox,
+      sandboxHint,
+      onModelChange,
+      onEffortChange,
+      onSandboxChange,
+      runningHere,
+      sending: props.sendingHere === true,
+      awaitingHere: props.awaitingHere === true,
+      stopping: props.stoppingHere === true,
+      error: props.composerError || "",
+      onDismissError: props.onDismissError,
+      onSend: props.onSend,
+      onStop: props.onStop,
+      metrics,
+      quota,
+      voiceTranscribe: props.voiceTranscribe,
+      voiceAvailable: props.voiceAvailable
+    })
+  );
+}
+function GeminiWorkspace(props) {
+  const t = props.t;
+  const data = props.data;
+  const turns = data && Array.isArray(data.turns) ? data.turns : [];
+  const cwd = data && data.session && data.session.cwd || props.session && props.session.cwd || "";
+  return h7(
+    WorkspaceShell,
+    {
+      t,
+      className: "ec-gem",
+      notice: props.notice,
+      topbar: h7(ChatHeader, {
+        t,
+        data,
+        status: data && data.status,
+        binding: data && data.binding,
+        session: props.session,
+        cwd,
+        fallbackModel: props.model,
+        runningHere: props.runningHere,
+        busyOther: props.busyOther,
+        onNew: props.onNew,
+        newDisabled: props.newDisabled,
+        newing: props.newing,
+        onOpenProcess: props.onOpenProcess,
+        onEnterNative: props.onEnterNative
+      })
+    },
+    props.busyOther ? h7(BusyBanner, { t, title: props.busyTitle, canGo: props.occupiedVisible, onGo: props.onGoOccupied }) : null,
+    props.actionError ? h7("div", { className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" }, h7("span", null, props.actionError)) : null,
+    h7(MessageStream, {
+      t,
+      data,
+      turns,
+      sessionId: props.sessionId,
+      loading: props.snapLoading,
+      error: props.snapError,
+      onReload: props.onReload,
+      awaitingHere: props.awaitingHere,
+      now: props.now,
+      onRetryTurn: props.onRetryTurn,
+      onOpenJob: props.onOpenJob,
+      onPickStarter: props.onPickStarter,
+      scrollReset: props.scrollReset,
+      onHandoffToDeepSeek: props.onHandoffToDeepSeek
+    }),
+    h7(ComposerBox, {
+      t,
+      sessionId: props.sessionId,
+      draft: props.draft,
+      setDraft: props.setDraft,
+      model: props.model,
+      setModel: props.setModel,
+      runningHere: props.runningHere,
+      busyOther: props.busyOther,
+      sending: props.sendingHere,
+      awaitingHere: props.awaitingHere,
+      stopping: props.stoppingHere,
+      error: props.composerError,
+      onDismissError: props.onDismissError,
+      onSend: props.onSend,
+      onStop: props.onStop,
+      focusTick: props.focusTick,
+      data: props.data,
+      voiceTranscribe: props.voiceTranscribe,
+      voiceAvailable: props.voiceAvailable
+    })
+  );
+}
+function remoteConnectivityPill(health, connectivity) {
+  if (health && health.configured === false) return { level: "offline", key: "remotePillUnconfigured" };
+  const state = connectivity && typeof connectivity.state === "string" ? connectivity.state : "";
+  if (state === "online") return { level: "ok", key: "remotePillOnline" };
+  if (state === "offline") return { level: "offline", key: "remotePillOffline" };
+  return { level: "offline", key: "remotePillUnknown" };
+}
+function RemoteStatePill(props) {
+  const t = props.t;
+  const info = remoteConnectivityPill(props.health, props.connectivity);
+  const ok = info.level === "ok";
+  return h7(
+    "span",
+    { className: "ec-pill ec-pill--" + (ok ? "ok" : "offline") },
+    h7("span", { className: "ec-pill-dot", style: ok ? void 0 : { background: "var(--dsw-alias-state-idle-primary)" } }),
+    h7("span", null, t(info.key))
+  );
+}
+function RemotePendingItem(props) {
+  const t = props.t;
+  const item = props.item || {};
+  const typeKey = remoteTypeKey(item.type);
+  const title = item.title || item.user_text || item.workspace || item.id || "";
+  const mins = remoteRemainingMinutes(item, props.now);
+  const expired = mins !== null && mins <= 0;
+  return h7(
+    "div",
+    { className: "ec-remote-pending-item" },
+    h7("span", { className: "ec-remote-chip" }, t(typeKey)),
+    h7("span", { className: "ec-remote-pending-line" }, remoteSnippet(title, 80) || t(typeKey)),
+    item.workspace ? h7("span", { className: "ec-remote-meta" }, t("remoteWorkspaceTag", { name: String(item.workspace) })) : null,
+    mins !== null ? h7("span", { className: "ec-remote-remaining" + (expired ? " ec-remote-remaining--expired" : "") }, expired ? t("remoteExpired") : t("remoteRemainingMinutes", { n: mins })) : null
+  );
+}
+function RemotePendingBar(props) {
+  const t = props.t;
+  const data = props.data || null;
+  const pair = useState6(true);
+  const open = pair[0];
+  const setOpen = pair[1];
+  if (!data) {
+    if (props.error) {
+      return h7(
         "div",
-        { className: "ec-composer-bottom ec-native-row" + (props.voiceActive ? " ec-native-row--voice" : "") },
-        props.hint ? h5("div", { className: "ec-composer-tools ec-composer-hint" }, attach, props.hint) : h5("div", { className: "ec-composer-tools" }, attach),
-        h5("div", { className: "ec-native-trailing" }, props.trailing)
+        { className: "ec-remote-pending ec-remote-pending--error" },
+        h7(
+          "div",
+          { className: "ec-errorbar", role: "alert" },
+          h7("span", null, t("remotePendingError", { msg: String(props.error) })),
+          typeof props.onReload === "function" ? h7("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry")) : null
+        )
+      );
+    }
+    if (props.loading) return h7("div", { className: "ec-remote-pending ec-remote-pending--empty" }, h7("span", { className: "ec-remote-pending-emptytext" }, t("remotePendingLoading")));
+    return null;
+  }
+  const pending = Array.isArray(data.pending) ? data.pending : [];
+  const conn = data.connectivity && typeof data.connectivity === "object" ? data.connectivity : {};
+  const offline = conn.state === "offline";
+  if (!pending.length) {
+    return h7(
+      "div",
+      { className: "ec-remote-pending ec-remote-pending--empty" },
+      h7("span", { className: "ec-remote-pending-emptytext" }, t(offline ? "remotePendingNoneOffline" : "remotePendingNone"))
+    );
+  }
+  const codes = props.codes;
+  const hasTaskCode = pending.some(function(p) {
+    return p && p.type === "task" && p.caller_session_id === props.sessionId && codes && typeof codes.has === "function" && codes.has(p.id);
+  });
+  return h7(
+    "section",
+    { className: "ec-remote-pending", "aria-label": t("remotePendingTitle", { n: pending.length }) },
+    h7("button", {
+      type: "button",
+      className: "ec-remote-pending-head",
+      "aria-expanded": open,
+      onClick: function() {
+        setOpen(function(v) {
+          return !v;
+        });
+      }
+    }, h7("span", null, t("remotePendingTitle", { n: pending.length })), h7("span", { className: "ec-remote-pending-caret", "aria-hidden": true }, open ? "▾" : "▸")),
+    open ? h7("div", { className: "ec-remote-pending-list" }, pending.map(function(item, i) {
+      const key = item && item.id ? String(item.id) : "pending-" + i;
+      return h7(RemotePendingItem, { key, t, item, now: props.now });
+    })) : null,
+    h7(
+      "div",
+      { className: "ec-remote-pending-hint" },
+      h7("span", null, t("remotePendingHint")),
+      hasTaskCode ? h7("span", { className: "ec-remote-pending-extra" }, t("remotePendingTaskCodeHint")) : null
+    )
+  );
+}
+function RemoteApprovalCard(props) {
+  const t = props.t;
+  const entry = props.codeEntry;
+  const pair = useState6("");
+  const copyState = pair[0];
+  const setCopyState = pair[1];
+  if (!entry || typeof entry.code !== "string" || !entry.code) {
+    return h7("div", { className: "ec-remote-wait" }, t("remotePendingNoCode"));
+  }
+  const remaining = remoteCodeRemainingMs(entry, props.now);
+  const expired = remaining !== null && remaining <= 0;
+  const copy = function() {
+    if (expired) return;
+    setCopyState("");
+    Promise.resolve(copyText("/relay " + entry.code)).then(function() {
+      setCopyState("copied");
+    }, function() {
+      setCopyState("failed");
+    });
+  };
+  return h7(
+    "div",
+    { className: "ec-remote-code-card" + (expired ? " ec-remote-code-card--expired" : "") },
+    h7("div", { className: "ec-remote-code-label" }, t("remoteCodeLabel")),
+    h7("div", { className: "ec-remote-code" }, entry.code),
+    h7(
+      "div",
+      { className: "ec-remote-code-row" },
+      h7("button", {
+        type: "button",
+        className: "ec-btn ec-remote-copy-relay",
+        disabled: expired,
+        onClick: copy
+      }, copyState === "copied" ? t("copied") : t("remoteCopyRelay")),
+      remaining !== null ? h7(
+        "span",
+        { className: "ec-remote-code-countdown" + (expired ? " ec-remote-code-expired" : "") },
+        expired ? t("remoteCodeExpired") : t("remoteCodeExpiresIn", { time: formatRemoteCountdown(remaining) })
+      ) : null
+    ),
+    copyState === "failed" ? h7("div", { className: "ec-note", role: "alert" }, t("remoteCopyFailed")) : null
+  );
+}
+function RemoteTask(props) {
+  const t = props.t;
+  const task = props.task || {};
+  const state = typeof task.state === "string" ? task.state : "";
+  const userText = typeof task.user_text === "string" && task.user_text ? task.user_text : typeof task.title === "string" ? task.title : "";
+  const cardKids = [];
+  if (state === "pending") {
+    cardKids.push(h7(
+      "div",
+      { key: "pending", className: "ec-remote-pending-card" },
+      h7(RemoteApprovalCard, { t, codeEntry: props.codeEntry, now: props.now })
+    ));
+  } else if (REMOTE_ACTIVE_STATES.indexOf(state) !== -1) {
+    if (typeof task.progress === "string" && task.progress) {
+      cardKids.push(h7(CollapsibleText, { key: "progress", t, text: task.progress, className: "ec-remote-progress" }));
+    }
+    cardKids.push(h7("button", {
+      key: "stop",
+      type: "button",
+      className: "ec-btn ec-remote-stop",
+      disabled: true,
+      title: t("remoteStopUnsupported")
+    }, t("remoteStopUnsupported")));
+  } else if (state === "completed") {
+    const result = typeof task.result === "string" ? task.result : "";
+    cardKids.push(result ? h7(CollapsibleText, { key: "result", t, text: result, className: "ec-remote-result" }) : h7("div", { key: "noresult", className: "ec-note" }, t("remoteNoResult")));
+  } else if (state === "failed" || state === "denied" || state === "expired") {
+    const fallbackKey = state === "denied" ? "remoteTaskDeniedFallback" : state === "expired" ? "remoteTaskExpiredFallback" : "remoteTaskFailedFallback";
+    const errText = typeof task.error === "string" && task.error ? task.error : typeof task.progress === "string" && task.progress ? task.progress : t(fallbackKey);
+    cardKids.push(h7(
+      "div",
+      { key: "err", className: "ec-error-item ec-remote-error", role: "alert" },
+      h7("div", { className: "ec-remote-error-state" }, t(remoteStateKey(state))),
+      h7("div", { className: "ec-remote-error-text" }, String(errText))
+    ));
+  } else if (state === "cancelled") {
+    cardKids.push(h7("div", { key: "cancel", className: "ec-note" }, t("remoteStateCancelled") + (task.error ? " · " + String(task.error) : "")));
+  } else {
+    cardKids.push(h7("div", { key: "unknown", className: "ec-note" }, t("remoteUnknownStateNote", { state: String(state || "?").slice(0, 40) })));
+  }
+  const metaParts = [];
+  if (task.workspace) metaParts.push(t("remoteWorkspaceTag", { name: String(task.workspace) }));
+  if (task.approval === "intranet") metaParts.push(t("remoteApprovalIntranetTag"));
+  else if (task.approval === "local") metaParts.push(t("remoteApprovalLocalTag"));
+  const created = task.created_at ? fmtTime(task.created_at) : "";
+  const finished = task.finished_at ? fmtTime(task.finished_at) : "";
+  if (created) metaParts.push(created);
+  if (finished && finished !== created) metaParts.push("→ " + finished);
+  if (REMOTE_ACTIVE_STATES.includes(state)) metaParts.unshift(t(remoteStateKey(state)));
+  const card = h7(
+    "div",
+    { className: "ec-group-msg-card" },
+    cardKids.length ? cardKids : null,
+    metaParts.length ? h7("div", { className: "ec-remote-meta-row" }, metaParts.join(" · ")) : null
+  );
+  return SharedTurnBubble({
+    userRowClassName: "ec-user-row ec-remote-user-row",
+    userBubbleClassName: "ec-user-bubble ec-remote-user-bubble",
+    userContent: [
+      task.source === "tool" ? h7("div", { className: "ec-remote-via-row" }, h7("span", { className: "ec-source-tag" }, t("remoteViaDeepSeek"))) : null,
+      h7(CollapsibleText, { t, text: userText, className: "ec-remote-user-text" })
+    ],
+    assistantClassName: "ec-assistant ec-remote-assistant",
+    avatarTag: "span",
+    avatarKind: "intranet",
+    avatarAlt: t("remoteEmployeeName"),
+    assistantBodyClassName: "ec-assistant-body ec-remote-assistant-body",
+    children: card
+  });
+}
+function RemoteComposer(props) {
+  const t = props.t;
+  const draft = typeof props.draft === "string" ? props.draft : "";
+  const hasSession = !!props.sessionId;
+  const overLimit = draft.length > MAX_MESSAGE_CHARS;
+  const sending = !!props.sending;
+  const disabledReason = props.disabledReason || "";
+  const canSend = hasSession && !sending && !disabledReason && !overLimit && draft.trim().length > 0;
+  const taRef = useRef5(null);
+  const composingRef = useRef5(false);
+  const voiceActivePair = useState6(false);
+  const voiceActive = voiceActivePair[0];
+  const setVoiceActive = voiceActivePair[1];
+  useEffect6(function() {
+    resizeNativeTextarea(taRef.current, draft);
+  }, [draft]);
+  const submit = function() {
+    if (!canSend) return;
+    if (typeof props.onSend === "function") props.onSend();
+  };
+  const onKeyDown = function(e) {
+    if (e.key !== "Enter") return;
+    if (e.shiftKey) return;
+    const native = e.nativeEvent || {};
+    if (native.isComposing || e.keyCode === 229 || composingRef.current) return;
+    e.preventDefault();
+    submit();
+  };
+  const insertRemoteVoiceText = function(text) {
+    if (typeof text !== "string" || !text || typeof props.onChange !== "function") return;
+    const el = taRef.current;
+    let start = draft.length;
+    let end = draft.length;
+    try {
+      if (el && Number.isFinite(el.selectionStart) && Number.isFinite(el.selectionEnd)) {
+        start = el.selectionStart;
+        end = el.selectionEnd;
+      }
+    } catch (e) {
+    }
+    if (start < 0 || start > draft.length) start = draft.length;
+    if (end < start || end > draft.length) end = start;
+    const next = draft.slice(0, start) + text + draft.slice(end);
+    props.onChange(next);
+    try {
+      if (el) {
+        el.focus();
+        const pos = start + text.length;
+        setTimeout(function() {
+          try {
+            if (el && el.isConnected) el.setSelectionRange(pos, pos);
+          } catch (e) {
+          }
+        }, 0);
+      }
+    } catch (e) {
+    }
+  };
+  const voiceDisabled = !hasSession || sending || !!disabledReason;
+  let hint;
+  if (overLimit) hint = h7("span", { className: "ec-over-limit", role: "alert" }, t("tooLong"));
+  else if (disabledReason) hint = h7("span", { className: "ec-remote-hint-warn" }, disabledReason);
+  else if (draft.length > 27e3) hint = h7("span", null, t("charCount", { n: draft.length }));
+  else hint = null;
+  return SharedComposerShell({
+    t,
+    wrapClassName: "ec-composer-wrap ec-native-composer ec-remote-composer",
+    dataNative: "intranet",
+    attachmentsDisabled: true,
+    media: useAttachmentDraft(props.sessionId),
+    insertText: insertRemoteVoiceText,
+    top: h7(
+      "div",
+      { className: "ec-remote-composer-top" },
+      h7(
+        "span",
+        { className: "ec-remote-workspace-label", title: props.workspaceTitle || "" },
+        t("remoteComposerWorkspace", { name: props.workspaceName || t("remoteComposerNoWorkspace") })
+      ),
+      h7(
+        "label",
+        { className: "ec-remote-approval" },
+        h7("input", {
+          type: "checkbox",
+          checked: !!props.approvalIntranet,
+          disabled: sending,
+          onChange: function(e) {
+            if (typeof props.onApprovalChange === "function") props.onApprovalChange(!!(e && e.target && e.target.checked));
+          }
+        }),
+        h7("span", null, t("remoteApprovalToggle"))
       )
     ),
-    props.dock === void 0 ? h5("div", { className: "ec-native-composer-dock", "data-composer-dock": "", "aria-hidden": "true" }) : props.dock
+    error: props.error,
+    showDismiss: true,
+    onDismissError: function() {
+      if (typeof props.onDismissError === "function") props.onDismissError();
+    },
+    draft,
+    textareaProps: {
+      ref: taRef,
+      value: draft,
+      placeholder: props.placeholder || t("remotePlaceholder"),
+      disabled: !hasSession,
+      "aria-label": props.placeholder || t("remotePlaceholder"),
+      onChange: function(e) {
+        if (typeof props.onChange === "function") props.onChange(e && e.target ? e.target.value : "");
+      },
+      onKeyDown,
+      onCompositionStart: function() {
+        composingRef.current = true;
+      },
+      onCompositionEnd: function() {
+        composingRef.current = false;
+      }
+    },
+    hint,
+    voiceActive,
+    trailing: [
+      h7(EcVoiceButton, { t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertRemoteVoiceText, onActiveChange: setVoiceActive }),
+      h7("button", { type: "button", className: "ec-send-btn ec-native-primary", title: sending ? t("sending") : t("send"), "aria-label": sending ? t("sending") : t("send"), "aria-busy": sending ? "true" : void 0, disabled: !canSend, onClick: submit }, EC_SEND_SVG)
+    ]
+  });
+}
+function RemoteWorkspace(props) {
+  const t = props.t;
+  const data = props.data || null;
+  const sessionId = props.sessionId || "";
+  const selected = props.session || null;
+  const health = props.health || { available: true, configured: true };
+  const session = data && data.session ? data.session : null;
+  const connectivity = data && data.connectivity ? data.connectivity : null;
+  const tasks = data && Array.isArray(data.tasks) ? data.tasks : [];
+  const pending = data && Array.isArray(data.pending) ? data.pending : [];
+  const codes = props.codes && typeof props.codes.get === "function" && typeof props.codes.has === "function" ? props.codes : /* @__PURE__ */ new Map();
+  const pendingNew = !!(session && session.pending_new_session === true) || !!(props.pendingNew && props.pendingNew.sessionId === sessionId && sessionId);
+  const recordsPair = useState6(false);
+  const recordsOpen = recordsPair[0];
+  const setRecordsOpen = recordsPair[1];
+  const contentSig = tasks.map(function(t2) {
+    if (!t2) return "";
+    return [t2.id || "", t2.state || "", t2.progress || "", t2.result || "", t2.error || "", t2.finished_at || ""].join("");
+  }).join("") + "" + codes.size + "" + Array.from(codes.keys()).join(",") + "" + (pendingNew ? "1" : "0") + "" + (props.sending ? "1" : "0") + "" + (props.loading ? "1" : "0") + "" + (props.error || "");
+  useEffect6(function() {
+    setRecordsOpen(false);
+  }, [sessionId]);
+  const needsTick = pending.length > 0 || !!(data && Number(data.active_count) > 0) || codes.size > 0;
+  const tickNow = useNow(!!needsTick);
+  const now = needsTick ? tickNow : Date.now();
+  const latestTask = remoteLastTask(data);
+  const remoteSessionId = session && typeof session.remote_session_id === "string" && session.remote_session_id ? session.remote_session_id : "";
+  const workspaceName = (selected && selected.cwd ? baseName(selected.cwd) : "") || latestTask && latestTask.workspace || "";
+  const title = workspaceName || selected && selected.displayTitle || t("remoteWorkspaceFallbackTitle");
+  const copyPair = useState6("");
+  const remoteCopy = copyPair[0];
+  const setRemoteCopy = copyPair[1];
+  useEffect6(function() {
+    setRemoteCopy("");
+  }, [sessionId, remoteSessionId]);
+  const copyScopeRef = useRef5({ sessionId, remoteSessionId });
+  copyScopeRef.current = { sessionId, remoteSessionId };
+  const copyRemoteId = function() {
+    if (!remoteSessionId || props.unavailable) return;
+    const atSession = sessionId;
+    const atRemote = remoteSessionId;
+    setRemoteCopy("");
+    Promise.resolve(copyText(remoteSessionId)).then(function() {
+      if (copyScopeRef.current.sessionId === atSession && copyScopeRef.current.remoteSessionId === atRemote) setRemoteCopy("copied");
+    }, function() {
+      if (copyScopeRef.current.sessionId === atSession && copyScopeRef.current.remoteSessionId === atRemote) setRemoteCopy("failed");
+    });
+  };
+  const subKids = [];
+  if (remoteSessionId) {
+    subKids.push(h7("button", {
+      key: "rid",
+      type: "button",
+      className: "ec-conv-chip",
+      title: remoteSessionId + " · " + t("remoteCopyRemoteSession"),
+      onClick: copyRemoteId
+    }, h7("span", null, shortId(remoteSessionId, 8)), remoteCopy === "copied" ? " ✓" : remoteCopy === "failed" ? " ×" : ""));
+  } else {
+    subKids.push(h7("span", { key: "rid", className: "ec-conv-none" }, t("remoteNoRemoteSession")));
+  }
+  if (remoteCopy === "failed") subKids.push(h7("span", { key: "copyfail", className: "ec-note", role: "alert" }, t("remoteCopyFailed")));
+  if (sessionId) subKids.push(h7("span", { key: "lsid", className: "ec-note" }, t("remoteLocalSessionShort", { id: shortId(sessionId, 8) })));
+  const actions = [
+    h7("button", {
+      key: "records",
+      type: "button",
+      className: "ec-btn",
+      "aria-haspopup": "dialog",
+      onClick: function() {
+        setRecordsOpen(true);
+      }
+    }, t("remoteRecords")),
+    h7("button", {
+      key: "refresh",
+      type: "button",
+      className: "ec-btn",
+      disabled: !!props.refreshing,
+      title: props.refreshing ? t("remoteRefreshing") : t("refresh"),
+      onClick: function() {
+        if (typeof props.onRefresh === "function") props.onRefresh();
+      }
+    }, props.refreshing ? t("remoteRefreshing") : t("refresh"))
+  ];
+  if (sessionId) {
+    actions.push(h7("button", {
+      key: "native",
+      type: "button",
+      className: "ec-btn",
+      title: t("openOriginalTitle"),
+      onClick: function() {
+        if (typeof props.onEnterNative === "function") props.onEnterNative();
+      }
+    }, t("openOriginal")));
+  }
+  const topbar = h7(WorkspaceTopBar, {
+    t,
+    employee: "ds_intranet",
+    title,
+    cwd: selected && selected.cwd || "",
+    statusPill: h7(RemoteStatePill, { t, health, connectivity }),
+    subExtra: subKids,
+    actions
+  });
+  const body = [];
+  if (props.actionError) {
+    body.push(h7("div", { key: "actionerr", className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" }, h7("span", null, props.actionError)));
+  }
+  if (props.error) {
+    body.push(h7(
+      "div",
+      { key: "snaperr", className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" },
+      h7("span", null, t("remoteSnapshotFailed", { msg: String(props.error) })),
+      typeof props.onReload === "function" ? h7("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry")) : null
+    ));
+  }
+  body.push(h7(EcErrorBoundary, {
+    key: "remote-pending-boundary",
+    renderFallback: function(err, retry) {
+      const msg = String(err && err.message || err || "").slice(0, 200);
+      return h7(
+        "div",
+        { className: "ec-remote-pending ec-remote-pending--empty" },
+        h7(
+          "div",
+          { className: "ec-errorbar", role: "alert" },
+          h7("span", null, t("remotePendingBarError", { msg })),
+          typeof retry === "function" ? h7("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+        )
+      );
+    }
+  }, h7(RemotePendingBar, { t, sessionId, data, error: props.error, loading: props.loading, now, codes, onReload: props.onReload })));
+  const streamKids = [];
+  if (!data) {
+    if (props.loading) streamKids.push(h7("div", { key: "loading", className: "ec-remote-loading" }, h7(Spinner), h7("span", null, t("remoteLoading"))));
+    else if (!props.error) streamKids.push(h7("div", { key: "loading", className: "ec-remote-loading" }, h7(Spinner), h7("span", null, t("remoteLoading"))));
+  } else if (!tasks.length) {
+    streamKids.push(h7(
+      "div",
+      { key: "empty", className: "ec-empty" },
+      h7(Avatar, { kind: "intranet", size: 64, alt: t("remoteEmployeeName") }),
+      h7("div", { className: "ec-empty-title" }, t("remoteEmptyTitle")),
+      h7("div", { className: "ec-empty-hint" }, t("remoteEmptyHint"))
+    ));
+  } else {
+    tasks.forEach(function(task, i) {
+      const taskId = task && task.id ? String(task.id) : "task-" + i;
+      streamKids.push(h7(EcErrorBoundary, {
+        key: "task-" + taskId,
+        renderFallback: function(err, retry) {
+          const msg = String(err && err.message || err || "").slice(0, 200);
+          return h7(
+            "div",
+            { className: "ec-remote-card" },
+            h7("div", { className: "ec-error-item", role: "alert" }, t("remoteTaskCardError", { msg })),
+            typeof retry === "function" ? h7("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+          );
+        }
+      }, h7(RemoteTask, { t, task, codeEntry: taskId ? codes.get(taskId) : null, now })));
+    });
+  }
+  if (pendingNew) {
+    const resetAt = props.pendingNew && props.pendingNew.sessionId === sessionId && props.pendingNew.reset_at ? props.pendingNew.reset_at : session && session.reset_at ? session.reset_at : "";
+    streamKids.push(h7(
+      "div",
+      { key: "new-marker", className: "ec-remote-marker", role: "status" },
+      h7("span", null, t("remoteNewMarker")),
+      resetAt ? h7("span", { className: "ec-remote-meta" }, t("remoteNewResetAt", { time: fmtTime(resetAt) })) : null
+    ));
+  }
+  body.push(SharedTurnStream({
+    t,
+    mode: "near",
+    elementKey: "stream-wrap",
+    wrapClassName: "ec-remote-stream-wrap",
+    streamClassName: "ec-remote-stream",
+    innerClassName: "ec-remote-stream-inner",
+    resetDeps: [sessionId],
+    followDeps: [contentSig],
+    jumpBehavior: "auto",
+    children: streamKids
+  }));
+  body.push(h7(EcErrorBoundary, {
+    key: "remote-composer-boundary",
+    renderFallback: function(err, retry) {
+      const msg = String(err && err.message || err || "").slice(0, 200);
+      return h7(
+        "div",
+        { className: "ec-composer-wrap ec-remote-composer" },
+        h7("div", { className: "ec-remote-loading" }, t("remoteComposerError", { msg })),
+        typeof retry === "function" ? h7("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+      );
+    }
+  }, h7(RemoteComposer, {
+    t,
+    sessionId,
+    draft: props.draft,
+    onChange: props.onDraftChange,
+    onSend: props.onSend,
+    workspaceName,
+    workspaceTitle: selected && selected.cwd || "",
+    approvalIntranet: props.approvalIntranet,
+    onApprovalChange: props.onApprovalChange,
+    sending: !!props.sending,
+    disabledReason: props.disabledReason,
+    placeholder: props.placeholder,
+    error: props.composerError,
+    onDismissError: props.onDismissComposerError,
+    voiceTranscribe: props.voiceTranscribe,
+    voiceAvailable: props.voiceAvailable
+  })));
+  if (recordsOpen) {
+    body.push(h7(RemoteRecordsDrawer, {
+      key: "remote-records",
+      t,
+      data,
+      error: props.error,
+      loading: props.loading,
+      now,
+      onReload: props.onReload,
+      onClose: function() {
+        setRecordsOpen(false);
+      }
+    }));
+  }
+  return h7(WorkspaceShell, {
+    t,
+    className: "ec-remote",
+    topbar,
+    notice: props.notice
+  }, body);
+}
+
+// src/client/member-panel.js
+var h8 = import_react8.default.createElement;
+var sandboxNames = { "read-only": "只读", "workspace-write": "工作区可写", "danger-full-access": "完全访问" };
+var option = (value, text) => h8("option", { key: value, value }, text);
+var button = (text, onClick, disabled) => h8("button", { type: "button", className: "ec-btn", onClick, disabled }, text);
+var field = (label, control) => h8("label", { className: "ec-group-field" }, label, control);
+var notice = (error) => error ? h8("div", { role: "alert", className: "ec-errorbar" }, error) : null;
+function MemberConfigCard({ entry, group, anchor, t, onUpdateGroup, onClose, cardRef }) {
+  const { m, name, label, avatar, mention, dm } = entry;
+  const codex = m.provider === "codex";
+  const gemini = m.provider === "gemini";
+  const remote = m.id === "ds_intranet";
+  const provider = remote ? "内网" : gemini ? "Antigravity" : codex ? "Codex" : "本地";
+  const [displayName, rename] = import_react8.default.useState(name);
+  const [enabled, enable] = import_react8.default.useState(m.enabled !== false);
+  const [modelId, chooseModel] = import_react8.default.useState(m.modelId || (codex ? CODEX_DEFAULT_MODEL : ""));
+  const [effort, chooseEffort] = import_react8.default.useState(m.defaultEffort || (codex ? "medium" : gemini ? "high" : "auto"));
+  const [sandbox, chooseSandbox] = import_react8.default.useState(group.codexSandbox || CODEX_DEFAULT_SANDBOX);
+  const [models, setModels] = import_react8.default.useState([]);
+  const [saving, setSaving] = import_react8.default.useState(false);
+  const [error, setError] = import_react8.default.useState("");
+  const lock = import_react8.default.useRef(false);
+  import_react8.default.useEffect(() => {
+    if (!codex) return;
+    let live = true;
+    getJsonSameOrigin(CODEX_MODELS_URL).then((data) => {
+      if (live) setModels(normalizeCodexModels(data));
+    }, () => {
+    });
+    return () => {
+      live = false;
+    };
+  }, [codex]);
+  const choices = new Map(codex ? models.map((x) => [x.slug, x.display_name]) : MODEL_OPTIONS.map((x) => [x.id, x.label]));
+  if (codex && !choices.has(CODEX_DEFAULT_MODEL)) choices.set(CODEX_DEFAULT_MODEL, CODEX_DEFAULT_MODEL);
+  if (gemini) choices.set("", "跟随默认");
+  if (!choices.has(modelId)) choices.set(modelId, modelId);
+  const known = models.find((x) => x.slug === modelId);
+  const levels = codex ? known?.supported_reasoning_levels.length ? codexEffortChoices(models, modelId) : ["low", "medium", "high", "xhigh"] : gemini ? ["low", "medium", "high"] : ["auto", "normal", "high"];
+  const fallback = known?.default_reasoning_level || (gemini ? "high" : codex ? "medium" : "auto");
+  const selected = levels.includes(effort) ? effort : levels.includes(fallback) ? fallback : levels[0];
+  const effortLabel = (v) => v === "auto" ? "自动" : v === "normal" ? "普通" : t(CODEX_EFFORT_LABEL_KEYS[v]);
+  async function locate() {
+    setError("");
+    try {
+      const { personas } = await getJsonSameOrigin(PERSONA_LIST_URL);
+      const file = personas?.find((x) => x?.memberId === m.id);
+      if (!file?.path) return setError("未找到该成员的人设文件。");
+      await revealPath(file.path, { groupId: group.id, anchorId: anchor });
+    } catch (err) {
+      setError(revealErrorText(t, err));
+    }
+  }
+  async function save() {
+    if (lock.current) return;
+    const clean = displayName.trim();
+    if (!clean || clean.length > 40) return setError("显示名需为 1–40 字。");
+    lock.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      const employee = { id: m.id, displayName: clean, modelId, defaultEffort: remote ? m.defaultEffort || "auto" : selected };
+      await postJsonRemote(EMPLOYEE_SAVE_URL, { group_id: group.id, employee });
+      const members = group.members.map((item) => item.id === m.id ? { ...item, ...employee, enabled } : item);
+      const patch = { group_id: group.id, members };
+      if (!enabled && group.synthesis && group.synthesisExecutor === m.id) patch.synthesis = false;
+      if (codex) {
+        if (anchor) await postJsonRemote(CODEX_PREFS_URL, { dsh_session_id: anchor, sandbox });
+        patch.codexSandbox = sandbox;
+      }
+      await onUpdateGroup(patch);
+      onClose();
+    } catch (err) {
+      setError(remoteErrorText(t, err, "groupDistSaveFailed"));
+    } finally {
+      lock.current = false;
+      setSaving(false);
+    }
+  }
+  return h8(
+    "div",
+    { className: "ec-qq-member-card", ref: cardRef, role: "dialog", "aria-label": name },
+    h8(
+      "div",
+      { className: "ec-member-profile" },
+      avatar(44),
+      h8("div", null, h8("strong", null, name), h8("small", null, provider + " · " + label)),
+      button("×", onClose, saving)
+    ),
+    notice(error),
+    h8(ToggleSwitch, { label: "本群启用", checked: enabled, disabled: saving, onChange: enable }),
+    h8("small", null, "显示名、模型和思考强度同步到所有群。"),
+    field("显示名", h8("input", {
+      className: "ec-group-input",
+      value: displayName,
+      maxLength: 40,
+      disabled: saving,
+      onChange: (e) => rename(e.target.value)
+    })),
+    field("模型", codex || gemini ? h8("select", {
+      className: "ec-group-select",
+      value: modelId,
+      disabled: saving,
+      onChange: (e) => chooseModel(e.target.value)
+    }, Array.from(choices, ([id, text]) => option(id, text))) : h8("span", null, modelId || (remote ? "内网远端配置" : "跟随本机 DSH"))),
+    field("思考强度", h8("select", {
+      className: "ec-group-select",
+      value: remote ? "" : selected,
+      disabled: saving || remote,
+      onChange: (e) => chooseEffort(e.target.value)
+    }, remote ? option("", "由内网远端控制") : levels.map((v) => option(v, effortLabel(v))))),
+    codex ? field("执行权限", h8("select", {
+      className: "ec-group-select",
+      "data-codex-sandbox": "1",
+      value: sandbox,
+      disabled: saving,
+      onChange: (e) => chooseSandbox(e.target.value)
+    }, CODEX_SANDBOX_MODES.map((v) => option(v, sandboxNames[v])))) : null,
+    button("打开人设文件位置", locate, saving),
+    h8("button", { type: "button", className: "ec-btn ec-btn--primary", onClick: save, disabled: saving }, saving ? "保存中…" : "保存配置"),
+    h8("div", { className: "ec-member-actions" }, button("@TA 发言", mention, saving), button("进入私聊", dm, saving))
+  );
+}
+function GroupMemberPanel(props) {
+  const { members, busy, t } = props;
+  const [selected, select] = import_react8.default.useState("");
+  const [saving, setSaving] = import_react8.default.useState(false);
+  const [error, setError] = import_react8.default.useState("");
+  const lock = import_react8.default.useRef(false);
+  const card = import_react8.default.useRef(null);
+  import_react8.default.useEffect(() => {
+    if (!selected) return;
+    const outside = (e) => {
+      if (!card.current?.contains(e.target)) select("");
+    };
+    const escape = (e) => {
+      if (e.key === "Escape") select("");
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [selected]);
+  const groups = [[], [], []];
+  for (const m of members) {
+    const off = m.enabled === false;
+    const rest = !off && restingBadge(props.cooldowns?.[m.id]);
+    const working = !off && !rest && busy.has(m.id);
+    const label = off ? "已停用" : rest ? rest.props.title : working ? "回复中" : "在线";
+    const level = off ? "idle" : rest ? "warn" : working ? "busy" : "ok";
+    const name = m.displayName || m.id;
+    const avatar = (size) => h8(Avatar, { kind: groupMemberAvatarKind(m), size, alt: name, dot: { level, label } });
+    const mention = () => {
+      select("");
+      props.onMention(name);
+    };
+    const dm = () => {
+      select("");
+      props.onOpenMemberDm(groupMemberDmEmployee({ memberId: m.id }, m));
+    };
+    groups[off ? 2 : rest ? 1 : 0].push({ m, name, label, working, rest, avatar, mention, dm });
+  }
+  groups[0].sort((a, b) => Number(b.working) - Number(a.working));
+  function row({ m, name, label, working, rest, avatar, mention, dm }) {
+    return h8(
+      "div",
+      { key: m.id, className: "ec-qq-member-row", title: label },
+      h8(
+        "button",
+        { type: "button", onClick: () => {
+          select(m.id);
+          setError("");
+        } },
+        avatar(30),
+        h8("span", { className: "ec-qq-member-name" }, h8("span", { className: "ec-group-head-member-name" }, name)),
+        m.id === "ds_intranet" ? h8("span", { className: "ec-group-head-channel" }, "内网") : null,
+        rest ? h8("small", null, "休假") : working ? h8("small", null, label) : null
+      ),
+      h8("div", { className: "ec-qq-member-quick" }, button("@", mention), button("私聊", dm))
+    );
+  }
+  const { group, onUpdateGroup } = props;
+  const anchor = group.anchorSessionId || props.anchorId;
+  const local = members.filter((m) => m.enabled !== false && m.id !== "ds_intranet");
+  const current = groups.flat().find((x) => x.m.id === selected);
+  async function update(patch) {
+    if (lock.current) return;
+    lock.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      await onUpdateGroup({ group_id: group.id, ...patch });
+    } catch (err) {
+      setError(remoteErrorText(t, err, "groupDistSaveFailed"));
+    } finally {
+      lock.current = false;
+      setSaving(false);
+    }
+  }
+  return h8(
+    "aside",
+    { className: "ec-qq-member-panel" },
+    h8(
+      "section",
+      { className: "ec-group-side-settings" },
+      h8("h4", null, "群设置"),
+      notice(error),
+      field("整合模型", h8("select", {
+        className: "ec-group-select ec-group-side-select",
+        "data-synthesis-select": "1",
+        disabled: saving,
+        value: group.synthesis ? group.synthesisExecutor : "",
+        onChange: (e) => update(e.target.value ? { synthesis: true, synthesisExecutor: e.target.value } : { synthesis: false })
+      }, option("", "不整合"), local.map((m) => option(m.id, m.displayName || m.id)))),
+      h8(ToggleSwitch, {
+        label: "自动交接",
+        checked: group.autoHandoff !== false,
+        disabled: saving,
+        onChange: (autoHandoff) => update({ autoHandoff, autoHandoffMaxHops: 10 })
+      }),
+      h8(ToggleSwitch, {
+        label: "语音清理",
+        checked: group.voiceCleanup !== false,
+        disabled: saving,
+        onChange: (voiceCleanup) => update({ voiceCleanup })
+      }),
+      h8(WebBridge, { t, roomId: group.id, messages: group.messages || [], anchor, title: props.sessionTitle || group.name })
+    ),
+    h8(
+      "section",
+      { className: "ec-group-side-members" },
+      groups.map((items, i) => items.length ? h8(
+        "section",
+        { key: i },
+        h8("h4", null, ["在线 / 工作中", "休假中", "已停用"][i] + " · " + items.length),
+        items.map(row)
+      ) : null)
+    ),
+    current ? h8(MemberConfigCard, {
+      key: current.m.id,
+      entry: current,
+      group,
+      anchor,
+      t,
+      onUpdateGroup,
+      cardRef: card,
+      onClose: () => select("")
+    }) : null
   );
 }
 
 // src/client/group.js
+var import_react9 = __toESM(require("react"), 1);
 var memberPanelKey = "ec.group.members.open.v1";
-var h6 = import_react6.default.createElement;
-var useState4 = import_react6.default.useState;
-var useEffect4 = import_react6.default.useEffect;
-var useRef4 = import_react6.default.useRef;
+var h9 = import_react9.default.createElement;
+var useState7 = import_react9.default.useState;
+var useEffect7 = import_react9.default.useEffect;
+var useRef6 = import_react9.default.useRef;
 function GroupRunPill(props) {
   const t = props.t;
   const status = typeof props.status === "string" ? props.status : "";
@@ -4126,16 +6945,16 @@ function GroupRunPill(props) {
   const cls = status === "running" ? "running" : status === "queued" || status === "pending_approval" || status === "needs_user" || status === "partial" || status === "waiting_handoff" || status === "needs_handoff" || status === "skipped" ? "warn" : status === "failed" || status === "timeout" ? "failed" : status === "done" ? "ok" : "idle";
   const spin = status === "running";
   const dotStyle = cls === "warn" ? { background: "var(--dsw-alias-state-warn-primary)" } : cls === "failed" ? { background: "var(--dsw-alias-state-error-primary)" } : cls === "idle" ? { background: "var(--dsw-alias-state-idle-primary)" } : void 0;
-  return h6(
+  return h9(
     "span",
     {
       className: "ec-pill ec-pill--" + cls,
       title: reason || void 0,
       "data-route-reason": reason || void 0
     },
-    spin ? h6(Spinner, { small: true }) : h6("span", { className: "ec-pill-dot", style: dotStyle }),
-    h6("span", null, t(groupStatusKey(status))),
-    reason && props.showReason === true ? h6("span", { className: "ec-group-run-pill-reason" }, reason) : null
+    spin ? h9(Spinner, { small: true }) : h9("span", { className: "ec-pill-dot", style: dotStyle }),
+    h9("span", null, t(groupStatusKey(status))),
+    reason && props.showReason === true ? h9("span", { className: "ec-group-run-pill-reason" }, reason) : null
   );
 }
 function GROUP_channelLabel(t, channel) {
@@ -4158,7 +6977,7 @@ function GroupMemberRunCard(props) {
   const status = member.status || "queued";
   const memberId = member.memberId || meta.id || "";
   const channel = member.channel || "local";
-  const copyPair = useState4("");
+  const copyPair = useState7("");
   const copyState = copyPair[0];
   const setCopyState = copyPair[1];
   const key = (props.run && props.run.id ? props.run.id : "") + "|" + memberId;
@@ -4184,51 +7003,51 @@ function GroupMemberRunCard(props) {
   };
   const errMentionsDm = typeof member.error === "string" && member.error.indexOf("私聊") !== -1;
   const kids = [];
-  kids.push(h6(
+  kids.push(h9(
     "div",
     { key: "head", className: "ec-group-member-run-head" },
-    h6(Avatar, { kind: groupMemberAvatarKind(meta), size: 26, alt: meta.displayName || memberId }),
-    h6("span", { className: "ec-group-member-run-name" }, meta.displayName || memberId),
-    channelLabel ? h6("span", { className: "ec-group-tag" + (channel === "intranet" ? " ec-group-tag--intranet" : "") }, channelLabel) : null,
-    h6(GroupRunPill, { t, status })
+    h9(Avatar, { kind: groupMemberAvatarKind(meta), size: 26, alt: meta.displayName || memberId }),
+    h9("span", { className: "ec-group-member-run-name" }, meta.displayName || memberId),
+    channelLabel ? h9("span", { className: "ec-group-tag" + (channel === "intranet" ? " ec-group-tag--intranet" : "") }, channelLabel) : null,
+    h9(GroupRunPill, { t, status })
   ));
   if (status === "queued") {
-    kids.push(h6("div", { key: "queued", className: "ec-group-note" }, t("groupQueuedText") + (member.waitReason ? " · " + String(member.waitReason) : "") + (member.error ? " · " + String(member.error) : "")));
+    kids.push(h9("div", { key: "queued", className: "ec-group-note" }, t("groupQueuedText") + (member.waitReason ? " · " + String(member.waitReason) : "") + (member.error ? " · " + String(member.error) : "")));
   } else if (status === "running") {
-    kids.push(h6(
+    kids.push(h9(
       "div",
       { key: "running", className: "ec-group-note" },
-      h6(Spinner, { small: true }),
+      h9(Spinner, { small: true }),
       " " + t("groupRunningText") + (member.waitReason ? " · " + String(member.waitReason) : ""),
-      canOpenDm ? h6("button", { type: "button", className: "ec-link ec-group-open-dm", onClick: openDm }, t("groupOpenMemberDm")) : null
+      canOpenDm ? h9("button", { type: "button", className: "ec-link ec-group-open-dm", onClick: openDm }, t("groupOpenMemberDm")) : null
     ));
   } else if (status === "pending_approval") {
-    kids.push(h6("div", { key: "wait", className: "ec-note" }, member.waitReason ? String(member.waitReason) : t("groupStatusPendingApproval")));
+    kids.push(h9("div", { key: "wait", className: "ec-note" }, member.waitReason ? String(member.waitReason) : t("groupStatusPendingApproval")));
     if (codeEntry && typeof codeEntry.code === "string" && codeEntry.code) {
-      kids.push(h6(
+      kids.push(h9(
         "div",
         { key: "code", className: "ec-remote-code-card" + (expired ? " ec-remote-code-card--expired" : "") },
-        h6("div", { className: "ec-remote-code-label" }, t("remoteCodeLabel")),
-        h6("div", { className: "ec-remote-code" }, codeEntry.code),
-        h6(
+        h9("div", { className: "ec-remote-code-label" }, t("remoteCodeLabel")),
+        h9("div", { className: "ec-remote-code" }, codeEntry.code),
+        h9(
           "div",
           { className: "ec-remote-code-row" },
-          h6("button", { type: "button", className: "ec-btn ec-remote-copy-relay", disabled: expired, onClick: copyCode }, copyState === "copied" ? t("copied") : t("remoteCopyRelay")),
-          remaining !== null && Number.isFinite(remaining) ? h6("span", { className: "ec-remote-code-countdown" + (expired ? " ec-remote-code-expired" : "") }, expired ? t("remoteCodeExpired") : t("remoteCodeExpiresIn", { time: formatRemoteCountdown(remaining) })) : null
+          h9("button", { type: "button", className: "ec-btn ec-remote-copy-relay", disabled: expired, onClick: copyCode }, copyState === "copied" ? t("copied") : t("remoteCopyRelay")),
+          remaining !== null && Number.isFinite(remaining) ? h9("span", { className: "ec-remote-code-countdown" + (expired ? " ec-remote-code-expired" : "") }, expired ? t("remoteCodeExpired") : t("remoteCodeExpiresIn", { time: formatRemoteCountdown(remaining) })) : null
         ),
-        copyState === "failed" ? h6("div", { className: "ec-note", role: "alert" }, t("remoteCopyFailed")) : null
+        copyState === "failed" ? h9("div", { className: "ec-note", role: "alert" }, t("remoteCopyFailed")) : null
       ));
     } else if (claimError) {
-      kids.push(h6("div", { key: "claimerr", className: "ec-note ec-group-claim-error", role: "alert" }, String(claimError)));
+      kids.push(h9("div", { key: "claimerr", className: "ec-note ec-group-claim-error", role: "alert" }, String(claimError)));
     } else {
-      kids.push(h6("div", { key: "claiming", className: "ec-note" }, h6(Spinner, { small: true }), " " + t("groupClaimingCode")));
+      kids.push(h9("div", { key: "claiming", className: "ec-note" }, h9(Spinner, { small: true }), " " + t("groupClaimingCode")));
     }
   } else if (status === "needs_user") {
-    kids.push(h6(
+    kids.push(h9(
       "div",
       { key: "needs", className: "ec-group-needs" },
-      h6("div", null, t("groupNeedsUserText") + (member.waitReason ? " · " + String(member.waitReason) : "")),
-      h6("button", {
+      h9("div", null, t("groupNeedsUserText") + (member.waitReason ? " · " + String(member.waitReason) : "")),
+      h9("button", {
         type: "button",
         className: "ec-btn ec-group-open-hub ec-group-open-dm",
         disabled: !canOpenDm,
@@ -4236,32 +7055,32 @@ function GroupMemberRunCard(props) {
       }, canOpenDm ? t("groupOpenInDmApproval") : t("groupOpenInHub"))
     ));
   } else if (status === "failed" || status === "timeout") {
-    kids.push(h6(
+    kids.push(h9(
       "div",
       { key: "failed", className: "ec-error-item ec-group-member-error", role: "alert" },
-      h6("div", { className: "ec-group-member-error-title" }, t(groupStatusKey(status))),
-      h6(
+      h9("div", { className: "ec-group-member-error-title" }, t(groupStatusKey(status))),
+      h9(
         "div",
         null,
         member.error ? String(member.error) : t(status === "timeout" ? "groupMemberTimeoutFallback" : "groupMemberFailedFallback"),
-        canOpenDm && errMentionsDm ? h6("button", { type: "button", className: "ec-link ec-group-open-dm", onClick: openDm }, t("groupOpenMemberDmView")) : null
+        canOpenDm && errMentionsDm ? h9("button", { type: "button", className: "ec-link ec-group-open-dm", onClick: openDm }, t("groupOpenMemberDmView")) : null
       )
     ));
   } else if (status === "cancelled") {
-    kids.push(h6(
+    kids.push(h9(
       "div",
       { key: "cancelled", className: "ec-group-cancel-note" },
       t("groupStatusCancelled") + (member.error ? " · " + String(member.error) : ""),
-      canOpenDm && errMentionsDm ? h6("button", { type: "button", className: "ec-link ec-group-open-dm", onClick: openDm }, t("groupOpenMemberDmView")) : null
+      canOpenDm && errMentionsDm ? h9("button", { type: "button", className: "ec-link ec-group-open-dm", onClick: openDm }, t("groupOpenMemberDmView")) : null
     ));
   } else if (status === "done") {
-    if (!props.hasMessage && member.text) kids.push(h6(CollapsibleText, { key: "done-text", t, text: String(member.text), className: "ec-group-msg-text" }));
-    else if (!props.hasMessage) kids.push(h6("div", { key: "done-note", className: "ec-note" }, t("groupDoneInMessages")));
-    else kids.push(h6("div", { key: "done-note", className: "ec-note" }, t("groupDoneInMessages")));
+    if (!props.hasMessage && member.text) kids.push(h9(CollapsibleText, { key: "done-text", t, text: String(member.text), className: "ec-group-msg-text" }));
+    else if (!props.hasMessage) kids.push(h9("div", { key: "done-note", className: "ec-note" }, t("groupDoneInMessages")));
+    else kids.push(h9("div", { key: "done-note", className: "ec-note" }, t("groupDoneInMessages")));
   } else {
-    kids.push(h6("div", { key: "unknown", className: "ec-note" }, t("groupStatusUnknown") + (member.error ? " · " + String(member.error) : "")));
+    kids.push(h9("div", { key: "unknown", className: "ec-note" }, t("groupStatusUnknown") + (member.error ? " · " + String(member.error) : "")));
   }
-  return h6("div", {
+  return h9("div", {
     className: "ec-group-member-run" + (props.highlight === true ? " ec-group-member-highlight" : ""),
     "data-member-id": memberId,
     "data-remote-request-id": typeof member.remoteRequestId === "string" && member.remoteRequestId ? member.remoteRequestId : void 0
@@ -4293,10 +7112,10 @@ function GroupRunCard(props) {
   const synthLabel = synth && typeof synth.roleName === "string" && synth.roleName ? synth.roleName : configuredSynthMember && configuredSynthMember.displayName ? configuredSynthMember.displayName + "·整合" : groupSynthesisRoleName(configuredSynthProvider);
   const synthAvatarKind = configuredSynthProvider === "gemini" ? "gemini" : configuredSynthProvider === "codex" ? "codex" : "deepseek";
   const hasSynthMessage = groupRunHasSynthesisMessage(messages, run.id);
-  const integPair = useState4(false);
+  const integPair = useState7(false);
   const integrating = integPair[0];
   const setIntegrating = integPair[1];
-  const integErrPair = useState4("");
+  const integErrPair = useState7("");
   const integErr = integErrPair[0];
   const setIntegErr = integErrPair[1];
   const doneMemberCount = allowed.filter(function(m) {
@@ -4319,7 +7138,7 @@ function GroupRunCard(props) {
       setIntegErr(remoteErrorText(t, err, "groupIntegrateFailed"));
     });
   };
-  const tracePair = useState4(false);
+  const tracePair = useState7(false);
   const traceOpen = tracePair[0];
   const setTraceOpen = tracePair[1];
   const rawTraces = run.contextTraces && typeof run.contextTraces === "object" ? run.contextTraces : null;
@@ -4331,22 +7150,22 @@ function GroupRunCard(props) {
     }) || null;
     return { memberId: m.memberId, name: meta && meta.displayName || (m.displayName || m.memberId), trace };
   }).filter(Boolean) : [];
-  return h6(
+  return h9(
     "div",
     {
       className: "ec-group-run-card" + (props.terminal ? " ec-group-run-card--terminal" : "") + (props.highlight === true ? " ec-group-highlight" : ""),
       "data-run-id": run.id
     },
-    h6(
+    h9(
       "div",
       { className: "ec-group-run-head" },
-      h6(GroupRunPill, { t, status: run.status || "queued", reason: routeText || void 0 }),
-      h6("span", { className: "ec-group-run-title" }, t(props.terminal ? "groupLastRunTitle" : "groupCurrentRunTitle")),
-      h6("span", { className: "ec-pill ec-pill--idle" }, h6("span", null, t(groupCallModeKey(run.callMode)))),
-      h6("button", { type: "button", className: "ec-link ec-group-run-refresh", onClick: function() {
+      h9(GroupRunPill, { t, status: run.status || "queued", reason: routeText || void 0 }),
+      h9("span", { className: "ec-group-run-title" }, t(props.terminal ? "groupLastRunTitle" : "groupCurrentRunTitle")),
+      h9("span", { className: "ec-pill ec-pill--idle" }, h9("span", null, t(groupCallModeKey(run.callMode)))),
+      h9("button", { type: "button", className: "ec-link ec-group-run-refresh", onClick: function() {
         if (typeof props.onReload === "function") props.onReload();
       } }, t("refresh")),
-      !props.terminal && typeof props.onCancel === "function" ? h6("button", {
+      !props.terminal && typeof props.onCancel === "function" ? h9("button", {
         type: "button",
         className: "ec-link ec-group-run-cancel",
         disabled: props.canceling === true,
@@ -4355,47 +7174,47 @@ function GroupRunCard(props) {
         }
       }, props.canceling === true ? t("groupCancelling") : t("groupRunCancelBtn")) : null
     ),
-    routeText ? h6("div", { className: "ec-group-route-reason" }, t("groupRouteReasonLabel") + "：" + routeText) : null,
-    allowed.length ? h6("div", { className: "ec-group-run-members" }, allowed.map(function(m) {
+    routeText ? h9("div", { className: "ec-group-route-reason" }, t("groupRouteReasonLabel") + "：" + routeText) : null,
+    allowed.length ? h9("div", { className: "ec-group-run-members" }, allowed.map(function(m) {
       const meta = modelList.find(function(x) {
         return x && x.id === m.memberId;
       }) || null;
       const key = "m-" + m.memberId;
       const hasMsg = groupRunHasMemberMessage(messages, run.id, m);
-      return h6(GroupMemberRunCard, { key, t, groupId: group.id, run, member: m, meta, hasMessage: hasMsg, codes: props.codes, claimErrors: props.claimErrors, now: props.now, onOpenHub: props.onOpenHub, onOpenMemberDm: props.onOpenMemberDm, onReload: props.onReload, onCancel: props.onCancel, canceling: props.canceling, highlight: !!(props.highlight === true && (props.highlightMemberId && props.highlightMemberId === m.memberId || props.highlightRemoteRequestId && props.highlightRemoteRequestId === m.remoteRequestId)) });
+      return h9(GroupMemberRunCard, { key, t, groupId: group.id, run, member: m, meta, hasMessage: hasMsg, codes: props.codes, claimErrors: props.claimErrors, now: props.now, onOpenHub: props.onOpenHub, onOpenMemberDm: props.onOpenMemberDm, onReload: props.onReload, onCancel: props.onCancel, canceling: props.canceling, highlight: !!(props.highlight === true && (props.highlightMemberId && props.highlightMemberId === m.memberId || props.highlightRemoteRequestId && props.highlightRemoteRequestId === m.remoteRequestId)) });
     })) : null,
-    synth ? h6(
+    synth ? h9(
       "div",
       { className: "ec-group-synth" },
-      h6(
+      h9(
         "div",
         { className: "ec-group-synth-head" },
-        h6(Avatar, { kind: synthAvatarKind, size: 22, alt: synthLabel }),
-        h6("span", { className: "ec-group-synth-name" }, synthLabel),
-        h6(GroupRunPill, { t, status: synth.status })
+        h9(Avatar, { kind: synthAvatarKind, size: 22, alt: synthLabel }),
+        h9("span", { className: "ec-group-synth-name" }, synthLabel),
+        h9(GroupRunPill, { t, status: synth.status })
       ),
-      synth.status === "done" ? hasSynthMessage ? h6("div", { className: "ec-note" }, t("groupDoneInMessages")) : synth.text ? h6(CollapsibleText, { t, text: String(synth.text), className: "ec-group-msg-text" }) : null : synth.status === "failed" ? h6("div", { className: "ec-error-item", role: "alert" }, synth.error ? String(synth.error) : t("groupSynthesisFailedFallback")) : synth.status === "cancelled" ? h6("div", { className: "ec-group-cancel-note" }, synth.error ? String(synth.error) : t("groupSynthesisCancelledFallback")) : h6("div", { className: "ec-note" }, synth.status === "queued" ? t("groupStatusQueued") : t("groupStatusRunning"))
+      synth.status === "done" ? hasSynthMessage ? h9("div", { className: "ec-note" }, t("groupDoneInMessages")) : synth.text ? h9(CollapsibleText, { t, text: String(synth.text), className: "ec-group-msg-text" }) : null : synth.status === "failed" ? h9("div", { className: "ec-error-item", role: "alert" }, synth.error ? String(synth.error) : t("groupSynthesisFailedFallback")) : synth.status === "cancelled" ? h9("div", { className: "ec-group-cancel-note" }, synth.error ? String(synth.error) : t("groupSynthesisCancelledFallback")) : h9("div", { className: "ec-note" }, synth.status === "queued" ? t("groupStatusQueued") : t("groupStatusRunning"))
     ) : null,
     // v5: while the handoff is unresolved the synthesis card states that it is
     // waiting — no fake "generating" spinner.
-    !synth && run.status === "waiting_handoff" ? h6(
+    !synth && run.status === "waiting_handoff" ? h9(
       "div",
       { className: "ec-group-synth ec-group-synth--waiting", role: "status" },
-      h6(
+      h9(
         "div",
         { className: "ec-group-synth-head" },
-        h6(Avatar, { kind: synthAvatarKind, size: 22, alt: synthLabel }),
-        h6("span", { className: "ec-group-synth-name" }, synthLabel),
-        h6("span", { className: "ec-group-tag ec-group-tag--waiting" }, t("groupStatusWaitingHandoff"))
+        h9(Avatar, { kind: synthAvatarKind, size: 22, alt: synthLabel }),
+        h9("span", { className: "ec-group-synth-name" }, synthLabel),
+        h9("span", { className: "ec-group-tag ec-group-tag--waiting" }, t("groupStatusWaitingHandoff"))
       ),
-      h6("div", { className: "ec-note" }, t(calledCount >= 2 ? "groupHandoffWaitSynthesisMulti" : "groupHandoffWaitSynthesisSingle"))
+      h9("div", { className: "ec-note" }, t(calledCount >= 2 ? "groupHandoffWaitSynthesisMulti" : "groupHandoffWaitSynthesisSingle"))
     ) : null,
     // Slim default: synthesis is OFF; an explicit one-click integration is
     // offered only for finished runs with at least two successful members.
-    canIntegrate ? h6(
+    canIntegrate ? h9(
       "div",
       { className: "ec-group-integrate-row" },
-      h6("button", {
+      h9("button", {
         type: "button",
         className: "ec-btn ec-group-integrate-btn",
         disabled: integrating,
@@ -4403,12 +7222,12 @@ function GroupRunCard(props) {
         "aria-busy": integrating ? "true" : void 0,
         onClick: doIntegrate
       }, integrating ? t("groupIntegrateRunning") : t("groupIntegrateBtn")),
-      integErr ? h6("span", { className: "ec-group-integrate-error", role: "alert" }, integErr) : null
+      integErr ? h9("span", { className: "ec-group-integrate-error", role: "alert" }, integErr) : null
     ) : null,
-    traceRows.length ? h6(
+    traceRows.length ? h9(
       "div",
       { className: "ec-group-context-trace" },
-      h6("button", {
+      h9("button", {
         type: "button",
         className: "ec-link ec-group-context-btn",
         "aria-expanded": traceOpen ? "true" : "false",
@@ -4416,7 +7235,7 @@ function GroupRunCard(props) {
           setTraceOpen(!traceOpen);
         }
       }, t("groupContextTraceBtn") + (traceOpen ? " ▾" : " ▸")),
-      traceOpen ? h6(
+      traceOpen ? h9(
         "div",
         { className: "ec-group-context-list" },
         traceRows.map(function(row) {
@@ -4426,16 +7245,16 @@ function GroupRunCard(props) {
           const cards = recent.cards && typeof recent.cards === "object" ? recent.cards : {};
           const expanded = Array.isArray(recent.expanded) ? recent.expanded : [];
           const omitted = (Number(hot.omittedCount) || 0) + (Number(cards.omittedCount) || 0);
-          return h6(
+          return h9(
             "div",
             { key: "trace-" + row.memberId, className: "ec-group-context-member", "data-member-id": row.memberId },
-            h6(
+            h9(
               "div",
               { className: "ec-group-context-head" },
-              h6("strong", null, row.name),
-              h6("span", { className: "ec-note" }, t("groupContextTraceSummary", { cards: Array.isArray(cards.turnIds) ? cards.turnIds.length : 0, expand: expanded.length }))
+              h9("strong", null, row.name),
+              h9("span", { className: "ec-note" }, t("groupContextTraceSummary", { cards: Array.isArray(cards.turnIds) ? cards.turnIds.length : 0, expand: expanded.length }))
             ),
-            h6("div", { className: "ec-note" }, t("groupContextTraceHot", { hot: Array.isArray(hot.messageIds) ? hot.messageIds.length : 0, trunc: Array.isArray(hot.truncatedMessageIds) ? hot.truncatedMessageIds.length : 0 }) + (omitted ? " · " + t("groupContextTraceOmitted", { n: omitted }) : ""))
+            h9("div", { className: "ec-note" }, t("groupContextTraceHot", { hot: Array.isArray(hot.messageIds) ? hot.messageIds.length : 0, trunc: Array.isArray(hot.truncatedMessageIds) ? hot.truncatedMessageIds.length : 0 }) + (omitted ? " · " + t("groupContextTraceOmitted", { n: omitted }) : ""))
           );
         })
       ) : null
@@ -4447,10 +7266,10 @@ function GroupTurnCards(props) {
   const turns = Array.isArray(props.turns) ? props.turns : [];
   const messages = Array.isArray(props.messages) ? props.messages : [];
   const citedIds = Array.isArray(props.citedIds) ? props.citedIds : [];
-  const pair = useState4(false);
+  const pair = useState7(false);
   const open = pair[0];
   const setOpen = pair[1];
-  const expandedPair = useState4("");
+  const expandedPair = useState7("");
   const expandedId = expandedPair[0];
   const setExpandedId = expandedPair[1];
   if (!turns.length) return null;
@@ -4462,10 +7281,10 @@ function GroupTurnCards(props) {
   const tap = function(id) {
     setExpandedId(expandedId === id ? "" : id);
   };
-  return h6(
+  return h9(
     "div",
     { className: "ec-group-turn-cards" },
-    h6("button", {
+    h9("button", {
       type: "button",
       className: "ec-link ec-group-turn-cards-toggle",
       "aria-expanded": open ? "true" : "false",
@@ -4473,7 +7292,7 @@ function GroupTurnCards(props) {
         setOpen(!open);
       }
     }, (open ? t("groupTurnCardsHide") : t("groupTurnCardsToggle", { n: turns.length })) + (open ? " ▾" : " ▸")),
-    open ? h6("div", { className: "ec-group-turn-cards-list" }, shown.map(function(card) {
+    open ? h9("div", { className: "ec-group-turn-cards-list" }, shown.map(function(card) {
       if (!card || !card.turnId) return null;
       const rows = [];
       const addRow = function(key, label, status, summary, messageId) {
@@ -4483,18 +7302,18 @@ function GroupTurnCards(props) {
         const isOpen = expandedId === rowKey;
         const cited = !!messageId && citedIds.indexOf(messageId) !== -1;
         rows.push(
-          h6(
+          h9(
             "div",
             { key: rowKey, className: "ec-group-turn-row", "data-member-id": key },
-            h6(
+            h9(
               "div",
               { className: "ec-group-turn-row-head" },
-              h6("span", { className: "ec-group-turn-row-name" }, label + "（" + (status || "") + "）"),
-              h6("span", { className: "ec-group-turn-row-summary" }, summary || t("groupTurnNoText")),
-              messageId ? h6("button", { type: "button", className: "ec-link ec-group-turn-expand", "aria-expanded": isOpen ? "true" : "false", onClick: function() {
+              h9("span", { className: "ec-group-turn-row-name" }, label + "（" + (status || "") + "）"),
+              h9("span", { className: "ec-group-turn-row-summary" }, summary || t("groupTurnNoText")),
+              messageId ? h9("button", { type: "button", className: "ec-link ec-group-turn-expand", "aria-expanded": isOpen ? "true" : "false", onClick: function() {
                 tap(rowKey);
               } }, isOpen ? t("groupTurnCollapse") : t("groupTurnExpand")) : null,
-              messageId && typeof props.onCite === "function" ? h6("button", {
+              messageId && typeof props.onCite === "function" ? h9("button", {
                 type: "button",
                 className: "ec-link ec-group-turn-cite" + (cited ? " ec-group-turn-cite--active" : ""),
                 "aria-pressed": cited ? "true" : "false",
@@ -4503,7 +7322,7 @@ function GroupTurnCards(props) {
                 }
               }, cited ? t("groupCitedAction") : t("groupCiteAction")) : null
             ),
-            isOpen ? h6("div", { className: "ec-group-turn-original" }, full || t("groupTurnOriginalMissing")) : null
+            isOpen ? h9("div", { className: "ec-group-turn-original" }, full || t("groupTurnOriginalMissing")) : null
           )
         );
       };
@@ -4515,16 +7334,16 @@ function GroupTurnCards(props) {
         const s = card.synthesisRef;
         addRow("synthesis", s.roleName || s.displayName || "整合", s.status || "done", s.localSummary, s.messageId);
       }
-      return h6(
+      return h9(
         "div",
         { key: "turn-" + card.turnId, className: "ec-group-turn-card", "data-turn-id": card.turnId },
-        h6(
+        h9(
           "div",
           { className: "ec-group-turn-head" },
-          h6("span", { className: "ec-group-turn-id" }, t("groupTurnCardTitle", { id: card.turnId })),
-          h6("span", { className: "ec-pill ec-pill--idle" }, card.status || "")
+          h9("span", { className: "ec-group-turn-id" }, t("groupTurnCardTitle", { id: card.turnId })),
+          h9("span", { className: "ec-pill ec-pill--idle" }, card.status || "")
         ),
-        h6("div", { className: "ec-group-turn-user" }, h6("span", { className: "ec-note" }, t("groupTurnUserLabel")), card.userModelTextExcerpt || t("groupTurnNoText")),
+        h9("div", { className: "ec-group-turn-user" }, h9("span", { className: "ec-note" }, t("groupTurnUserLabel")), card.userModelTextExcerpt || t("groupTurnNoText")),
         rows
       );
     })) : null
@@ -4532,7 +7351,7 @@ function GroupTurnCards(props) {
 }
 function GroupMessageActions(props) {
   const t = props.t;
-  const pair = useState4("");
+  const pair = useState7("");
   const copyState = pair[0];
   const setCopyState = pair[1];
   const doCopy = function() {
@@ -4543,12 +7362,12 @@ function GroupMessageActions(props) {
       setCopyState("failed");
     });
   };
-  return h6(
+  return h9(
     "div",
     { className: "ec-group-msg-actions" },
-    h6("button", { type: "button", className: "ec-link ec-group-msg-action", onClick: doCopy }, copyState === "copied" ? t("copied") : t("copy")),
-    copyState === "failed" ? h6("span", { className: "ec-note", role: "alert" }, t("groupCopyFailed")) : null,
-    typeof props.onCite === "function" ? h6("button", {
+    h9("button", { type: "button", className: "ec-link ec-group-msg-action", onClick: doCopy }, copyState === "copied" ? t("copied") : t("copy")),
+    copyState === "failed" ? h9("span", { className: "ec-note", role: "alert" }, t("groupCopyFailed")) : null,
+    typeof props.onCite === "function" ? h9("button", {
       type: "button",
       className: "ec-link ec-group-msg-action ec-group-cite-action" + (props.cited ? " ec-group-cite-action--active" : ""),
       "aria-pressed": props.cited ? "true" : "false",
@@ -4581,10 +7400,10 @@ function groupHandoffInstruction(handoff) {
 function GroupHandoffCard(props) {
   const t = props.t;
   const info = props.info;
-  const busyPair = useState4(false);
+  const busyPair = useState7(false);
   const busy = busyPair[0];
   const setBusy = busyPair[1];
-  const errPair = useState4("");
+  const errPair = useState7("");
   const error = errPair[0];
   const setError = errPair[1];
   if (!info) return null;
@@ -4622,36 +7441,36 @@ function GroupHandoffCard(props) {
       setError(t("groupHandoffFailed"));
     });
   };
-  return h6(
+  return h9(
     "div",
     { className: "ec-group-handoff-card", "data-handoff-to": info.to },
-    h6(
+    h9(
       "div",
       { className: "ec-group-handoff-head" },
-      h6("span", { className: "ec-group-handoff-badge" }, t("groupHandoffBadge")),
-      info.effort ? h6("span", { className: "ec-group-handoff-effort" }, t(info.effort === "high" ? "groupHandoffEffortHigh" : "groupHandoffEffortNormal")) : null,
-      h6("span", { className: "ec-group-handoff-task" }, t("groupHandoffSuggestion", { name, task: info.task }))
+      h9("span", { className: "ec-group-handoff-badge" }, t("groupHandoffBadge")),
+      info.effort ? h9("span", { className: "ec-group-handoff-effort" }, t(info.effort === "high" ? "groupHandoffEffortHigh" : "groupHandoffEffortNormal")) : null,
+      h9("span", { className: "ec-group-handoff-task" }, t("groupHandoffSuggestion", { name, task: info.task }))
     ),
-    info.report ? h6("div", { className: "ec-group-handoff-report" }, t("groupHandoffReport", { path: info.report })) : null,
-    status ? h6("div", { className: "ec-group-handoff-hint", role: "status" }, status) : null,
-    h6(
+    info.report ? h9("div", { className: "ec-group-handoff-report" }, t("groupHandoffReport", { path: info.report })) : null,
+    status ? h9("div", { className: "ec-group-handoff-hint", role: "status" }, status) : null,
+    h9(
       "div",
       { className: "ec-group-handoff-actions" },
-      canCancel ? h6("button", { type: "button", className: "ec-btn", onClick: function() {
+      canCancel ? h9("button", { type: "button", className: "ec-btn", onClick: function() {
         Promise.resolve().then(function() {
           return props.onHandoffCancel(props.sourceMessageId);
         }).catch(function() {
           setError(t("groupHandoffFailed"));
         });
       } }, t("cancel")) : null,
-      checking || dispatched ? null : h6("button", {
+      checking || dispatched ? null : h9("button", {
         type: "button",
         className: "ec-btn ec-btn--primary ec-group-handoff-go",
         disabled: busy || running,
         title: running ? t("groupHandoffRunningHint") : void 0,
         onClick: doSend
       }, busy ? t("groupHandoffSending") : countdown ? t("groupRelayNow") : t("groupHandoffGo", { name })),
-      canCancel || dispatched ? null : h6("button", {
+      canCancel || dispatched ? null : h9("button", {
         type: "button",
         className: "ec-btn ec-group-handoff-fill",
         disabled: busy,
@@ -4660,8 +7479,8 @@ function GroupHandoffCard(props) {
         }
       }, t("groupHandoffFill"))
     ),
-    running ? h6("div", { className: "ec-group-handoff-hint" }, t("groupHandoffRunningHint")) : null,
-    error && !dispatched && card.state !== "cancelled" ? h6("div", { className: "ec-group-handoff-error", role: "alert" }, error) : null
+    running ? h9("div", { className: "ec-group-handoff-hint" }, t("groupHandoffRunningHint")) : null,
+    error && !dispatched && card.state !== "cancelled" ? h9("div", { className: "ec-group-handoff-error", role: "alert" }, error) : null
   );
 }
 function GroupMessageItem(props) {
@@ -4669,59 +7488,59 @@ function GroupMessageItem(props) {
   const msg = props.msg || {};
   const role = msg.role === "user" ? "user" : msg.role === "system" ? "system" : "member";
   const text = typeof msg.text === "string" ? msg.text : "";
-  const cleanupPair = useState4(false);
+  const cleanupPair = useState7(false);
   const cleanupOpen = cleanupPair[0];
   const setCleanupOpen = cleanupPair[1];
-  const revealErrPair = useState4("");
+  const revealErrPair = useState7("");
   const revealError = revealErrPair[0];
   const setRevealError = revealErrPair[1];
   const revealContext = { groupId: props.group && props.group.id || "", anchorId: props.anchorId || "" };
-  if (msg.meta?.kind === "quota_notice") return h6(
+  if (msg.meta?.kind === "quota_notice") return h9(
     "div",
     { className: "ec-assistant" },
-    h6(Avatar, { kind: groupMemberAvatarKind({ id: msg.memberId }), size: 28 }),
-    h6(
+    h9(Avatar, { kind: groupMemberAvatarKind({ id: msg.memberId }), size: 28 }),
+    h9(
       "div",
       { className: "ec-group-msg-card" },
-      h6("strong", null, msg.displayName || msg.memberId),
-      h6("small", { className: "ec-group-tag" }, "休假通知"),
-      h6("div", null, text)
+      h9("strong", null, msg.displayName || msg.memberId),
+      h9("small", { className: "ec-group-tag" }, "休假通知"),
+      h9("div", null, text)
     )
   );
   if (role === "system") {
     const report = msg.meta?.externalReport;
-    if (report) return h6(
+    if (report) return h9(
       "div",
       { className: "ec-web-box" },
-      h6("small", null, t("webReport")),
-      h6("strong", null, report.title),
-      h6("span", null, text.split("\n").slice(1, -1).join("\n")),
-      h6("button", { type: "button", className: "ec-link ec-file-link", title: t("groupRevealTitle", { path: report.relPath }), onClick: function() {
+      h9("small", null, t("webReport")),
+      h9("strong", null, report.title),
+      h9("span", null, text.split("\n").slice(1, -1).join("\n")),
+      h9("button", { type: "button", className: "ec-link ec-file-link", title: t("groupRevealTitle", { path: report.relPath }), onClick: function() {
         revealPath(report.relPath, revealContext).then(function() {
         }, function(err) {
           setRevealError(revealErrorText(t, err));
         });
       } }, report.relPath),
-      h6("button", { type: "button", className: "ec-link", onClick: () => copyText(report.relPath).catch(() => {
+      h9("button", { type: "button", className: "ec-link", onClick: () => copyText(report.relPath).catch(() => {
       }) }, t("copy")),
-      revealError ? h6("div", { className: "ec-note ec-group-reveal-error", role: "alert" }, revealError) : null
+      revealError ? h9("div", { className: "ec-note ec-group-reveal-error", role: "alert" }, revealError) : null
     );
     const rec = msg.handoffRecord;
-    return h6("div", { className: "ec-group-sys" }, h6("span", null, rec ? t(rec.auto ? "groupRelayRecord" : "groupRelayConfirm", rec) : text));
+    return h9("div", { className: "ec-group-sys" }, h9("span", null, rec ? t(rec.auto ? "groupRelayRecord" : "groupRelayConfirm", rec) : text));
   }
   if (role === "user") {
     const cleanup = msg.cleanup && msg.cleanup.changed === true && typeof msg.modelText === "string" && msg.modelText !== text ? msg.cleanup : null;
-    return h6(
+    return h9(
       "div",
       { className: "ec-user-row ec-group-user-row" },
-      h6(
+      h9(
         "div",
         { className: "ec-group-user-col" },
-        h6("div", { className: "ec-user-bubble ec-group-user-bubble" }, h6(MessageAttachments, { attachments: msg.attachments }), h6(CollapsibleText, { t, text, className: "ec-group-msg-text", mentionMembers: props.group && Array.isArray(props.group.members) ? props.group.members : [], revealContext })),
-        cleanup ? h6(
+        h9("div", { className: "ec-user-bubble ec-group-user-bubble" }, h9(MessageAttachments, { attachments: msg.attachments }), h9(CollapsibleText, { t, text, className: "ec-group-msg-text", mentionMembers: props.group && Array.isArray(props.group.members) ? props.group.members : [], revealContext })),
+        cleanup ? h9(
           "div",
           { className: "ec-group-cleanup" },
-          h6("button", {
+          h9("button", {
             type: "button",
             className: "ec-link ec-group-cleanup-badge",
             "aria-expanded": cleanupOpen ? "true" : "false",
@@ -4729,14 +7548,14 @@ function GroupMessageItem(props) {
               setCleanupOpen(!cleanupOpen);
             }
           }, cleanupOpen ? t("groupVoiceCleanupHide") : t("groupVoiceCleanupBadge", { n: Number(cleanup.removedChars) || 0 })),
-          cleanupOpen ? h6(
+          cleanupOpen ? h9(
             "div",
             { className: "ec-group-cleanup-diff" },
-            h6("div", { className: "ec-note" }, t("groupVoiceCleanupSent")),
-            h6("div", { className: "ec-group-cleanup-sent" }, msg.modelText)
+            h9("div", { className: "ec-note" }, t("groupVoiceCleanupSent")),
+            h9("div", { className: "ec-group-cleanup-sent" }, msg.modelText)
           ) : null
         ) : null,
-        h6(GroupMessageActions, {
+        h9(GroupMessageActions, {
           t,
           text,
           onReload: props.onReload,
@@ -4756,24 +7575,24 @@ function GroupMessageItem(props) {
   const isSynth = isGroupSynthesisRoleName(msg.roleName);
   const isGeminiApp = msg.channel === "gemini-app";
   const kind = memberMeta ? groupMemberAvatarKind(memberMeta) : msg.memberId === "gemini" ? "gemini" : "deepseek";
-  return h6(
+  return h9(
     "div",
     { className: "ec-assistant ec-group-assistant", "data-channel": typeof msg.channel === "string" ? msg.channel : void 0 },
-    h6("span", { className: "ec-assistant-av" }, h6(Avatar, { kind, size: 28, alt: displayName })),
-    h6(
+    h9("span", { className: "ec-assistant-av" }, h9(Avatar, { kind, size: 28, alt: displayName })),
+    h9(
       "div",
       { className: "ec-assistant-body ec-group-msg-col" },
-      h6(
+      h9(
         "div",
         { className: "ec-group-msg-head" },
         // v5 manual import: the source badge IS the name ("Gemini · 经 Gemini App（手动）"),
         // so the header never reads as an ordinary Antigravity reply.
-        h6("span", { className: "ec-group-msg-name" + (isGeminiApp ? " ec-group-msg-name--gemini-app" : "") }, isGeminiApp ? t("groupChannelGeminiApp") : displayName),
-        isSynth ? h6("span", { className: "ec-group-tag ec-group-tag--integration" }, roleName || t("groupIntegrationTag")) : null,
-        msg.channel === "intranet" ? h6("span", { className: "ec-group-tag ec-group-tag--intranet" }, t("groupChannelIntranet")) : null
+        h9("span", { className: "ec-group-msg-name" + (isGeminiApp ? " ec-group-msg-name--gemini-app" : "") }, isGeminiApp ? t("groupChannelGeminiApp") : displayName),
+        isSynth ? h9("span", { className: "ec-group-tag ec-group-tag--integration" }, roleName || t("groupIntegrationTag")) : null,
+        msg.channel === "intranet" ? h9("span", { className: "ec-group-tag ec-group-tag--intranet" }, t("groupChannelIntranet")) : null
       ),
-      h6("div", { className: "ec-group-msg-card" }, h6(CollapsibleText, { t, text, className: "ec-group-msg-text", mentionMembers: props.group && Array.isArray(props.group.members) ? props.group.members : [], revealContext })),
-      h6(GroupMessageActions, {
+      h9("div", { className: "ec-group-msg-card" }, h9(CollapsibleText, { t, text, className: "ec-group-msg-text", mentionMembers: props.group && Array.isArray(props.group.members) ? props.group.members : [], revealContext })),
+      h9(GroupMessageActions, {
         t,
         text,
         onReload: props.onReload,
@@ -4785,7 +7604,7 @@ function GroupMessageItem(props) {
       function() {
         const hInfo = groupHandoffTarget(props.group, msg.handoff);
         const hRunning = props.busyMemberIds && typeof props.busyMemberIds.has === "function" ? !!hInfo && props.busyMemberIds.has(hInfo.to) : props.groupRunning === true;
-        return h6(GroupHandoffCard, {
+        return h9(GroupHandoffCard, {
           t,
           info: hInfo,
           sourceMessageId: msg.id,
@@ -4860,37 +7679,37 @@ function GroupComposer(props) {
   const t = props.t;
   const group = props.group || null;
   const groupId = group && typeof group.id === "string" ? group.id : "";
-  const draftPair = useState4("");
+  const draftPair = useState7("");
   const draft = draftPair[0];
   const setDraftState = (value) => {
     groupDrafts.set(groupId, value);
     draftPair[1](value);
   };
-  const draftRef = useRef4("");
+  const draftRef = useRef6("");
   draftRef.current = draft;
-  const groupRef = useRef4(groupId);
+  const groupRef = useRef6(groupId);
   groupRef.current = groupId;
-  const confirmPair = useState4(null);
+  const confirmPair = useState7(null);
   const pendingConfirm = confirmPair[0];
   const setPendingConfirm = confirmPair[1];
-  const sendPair = useState4(false);
+  const sendPair = useState7(false);
   const sending = sendPair[0];
   const setSending = sendPair[1];
-  const errPair = useState4("");
+  const errPair = useState7("");
   const error = errPair[0];
   const setError = errPair[1];
-  const voiceActivePair = useState4(false);
+  const voiceActivePair = useState7(false);
   const voiceActive = voiceActivePair[0];
   const setVoiceActive = voiceActivePair[1];
-  const rawTextPair = useState4(false);
+  const rawTextPair = useState7(false);
   const useRawText = rawTextPair[0];
   const setUseRawText = rawTextPair[1];
-  const taRef = useRef4(null);
-  const composingRef = useRef4(false);
-  const sendingRef = useRef4(false);
-  const opLockRef = useRef4(false);
-  const seqRef = useRef4(0);
-  const mentionPair = useState4(null);
+  const taRef = useRef6(null);
+  const composingRef = useRef6(false);
+  const sendingRef = useRef6(false);
+  const opLockRef = useRef6(false);
+  const seqRef = useRef6(0);
+  const mentionPair = useState7(null);
   const mention = mentionPair[0];
   const setMention = mentionPair[1];
   const updateMentionFrom = function(text, caret) {
@@ -4901,7 +7720,7 @@ function GroupComposer(props) {
     }
     setMention({ start: seg.start, end: seg.end, query: seg.query, index: 0 });
   };
-  useEffect4(function() {
+  useEffect7(function() {
     seqRef.current += 1;
     opLockRef.current = false;
     sendingRef.current = false;
@@ -4913,18 +7732,18 @@ function GroupComposer(props) {
     setError("");
     setUseRawText(false);
   }, [groupId]);
-  useEffect4(function() {
+  useEffect7(function() {
     return function() {
       seqRef.current += 1;
       opLockRef.current = false;
       sendingRef.current = false;
     };
   }, []);
-  useEffect4(function() {
+  useEffect7(function() {
     resizeNativeTextarea(taRef.current, draft);
   }, [draft]);
-  const fillSeqRef = useRef4(0);
-  useEffect4(function() {
+  const fillSeqRef = useRef6(0);
+  useEffect7(function() {
     const fill = props.fillDraft;
     if (!fill || typeof fill !== "object") return;
     const seq = typeof fill.seq === "number" ? fill.seq : 0;
@@ -5132,8 +7951,8 @@ function GroupComposer(props) {
     submit();
   };
   let hint;
-  if (overLimit) hint = h6("span", { className: "ec-over-limit", role: "alert" }, t("groupTextTooLong", { max: GROUP_MAX_TEXT_CHARS }));
-  else if (draft.length > 17e3) hint = h6("span", null, t("charCount", { n: draft.length }));
+  if (overLimit) hint = h9("span", { className: "ec-over-limit", role: "alert" }, t("groupTextTooLong", { max: GROUP_MAX_TEXT_CHARS }));
+  else if (draft.length > 17e3) hint = h9("span", null, t("charCount", { n: draft.length }));
   else hint = null;
   const sendTitle = sending ? t("sending") : t("send");
   const citedMessages = Array.isArray(props.citedMessages) ? props.citedMessages.filter(function(x) {
@@ -5147,23 +7966,23 @@ function GroupComposer(props) {
     insertText: insertGroupVoiceText,
     // Sending without an explicit @member calls everyone enabled: confirm first.
     top: [
-      pendingConfirm ? h6(
+      pendingConfirm ? h9(
         "div",
         { className: "ec-group-confirm-all", role: "alertdialog", "aria-label": t("groupConfirmAllLabel") },
-        h6("span", { className: "ec-group-confirm-all-text" }, t("groupConfirmAllText", { names: pendingConfirm.calledNames.join("、") })),
-        h6("button", { type: "button", className: "ec-btn ec-btn--primary ec-group-confirm-all-send", disabled: !canSend || media.pending, onClick: confirmAllSend }, t("groupConfirmAllSend")),
-        h6("button", { type: "button", className: "ec-btn ec-group-confirm-all-cancel", disabled: sending, onClick: cancelConfirmAll }, t("groupConfirmAllCancel"))
+        h9("span", { className: "ec-group-confirm-all-text" }, t("groupConfirmAllText", { names: pendingConfirm.calledNames.join("、") })),
+        h9("button", { type: "button", className: "ec-btn ec-btn--primary ec-group-confirm-all-send", disabled: !canSend || media.pending, onClick: confirmAllSend }, t("groupConfirmAllSend")),
+        h9("button", { type: "button", className: "ec-btn ec-group-confirm-all-cancel", disabled: sending, onClick: cancelConfirmAll }, t("groupConfirmAllCancel"))
       ) : null,
-      citedMessages.length ? h6(
+      citedMessages.length ? h9(
         "div",
         { className: "ec-group-citations" },
-        h6("span", { className: "ec-note ec-group-citations-label" }, t("groupCitationHint")),
+        h9("span", { className: "ec-note ec-group-citations-label" }, t("groupCitationHint")),
         citedMessages.map(function(cm) {
-          return h6(
+          return h9(
             "span",
             { key: "cite-" + cm.id, className: "ec-group-citation-chip" },
-            h6("span", { className: "ec-group-citation-chip-text" }, (cm.displayName ? cm.displayName + "：" : "") + String(cm.excerpt || "").slice(0, 40)),
-            h6("button", {
+            h9("span", { className: "ec-group-citation-chip-text" }, (cm.displayName ? cm.displayName + "：" : "") + String(cm.excerpt || "").slice(0, 40)),
+            h9("button", {
               type: "button",
               className: "ec-group-chip-x",
               title: t("groupCitationRemove"),
@@ -5174,11 +7993,11 @@ function GroupComposer(props) {
             }, "✕")
           );
         }),
-        h6("button", { type: "button", className: "ec-link ec-group-citations-clear", onClick: function() {
+        h9("button", { type: "button", className: "ec-link ec-group-citations-clear", onClick: function() {
           if (typeof props.onClearCitations === "function") props.onClearCitations();
         } }, t("groupCitationClear"))
       ) : null,
-      routeErrorText ? h6("div", { className: "ec-group-route-error", role: "alert" }, routeErrorText) : null
+      routeErrorText ? h9("div", { className: "ec-group-route-error", role: "alert" }, routeErrorText) : null
     ],
     error,
     showDismiss: true,
@@ -5235,13 +8054,13 @@ function GroupComposer(props) {
         }
       }
     },
-    menu: mention && mentionItems.length ? h6(
+    menu: mention && mentionItems.length ? h9(
       "div",
       { id: "ec-group-mention-menu", className: "ec-group-mention-menu", role: "listbox", "aria-label": t("groupMentionMenuLabel") },
       mentionItems.map(function(item, ii) {
         const m = item.member;
         const active = ii === mentionActive;
-        return h6("button", {
+        return h9("button", {
           key: item.key,
           id: "ec-group-mention-opt-" + ii,
           type: "button",
@@ -5257,16 +8076,16 @@ function GroupComposer(props) {
           onClick: function() {
             selectMention(item);
           }
-        }, m ? h6(Avatar, { kind: groupMemberAvatarKind(m), size: 20, alt: m.displayName || m.id }) : null, h6("span", { className: "ec-group-mention-name" }, "@" + item.insert), item.hint ? h6("span", { className: "ec-group-mention-hint" }, item.hint) : null);
+        }, m ? h9(Avatar, { kind: groupMemberAvatarKind(m), size: 20, alt: m.displayName || m.id }) : null, h9("span", { className: "ec-group-mention-name" }, "@" + item.insert), item.hint ? h9("span", { className: "ec-group-mention-hint" }, item.hint) : null);
       })
     ) : null,
     hint,
     voiceActive,
     trailing: [
-      group.voiceCleanup === false ? null : h6(
+      group.voiceCleanup === false ? null : h9(
         "label",
         { className: "ec-group-raw-toggle", title: t("groupVoiceRawHint") },
-        h6("input", {
+        h9("input", {
           type: "checkbox",
           checked: useRawText,
           disabled: sending,
@@ -5274,10 +8093,10 @@ function GroupComposer(props) {
             setUseRawText(!!(e && e.target && e.target.checked));
           }
         }),
-        h6("span", null, t("groupVoiceRawToggle"))
+        h9("span", null, t("groupVoiceRawToggle"))
       ),
-      h6(EcVoiceButton, { t, sessionId: groupId, disabled: groupVoiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertGroupVoiceText, onActiveChange: setVoiceActive }),
-      h6("button", { type: "button", className: "ec-send-btn ec-native-primary", title: sendTitle, "aria-label": sendTitle, "aria-busy": sending ? "true" : void 0, disabled: !canSend || media.pending, onClick: submit }, EC_SEND_SVG)
+      h9(EcVoiceButton, { t, sessionId: groupId, disabled: groupVoiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertGroupVoiceText, onActiveChange: setVoiceActive }),
+      h9("button", { type: "button", className: "ec-send-btn ec-native-primary", title: sendTitle, "aria-label": sendTitle, "aria-busy": sending ? "true" : void 0, disabled: !canSend || media.pending, onClick: submit }, EC_SEND_SVG)
     ]
   });
 }
@@ -5320,24 +8139,24 @@ function groupDistributionForm(group) {
 function GroupDistributionDrawerInner(props) {
   const t = props.t;
   const group = props.group || {};
-  const formPair = useState4(function() {
+  const formPair = useState7(function() {
     return groupDistributionForm(group);
   });
   const form = formPair[0];
   const setForm = formPair[1];
-  const busyPair = useState4(false);
+  const busyPair = useState7(false);
   const busy = busyPair[0];
   const setBusy = busyPair[1];
-  const errPair = useState4("");
+  const errPair = useState7("");
   const error = errPair[0];
   const setError = errPair[1];
-  const noticePair = useState4("");
-  const notice = noticePair[0];
+  const noticePair = useState7("");
+  const notice2 = noticePair[0];
   const setNotice = noticePair[1];
-  const poolPair = useState4([]);
+  const poolPair = useState7([]);
   const employeePool = poolPair[0];
   const setEmployeePool = poolPair[1];
-  useEffect4(function() {
+  useEffect7(function() {
     let alive = true;
     try {
       Promise.resolve(getJsonSameOrigin(EMPLOYEE_LIST_URL)).then(function(json) {
@@ -5350,9 +8169,9 @@ function GroupDistributionDrawerInner(props) {
       alive = false;
     };
   }, [group.id]);
-  const openRef = useRef4(false);
-  const loadedRef = useRef4("");
-  useEffect4(function() {
+  const openRef = useRef6(false);
+  const loadedRef = useRef6("");
+  useEffect7(function() {
     const gid = group.id || "";
     if (props.open && gid && (!openRef.current || loadedRef.current !== gid)) {
       loadedRef.current = gid;
@@ -5362,7 +8181,7 @@ function GroupDistributionDrawerInner(props) {
     }
     openRef.current = !!props.open;
   }, [props.open, group.id]);
-  useEffect4(function() {
+  useEffect7(function() {
     const onKey = function(e) {
       if (e && e.key === "Escape" && !busy) {
         try {
@@ -5490,24 +8309,24 @@ function GroupDistributionDrawerInner(props) {
   };
   const memberRows = form.members.map(function(m, idx) {
     const isDs = m.provider === "deepseek";
-    return h6(
+    return h9(
       "div",
       { key: m.id, className: "ec-group-dist-member" },
-      h6(
+      h9(
         "div",
         { className: "ec-group-dist-member-head" },
-        h6(Avatar, { kind: groupMemberAvatarKind(m), size: 24, alt: m.displayName }),
-        h6("span", { className: "ec-group-dist-member-name" }, m.displayName),
-        h6("span", { className: "ec-group-tag" }, groupProviderLabel(m.provider)),
-        h6(
+        h9(Avatar, { kind: groupMemberAvatarKind(m), size: 24, alt: m.displayName }),
+        h9("span", { className: "ec-group-dist-member-name" }, m.displayName),
+        h9("span", { className: "ec-group-tag" }, groupProviderLabel(m.provider)),
+        h9(
           "label",
           { className: "ec-group-check" },
-          h6("input", { type: "checkbox", checked: m.enabled, disabled: busy, "aria-label": t("groupDistEnableAria", { name: m.displayName }), onChange: function(e) {
+          h9("input", { type: "checkbox", checked: m.enabled, disabled: busy, "aria-label": t("groupDistEnableAria", { name: m.displayName }), onChange: function(e) {
             patchMember(idx, { enabled: !!(e && e.target && e.target.checked) });
           } }),
-          h6("span", null, t("groupDistEnabled"))
+          h9("span", null, t("groupDistEnabled"))
         ),
-        isDs ? h6("div", { className: "ec-note" }, t("groupDistDeepSeekChannelNote")) : null
+        isDs ? h9("div", { className: "ec-note" }, t("groupDistDeepSeekChannelNote")) : null
       )
     );
   });
@@ -5520,12 +8339,12 @@ function GroupDistributionDrawerInner(props) {
     return m && m.enabled !== false;
   });
   const synthExecutorOptions = selectableMembers.map(function(m) {
-    return h6("option", { key: "sx-" + m.id, value: m.id }, m.displayName || m.id);
+    return h9("option", { key: "sx-" + m.id, value: m.id }, m.displayName || m.id);
   });
   if (form.synthesisExecutor && !selectableMembers.some(function(m) {
     return m.id === form.synthesisExecutor;
   })) {
-    synthExecutorOptions.push(h6("option", { key: "sx-fallback", value: form.synthesisExecutor }, form.synthesisExecutor));
+    synthExecutorOptions.push(h9("option", { key: "sx-fallback", value: form.synthesisExecutor }, form.synthesisExecutor));
   }
   const addEmployeeToForm = function(emp) {
     if (!emp || !emp.id || busy) return;
@@ -5550,135 +8369,135 @@ function GroupDistributionDrawerInner(props) {
     setNotice("");
     setError("");
   };
-  return h6(
+  return h9(
     "div",
     { className: "ec-drawer-layer" },
-    h6("div", { className: "ec-drawer-mask", onClick: function() {
+    h9("div", { className: "ec-drawer-mask", onClick: function() {
       if (!busy) props.onClose();
     } }),
-    h6(
+    h9(
       "aside",
       { className: "ec-drawer ec-group-drawer ec-group-distribution-drawer", role: "dialog", "aria-modal": "true", "aria-label": t("groupDistributionTitle") },
-      h6(
+      h9(
         "div",
         { className: "ec-drawer-head" },
-        h6(
+        h9(
           "div",
           { className: "ec-drawer-headcol" },
-          h6("div", { className: "ec-drawer-title" }, t("groupDistributionTitle")),
-          h6("div", { className: "ec-note" }, t("groupDistHint"))
+          h9("div", { className: "ec-drawer-title" }, t("groupDistributionTitle")),
+          h9("div", { className: "ec-note" }, t("groupDistHint"))
         ),
-        h6("button", { type: "button", className: "ec-icon-btn ec-group-drawer-close", title: t("dismiss"), "aria-label": t("dismiss"), disabled: busy, onClick: function() {
+        h9("button", { type: "button", className: "ec-icon-btn ec-group-drawer-close", title: t("dismiss"), "aria-label": t("dismiss"), disabled: busy, onClick: function() {
           if (!busy) props.onClose();
         } }, "✕")
       ),
-      h6(
+      h9(
         "div",
         { className: "ec-drawer-body" },
-        h6(
+        h9(
           "div",
           { className: "ec-group-dist-section" },
-          h6("div", { className: "ec-group-dist-section-title" }, t("groupDistGroupSettings")),
-          h6("label", { className: "ec-group-check" }, h6("input", { type: "checkbox", checked: form.synthesis, disabled: busy, onChange: function(e) {
+          h9("div", { className: "ec-group-dist-section-title" }, t("groupDistGroupSettings")),
+          h9("label", { className: "ec-group-check" }, h9("input", { type: "checkbox", checked: form.synthesis, disabled: busy, onChange: function(e) {
             patchForm({ synthesis: !!(e && e.target && e.target.checked) });
-          } }), h6("span", null, t("groupDistSynthesis"))),
-          h6(
+          } }), h9("span", null, t("groupDistSynthesis"))),
+          h9(
             "label",
             { className: "ec-group-field" },
-            h6("span", null, t("groupDistSynthesisExecutor")),
-            h6("select", { className: "ec-group-select", value: form.synthesisExecutor, disabled: busy, onChange: function(e) {
+            h9("span", null, t("groupDistSynthesisExecutor")),
+            h9("select", { className: "ec-group-select", value: form.synthesisExecutor, disabled: busy, onChange: function(e) {
               patchForm({ synthesisExecutor: e && e.target ? e.target.value : "deepseek" });
             } }, synthExecutorOptions)
           ),
-          h6("div", { className: "ec-note" }, t("groupDistSynthesisExecutorHint")),
-          h6(
+          h9("div", { className: "ec-note" }, t("groupDistSynthesisExecutorHint")),
+          h9(
             "label",
             { className: "ec-group-check" },
-            h6("input", { type: "checkbox", checked: form.autoHandoff, "data-auto-handoff": "1", disabled: busy, onChange: function(e) {
+            h9("input", { type: "checkbox", checked: form.autoHandoff, "data-auto-handoff": "1", disabled: busy, onChange: function(e) {
               patchForm({ autoHandoff: !!(e && e.target && e.target.checked) });
             } }),
-            h6("span", null, t("groupRelayAuto"))
+            h9("span", null, t("groupRelayAuto"))
           ),
-          form.autoHandoff ? h6(
+          form.autoHandoff ? h9(
             "label",
             { className: "ec-group-field" },
-            h6("span", null, t("groupRelayHops")),
-            h6(
+            h9("span", null, t("groupRelayHops")),
+            h9(
               "select",
               { className: "ec-group-select", "data-handoff-limit": "1", value: form.autoHandoffMaxHops, disabled: busy, onChange: function(e) {
                 patchForm({ autoHandoffMaxHops: Number(e && e.target ? e.target.value : 10) || 10 });
               } },
               ([3, 5, 8, 10].indexOf(Number(form.autoHandoffMaxHops)) === -1 ? [Number(form.autoHandoffMaxHops) || 10, 3, 5, 8, 10] : [3, 5, 8, 10]).map(function(n) {
-                return h6("option", { value: n, key: n }, String(n));
+                return h9("option", { value: n, key: n }, String(n));
               })
             )
           ) : null,
-          h6("label", { className: "ec-group-check" }, h6("input", { type: "checkbox", checked: form.voiceCleanup !== false, disabled: busy, onChange: function(e) {
+          h9("label", { className: "ec-group-check" }, h9("input", { type: "checkbox", checked: form.voiceCleanup !== false, disabled: busy, onChange: function(e) {
             patchForm({ voiceCleanup: !!(e && e.target && e.target.checked) });
-          } }), h6("span", null, t("groupDistVoiceCleanup"))),
-          h6("div", { className: "ec-note" }, t("groupDistVoiceCleanupHint")),
-          h6(
+          } }), h9("span", null, t("groupDistVoiceCleanup"))),
+          h9("div", { className: "ec-note" }, t("groupDistVoiceCleanupHint")),
+          h9(
             "label",
             { className: "ec-group-field" },
-            h6("span", null, t("groupDistCodexSandbox")),
-            h6(
+            h9("span", null, t("groupDistCodexSandbox")),
+            h9(
               "select",
               { className: "ec-group-select", "data-codex-sandbox": "1", value: form.codexSandbox || CODEX_DEFAULT_SANDBOX, disabled: busy, onChange: function(e) {
                 patchForm({ codexSandbox: e && e.target ? e.target.value : CODEX_DEFAULT_SANDBOX });
               } },
               CODEX_SANDBOX_MODES.map(function(sb) {
-                return h6("option", { key: sb, value: sb }, t(CODEX_SANDBOX_LABEL_KEYS[sb] || "codexSandboxWorkspaceWrite"));
+                return h9("option", { key: sb, value: sb }, t(CODEX_SANDBOX_LABEL_KEYS[sb] || "codexSandboxWorkspaceWrite"));
               })
             )
           ),
-          h6("div", { className: "ec-note" }, t("groupDistCodexSandboxHint")),
-          h6(
+          h9("div", { className: "ec-note" }, t("groupDistCodexSandboxHint")),
+          h9(
             "label",
             { className: "ec-group-field" },
-            h6("span", null, t("groupDistApproval")),
-            h6(
+            h9("span", null, t("groupDistApproval")),
+            h9(
               "select",
               { className: "ec-group-select", value: form.approval, disabled: busy, onChange: function(e) {
                 patchForm({ approval: e && e.target && e.target.value === "intranet" ? "intranet" : "local" });
               } },
-              h6("option", { value: "local" }, t("groupDistApprovalLocal")),
-              h6("option", { value: "intranet" }, t("groupDistApprovalIntranet"))
+              h9("option", { value: "local" }, t("groupDistApprovalLocal")),
+              h9("option", { value: "intranet" }, t("groupDistApprovalIntranet"))
             )
           ),
-          h6(
+          h9(
             "label",
             { className: "ec-group-field" },
-            h6("span", null, t("groupDistTimeoutLabel")),
-            h6("input", { type: "number", className: "ec-group-input", min: 30, max: 1800, value: form.memberTimeoutUnlimited === true ? "" : form.memberTimeoutSec, placeholder: form.memberTimeoutUnlimited === true ? t("groupDistTimeoutUnlimitedShort") : void 0, disabled: busy || form.memberTimeoutUnlimited === true, onChange: function(e) {
+            h9("span", null, t("groupDistTimeoutLabel")),
+            h9("input", { type: "number", className: "ec-group-input", min: 30, max: 1800, value: form.memberTimeoutUnlimited === true ? "" : form.memberTimeoutSec, placeholder: form.memberTimeoutUnlimited === true ? t("groupDistTimeoutUnlimitedShort") : void 0, disabled: busy || form.memberTimeoutUnlimited === true, onChange: function(e) {
               patchForm({ memberTimeoutSec: e && e.target ? e.target.value : "" });
             } })
           ),
-          h6("label", { className: "ec-group-check" }, h6("input", { type: "checkbox", checked: form.memberTimeoutUnlimited === true, disabled: busy, onChange: function(e) {
+          h9("label", { className: "ec-group-check" }, h9("input", { type: "checkbox", checked: form.memberTimeoutUnlimited === true, disabled: busy, onChange: function(e) {
             patchForm({ memberTimeoutUnlimited: !!(e && e.target && e.target.checked) });
-          } }), h6("span", null, t("groupDistTimeoutUnlimited"))),
-          h6("div", { className: "ec-note" }, t("groupDistTimeoutUnlimitedHint")),
-          h6(
+          } }), h9("span", null, t("groupDistTimeoutUnlimited"))),
+          h9("div", { className: "ec-note" }, t("groupDistTimeoutUnlimitedHint")),
+          h9(
             "label",
             { className: "ec-group-field" },
-            h6("span", null, t("groupDistIntranetKeywords")),
-            h6("input", { type: "text", className: "ec-group-input", value: form.intranetKeywordsText, disabled: busy, onChange: function(e) {
+            h9("span", null, t("groupDistIntranetKeywords")),
+            h9("input", { type: "text", className: "ec-group-input", value: form.intranetKeywordsText, disabled: busy, onChange: function(e) {
               patchForm({ intranetKeywordsText: e && e.target ? e.target.value : "" });
             } })
           )
         ),
-        h6(
+        h9(
           "div",
           { className: "ec-group-dist-section" },
-          h6("div", { className: "ec-group-dist-section-title" }, t("groupDistMembersTitle")),
-          h6("div", { className: "ec-note" }, t("groupDistMembersHint")),
-          memberRows.length ? memberRows : h6("div", { className: "ec-note" }, t("groupDistNoMembers"))
+          h9("div", { className: "ec-group-dist-section-title" }, t("groupDistMembersTitle")),
+          h9("div", { className: "ec-note" }, t("groupDistMembersHint")),
+          memberRows.length ? memberRows : h9("div", { className: "ec-note" }, t("groupDistNoMembers"))
         ),
-        availableEmployees.length ? h6(
+        availableEmployees.length ? h9(
           "div",
           { className: "ec-group-dist-pool" },
-          h6("div", { className: "ec-note" }, t("groupDistAvailableMembers")),
+          h9("div", { className: "ec-note" }, t("groupDistAvailableMembers")),
           availableEmployees.map(function(emp) {
-            return h6("button", {
+            return h9("button", {
               key: "add-emp-" + emp.id,
               type: "button",
               className: "ec-btn ec-group-member-add",
@@ -5689,16 +8508,16 @@ function GroupDistributionDrawerInner(props) {
             }, "+ " + t("groupDistAddMember") + " · " + (emp.displayName || emp.id));
           })
         ) : null,
-        notice ? h6("div", { className: "ec-handoff-note", role: "status" }, h6("span", null, notice)) : null,
-        error ? h6("div", { className: "ec-errorbar", role: "alert" }, h6("span", null, error)) : null,
-        h6(
+        notice2 ? h9("div", { className: "ec-handoff-note", role: "status" }, h9("span", null, notice2)) : null,
+        error ? h9("div", { className: "ec-errorbar", role: "alert" }, h9("span", null, error)) : null,
+        h9(
           "div",
           { className: "ec-group-drawer-actions" },
-          h6("button", { type: "button", className: "ec-btn", disabled: busy, onClick: function() {
+          h9("button", { type: "button", className: "ec-btn", disabled: busy, onClick: function() {
             if (!busy) props.onClose();
           } }, t("cancel")),
-          h6("button", { type: "button", className: "ec-btn", disabled: busy, onClick: resetDefaults }, t("groupDistResetDefaults")),
-          h6("button", { type: "button", className: "ec-btn ec-btn--primary", disabled: busy, onClick: save }, busy ? t("groupDistSaving") : t("groupDistSaveBtn"))
+          h9("button", { type: "button", className: "ec-btn", disabled: busy, onClick: resetDefaults }, t("groupDistResetDefaults")),
+          h9("button", { type: "button", className: "ec-btn ec-btn--primary", disabled: busy, onClick: save }, busy ? t("groupDistSaving") : t("groupDistSaveBtn"))
         )
       )
     )
@@ -5708,57 +8527,57 @@ function GroupDistributionDrawer(props) {
   const t = props.t;
   if (!props.open) return null;
   const fallback = function(err, retry) {
-    return h6(
+    return h9(
       "div",
       { className: "ec-drawer-layer" },
-      h6("div", { className: "ec-drawer-mask", onClick: props.onClose }),
-      h6(
+      h9("div", { className: "ec-drawer-mask", onClick: props.onClose }),
+      h9(
         "aside",
         { className: "ec-drawer ec-group-drawer", role: "dialog", "aria-modal": "true", "aria-label": t("groupDistributionTitle") },
-        h6(
+        h9(
           "div",
           { className: "ec-drawer-head" },
-          h6("div", { className: "ec-drawer-title" }, t("groupDistributionTitle")),
-          h6("button", { type: "button", className: "ec-icon-btn ec-group-drawer-close", title: t("dismiss"), "aria-label": t("dismiss"), onClick: props.onClose }, "✕")
+          h9("div", { className: "ec-drawer-title" }, t("groupDistributionTitle")),
+          h9("button", { type: "button", className: "ec-icon-btn ec-group-drawer-close", title: t("dismiss"), "aria-label": t("dismiss"), onClick: props.onClose }, "✕")
         ),
-        h6(
+        h9(
           "div",
           { className: "ec-drawer-body" },
-          h6("div", { className: "ec-errorbar", role: "alert" }, h6("span", null, t("groupDistError", { msg: String(err && err.message || err || "") })), typeof retry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null)
+          h9("div", { className: "ec-errorbar", role: "alert" }, h9("span", null, t("groupDistError", { msg: String(err && err.message || err || "") })), typeof retry === "function" ? h9("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null)
         )
       )
     );
   };
-  return h6(EcErrorBoundary, { renderFallback: fallback }, h6(GroupDistributionDrawerInner, props));
+  return h9(EcErrorBoundary, { renderFallback: fallback }, h9(GroupDistributionDrawerInner, props));
 }
 function EmployeeManagerDrawerInner(props) {
   const t = props.t;
   const open = !!props.open;
-  const listPair = useState4([]);
+  const listPair = useState7([]);
   const list = listPair[0];
   const setList = listPair[1];
-  const loadPair = useState4(false);
+  const loadPair = useState7(false);
   const loading = loadPair[0];
   const setLoading = loadPair[1];
-  const errPair = useState4("");
+  const errPair = useState7("");
   const error = errPair[0];
   const setError = errPair[1];
-  const noticePair = useState4("");
-  const notice = noticePair[0];
+  const noticePair = useState7("");
+  const notice2 = noticePair[0];
   const setNotice = noticePair[1];
-  const busyPair = useState4(false);
+  const busyPair = useState7(false);
   const busy = busyPair[0];
   const setBusy = busyPair[1];
-  const draftPair = useState4(null);
+  const draftPair = useState7(null);
   const draft = draftPair[0];
   const setDraft = draftPair[1];
-  const tabPair = useState4("employees");
+  const tabPair = useState7("employees");
   const managerTab = tabPair[0];
   const setManagerTab = tabPair[1];
-  const personaPair = useState4([]);
+  const personaPair = useState7([]);
   const personaList = personaPair[0];
   const setPersonaList = personaPair[1];
-  const personaDir = useState4("");
+  const personaDir = useState7("");
   const loadPersonas = function() {
     return Promise.resolve(getJsonSameOrigin(PERSONA_LIST_URL)).then(function(json) {
       personaDir[1](json.dir || "");
@@ -5777,7 +8596,7 @@ function EmployeeManagerDrawerInner(props) {
     });
     loadPersonas();
   };
-  useEffect4(function() {
+  useEffect7(function() {
     if (!open) return;
     setError("");
     setNotice("");
@@ -5844,142 +8663,142 @@ function EmployeeManagerDrawerInner(props) {
   };
   const rows = list.map(function(emp) {
     const provider = emp.provider || "deepseek";
-    return h6(
+    return h9(
       "div",
       { key: "emp-" + emp.id, className: "ec-employee-card" },
-      h6(
+      h9(
         "div",
         { className: "ec-employee-head" },
-        h6(Avatar, { kind: groupMemberAvatarKind(emp), size: 24, alt: emp.displayName || emp.id }),
-        h6("span", { className: "ec-group-dist-member-name" }, emp.displayName || emp.id),
-        h6("span", { className: "ec-group-tag" }, groupProviderLabel(provider)),
-        emp.builtin ? h6("span", { className: "ec-group-tag" }, "内置") : null,
-        h6("span", { className: "ec-note" }, emp.enabled === false ? t("groupMemberDisabled") : t("groupDistEnabled"))
+        h9(Avatar, { kind: groupMemberAvatarKind(emp), size: 24, alt: emp.displayName || emp.id }),
+        h9("span", { className: "ec-group-dist-member-name" }, emp.displayName || emp.id),
+        h9("span", { className: "ec-group-tag" }, groupProviderLabel(provider)),
+        emp.builtin ? h9("span", { className: "ec-group-tag" }, "内置") : null,
+        h9("span", { className: "ec-note" }, emp.enabled === false ? t("groupMemberDisabled") : t("groupDistEnabled"))
       ),
-      h6(
+      h9(
         "div",
         { className: "ec-employee-meta" },
-        h6("div", { className: "ec-note" }, "ID：" + emp.id + (emp.modelId ? " · 模型：" + emp.modelId : "")),
-        h6("div", { className: "ec-note" }, t("groupEmployeesReadonly"))
+        h9("div", { className: "ec-note" }, "ID：" + emp.id + (emp.modelId ? " · 模型：" + emp.modelId : "")),
+        h9("div", { className: "ec-note" }, t("groupEmployeesReadonly"))
       ),
-      h6(
+      h9(
         "div",
         { className: "ec-employee-actions" },
-        h6("button", { type: "button", className: "ec-btn ec-employee-edit", disabled: busy, onClick: function() {
+        h9("button", { type: "button", className: "ec-btn ec-employee-edit", disabled: busy, onClick: function() {
           startDraft(emp);
         } }, t("groupEmployeesEdit"))
       )
     );
   });
-  const draftForm = draft ? h6(
+  const draftForm = draft ? h9(
     "div",
     { className: "ec-employee-form" },
-    h6("div", { className: "ec-group-dist-section-title" }, t("groupEmployeesEdit")),
-    h6(
+    h9("div", { className: "ec-group-dist-section-title" }, t("groupEmployeesEdit")),
+    h9(
       "label",
       { className: "ec-group-field" },
-      h6("span", null, t("groupEmployeesId")),
-      h6("input", { type: "text", className: "ec-group-input", value: draft.id, disabled: true })
+      h9("span", null, t("groupEmployeesId")),
+      h9("input", { type: "text", className: "ec-group-input", value: draft.id, disabled: true })
     ),
-    h6("div", { className: "ec-note" }, t("groupEmployeesIdHint")),
-    h6(
+    h9("div", { className: "ec-note" }, t("groupEmployeesIdHint")),
+    h9(
       "label",
       { className: "ec-group-field" },
-      h6("span", null, t("groupEmployeesName")),
-      h6("input", { type: "text", className: "ec-group-input", value: draft.displayName, disabled: busy, maxLength: 40, onChange: function(e) {
+      h9("span", null, t("groupEmployeesName")),
+      h9("input", { type: "text", className: "ec-group-input", value: draft.displayName, disabled: busy, maxLength: 40, onChange: function(e) {
         patchDraft({ displayName: e && e.target ? e.target.value : "" });
       } })
     ),
-    h6("div", { className: "ec-note" }, t("groupEmployeesProvider") + "：" + groupProviderLabel(draft.provider) + (draft.builtin ? " · " + t("groupEmployeesReadonly") : "")),
-    h6(
+    h9("div", { className: "ec-note" }, t("groupEmployeesProvider") + "：" + groupProviderLabel(draft.provider) + (draft.builtin ? " · " + t("groupEmployeesReadonly") : "")),
+    h9(
       "label",
       { className: "ec-group-field" },
-      h6("span", null, t("groupEmployeesModel")),
-      h6("input", { type: "text", className: "ec-group-input", value: draft.modelId, disabled: busy, maxLength: 80, onChange: function(e) {
+      h9("span", null, t("groupEmployeesModel")),
+      h9("input", { type: "text", className: "ec-group-input", value: draft.modelId, disabled: busy, maxLength: 80, onChange: function(e) {
         patchDraft({ modelId: e && e.target ? e.target.value : "" });
       } })
     ),
-    h6("div", { className: "ec-note" }, t("groupEmployeesModelBuiltinHint")),
-    h6("label", { className: "ec-group-check" }, h6("input", { type: "checkbox", checked: draft.enabled !== false, disabled: busy, onChange: function(e) {
+    h9("div", { className: "ec-note" }, t("groupEmployeesModelBuiltinHint")),
+    h9("label", { className: "ec-group-check" }, h9("input", { type: "checkbox", checked: draft.enabled !== false, disabled: busy, onChange: function(e) {
       patchDraft({ enabled: !!(e && e.target && e.target.checked) });
-    } }), h6("span", null, t("groupEmployeesEnabled"))),
-    h6(
+    } }), h9("span", null, t("groupEmployeesEnabled"))),
+    h9(
       "div",
       { className: "ec-employee-actions" },
-      h6("button", { type: "button", className: "ec-btn ec-employee-cancel", disabled: busy, onClick: function() {
+      h9("button", { type: "button", className: "ec-btn ec-employee-cancel", disabled: busy, onClick: function() {
         setDraft(null);
         setError("");
         setNotice("");
       } }, t("groupEmployeesCancel")),
-      h6("button", { type: "button", className: "ec-btn ec-btn--primary ec-employee-save", disabled: busy, onClick: saveDraft }, busy ? t("groupDistSaving") : t("groupEmployeesSave"))
+      h9("button", { type: "button", className: "ec-btn ec-btn--primary ec-employee-save", disabled: busy, onClick: saveDraft }, busy ? t("groupDistSaving") : t("groupEmployeesSave"))
     )
   ) : null;
   const employeesTabUi = [
-    rows.length ? h6("div", { className: "ec-employee-list" }, rows) : !loading ? h6("div", { className: "ec-note" }, t("groupEmployeesEmpty")) : null,
+    rows.length ? h9("div", { className: "ec-employee-list" }, rows) : !loading ? h9("div", { className: "ec-note" }, t("groupEmployeesEmpty")) : null,
     draftForm
   ];
   const personasTabUi = [
-    h6("code", { key: "dir" }, personaDir[0]),
-    h6("button", { key: "reveal", type: "button", className: "ec-link ec-file-link", title: t("groupRevealTitle", { path: personaDir[0] }), onClick: function() {
+    h9("code", { key: "dir" }, personaDir[0]),
+    h9("button", { key: "reveal", type: "button", className: "ec-link ec-file-link", title: t("groupRevealTitle", { path: personaDir[0] }), onClick: function() {
       revealPath(personaDir[0], {}).then(function() {
       }, function(err) {
         setError(revealErrorText(t, err));
       });
     } }, t("revealInExplorer")),
-    h6("button", { key: "copy", type: "button", onClick: function() {
+    h9("button", { key: "copy", type: "button", onClick: function() {
       copyText(personaDir[0]).then(function() {
         setNotice("已复制路径");
       }, function() {
         setError(t("clipboardFailed"));
       });
     } }, "复制路径"),
-    h6("button", { key: "refresh", type: "button", onClick: loadPersonas }, "刷新"),
+    h9("button", { key: "refresh", type: "button", onClick: loadPersonas }, "刷新"),
     personaList.map(function(p) {
-      return h6(
+      return h9(
         "details",
         { key: p.file },
-        h6("summary", null, p.file),
-        h6("pre", { style: { whiteSpace: "pre-wrap" } }, p.content)
+        h9("summary", null, p.file),
+        h9("pre", { style: { whiteSpace: "pre-wrap" } }, p.content)
       );
     })
   ];
-  return h6(
+  return h9(
     "div",
     { className: "ec-drawer-layer" },
-    h6("div", { className: "ec-drawer-mask", onClick: function() {
+    h9("div", { className: "ec-drawer-mask", onClick: function() {
       if (!busy) props.onClose();
     } }),
-    h6(
+    h9(
       "aside",
       { className: "ec-drawer ec-employees-drawer", role: "dialog", "aria-modal": "true", "aria-label": t("groupEmployeesTitle") },
-      h6(
+      h9(
         "div",
         { className: "ec-drawer-head" },
-        h6(
+        h9(
           "div",
           { className: "ec-drawer-headcol" },
-          h6("div", { className: "ec-drawer-title" }, t("groupEmployeesTitle")),
-          h6("div", { className: "ec-note" }, t("groupEmployeesHint"))
+          h9("div", { className: "ec-drawer-title" }, t("groupEmployeesTitle")),
+          h9("div", { className: "ec-note" }, t("groupEmployeesHint"))
         ),
-        h6("button", { type: "button", className: "ec-icon-btn ec-group-drawer-close", title: t("dismiss"), "aria-label": t("dismiss"), disabled: busy, onClick: function() {
+        h9("button", { type: "button", className: "ec-icon-btn ec-group-drawer-close", title: t("dismiss"), "aria-label": t("dismiss"), disabled: busy, onClick: function() {
           if (!busy) props.onClose();
         } }, "✕")
       ),
-      h6(
+      h9(
         "div",
         { className: "ec-drawer-body" },
-        loading ? h6("div", { className: "ec-note" }, t("loading")) : null,
-        error ? h6("div", { className: "ec-errorbar", role: "alert" }, h6("span", null, error)) : null,
-        notice ? h6("div", { className: "ec-handoff-note", role: "status" }, h6("span", null, notice)) : null,
-        h6(
+        loading ? h9("div", { className: "ec-note" }, t("loading")) : null,
+        error ? h9("div", { className: "ec-errorbar", role: "alert" }, h9("span", null, error)) : null,
+        notice2 ? h9("div", { className: "ec-handoff-note", role: "status" }, h9("span", null, notice2)) : null,
+        h9(
           "div",
           { className: "ec-employee-tabs", role: "tablist" },
-          h6("button", { type: "button", role: "tab", "aria-selected": managerTab === "employees", className: "ec-employee-tab" + (managerTab === "employees" ? " ec-employee-tab--active" : ""), onClick: function() {
+          h9("button", { type: "button", role: "tab", "aria-selected": managerTab === "employees", className: "ec-employee-tab" + (managerTab === "employees" ? " ec-employee-tab--active" : ""), onClick: function() {
             setManagerTab("employees");
             setError("");
             setNotice("");
           } }, t("groupEmployeesTabEmployees")),
-          h6("button", { type: "button", role: "tab", "aria-selected": managerTab === "personas", className: "ec-employee-tab" + (managerTab === "personas" ? " ec-employee-tab--active" : ""), onClick: function() {
+          h9("button", { type: "button", role: "tab", "aria-selected": managerTab === "personas", className: "ec-employee-tab" + (managerTab === "personas" ? " ec-employee-tab--active" : ""), onClick: function() {
             setManagerTab("personas");
             setError("");
             setNotice("");
@@ -5994,20 +8813,20 @@ function EmployeeManagerDrawerInner(props) {
 }
 function EmployeeManagerDrawer(props) {
   const fallback = function(err, retry) {
-    return h6(
+    return h9(
       "div",
       { className: "ec-drawer-layer" },
-      h6("div", { className: "ec-drawer-mask", onClick: props.onClose }),
-      h6(
+      h9("div", { className: "ec-drawer-mask", onClick: props.onClose }),
+      h9(
         "aside",
         { className: "ec-drawer ec-employees-drawer", role: "dialog", "aria-modal": "true" },
-        h6("div", { className: "ec-drawer-head" }, h6("div", { className: "ec-drawer-title" }, props.t && props.t("groupEmployeesTitle") || "成员管理")),
-        h6("div", { className: "ec-errorbar", role: "alert" }, h6("span", null, String(err && err.message || err || ""))),
-        typeof retry === "function" ? h6("button", { type: "button", className: "ec-btn", onClick: retry }, props.t && props.t("retry")) : null
+        h9("div", { className: "ec-drawer-head" }, h9("div", { className: "ec-drawer-title" }, props.t && props.t("groupEmployeesTitle") || "成员管理")),
+        h9("div", { className: "ec-errorbar", role: "alert" }, h9("span", null, String(err && err.message || err || ""))),
+        typeof retry === "function" ? h9("button", { type: "button", className: "ec-btn", onClick: retry }, props.t && props.t("retry")) : null
       )
     );
   };
-  return h6(EcErrorBoundary, { renderFallback: fallback }, h6(EmployeeManagerDrawerInner, props));
+  return h9(EcErrorBoundary, { renderFallback: fallback }, h9(EmployeeManagerDrawerInner, props));
 }
 function GroupWorkspace(props) {
   const t = props.t;
@@ -6031,29 +8850,29 @@ function GroupWorkspace(props) {
   });
   const tickNow = useNow(!!needsTick);
   const now = needsTick ? tickNow : Date.now();
-  const [membersOpen, setMembersOpen] = useState4(() => readLocal(memberPanelKey) !== "false");
-  const distPair = useState4(false);
+  const [membersOpen, setMembersOpen] = useState7(() => readLocal(memberPanelKey) !== "false");
+  const distPair = useState7(false);
   const distOpen = distPair[0];
   const setDistOpen = distPair[1];
-  const empOpenPair = useState4(false);
+  const empOpenPair = useState7(false);
   const empOpen = empOpenPair[0];
   const setEmpOpen = empOpenPair[1];
-  const composerFillPair = useState4(null);
+  const composerFillPair = useState7(null);
   const composerFill = composerFillPair[0];
   const setComposerFill = composerFillPair[1];
-  const cancelPair = useState4(false);
+  const cancelPair = useState7(false);
   const canceling = cancelPair[0];
   const setCanceling = cancelPair[1];
-  const citedPair = useState4([]);
+  const citedPair = useState7([]);
   const citedMessages = citedPair[0];
   const setCitedMessages = citedPair[1];
-  const citeNoticePair = useState4("");
+  const citeNoticePair = useState7("");
   const citeNotice = citeNoticePair[0];
   const setCiteNotice = citeNoticePair[1];
   const citedIds = citedMessages.map(function(x) {
     return x && x.id;
   }).filter(Boolean);
-  useEffect4(function() {
+  useEffect7(function() {
     setCitedMessages([]);
     setCiteNotice("");
   }, [groupId]);
@@ -6075,15 +8894,15 @@ function GroupWorkspace(props) {
     });
     setCiteNotice("");
   };
-  const actionErrPair = useState4("");
+  const actionErrPair = useState7("");
   const actionError = actionErrPair[0];
   const setActionError = actionErrPair[1];
-  const streamRef = useRef4(null);
-  const nearBottomRef = useRef4(true);
-  const anchorPair = useState4(null);
+  const streamRef = useRef6(null);
+  const nearBottomRef = useRef6(true);
+  const anchorPair = useState7(null);
   const anchorHighlight = anchorPair[0];
   const setAnchorHighlight = anchorPair[1];
-  const jumpPair = useState4(false);
+  const jumpPair = useState7(false);
   const showJump = jumpPair[0];
   const setShowJump = jumpPair[1];
   const contentSig = messages.map(function(m) {
@@ -6121,7 +8940,7 @@ function GroupWorkspace(props) {
     nearBottomRef.current = true;
     setShowJump(false);
   };
-  useEffect4(function() {
+  useEffect7(function() {
     nearBottomRef.current = true;
     setShowJump(false);
     scrollGroupToBottom();
@@ -6131,11 +8950,11 @@ function GroupWorkspace(props) {
     setActionError("");
     setAnchorHighlight(null);
   }, [groupId]);
-  useEffect4(function() {
+  useEffect7(function() {
     if (!nearBottomRef.current) return;
     scrollGroupToBottom();
   }, [contentSig]);
-  useEffect4(function() {
+  useEffect7(function() {
     const ft = props.focusTarget;
     if (!ft || ft.groupId !== groupId) return void 0;
     const jumpSeq = ft.jumpSeq || 0;
@@ -6215,93 +9034,92 @@ function GroupWorkspace(props) {
     return props.onCardAction("cancel-auto", { group_id: groupId, sourceMessageId });
   };
   if (!group) {
-    const top = h6(
+    const top = h9(
       "div",
       { className: "ec-chat-head ec-shell-bar ec-group-bar" },
-      h6(
+      h9(
         "div",
         { className: "ec-chat-id" },
-        h6("span", { className: "ec-group-avatar ec-group-avatar--room" }, h6(GroupGlyph, { size: 20 })),
-        h6("div", { className: "ec-chat-idcol" }, h6("div", { className: "ec-chat-line" }, h6("span", { className: "ec-chat-name" }, t("groupEntry"))))
+        h9("span", { className: "ec-group-avatar ec-group-avatar--room" }, h9(GroupGlyph, { size: 20 })),
+        h9("div", { className: "ec-chat-idcol" }, h9("div", { className: "ec-chat-line" }, h9("span", { className: "ec-chat-name" }, t("groupEntry"))))
       )
     );
     let body2;
-    if (props.loading) body2 = h6("div", { className: "ec-empty" }, h6(Spinner), h6("div", { className: "ec-empty-hint" }, t("groupLoading")));
-    else if (props.error) body2 = h6(
+    if (props.loading) body2 = h9("div", { className: "ec-empty" }, h9(Spinner), h9("div", { className: "ec-empty-hint" }, t("groupLoading")));
+    else if (props.error) body2 = h9(
       "div",
       { className: "ec-errorbar", role: "alert", style: { margin: "12px 16px 0" } },
-      h6("span", null, t("groupLoadFailed", { msg: props.error || t("groupLoadErrorGeneric") })),
-      typeof props.onRetry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: props.onRetry }, t("retry")) : null
+      h9("span", null, t("groupLoadFailed", { msg: props.error || t("groupLoadErrorGeneric") })),
+      typeof props.onRetry === "function" ? h9("button", { type: "button", className: "ec-link", onClick: props.onRetry }, t("retry")) : null
     );
-    else body2 = h6("div", { className: "ec-empty" }, h6(GroupGlyph, { size: 44 }), h6("div", { className: "ec-empty-title" }, t("groupEmptyRoomTitle")), h6("div", { className: "ec-empty-hint" }, t("groupEmptyRoomHint")));
-    return h6(WorkspaceShell, { t, className: "ec-group", topbar: top }, body2);
+    else body2 = h9("div", { className: "ec-empty" }, h9(GroupGlyph, { size: 44 }), h9("div", { className: "ec-empty-title" }, t("groupEmptyRoomTitle")), h9("div", { className: "ec-empty-hint" }, t("groupEmptyRoomHint")));
+    return h9(WorkspaceShell, { t, className: "ec-group", topbar: top }, body2);
   }
-  const topbar = h6(
+  const topbar = h9(
     "div",
     { className: "ec-chat-head ec-shell-bar ec-group-bar" },
-    h6(
+    h9(
       "div",
       { className: "ec-chat-id" },
-      h6("span", { className: "ec-group-avatar ec-group-avatar--room" }, h6(GroupGlyph, { size: 20 })),
-      h6(
+      h9("span", { className: "ec-group-avatar ec-group-avatar--room" }, h9(GroupGlyph, { size: 20 })),
+      h9(
         "div",
         { className: "ec-chat-idcol" },
-        h6(
+        h9(
           "div",
           { className: "ec-chat-line" },
-          h6("span", { className: "ec-chat-name" }, group.name || t("groupUnnamed")),
-          h6(WebBridge, { key: groupId, t, roomId: groupId, messages, anchor: group.anchorSessionId || props.anchorId, title: props.sessionTitle || group.name }),
-          activeRun ? h6(GroupRunPill, { t, status: activeRun.status || "running", reason: groupRouteReasonArray(activeRun.routeReason).join("；") || void 0 }) : terminalRun ? h6(GroupRunPill, { t, status: terminalRun.status || "failed", reason: groupRouteReasonArray(terminalRun.routeReason).join("；") || void 0 }) : h6("span", { className: "ec-pill ec-pill--idle" }, h6("span", { className: "ec-pill-dot", style: { background: "var(--dsw-alias-state-success-primary)" } }), h6("span", null, t("groupIdle")))
+          h9("span", { className: "ec-chat-name" }, group.name || t("groupUnnamed")),
+          activeRun ? h9(GroupRunPill, { t, status: activeRun.status || "running", reason: groupRouteReasonArray(activeRun.routeReason).join("；") || void 0 }) : terminalRun ? h9(GroupRunPill, { t, status: terminalRun.status || "failed", reason: groupRouteReasonArray(terminalRun.routeReason).join("；") || void 0 }) : h9("span", { className: "ec-pill ec-pill--idle" }, h9("span", { className: "ec-pill-dot", style: { background: "var(--dsw-alias-state-success-primary)" } }), h9("span", null, t("groupIdle")))
         ),
-        h6(
+        h9(
           "div",
           { className: "ec-chat-sub" },
           t("groupOnlineSummary", { online: modelMembers.filter((m) => m.enabled !== false && props.cooldowns?.[m.id]?.status !== "resting").length, total: modelMembers.length }),
-          h6("span", { className: "ec-group-queue" }, t("groupQueueCount", { n: Math.max(0, Number(group.pendingQueueCount) || 0) }))
+          h9("span", { className: "ec-group-queue" }, t("groupQueueCount", { n: Math.max(0, Number(group.pendingQueueCount) || 0) }))
         )
       )
     ),
-    h6(
+    h9(
       "div",
       { className: "ec-chat-actions" },
-      h6("button", { type: "button", className: "ec-btn ec-group-members-toggle", "aria-expanded": membersOpen, onClick: () => {
+      h9("button", { type: "button", className: "ec-btn ec-group-members-toggle", "aria-expanded": membersOpen, onClick: () => {
         setMembersOpen(!membersOpen);
         writeLocal(memberPanelKey, !membersOpen);
       } }, t("groupMembersToggle", { n: modelMembers.length })),
-      h6("button", { key: "dist", type: "button", className: "ec-btn ec-group-dist-btn", onClick: function() {
+      h9("button", { key: "dist", type: "button", className: "ec-btn ec-group-dist-btn", onClick: function() {
         setDistOpen(true);
       } }, t("groupDistributionBtn")),
-      h6("button", { key: "employees", type: "button", className: "ec-btn ec-group-emp-btn", onClick: function() {
+      h9("button", { key: "employees", type: "button", className: "ec-btn ec-group-emp-btn", onClick: function() {
         setEmpOpen(true);
       } }, t("groupEmployeesBtn")),
-      h6("button", { key: "cancel", type: "button", className: "ec-btn ec-group-cancel-btn", disabled: !activeRuns.length && !(terminalRun && terminalRun.synthesis && terminalRun.synthesis.status === "running") || canceling, onClick: function() {
+      h9("button", { key: "cancel", type: "button", className: "ec-btn ec-group-cancel-btn", disabled: !activeRuns.length && !(terminalRun && terminalRun.synthesis && terminalRun.synthesis.status === "running") || canceling, onClick: function() {
         doCancel();
       } }, canceling ? t("groupCancelling") : t("groupCancelBtn"))
     )
   );
   const streamKids = [];
   if (!messages.length && !activeRuns.length && !terminalRun) {
-    streamKids.push(h6(
+    streamKids.push(h9(
       "div",
       { key: "empty", className: "ec-empty ec-group-empty" },
-      h6(GroupGlyph, { size: 40 }),
-      h6("div", { className: "ec-empty-title" }, t("groupEmptyRoomTitle")),
-      h6("div", { className: "ec-empty-hint" }, t("groupEmptyRoomHint"))
+      h9(GroupGlyph, { size: 40 }),
+      h9("div", { className: "ec-empty-title" }, t("groupEmptyRoomTitle")),
+      h9("div", { className: "ec-empty-hint" }, t("groupEmptyRoomHint"))
     ));
   }
   messages.forEach(function(msg, i) {
     const key = msg && msg.id ? String(msg.id) : "msg-" + i;
-    streamKids.push(h6(EcErrorBoundary, {
+    streamKids.push(h9(EcErrorBoundary, {
       key: "msg-" + key,
       renderFallback: function(err, retry) {
-        return h6(
+        return h9(
           "div",
           { className: "ec-group-msg-error", role: "alert" },
           t("groupMessageRenderFailed", { msg: String(err && err.message || err || "") }),
-          typeof retry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+          typeof retry === "function" ? h9("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
         );
       }
-    }, h6(GroupMessageItem, {
+    }, h9(GroupMessageItem, {
       t,
       msg,
       group,
@@ -6318,19 +9136,19 @@ function GroupWorkspace(props) {
     })));
   });
   const runFallback = function(err, retry) {
-    return h6(
+    return h9(
       "div",
       { className: "ec-group-run-card" },
-      h6("div", { className: "ec-error-item", role: "alert" }, t("groupRunRenderFailed", { msg: String(err && err.message || err || "") })),
-      typeof retry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+      h9("div", { className: "ec-error-item", role: "alert" }, t("groupRunRenderFailed", { msg: String(err && err.message || err || "") })),
+      typeof retry === "function" ? h9("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
     );
   };
   if (activeRuns.length) {
     activeRuns.forEach(function(aRun) {
-      streamKids.push(h6(
+      streamKids.push(h9(
         EcErrorBoundary,
         { key: "run-" + aRun.id, resetKey: aRun.id, renderFallback: runFallback },
-        h6(GroupRunCard, {
+        h9(GroupRunCard, {
           t,
           group,
           run: aRun,
@@ -6353,10 +9171,10 @@ function GroupWorkspace(props) {
       ));
     });
   } else if (terminalRun) {
-    streamKids.push(h6(
+    streamKids.push(h9(
       EcErrorBoundary,
       { key: "run-terminal-" + terminalRun.id, resetKey: terminalRun.id, renderFallback: runFallback },
-      h6(GroupRunCard, {
+      h9(GroupRunCard, {
         t,
         group,
         run: terminalRun,
@@ -6377,36 +9195,36 @@ function GroupWorkspace(props) {
       })
     ));
   }
-  const stream = h6("div", {
+  const stream = h9("div", {
     key: "stream",
     ref: streamRef,
     className: "ec-remote-stream ec-group-stream",
     onScroll: onStreamScroll
-  }, h6("div", { className: "ec-remote-stream-inner" }, streamKids));
-  const jump = showJump ? h6("button", { key: "jump", type: "button", className: "ec-jump", onClick: function() {
+  }, h9("div", { className: "ec-remote-stream-inner" }, streamKids));
+  const jump = showJump ? h9("button", { key: "jump", type: "button", className: "ec-jump", onClick: function() {
     scrollGroupToBottom();
   } }, "↓ " + t("backToLatest")) : null;
   const body = [];
   if (props.error) {
-    body.push(h6(
+    body.push(h9(
       "div",
       { key: "refresh-err", className: "ec-errorbar", role: "alert", style: { margin: "8px 16px 0" } },
-      h6("span", null, t("groupRefreshFailed", { msg: props.error || t("groupLoadErrorGeneric") })),
-      typeof props.onRetry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: props.onRetry }, t("retry")) : null
+      h9("span", null, t("groupRefreshFailed", { msg: props.error || t("groupLoadErrorGeneric") })),
+      typeof props.onRetry === "function" ? h9("button", { type: "button", className: "ec-link", onClick: props.onRetry }, t("retry")) : null
     ));
   }
   if (actionError) {
-    body.push(h6(
+    body.push(h9(
       "div",
       { key: "action-err", className: "ec-errorbar", role: "alert", style: { margin: "8px 16px 0" } },
-      h6("span", null, actionError),
-      h6("button", { type: "button", className: "ec-link", onClick: function() {
+      h9("span", null, actionError),
+      h9("button", { type: "button", className: "ec-link", onClick: function() {
         setActionError("");
       } }, t("dismiss"))
     ));
   }
-  citeNotice ? body.push(h6("div", { key: "cite-notice", className: "ec-note ec-group-cite-notice", role: "status" }, citeNotice)) : null;
-  body.push(h6(GroupTurnCards, {
+  citeNotice ? body.push(h9("div", { key: "cite-notice", className: "ec-note ec-group-cite-notice", role: "status" }, citeNotice)) : null;
+  body.push(h9(GroupTurnCards, {
     key: "turn-cards",
     t,
     turns: Array.isArray(group.turns) ? group.turns : [],
@@ -6414,17 +9232,17 @@ function GroupWorkspace(props) {
     citedIds,
     onCite: toggleCitation
   }));
-  body.push(h6("div", { key: "stream-wrap", className: "ec-remote-stream-wrap" }, stream, jump));
-  body.push(h6(EcErrorBoundary, {
+  body.push(h9("div", { key: "stream-wrap", className: "ec-remote-stream-wrap" }, stream, jump));
+  body.push(h9(EcErrorBoundary, {
     key: "group-composer-boundary",
     renderFallback: function(err, retry) {
-      return h6(
+      return h9(
         "div",
         { className: "ec-composer-wrap ec-group-composer" },
-        h6("div", { className: "ec-errorbar", role: "alert" }, h6("span", null, t("groupComposerError", { msg: String(err && err.message || err || "") })), typeof retry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null)
+        h9("div", { className: "ec-errorbar", role: "alert" }, h9("span", null, t("groupComposerError", { msg: String(err && err.message || err || "") })), typeof retry === "function" ? h9("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null)
       );
     }
-  }, h6(GroupComposer, {
+  }, h9(GroupComposer, {
     t,
     group,
     onSend: props.onSendGroup,
@@ -6439,7 +9257,7 @@ function GroupWorkspace(props) {
     voiceAvailable: props.voiceAvailable
   })));
   if (distOpen) {
-    body.push(h6(GroupDistributionDrawer, {
+    body.push(h9(GroupDistributionDrawer, {
       key: "dist",
       t,
       open: true,
@@ -6457,7 +9275,7 @@ function GroupWorkspace(props) {
     }));
   }
   if (empOpen) {
-    body.push(h6(EmployeeManagerDrawer, {
+    body.push(h9(EmployeeManagerDrawer, {
       key: "employees",
       t,
       open: true,
@@ -6469,14 +9287,14 @@ function GroupWorkspace(props) {
       }
     }));
   }
-  return h6(
+  return h9(
     WorkspaceShell,
     { t, className: "ec-group", topbar },
-    h6(
+    h9(
       "div",
       { className: "ec-group-main-layout" },
-      h6("div", { className: "ec-group-chat-col" }, body),
-      membersOpen ? h6(GroupMemberPanel, {
+      h9("div", { className: "ec-group-chat-col" }, body),
+      membersOpen ? h9(GroupMemberPanel, {
         key: groupId,
         t,
         members: modelMembers,
@@ -6484,20 +9302,20 @@ function GroupWorkspace(props) {
         cooldowns: props.cooldowns,
         onMention: (name) => setComposerFill({ seq: Date.now() + Math.random(), mode: "append", text: "@" + name + " " }),
         onOpenMemberDm: props.onOpenMemberDm,
-        onToggleMemberEnabled: (id, enabled) => saveDistribution({
-          group_id: groupId,
-          members: group.members.map((m) => m.id === id ? { ...m, enabled } : m)
-        })
+        group,
+        anchorId: props.anchorId,
+        sessionTitle: props.sessionTitle,
+        onUpdateGroup: saveDistribution
       }) : null
     )
   );
 }
 
 // src/client/api.js
-var h7 = import_react7.default.createElement;
-var useState5 = import_react7.default.useState;
-var useEffect5 = import_react7.default.useEffect;
-var useRef5 = import_react7.default.useRef;
+var h10 = import_react10.default.createElement;
+var useState8 = import_react10.default.useState;
+var useEffect8 = import_react10.default.useEffect;
+var useRef7 = import_react10.default.useRef;
 var EcDraftStore = /* @__PURE__ */ function() {
   const entries = /* @__PURE__ */ new Map();
   let loaded = false;
@@ -8280,9 +11098,9 @@ function copyText(text) {
   return Promise.reject(new Error("clipboard unavailable"));
 }
 function useLocaleRevision(locale) {
-  const pair = useState5(0);
+  const pair = useState8(0);
   const setRev = pair[1];
-  useEffect5(function() {
+  useEffect8(function() {
     if (!locale || typeof locale.subscribe !== "function") return void 0;
     return locale.subscribe(function() {
       setRev(function(v) {
@@ -8300,12 +11118,12 @@ function useStd(props, name, selector, fallback) {
   return fallback;
 }
 function useNow(active) {
-  const pair = useState5(function() {
+  const pair = useState8(function() {
     return Date.now();
   });
   const now = pair[0];
   const setNow = pair[1];
-  useEffect5(function() {
+  useEffect8(function() {
     if (!active) return void 0;
     setNow(Date.now());
     const timer = setInterval(function() {
@@ -8446,9 +11264,9 @@ function anyKnownRunning() {
   return busy;
 }
 function useKnownBindings() {
-  const pair = useState5(0);
+  const pair = useState8(0);
   const bump = pair[1];
-  useEffect5(function() {
+  useEffect8(function() {
     const fn = function() {
       bump(function(v) {
         return v + 1;
@@ -8462,7 +11280,7 @@ function useKnownBindings() {
   return knownBindings;
 }
 function useBindingsSummary(active, refreshKey) {
-  useEffect5(function() {
+  useEffect8(function() {
     if (!active) return void 0;
     let disposed = false;
     let timer = null;
@@ -8538,14 +11356,14 @@ function useBindingsSummary(active, refreshKey) {
   }, [active, refreshKey]);
 }
 function useRemoteHealth() {
-  const pair = useState5(function() {
+  const pair = useState8(function() {
     return { checked: false, available: false, configured: true };
   });
   const health = pair[0];
   const setHealth = pair[1];
-  const noncePair = useState5(0);
+  const noncePair = useState8(0);
   const nonce = noncePair[0];
-  useEffect5(function() {
+  useEffect8(function() {
     let disposed = false;
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
@@ -8586,26 +11404,26 @@ function useRemoteHealth() {
 function useRemoteSnapshot(sessionId, employee, available, onSnapshot, onUnavailable) {
   const sid = typeof sessionId === "string" ? sessionId : "";
   const avail = !!available;
-  const stPair = useState5(function() {
+  const stPair = useState8(function() {
     return { key: sid, data: null, error: null, loading: false };
   });
   const st = stPair[0];
   const setSt = stPair[1];
-  const noncePair = useState5(0);
+  const noncePair = useState8(0);
   const nonce = noncePair[0];
   const setNonce2 = noncePair[1];
-  const dataRef = useRef5(null);
-  const prevNonceRef = useRef5(nonce);
-  const callbacksRef = useRef5({ onSnapshot, onUnavailable });
+  const dataRef = useRef7(null);
+  const prevNonceRef = useRef7(nonce);
+  const callbacksRef = useRef7({ onSnapshot, onUnavailable });
   callbacksRef.current.onSnapshot = onSnapshot;
   callbacksRef.current.onUnavailable = onUnavailable;
-  useEffect5(function() {
+  useEffect8(function() {
     setSt(function(prev) {
       if (prev.key === sid) return prev;
       return { key: sid, data: null, error: null, loading: avail };
     });
   }, [sid, avail]);
-  useEffect5(function() {
+  useEffect8(function() {
     if (!avail) return void 0;
     let disposed = false;
     let timer = null;
@@ -8750,14 +11568,14 @@ function useGroupSnapshot(active, groupId, refreshKey, sourceSessionId, title) {
   const gid = typeof groupId === "string" ? groupId : "";
   const sourceId = typeof sourceSessionId === "string" ? sourceSessionId : "";
   const titleText = typeof title === "string" ? title : "";
-  const pair = useState5(function() {
+  const pair = useState8(function() {
     return { groups: [], group: null, capabilities: null, loading: false, error: null, errorStatus: 0, initialized: false };
   });
   const st = pair[0];
   const setSt = pair[1];
-  const gidRef = useRef5(gid);
+  const gidRef = useRef7(gid);
   gidRef.current = gid;
-  useEffect5(function() {
+  useEffect8(function() {
     if (!activeBool) return void 0;
     let disposed = false;
     let timer = null;
@@ -8863,10 +11681,10 @@ function useGroupSnapshot(active, groupId, refreshKey, sourceSessionId, title) {
 }
 function useRoomsSnapshot(active, refreshKey) {
   const activeBool = !!active;
-  const pair = useState5({ rooms: [], hiddenSessionIds: [], loading: false, error: "", initialized: false });
+  const pair = useState8({ rooms: [], hiddenSessionIds: [], loading: false, error: "", initialized: false });
   const st = pair[0];
   const setSt = pair[1];
-  useEffect5(function() {
+  useEffect8(function() {
     if (!activeBool) return void 0;
     let disposed = false;
     let timer = null;
@@ -8967,21 +11785,21 @@ function useSessionSnapshot(dshSessionId, active, options) {
   const fast = !!opts.fast;
   const sessionKey = String(dshSessionId || "");
   const key = sessionKey + (legacy ? "|legacy|" + turnId : "");
-  const stPair = useState5(function() {
+  const stPair = useState8(function() {
     return { id: key, data: null, error: null, loading: true };
   });
   const st = stPair[0];
   const setSt = stPair[1];
-  const noncePair = useState5(0);
+  const noncePair = useState8(0);
   const nonce = noncePair[0];
   const setNonce2 = noncePair[1];
-  useEffect5(function() {
+  useEffect8(function() {
     setSt(function(prev) {
       if (prev.id === key) return prev;
       return { id: key, data: null, error: null, loading: true };
     });
   }, [key]);
-  useEffect5(function() {
+  useEffect8(function() {
     if (!active) return void 0;
     let disposed = false;
     let timer = null;
@@ -9098,2659 +11916,6 @@ function codexTabStatus(quotaJson, snapshot) {
     if (s.codex_logged_in === true && s.codex_available === false) return { level: "warn", key: "codexStatusNoQuota" };
   }
   return { level: "idle", key: "codexStatusUnknown" };
-}
-
-// src/client/workspaces.js
-var import_react10 = __toESM(require("react"), 1);
-
-// src/client/turn-stream.js
-var import_react8 = __toESM(require("react"), 1);
-var h8 = import_react8.default.createElement;
-var useState6 = import_react8.default.useState;
-var useEffect6 = import_react8.default.useEffect;
-var useRef6 = import_react8.default.useRef;
-function privateTurns(turns) {
-  return (Array.isArray(turns) ? turns : []).filter((turn) => turn && turn.source !== "group" && turn.meta?.source !== "group" && !parseGroupSyncPrompt(turn.user_text));
-}
-function SharedTurnBubble(props) {
-  const assistantProps = { key: "assistant", className: props.assistantClassName || "ec-assistant" };
-  if (props.turnStatus) assistantProps["data-turn-status"] = props.turnStatus;
-  const avatarTag = props.avatarTag || "div";
-  return h8(
-    import_react8.default.Fragment,
-    null,
-    h8(
-      "div",
-      { key: "user", className: props.userRowClassName || "ec-user-row" },
-      h8("div", { className: props.userBubbleClassName || "ec-user-bubble" }, props.userContent, h8(MessageAttachments, props))
-    ),
-    h8(
-      "div",
-      assistantProps,
-      h8(avatarTag, { className: "ec-assistant-av" }, h8(Avatar, { kind: props.avatarKind, size: 28, alt: props.avatarAlt })),
-      h8("div", { className: props.assistantBodyClassName || "ec-assistant-body" }, props.children)
-    )
-  );
-}
-function SharedTurnStream(props) {
-  const t = props.t;
-  const scrollRef = useRef6(null);
-  const nearRef = useRef6(true);
-  const jumpPair = useState6(false);
-  const showJump = jumpPair[0];
-  const setShowJump = jumpPair[1];
-  const followAlways = props.mode === "always";
-  const scrollToBottom = function(smooth) {
-    const el = scrollRef.current;
-    if (!el) return;
-    if (smooth) {
-      try {
-        el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-      } catch (e) {
-        el.scrollTop = el.scrollHeight;
-      }
-      return;
-    }
-    try {
-      const top = typeof el.scrollHeight === "number" ? el.scrollHeight : 0;
-      if (typeof el.scrollTo === "function") el.scrollTo({ top, behavior: "auto" });
-      else el.scrollTop = top;
-    } catch (e) {
-      try {
-        el.scrollTop = el.scrollHeight;
-      } catch (e2) {
-      }
-    }
-  };
-  const jumpBottom = function() {
-    nearRef.current = true;
-    setShowJump(false);
-    scrollToBottom(props.jumpBehavior === "smooth");
-  };
-  const onScroll = function(e) {
-    if (followAlways) return;
-    const el = e && e.currentTarget || scrollRef.current;
-    if (!el) return;
-    const height = typeof el.scrollHeight === "number" ? el.scrollHeight : 0;
-    const top = typeof el.scrollTop === "number" ? el.scrollTop : 0;
-    const client = typeof el.clientHeight === "number" ? el.clientHeight : 0;
-    const dist = height - top - client;
-    const near = dist < 48;
-    nearRef.current = near;
-    setShowJump(!near);
-  };
-  useEffect6(function() {
-    if (!props.resetDeps) return;
-    nearRef.current = true;
-    setShowJump(false);
-    scrollToBottom(false);
-  }, props.resetDeps || []);
-  useEffect6(function() {
-    if (followAlways) {
-      const el = scrollRef.current;
-      if (el) {
-        try {
-          el.scrollTop = el.scrollHeight;
-        } catch (e) {
-        }
-      }
-      return;
-    }
-    if (!nearRef.current) return;
-    scrollToBottom(false);
-  }, props.followDeps || []);
-  const streamProps = { className: props.streamClassName, ref: scrollRef };
-  if (!followAlways) streamProps.onScroll = onScroll;
-  if (props.streamRole) streamProps.role = props.streamRole;
-  if (props.streamAriaLabel) streamProps["aria-label"] = props.streamAriaLabel;
-  if (props.elementKey) streamProps.key = props.elementKey;
-  return h8(
-    "div",
-    { className: props.wrapClassName || "ec-stream-wrap" },
-    h8("div", streamProps, h8("div", { className: props.innerClassName || "ec-stream-inner" }, props.children)),
-    showJump ? h8("button", { key: "jump", type: "button", className: "ec-jump", onClick: jumpBottom }, "↓ " + t("backToLatest")) : null
-  );
-}
-function GeminiTurnBlock(props) {
-  const t = props.t;
-  const turn = props.turn || {};
-  const now = props.now;
-  const rawUserText = visibleDmText(String(turn.user_text || ""));
-  const retryUserText = rawUserText;
-  const timeline = Array.isArray(turn.timeline) ? turn.timeline : [];
-  const tools = [];
-  const errors = [];
-  const assistantTexts = [];
-  let textTruncated = false;
-  for (let i = 0; i < timeline.length; i++) {
-    const item = timeline[i];
-    if (!item) continue;
-    if (item.kind === "tool") tools.push(item);
-    else if (item.kind === "error" && item.text) errors.push(item);
-    else if (item.kind === "assistant" && typeof item.text === "string" && item.text.trim()) {
-      assistantTexts.push(item.text);
-      if (item.text_truncated) textTruncated = true;
-    }
-  }
-  const text = assistantTexts.join("\n\n");
-  const finalText = typeof turn.response === "string" && turn.response.trim() ? turn.response : text;
-  const displayText = finalText;
-  const status = turn.status || "";
-  const running = status === "running";
-  const failed = status === "failed";
-  const cancelled = status === "cancelled";
-  const hasRunningTool = tools.some(function(x) {
-    return x && x.state === "running";
-  });
-  const body = [];
-  if (tools.length) body.push(h8(ToolGroup, { key: "tools", tools, turn, now, t, onOpenJob: props.onOpenJob }));
-  if (typeof turn.thinkingText === "string" && turn.thinkingText.trim()) {
-    body.push(h8(
-      "details",
-      { key: "thinking-text", className: "ec-thinking-fold" },
-      h8("summary", { className: "ec-sync-fold-btn" }, t("groupProcessThinking")),
-      h8("pre", { className: "ec-sync-fold-body" }, turn.thinkingText.trim())
-    ));
-  }
-  errors.forEach(function(it, i) {
-    body.push(h8("div", { key: "tlerr-" + i, className: "ec-error-item", role: "alert" }, String(it.text || "")));
-  });
-  if (displayText) body.push(h8("div", { key: "text", className: "ec-reply-text" }, displayText));
-  if (text && textTruncated) body.push(h8("div", { key: "trunc", className: "ec-note" }, t("truncated")));
-  if (running && !displayText && !hasRunningTool) {
-    body.push(h8("div", { key: "thinking", className: "ec-thinking" }, h8(Spinner), h8("span", null, t("thinking"))));
-  }
-  if (!running && !failed && !cancelled && !displayText && !tools.length && !errors.length) {
-    body.push(h8("div", { key: "empty", className: "ec-note" }, t("emptyReply")));
-  }
-  if (failed || cancelled) {
-    const msg = turn.error ? String(turn.error) : failed ? t("turnErrorFallback") : t("cancelledNote");
-    body.push(h8(
-      "div",
-      { key: "turnerr", className: "ec-error-item", role: "alert" },
-      h8("div", null, msg),
-      turn.user_text ? h8("button", { type: "button", className: "ec-link", onClick: function() {
-        if (props.onRetryTurn) props.onRetryTurn(retryUserText);
-      } }, t("retrySend")) : null
-    ));
-  }
-  const foot = [];
-  if (turn.finished_at) foot.push(fmtClock(turn.finished_at));
-  else if (turn.started_at) foot.push(fmtClock(turn.started_at));
-  let durSec = null;
-  if (Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) durSec = turn.duration_seconds;
-  else {
-    const a = asDate(turn.started_at);
-    const b = turn.finished_at ? asDate(turn.finished_at) : running ? new Date(now) : null;
-    if (a && b) durSec = Math.max(0, (b.getTime() - a.getTime()) / 1e3);
-  }
-  if (durSec !== null) foot.push(t("duration") + " " + fmtSecs(durSec));
-  const toks = totalTokensOf(turn.usage);
-  if (toks !== null) foot.push(t("tokens", { n: fmtNumber(toks) }));
-  if (turn.model) foot.push(modelDisplay(turn.model));
-  if (foot.length) body.push(h8("div", { key: "foot", className: "ec-foot" }, foot.join(" · ")));
-  if (!running && finalText && typeof props.onHandoffToDeepSeek === "function") {
-    body.push(h8(
-      "div",
-      { key: "handoff", className: "ec-handoff-row" },
-      h8("button", {
-        type: "button",
-        className: "ec-handoff-btn",
-        title: t("handoffToDeepSeek"),
-        onClick: function() {
-          props.onHandoffToDeepSeek(finalText);
-        }
-      }, t("handoffToDeepSeek"))
-    ));
-  }
-  const userBubble = rawUserText;
-  return SharedTurnBubble({
-    attachments: turn.attachments,
-    userContent: [turn.source === "command" ? h8("span", { className: "ec-source-tag" }, t("sourceCommand")) : null, userBubble],
-    avatarKind: "gemini",
-    avatarAlt: "Gemini",
-    children: body
-  });
-}
-function GeminiEmpty(props) {
-  const t = props.t;
-  return h8(
-    "div",
-    { className: "ec-empty" },
-    h8(Avatar, { kind: "gemini", size: 64, alt: "Gemini" }),
-    h8("div", { className: "ec-empty-title" }, t("emptyTitle")),
-    h8("div", { className: "ec-empty-hint" }, t("emptyHint")),
-    h8("div", { className: "ec-starters" }, STARTERS.map(function(key) {
-      return h8("button", {
-        key,
-        type: "button",
-        className: "ec-starter",
-        onClick: function() {
-          if (props.onPickStarter) props.onPickStarter(t(key));
-        }
-      }, t(key));
-    }))
-  );
-}
-function StreamSkeleton(props) {
-  const t = props.t;
-  return h8(
-    "div",
-    { className: "ec-skeleton", role: "status" },
-    h8("div", { className: "ec-skel ec-skel--title" }),
-    h8("div", { className: "ec-skel ec-skel--bubble" }),
-    h8("div", { className: "ec-skel ec-skel--line" }),
-    h8("div", { className: "ec-skel ec-skel--line2" }),
-    h8("div", { className: "ec-skel ec-skel--line3" }),
-    h8("div", { className: "ec-note" }, t("loadingThread"))
-  );
-}
-function cleanGroupTurnPrompt(raw) {
-  let s = visibleDmText(String(raw || ""));
-  const parsed = parseGroupSyncPrompt(s);
-  if (parsed && typeof parsed.body === "string" && parsed.body.trim()) s = parsed.body;
-  s = s.replace(/^\[群聊设定[^\]]*\][\s\S]*?(?:\n\n|$)/, "").replace(/^\[人设\][\s\S]*?(?:\n\n|$)/, "").trim();
-  return s || "（群聊消息）";
-}
-function GroupProcessPanel(props) {
-  const t = props.t;
-  const list = Array.isArray(props.turns) ? props.turns.filter(Boolean) : [];
-  const hasRunning = list.some(function(x) {
-    return x && x.status === "running";
-  });
-  const openPair = useState6(function() {
-    return hasRunning || props.defaultOpen === true;
-  });
-  const open = openPair[0];
-  const setOpen = openPair[1];
-  useEffect6(function() {
-    if (hasRunning || props.defaultOpen === true) setOpen(true);
-  }, [hasRunning, props.defaultOpen]);
-  if (!list.length) return null;
-  const recent = list.slice(-10);
-  const avatarKind = props.kind === "codex" ? "codex" : "gemini";
-  const avatarAlt = avatarKind === "codex" ? "ChatGPT" : "Gemini";
-  const revealCtx = props.sessionId ? { anchorId: props.sessionId } : null;
-  return h8(
-    "div",
-    { className: "ec-group-process-panel" + (hasRunning ? " ec-group-process-panel--running" : ""), "data-group-process": avatarKind },
-    h8(
-      "button",
-      {
-        type: "button",
-        className: "ec-group-process-toggle",
-        "aria-expanded": open ? "true" : "false",
-        onClick: function() {
-          setOpen(function(v) {
-            return !v;
-          });
-        }
-      },
-      hasRunning ? h8(Spinner, { small: true }) : null,
-      h8("span", null, hasRunning ? t("groupProcessRunning") : t("groupProcessToggle", { n: list.length })),
-      h8("span", { className: "ec-group-process-caret", "aria-hidden": true }, open ? "▾" : "▸")
-    ),
-    open ? h8("div", { className: "ec-group-process-list" }, recent.map(function(turn, idx) {
-      const status = typeof turn.status === "string" ? turn.status : "running";
-      const running = status === "running";
-      const tools = Array.isArray(turn.timeline) ? turn.timeline.filter(function(x) {
-        return x && x.kind === "tool";
-      }) : [];
-      const text = typeof turn.response === "string" && turn.response || typeof turn.reply_text === "string" && turn.reply_text || "";
-      const thinking = typeof turn.thinkingText === "string" ? turn.thinkingText.trim() : "";
-      const started = turn.started_at || turn.created_at;
-      const a = asDate(started);
-      const b = turn.finished_at ? asDate(turn.finished_at) : running ? new Date(typeof props.now === "number" ? props.now : Date.now()) : null;
-      const durSec = a && b ? Math.max(0, (b.getTime() - a.getTime()) / 1e3) : null;
-      const foot = [];
-      if (started) {
-        const clk = fmtClock(started);
-        if (clk) foot.push(clk);
-      }
-      if (durSec !== null) foot.push(t("duration") + " " + fmtSecs(durSec));
-      const toks = totalTokensOf(turn.usage);
-      if (toks !== null) foot.push(t("tokens", { n: fmtNumber(toks) }));
-      if (turn.model) foot.push(String(turn.model));
-      if (turn.sandbox) foot.push(String(turn.sandbox));
-      const body = [];
-      if (tools.length) body.push(h8(ToolGroup, { key: "tools", tools, turn: { status, started_at: started, finished_at: turn.finished_at }, now: props.now, t }));
-      if (thinking) {
-        body.push(h8(
-          "details",
-          { key: "think", className: "ec-thinking-fold", open: running && !text ? true : void 0 },
-          h8("summary", { className: "ec-sync-fold-btn" }, t("groupProcessThinking")),
-          h8("pre", { className: "ec-sync-fold-body" }, thinking)
-        ));
-      }
-      if (text) {
-        body.push(h8(
-          "div",
-          { key: "text", className: "ec-reply-text" },
-          h8(CollapsibleText, { t, text, revealContext: revealCtx })
-        ));
-      } else if (running && !tools.length && !thinking) {
-        body.push(h8("div", { key: "wait", className: "ec-thinking" }, h8(Spinner), h8("span", null, avatarKind === "codex" ? t("codexThinking") : t("thinking"))));
-      }
-      if (turn.error) body.push(h8("div", { key: "err", className: "ec-error-item", role: "alert" }, String(turn.error)));
-      if (foot.length) body.push(h8("div", { key: "foot", className: "ec-foot" }, foot.join(" · ")));
-      return h8(
-        "div",
-        { key: turn.turn_id || turn.id || "gp-" + idx, className: "ec-group-process-card", "data-turn-status": status },
-        SharedTurnBubble({
-          attachments: turn.attachments,
-          userContent: [h8("span", { key: "tag", className: "ec-source-tag" }, "群聊"), cleanGroupTurnPrompt(turn.user_text)],
-          avatarKind,
-          avatarAlt,
-          turnStatus: status,
-          children: body
-        })
-      );
-    })) : null
-  );
-}
-function MessageStream(props) {
-  const t = props.t;
-  const data = props.data;
-  const turns = privateTurns(props.turns);
-  const groupTurns = data && Array.isArray(data.group_turns) ? data.group_turns : [];
-  const sessionId = props.sessionId;
-  const awaitingHere = !!props.awaitingHere;
-  const inner = [];
-  if (data && props.error) {
-    inner.push(h8(
-      "div",
-      { key: "refresh-err", className: "ec-errorbar", role: "alert" },
-      h8("span", null, t("refreshFailed")),
-      h8("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry"))
-    ));
-  }
-  if (!data && props.loading) inner.push(h8(StreamSkeleton, { key: "sk", t }));
-  if (!data && !props.loading && props.error) {
-    inner.push(h8(
-      "div",
-      { key: "load-err", className: "ec-empty", role: "alert" },
-      h8("div", { className: "ec-empty-title" }, t("loadFailed", { msg: props.error })),
-      h8("button", { type: "button", className: "ec-btn", onClick: props.onReload }, t("retry"))
-    ));
-  }
-  if (data) {
-    if (turns.length) {
-      let prevDay = null;
-      turns.forEach(function(turn, idx) {
-        const dk = dayKeyOf(turn && turn.started_at);
-        const label = dayLabelOf(turn && turn.started_at, t);
-        if (label && dk !== prevDay) {
-          inner.push(h8("div", { key: "day-" + idx, className: "ec-day" }, label));
-          prevDay = dk;
-        }
-        inner.push(h8(GeminiTurnBlock, {
-          key: turn && turn.turn_id || "turn-" + idx,
-          t,
-          turn,
-          now: props.now,
-          onRetryTurn: props.onRetryTurn,
-          onOpenJob: props.onOpenJob,
-          onHandoffToDeepSeek: props.onHandoffToDeepSeek
-        }));
-      });
-    } else if (!awaitingHere && !groupTurns.length) {
-      inner.push(h8(GeminiEmpty, { key: "empty", t, onPickStarter: props.onPickStarter }));
-    }
-    if (groupTurns.length) {
-      inner.push(h8(GroupProcessPanel, { key: "group-process", kind: "gemini", t, turns: groupTurns, now: props.now, sessionId, defaultOpen: turns.length === 0 }));
-    }
-    if (awaitingHere) {
-      inner.push(h8("div", { key: "awaiting", className: "ec-awaiting" }, h8(Spinner), h8("span", null, t("awaiting"))));
-    }
-  }
-  return SharedTurnStream({
-    t,
-    mode: "near",
-    wrapClassName: "ec-stream-wrap",
-    streamClassName: "ec-stream",
-    innerClassName: "ec-stream-inner",
-    streamRole: "log",
-    streamAriaLabel: t("rightTitle"),
-    resetDeps: [sessionId, props.scrollReset],
-    followDeps: [turns, groupTurns.length, awaitingHere, props.loading, props.error, sessionId, props.now],
-    jumpBehavior: "smooth",
-    children: inner
-  });
-}
-
-// src/client/drawers.js
-var import_react9 = __toESM(require("react"), 1);
-var h9 = import_react9.default.createElement;
-var useState7 = import_react9.default.useState;
-var useEffect7 = import_react9.default.useEffect;
-function RemoteTaskPill(props) {
-  const t = props.t;
-  const state = typeof props.state === "string" ? props.state : "";
-  const key = remoteStateKey(state);
-  const known = key !== "remoteStateUnknown";
-  const cls = state === "pending" ? "warn" : REMOTE_ACTIVE_STATES.indexOf(state) !== -1 ? "running" : state === "completed" ? "ok" : state === "failed" || state === "denied" || state === "expired" ? "failed" : "idle";
-  const spin = cls === "running";
-  const dotStyle = cls === "warn" ? { background: "var(--dsw-alias-state-warn-primary)" } : cls === "failed" ? { background: "var(--dsw-alias-state-error-primary)" } : cls === "idle" ? { background: "var(--dsw-alias-state-idle-primary)" } : void 0;
-  return h9(
-    "span",
-    { className: "ec-pill ec-pill--" + cls },
-    spin ? h9(Spinner) : h9("span", { className: "ec-pill-dot", style: dotStyle }),
-    h9("span", null, t(key)),
-    !known && state ? h9("span", { className: "ec-remote-rawstate" }, " " + String(state).slice(0, 40)) : null
-  );
-}
-function RemoteRecordCard(props) {
-  const t = props.t;
-  const r = props.record || {};
-  const state = typeof r.state === "string" ? r.state : "";
-  const kids = [];
-  const head = [h9("span", { key: "type", className: "ec-remote-chip" }, t(remoteTypeKey(r.type))), h9(RemoteTaskPill, { key: "state", t, state })];
-  if (r.source === "tool") head.push(h9("span", { key: "via", className: "ec-source-tag" }, t("remoteViaDeepSeek")));
-  if (r.created_at) head.push(h9("span", { key: "time", className: "ec-remote-meta" }, fmtTime(r.created_at)));
-  kids.push(h9("div", { key: "head", className: "ec-remote-record-head" }, head));
-  if (typeof r.title === "string" && r.title) kids.push(h9("div", { key: "title", className: "ec-remote-record-title" }, r.title));
-  if (typeof r.user_text === "string" && r.user_text) {
-    kids.push(h9(CollapsibleText, { key: "user_text", t, text: r.user_text, className: "ec-remote-record-text" }));
-  }
-  if (typeof r.progress === "string" && r.progress && state !== "completed" && state !== "failed" && state !== "denied" && state !== "expired") {
-    kids.push(h9(CollapsibleText, { key: "progress", t, text: r.progress, className: "ec-remote-record-text" }));
-  }
-  if (typeof r.result === "string" && r.result) {
-    kids.push(h9(CollapsibleText, { key: "result", t, text: r.result, className: "ec-remote-record-text" }));
-  }
-  if (typeof r.error === "string" && r.error) {
-    kids.push(h9("div", { key: "error", className: "ec-error-item", role: "alert" }, r.error));
-  }
-  const meta = [];
-  if (r.workspace) meta.push(t("remoteWorkspaceTag", { name: String(r.workspace) }));
-  if (r.approval === "intranet") meta.push(t("remoteApprovalIntranetTag"));
-  else if (r.approval === "local") meta.push(t("remoteApprovalLocalTag"));
-  if (r.finished_at) meta.push(fmtTime(r.finished_at));
-  if (meta.length) kids.push(h9("div", { key: "meta", className: "ec-remote-record-meta" }, meta.join(" · ")));
-  return h9("div", { className: "ec-remote-record" }, kids);
-}
-function RemoteRecordsDrawerInner(props) {
-  const t = props.t;
-  useEffect7(function() {
-    const onKey = function(e) {
-      if (e && e.key === "Escape" && typeof props.onClose === "function") props.onClose();
-    };
-    if (typeof document !== "undefined") document.addEventListener("keydown", onKey);
-    return function() {
-      if (typeof document !== "undefined") document.removeEventListener("keydown", onKey);
-    };
-  }, [props.onClose]);
-  const data = props.data || null;
-  const records = data && Array.isArray(data.records) ? data.records.slice(0, 30) : [];
-  let body;
-  if (!data) {
-    if (props.loading) body = h9("div", { className: "ec-remote-loading" }, h9(Spinner), h9("span", null, t("remoteRecordsLoading")));
-    else if (props.error) {
-      body = h9(
-        "div",
-        { className: "ec-errorbar", role: "alert" },
-        h9("span", null, t("remoteRecordsError", { msg: String(props.error) })),
-        typeof props.onReload === "function" ? h9("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry")) : null
-      );
-    } else body = h9("div", { className: "ec-remote-empty" }, h9("div", { className: "ec-empty-title" }, t("remoteRecordsEmpty")));
-  } else {
-    const kids = [];
-    if (props.error) {
-      kids.push(h9(
-        "div",
-        { key: "err", className: "ec-errorbar", role: "alert" },
-        h9("span", null, t("remoteRecordsError", { msg: String(props.error) })),
-        typeof props.onReload === "function" ? h9("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry")) : null
-      ));
-    }
-    if (!records.length) {
-      kids.push(h9(
-        "div",
-        { key: "empty", className: "ec-remote-empty" },
-        h9("div", { className: "ec-empty-title" }, t("remoteRecordsEmpty")),
-        h9("div", { className: "ec-empty-hint" }, t("remoteRecordsEmptyHint"))
-      ));
-    } else {
-      kids.push(h9("div", { key: "list", className: "ec-remote-records-list" }, records.map(function(r, i) {
-        const key = r && r.id ? String(r.id) : "record-" + i;
-        return h9(RemoteRecordCard, { key, t, record: r, now: props.now });
-      })));
-    }
-    body = kids;
-  }
-  return h9(
-    "div",
-    { className: "ec-drawer-layer" },
-    h9("div", { className: "ec-drawer-mask", onClick: props.onClose }),
-    h9(
-      "aside",
-      { className: "ec-drawer ec-remote-records-drawer", role: "dialog", "aria-modal": "true", "aria-label": t("remoteRecordsTitle") },
-      h9(
-        "div",
-        { className: "ec-drawer-head" },
-        h9(
-          "div",
-          { className: "ec-drawer-headcol" },
-          h9("div", { className: "ec-drawer-title" }, t("remoteRecordsTitle")),
-          h9("div", { className: "ec-remote-meta" }, t("remoteRecordsSubtitle"))
-        ),
-        h9("button", {
-          type: "button",
-          className: "ec-icon-btn ec-remote-drawer-close",
-          title: t("dismiss"),
-          "aria-label": t("dismiss"),
-          onClick: props.onClose
-        }, "✕")
-      ),
-      h9("div", { className: "ec-drawer-body" }, body)
-    )
-  );
-}
-function RemoteRecordsDrawer(props) {
-  const t = props.t;
-  return h9(EcErrorBoundary, {
-    renderFallback: function(err, retry) {
-      const msg = String(err && err.message || err || "").slice(0, 200);
-      return h9(
-        "div",
-        { className: "ec-drawer-layer" },
-        h9("div", { className: "ec-drawer-mask", onClick: props.onClose }),
-        h9(
-          "aside",
-          { className: "ec-drawer ec-remote-records-drawer", role: "dialog", "aria-modal": "true", "aria-label": t("remoteRecordsTitle") },
-          h9(
-            "div",
-            { className: "ec-drawer-head" },
-            h9("div", { className: "ec-drawer-title" }, t("remoteRecordsTitle")),
-            h9("button", {
-              type: "button",
-              className: "ec-icon-btn ec-remote-drawer-close",
-              title: t("dismiss"),
-              "aria-label": t("dismiss"),
-              onClick: props.onClose
-            }, "✕")
-          ),
-          h9(
-            "div",
-            { className: "ec-drawer-body" },
-            h9(
-              "div",
-              { className: "ec-errorbar", role: "alert" },
-              h9("span", null, t("remoteRecordsError", { msg })),
-              typeof retry === "function" ? h9("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
-            )
-          )
-        )
-      );
-    }
-  }, h9(RemoteRecordsDrawerInner, props));
-}
-function PendingInboxBar(props) {
-  const t = props.t;
-  const items = Array.isArray(props.items) ? props.items : [];
-  const count = items.length;
-  const loaded = props.loaded === true;
-  const failed = !loaded && !!props.error;
-  let badge = null;
-  if (failed) badge = h9("span", { className: "ec-inbox-badge ec-inbox-badge--unknown", "aria-hidden": true }, t("groupInboxCountUnknown"));
-  else if (loaded) badge = h9("span", { className: "ec-inbox-badge" + (count > 0 ? "" : " ec-inbox-badge--zero"), "aria-hidden": true }, String(count));
-  const note = typeof props.note === "string" ? props.note : "";
-  return h9(
-    "div",
-    { className: "ec-inbox-bar" },
-    h9("span", { className: "ec-inbox-bar-note", role: note ? "status" : void 0, title: note || void 0 }, note),
-    h9("button", {
-      type: "button",
-      className: "ec-inbox-bar-btn",
-      "aria-haspopup": "dialog",
-      "aria-expanded": !!props.open,
-      "aria-label": loaded ? t("groupInboxOpenAria", { n: count }) : t("groupInboxTitle"),
-      title: t("groupInboxHint"),
-      onClick: props.onOpen
-    }, h9("span", null, t("groupInboxTitle")), badge)
-  );
-}
-function PendingInboxDrawer(props) {
-  const t = props.t;
-  const open = !!props.open;
-  useEffect7(function() {
-    if (!open || typeof document === "undefined") return void 0;
-    const onKey = function(e) {
-      if (e && e.key === "Escape") {
-        try {
-          props.onClose();
-        } catch (e2) {
-        }
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return function() {
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-  if (!open) return null;
-  const items = Array.isArray(props.items) ? props.items : [];
-  const now = typeof props.now === "number" ? props.now : Date.now();
-  const loadingFirst = !props.loaded && props.loading;
-  const failedFirst = !props.loaded && !!props.error;
-  let body;
-  if (loadingFirst) {
-    body = h9("div", { className: "ec-inbox-empty" }, h9(Spinner, { small: true }), h9("span", null, t("groupInboxLoading")));
-  } else if (failedFirst) {
-    body = h9(
-      "div",
-      { className: "ec-inbox-empty" },
-      h9("span", { role: "alert" }, t("groupInboxLoadFailed", { msg: props.error })),
-      h9("button", { type: "button", className: "ec-link", onClick: props.onRetry }, t("groupInboxRetry"))
-    );
-  } else {
-    body = [
-      props.error ? h9("div", { key: "stale", className: "ec-note", role: "status" }, t("groupInboxStaleNotice") + " " + t("groupInboxLoadFailed", { msg: props.error })) : null,
-      items.length ? h9("div", { key: "list", className: "ec-inbox-list" }, items.map(function(item, idx) {
-        const it = item || {};
-        const where = groupInboxWhere(t, it);
-        const member = typeof it.memberName === "string" && it.memberName ? it.memberName : "";
-        const when = groupInboxWhen(t, it, now);
-        return h9(
-          "button",
-          {
-            key: String(it.id || "inbox-" + idx),
-            type: "button",
-            className: "ec-inbox-item",
-            title: t("groupInboxGo"),
-            onClick: function() {
-              if (typeof props.onJump === "function") props.onJump(it);
-            }
-          },
-          h9(
-            "span",
-            { className: "ec-inbox-item-head" },
-            h9("span", { className: "ec-inbox-item-type ec-inbox-item-type--" + String(it.type || "") }, groupInboxTypeLabel(t, it.type)),
-            h9("span", { className: "ec-inbox-item-where" }, where),
-            h9("span", { className: "ec-inbox-item-go", "aria-hidden": true }, t("groupInboxGo") + " →")
-          ),
-          h9("span", { className: "ec-inbox-item-summary" }, groupInboxSummaryOf(t, it)),
-          h9(
-            "span",
-            { className: "ec-inbox-item-meta" },
-            member ? h9("span", null, t("groupInboxMember", { name: member })) : null,
-            when ? h9("span", null, when) : null,
-            it.hasCode === true ? h9("span", { className: "ec-inbox-code-hint" }, t("groupInboxCodeHint")) : null
-          )
-        );
-      })) : null,
-      !items.length && !props.error ? h9("div", { key: "empty", className: "ec-inbox-empty" }, h9("span", null, t("groupInboxEmpty"))) : null
-    ];
-  }
-  const fallback = function(err) {
-    return h9(
-      "div",
-      { className: "ec-drawer-layer" },
-      h9("div", { className: "ec-drawer-mask", onClick: props.onClose }),
-      h9(
-        "aside",
-        { className: "ec-drawer ec-inbox-drawer", role: "dialog", "aria-modal": "true", "aria-label": t("groupInboxTitle") },
-        h9(
-          "div",
-          { className: "ec-drawer-head" },
-          h9("div", { className: "ec-drawer-title" }, t("groupInboxTitle")),
-          h9("button", { type: "button", className: "ec-icon-btn ec-group-drawer-close", title: t("dismiss"), "aria-label": t("dismiss"), onClick: props.onClose }, "✕")
-        ),
-        h9(
-          "div",
-          { className: "ec-drawer-body" },
-          h9("div", { className: "ec-errorbar", role: "alert" }, h9("span", null, t("groupInboxLoadFailed", { msg: String(err && err.message || err || "") })))
-        )
-      )
-    );
-  };
-  return h9(
-    EcErrorBoundary,
-    { resetKey: open ? "open" : "closed", renderFallback: fallback },
-    h9(
-      "div",
-      { className: "ec-drawer-layer" },
-      h9("div", { className: "ec-drawer-mask", onClick: props.onClose }),
-      h9(
-        "aside",
-        { className: "ec-drawer ec-inbox-drawer", role: "dialog", "aria-modal": "true", "aria-label": t("groupInboxTitleN", { n: items.length }) },
-        h9(
-          "div",
-          { className: "ec-drawer-head" },
-          h9(
-            "div",
-            { className: "ec-drawer-headcol" },
-            h9("div", { className: "ec-drawer-title" }, t("groupInboxTitleN", { n: items.length })),
-            h9("div", { className: "ec-note" }, t("groupInboxHint"))
-          ),
-          h9("button", { type: "button", className: "ec-icon-btn ec-group-drawer-close", title: t("dismiss"), "aria-label": t("dismiss"), onClick: props.onClose }, "✕")
-        ),
-        h9("div", { className: "ec-drawer-body" }, body)
-      )
-    )
-  );
-}
-function buildRows(visible, known, statuses, employee, t, activeSessionId, remoteKnown) {
-  const rows = visible.map(function(s) {
-    const kb = known.get(s.id);
-    const bound = !!(kb && kb.bound);
-    const st = statuses && typeof statuses.get === "function" ? statuses.get(s.id) : null;
-    let summary = "";
-    let remoteBusy = false;
-    if (employee === "gemini") {
-      summary = bound ? kb.excerpt || t("boundGemini") : t("noGeminiYet");
-    } else if (employee === "ds_intranet") {
-      const entry = remoteKnown && typeof remoteKnown.get === "function" ? remoteKnown.get(s.id) : null;
-      const remoteSnap = entry && entry.snapshot ? entry.snapshot : entry;
-      summary = remoteRowSummary(remoteSnap, s.id, t);
-      remoteBusy = entry && entry.busy !== void 0 ? !!entry.busy : remoteRowBusy(remoteSnap, s.id);
-    } else {
-      const dir = baseName(s.cwd);
-      summary = (dir ? dir + " · " : "") + t(dsCodeOfStatus(st).key);
-    }
-    const running = !!activeSessionId && activeSessionId === s.id || !!(kb && (kb.running || kb.activeTurnId));
-    const employeeRunning = employee === "deepseek" ? !!(st && (st.running || pendingKindOf(st))) : employee === "ds_intranet" ? remoteBusy : running;
-    return {
-      session: s,
-      bound,
-      showBind: employee === "gemini" && bound,
-      summary,
-      running,
-      employeeRunning
-    };
-  });
-  return rows;
-}
-function MemoryRepoDrawer({ t, onClose }) {
-  const [data, setData] = useState7(null);
-  const [error, setError] = useState7("");
-  const [busy, setBusy] = useState7(false);
-  const load = function() {
-    return getJsonSameOrigin("/agy-panel/api/memory-repo/summary").then(setData);
-  };
-  useEffect7(function() {
-    load().catch(function() {
-      setError("记忆库暂不可用");
-    });
-  }, []);
-  const revert = function(hash) {
-    setBusy(true);
-    setError("");
-    postJsonRemote("/agy-panel/api/memory-repo/revert", { hash }).then(load).catch(function() {
-      setError("撤销或刷新失败，请检查本地记忆库");
-    }).finally(function() {
-      setBusy(false);
-    });
-  };
-  const preview = function(file, value) {
-    return h9(
-      "details",
-      { key: file },
-      h9("summary", null, file),
-      h9("pre", { style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, value)
-    );
-  };
-  return h9(
-    "div",
-    { className: "ec-drawer-layer" },
-    h9("div", { className: "ec-drawer-mask", onClick: onClose }),
-    h9(
-      "aside",
-      { className: "ec-drawer ec-inbox-drawer", role: "dialog", "aria-label": t("memoryRepoTitle") },
-      h9(
-        "div",
-        { className: "ec-drawer-head" },
-        h9("strong", null, t("memoryRepoTitle")),
-        h9("button", { type: "button", className: "ec-link", onClick: onClose }, t("dismiss"))
-      ),
-      h9(
-        "div",
-        { className: "ec-drawer-body" },
-        error ? h9("div", { role: "alert" }, error) : null,
-        data ? h9(
-          "div",
-          null,
-          h9("code", null, data.repoDir),
-          h9("button", { type: "button", className: "ec-link", onClick: function() {
-            copyText(data.repoDir).catch(function() {
-              setError(t("clipboardFailed"));
-            });
-          } }, t("memoryRepoCopy")),
-          h9("button", { type: "button", className: "ec-link ec-file-link", title: t("groupRevealTitle", { path: data.repoDir }), onClick: function() {
-            revealPath(data.repoDir, {}).then(function() {
-            }, function(err) {
-              setError(revealErrorText(t, err));
-            });
-          } }, t("revealInExplorer")),
-          preview("user_core.md", data.files.userCore),
-          Object.keys(data.files.bonds).map((id) => preview("bonds/" + id + ".md", data.files.bonds[id])),
-          preview("journal · 最近月份", data.files.latestJournal),
-          h9("h4", null, "最近提交"),
-          data.commits.map((c) => h9(
-            "div",
-            { key: c.hash },
-            c.hash.slice(0, 7) + " " + c.message,
-            c.message.startsWith("distill(") ? h9("button", {
-              type: "button",
-              className: "ec-link",
-              disabled: busy,
-              onClick: function() {
-                revert(c.hash);
-              }
-            }, t("memoryRepoRevert")) : null
-          ))
-        ) : null
-      )
-    )
-  );
-}
-
-// src/client/workspaces.js
-var h10 = import_react10.default.createElement;
-var useState8 = import_react10.default.useState;
-var useEffect8 = import_react10.default.useEffect;
-var useRef7 = import_react10.default.useRef;
-var DEEPSEEK_MODEL_SEP = "";
-function ComposerBox(props) {
-  const t = props.t;
-  const draft = typeof props.draft === "string" ? props.draft : "";
-  const taRef = useRef7(null);
-  const composingRef = useRef7(false);
-  const voiceActivePair = useState8(false);
-  const voiceActive = voiceActivePair[0];
-  const setVoiceActive = voiceActivePair[1];
-  const overLimit = draft.length > MAX_MESSAGE_CHARS;
-  const hasSession = !!props.sessionId;
-  const runningHere = !!props.runningHere;
-  const busyOther = !!props.busyOther;
-  const sending = !!props.sending;
-  const awaitingHere = !!props.awaitingHere;
-  const stopping = !!props.stopping;
-  const media = useAttachmentDraft("gemini-" + props.sessionId);
-  const canSend = hasSession && !runningHere && !busyOther && !sending && !awaitingHere && !overLimit && !media.pending && (draft.trim().length > 0 || media.list.length > 0);
-  useEffect8(function() {
-    resizeNativeTextarea(taRef.current, draft);
-  }, [draft]);
-  const focusTick = props.focusTick || 0;
-  useEffect8(function() {
-    if (!focusTick) return;
-    if (taRef.current) {
-      try {
-        taRef.current.focus();
-      } catch (e) {
-      }
-    }
-  }, [focusTick]);
-  const submit = function() {
-    if (!canSend) return;
-    if (!media.list.length) return props.onSend();
-    Promise.resolve(props.onSend(media.list)).then((ok) => {
-      if (ok) media.clear();
-    });
-  };
-  const onKeyDown = function(e) {
-    if (e.key !== "Enter") return;
-    if (e.shiftKey) return;
-    const native = e.nativeEvent || {};
-    if (native.isComposing || e.keyCode === 229 || composingRef.current) return;
-    e.preventDefault();
-    submit();
-  };
-  const placeholder = !hasSession ? t("placeholderNoSession") : busyOther ? t("placeholderBusy") : t("geminiComposerPlaceholder");
-  let hint;
-  if (overLimit) hint = h10("span", { className: "ec-over-limit", role: "alert" }, t("tooLong"));
-  else if (draft.length > 27e3) hint = h10("span", null, t("charCount", { n: draft.length }));
-  else hint = busyOther ? h10("span", null, t("busySendDisabled")) : null;
-  const metrics = geminiComposerMetrics(props.data);
-  const insertVoiceText = function(text) {
-    if (typeof text !== "string" || !text) return;
-    const el = taRef.current;
-    let start = draft.length;
-    let end = draft.length;
-    try {
-      if (el && Number.isFinite(el.selectionStart) && Number.isFinite(el.selectionEnd)) {
-        start = el.selectionStart;
-        end = el.selectionEnd;
-      }
-    } catch (e) {
-    }
-    if (start < 0 || start > draft.length) start = draft.length;
-    if (end < start || end > draft.length) end = start;
-    const next = draft.slice(0, start) + text + draft.slice(end);
-    props.setDraft(next);
-    try {
-      if (el) {
-        el.focus();
-        const pos = start + text.length;
-        setTimeout(function() {
-          try {
-            if (el && el.isConnected) el.setSelectionRange(pos, pos);
-          } catch (e) {
-          }
-        }, 0);
-      }
-    } catch (e) {
-    }
-  };
-  const voiceDisabled = !hasSession || sending || busyOther || awaitingHere || stopping;
-  const modelSeat = h10(
-    "span",
-    { className: "ec-native-model" },
-    h10("select", {
-      id: "ec-model-select",
-      className: "ec-model-select ec-native-model-select",
-      value: props.model,
-      "aria-label": t("modelLabel"),
-      disabled: !hasSession,
-      onChange: function(e) {
-        props.setModel(e.target.value);
-      }
-    }, MODEL_OPTIONS.map(function(m) {
-      return h10("option", { key: m.id, value: m.id }, m.label);
-    })),
-    h10("span", { className: "ec-native-model-chevron", "aria-hidden": true }, h10("svg", { viewBox: "0 0 12 12", width: 12, height: 12, fill: "none" }, h10("path", { d: "M3 4.5L6 7.5L9 4.5", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round" })))
-  );
-  return SharedComposerShell({
-    t,
-    wrapClassName: "ec-composer-wrap ec-native-composer",
-    dataNative: "gemini",
-    media,
-    insertText: insertVoiceText,
-    error: props.error,
-    showDismiss: true,
-    onDismissError: props.onDismissError,
-    draft,
-    textareaProps: {
-      ref: taRef,
-      value: draft,
-      placeholder,
-      disabled: !hasSession,
-      "aria-label": t("geminiComposerPlaceholder"),
-      onChange: function(e) {
-        props.setDraft(e.target.value);
-      },
-      onKeyDown,
-      onCompositionStart: function() {
-        composingRef.current = true;
-      },
-      onCompositionEnd: function() {
-        composingRef.current = false;
-      }
-    },
-    hint,
-    voiceActive,
-    trailing: [
-      modelSeat,
-      h10(EcVoiceButton, { t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertVoiceText, onActiveChange: setVoiceActive }),
-      runningHere ? h10("button", { type: "button", className: "ec-stop-btn ec-native-primary", title: stopping ? t("stopping") : t("stop"), "aria-label": stopping ? t("stopping") : t("stop"), disabled: stopping, onClick: props.onStop }, EC_STOP_SVG) : h10("button", { type: "button", className: "ec-send-btn ec-native-primary", title: t("send"), "aria-label": t("send"), "aria-busy": sending || awaitingHere ? "true" : void 0, disabled: !canSend, onClick: submit }, EC_SEND_SVG)
-    ],
-    dock: h10(GeminiStatsDock, { t, metrics })
-  });
-}
-function normalizeCodexModels(json) {
-  const list = json && Array.isArray(json.models) ? json.models : [];
-  const out = [];
-  const seen = {};
-  for (let i = 0; i < list.length; i++) {
-    const m = list[i];
-    if (!m || typeof m.slug !== "string" || !m.slug.trim()) continue;
-    const slug = m.slug.trim();
-    if (seen[slug]) continue;
-    seen[slug] = true;
-    const levels = [];
-    const rawLevels = Array.isArray(m.supported_reasoning_levels) ? m.supported_reasoning_levels : [];
-    for (let j = 0; j < rawLevels.length; j++) {
-      const lv = typeof rawLevels[j] === "string" ? rawLevels[j].trim() : "";
-      if (lv && levels.indexOf(lv) === -1) levels.push(lv);
-    }
-    out.push({
-      slug,
-      display_name: typeof m.display_name === "string" && m.display_name.trim() ? m.display_name.trim() : slug,
-      default_reasoning_level: typeof m.default_reasoning_level === "string" ? m.default_reasoning_level : "",
-      supported_reasoning_levels: levels
-    });
-  }
-  return out;
-}
-function codexEffortChoices(models, modelSlug) {
-  const list = Array.isArray(models) ? models : [];
-  let supported = [];
-  for (let i = 0; i < list.length; i++) {
-    const m = list[i];
-    if (!m || m.slug !== modelSlug) continue;
-    supported = Array.isArray(m.supported_reasoning_levels) ? m.supported_reasoning_levels : [];
-    break;
-  }
-  const out = [];
-  for (let i = 0; i < supported.length; i++) {
-    const lv = typeof supported[i] === "string" ? supported[i].trim() : "";
-    if (CODEX_EFFORT_VALUES.indexOf(lv) !== -1 && out.indexOf(lv) === -1) out.push(lv);
-  }
-  return out.length ? out : CODEX_EFFORT_FALLBACK.slice();
-}
-function codexDefaultEffort(models, modelSlug, snapshotEffort) {
-  const levels = codexEffortChoices(models, modelSlug);
-  if (snapshotEffort && levels.indexOf(snapshotEffort) !== -1) return snapshotEffort;
-  const list = Array.isArray(models) ? models : [];
-  for (let i = 0; i < list.length; i++) {
-    const m = list[i];
-    if (m && m.slug === modelSlug && m.default_reasoning_level && levels.indexOf(m.default_reasoning_level) !== -1) return m.default_reasoning_level;
-  }
-  return levels.indexOf("medium") !== -1 ? "medium" : levels[0] || "medium";
-}
-function codexModelDisplay(models, slug) {
-  if (slug === CODEX_DEFAULT_MODEL) return CODEX_DEFAULT_MODEL_LABEL;
-  const list = Array.isArray(models) ? models : [];
-  for (let i = 0; i < list.length; i++) {
-    const m = list[i];
-    if (m && m.slug === slug) return m.display_name || m.slug;
-  }
-  return String(slug || "");
-}
-function normalizeCodexQuota(json) {
-  if (!json || typeof json !== "object" || json.ok !== true) return null;
-  const src = json.quota && typeof json.quota === "object" ? json.quota : {};
-  const normWindow = function(w) {
-    if (!w || typeof w !== "object") return null;
-    const rem = typeof w.remainingPct === "number" && Number.isFinite(w.remainingPct) ? Math.max(0, Math.min(100, w.remainingPct)) : null;
-    const used = typeof w.usedPct === "number" && Number.isFinite(w.usedPct) ? Math.max(0, Math.min(100, w.usedPct)) : null;
-    const mins = typeof w.windowMinutes === "number" && Number.isFinite(w.windowMinutes) ? w.windowMinutes : null;
-    return { remainingPct: rem, usedPct: used, windowMinutes: mins, resetsAt: typeof w.resetsAt === "string" ? w.resetsAt : "" };
-  };
-  const peak = json.peak && typeof json.peak === "object" ? json.peak : null;
-  const sug = json.suggestion && typeof json.suggestion === "object" ? json.suggestion : null;
-  return {
-    ok: src.ok === true,
-    fiveH: normWindow(src.fiveH),
-    weekly: normWindow(src.weekly),
-    planType: typeof src.planType === "string" ? src.planType : "",
-    stale: src.stale === true,
-    code: typeof src.code === "string" ? src.code : "",
-    error: typeof src.error === "string" ? sanitizeCodexErrorText(src.error) : "",
-    available: json.available === true,
-    availableReason: typeof json.availableReason === "string" ? sanitizeCodexErrorText(json.availableReason) : "",
-    peak: peak ? {
-      isPeak: peak.isPeak === true,
-      period: peak.period === "valley" ? "valley" : "peak",
-      label: typeof peak.label === "string" ? peak.label : "",
-      reason: typeof peak.reason === "string" ? sanitizeCodexErrorText(peak.reason) : ""
-    } : null,
-    suggestion: sug ? {
-      memberId: sug.memberId === "codex" ? "codex" : sug.memberId === "deepseek" ? "deepseek" : "",
-      reason: typeof sug.reason === "string" ? sanitizeCodexErrorText(sug.reason) : ""
-    } : null
-  };
-}
-function formatCodexPct(value) {
-  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
-  return Math.round(value * 10) / 10 + "%";
-}
-function codexDiagFlags(quotaJson, snapshot) {
-  const j = quotaJson && typeof quotaJson === "object" ? quotaJson : null;
-  const quota = j && j.quota && typeof j.quota === "object" ? j.quota : null;
-  const s = snapshot && typeof snapshot === "object" ? snapshot : null;
-  const quotaOk = !!(quota && quota.ok === true);
-  const loggedIn = !!(s && s.codex_logged_in === true) || quotaOk && !(quota && quota.code === "cli-not-logged-in");
-  const available = !!(j && j.available === true) || !!(s && s.codex_available === true);
-  return { available, loggedIn, quotaOk };
-}
-function codexTurnMetrics(turns) {
-  const list = Array.isArray(turns) ? turns : [];
-  const num = function(v) {
-    return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
-  };
-  for (let i = list.length - 1; i >= 0; i--) {
-    const turn = list[i];
-    if (!turn || turn.status !== "completed") continue;
-    const usage = turn.usage && typeof turn.usage === "object" ? turn.usage : null;
-    if (!usage) continue;
-    const out = {
-      hasAny: false,
-      input: num(usage.input_tokens),
-      cached: num(usage.cached_input_tokens),
-      cacheWrite: num(usage.cache_write_input_tokens),
-      output: num(usage.output_tokens),
-      reasoning: num(usage.reasoning_output_tokens)
-    };
-    out.hasAny = out.input !== null || out.cached !== null || out.cacheWrite !== null || out.output !== null || out.reasoning !== null;
-    if (out.hasAny) return out;
-  }
-  return { hasAny: false, input: null, cached: null, cacheWrite: null, output: null, reasoning: null };
-}
-function sanitizeCodexErrorText(value) {
-  let s = String(value === null || value === void 0 ? "" : value).replace(/\s+/g, " ").trim();
-  if (!s) return "";
-  s = s.replace(/(?:[A-Za-z]:[\\/]|\\\\)[^\s"'`<>]*/g, "[path]");
-  s = s.replace(/(^|[\s(])\/(?:[^\s"'`<>]+\/)+[^\s"'`<>]*/g, "$1[path]");
-  s = s.replace(/\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, "[redacted]");
-  s = s.replace(/\b(?:sk|sess|tok|pat|ghp|github_pat)[-_][A-Za-z0-9_-]{6,}\b/gi, "[redacted]");
-  s = s.replace(/\b[a-zA-Z0-9_-]{32,}\b/g, "[redacted]");
-  s = s.replace(/((?:token|api[_ -]?key|secret|password|authorization)\s*[=:]\s*)\S+/gi, "$1[redacted]");
-  return s.slice(0, 240);
-}
-var CODEX_ERROR_KEYS = {
-  EMPTY_MESSAGE: "errEmpty",
-  INVALID_MODEL: "codexErrInvalidModel",
-  INVALID_EFFORT: "codexErrInvalidEffort",
-  INVALID_SANDBOX: "codexErrInvalidSandbox",
-  INVALID_SESSION: "codexErrSessionUnavailable",
-  CODEX_BUSY: "codexErrBusy",
-  MESSAGE_TOO_LONG: "errTooLong",
-  SESSION_UNAVAILABLE: "codexErrSessionUnavailable",
-  CODEX_UNAVAILABLE: "codexErrUnavailable",
-  CODEX_FAILED: "codexErrFailed",
-  CODEX_START_FAILED: "codexErrFailed",
-  STATE_WRITE_FAILED: "codexErrFailed",
-  INTERNAL_ERROR: "codexErrFailed",
-  SERVICE_UNAVAILABLE: "codexErrUnavailable",
-  CANCEL_FAILED: "stopFailed",
-  NO_ACTIVE_TURN: "errNoActive"
-};
-function codexErrorText(t, err, fallbackKey) {
-  const code = err && typeof err.code === "string" ? err.code : "";
-  if (code && CODEX_ERROR_KEYS[code]) return t(CODEX_ERROR_KEYS[code]);
-  const msg = sanitizeCodexErrorText(err && (err.serverMessage || err.message));
-  if (msg) return msg;
-  return t(fallbackKey || "sendFailed");
-}
-function codexIsRunningSnapshot(data) {
-  if (!data || typeof data !== "object") return false;
-  if (data.running === true) return true;
-  if (data.active_group_turn && data.active_group_turn.status === "running") return true;
-  const turns = Array.isArray(data.turns) ? data.turns : [];
-  for (let i = 0; i < turns.length; i++) if (turns[i] && turns[i].status === "running") return true;
-  const gturns = Array.isArray(data.group_turns) ? data.group_turns : [];
-  for (let i = 0; i < gturns.length; i++) if (gturns[i] && gturns[i].status === "running") return true;
-  return false;
-}
-function codexSnapshotUrl(sessionId) {
-  return CODEX_SNAPSHOT_URL + "?dsh_session_id=" + encodeURIComponent(String(sessionId || ""));
-}
-var knownCodexBindings = /* @__PURE__ */ new Map();
-function rememberCodexBinding(sessionId, bound) {
-  const id = String(sessionId || "");
-  if (!id) return false;
-  const had = knownCodexBindings.get(id) === true;
-  if (bound === true && !had) {
-    knownCodexBindings.set(id, true);
-    return true;
-  }
-  if (bound !== true && had) {
-    knownCodexBindings.delete(id);
-    return true;
-  }
-  return false;
-}
-function useCodexSnapshot(dshSessionId, active) {
-  const sessionKey = String(dshSessionId || "");
-  const key = sessionKey;
-  const stPair = useState8(function() {
-    return { id: key, data: null, error: null, loading: true };
-  });
-  const st = stPair[0];
-  const setSt = stPair[1];
-  const noncePair = useState8(0);
-  const nonce = noncePair[0];
-  const setNonce2 = noncePair[1];
-  useEffect8(function() {
-    setSt(function(prev) {
-      if (prev.id === key) return prev;
-      return { id: key, data: null, error: null, loading: true };
-    });
-  }, [key]);
-  useEffect8(function() {
-    if (!active || !key) return void 0;
-    let disposed = false;
-    let timer = null;
-    let controller = null;
-    let inFlight = false;
-    const isHidden = function() {
-      return typeof document !== "undefined" && document.visibilityState === "hidden";
-    };
-    const clearTimer = function() {
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-    };
-    const schedule = function(ms) {
-      if (disposed) return;
-      clearTimer();
-      timer = setTimeout(tick, ms);
-    };
-    const tick = function() {
-      if (disposed || inFlight || isHidden()) return;
-      clearTimer();
-      inFlight = true;
-      controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
-      if (controller) init.signal = controller.signal;
-      fetch(codexSnapshotUrl(key), init).then(function(res) {
-        return res.json().catch(function() {
-          return null;
-        }).then(function(json) {
-          if (!res.ok || !json || json.ok === false) {
-            const msg = json && (json.message || json.error);
-            throw new Error(msg ? String(msg) : "HTTP " + res.status);
-          }
-          return json;
-        });
-      }).then(function(json) {
-        if (disposed) return;
-        inFlight = false;
-        setSt({ id: key, data: json, error: null, loading: false });
-        if (codexIsRunningSnapshot(json)) schedule(CODEX_POLL_RUNNING_MS);
-      }).catch(function(e) {
-        if (disposed) return;
-        inFlight = false;
-        if (e && e.name === "AbortError") return;
-        const msg = String(e && e.message || e || "读取失败").slice(0, 240);
-        setSt(function(prev) {
-          return { id: key, data: prev.id === key ? prev.data : null, error: msg || "读取失败", loading: false };
-        });
-      });
-    };
-    const onVisibility = function() {
-      if (disposed) return;
-      if (isHidden()) {
-        clearTimer();
-        return;
-      }
-      tick();
-    };
-    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
-    tick();
-    return function() {
-      disposed = true;
-      clearTimer();
-      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
-      if (controller) {
-        try {
-          controller.abort();
-        } catch (e) {
-        }
-      }
-    };
-  }, [key, nonce, active]);
-  const current = st.id === key ? st : { id: key, data: null, error: null, loading: true };
-  return {
-    data: current.data,
-    error: current.error,
-    loading: !!current.loading && !current.data,
-    reload: function() {
-      setNonce2(function(n) {
-        return n + 1;
-      });
-    }
-  };
-}
-function useCodexQuota(active) {
-  const stPair = useState8({ data: null, error: "", loading: false });
-  const st = stPair[0];
-  const setSt = stPair[1];
-  const noncePair = useState8(0);
-  const nonce = noncePair[0];
-  const setNonce2 = noncePair[1];
-  const forceRef = useRef7(false);
-  useEffect8(function() {
-    if (!active) return void 0;
-    let disposed = false;
-    let timer = null;
-    let controller = null;
-    let inFlight = false;
-    const isHidden = function() {
-      return typeof document !== "undefined" && document.visibilityState === "hidden";
-    };
-    const clearTimer = function() {
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-    };
-    const schedule = function() {
-      if (disposed) return;
-      clearTimer();
-      timer = setTimeout(tick, CODEX_QUOTA_POLL_MS);
-    };
-    const tick = function() {
-      if (disposed || inFlight || isHidden()) return;
-      clearTimer();
-      inFlight = true;
-      controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const url = CODEX_QUOTA_URL + (forceRef.current ? "?refresh=1" : "");
-      forceRef.current = false;
-      const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
-      if (controller) init.signal = controller.signal;
-      setSt(function(prev) {
-        return { data: prev.data, error: "", loading: true };
-      });
-      fetch(url, init).then(function(res) {
-        return res.json().catch(function() {
-          return null;
-        }).then(function(json) {
-          if (!res.ok || !json || json.ok === false) {
-            const msg = json && (json.message || json.error);
-            throw new Error(msg ? String(msg) : "HTTP " + res.status);
-          }
-          return json;
-        });
-      }).then(function(json) {
-        if (disposed) return;
-        inFlight = false;
-        setSt({ data: json, error: "", loading: false });
-        schedule();
-      }).catch(function(e) {
-        if (disposed) return;
-        inFlight = false;
-        if (e && e.name === "AbortError") return;
-        const msg = String(e && e.message || e || "").slice(0, 160);
-        setSt(function(prev) {
-          return { data: prev.data, error: msg || "unavailable", loading: false };
-        });
-        schedule();
-      });
-    };
-    const onVisibility = function() {
-      if (disposed) return;
-      if (isHidden()) {
-        clearTimer();
-        return;
-      }
-      tick();
-    };
-    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
-    tick();
-    return function() {
-      disposed = true;
-      clearTimer();
-      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
-      if (controller) {
-        try {
-          controller.abort();
-        } catch (e) {
-        }
-      }
-    };
-  }, [active, nonce]);
-  return {
-    data: st.data,
-    error: st.error,
-    loading: st.loading,
-    refresh: function(force) {
-      forceRef.current = force === true;
-      setNonce2(function(n) {
-        return n + 1;
-      });
-    }
-  };
-}
-function useRoomStatusSummary(room, anchor, refresh) {
-  const [result, set] = useState8(null);
-  const url = "/agy-panel/api/rooms/status-summary?anchor=" + encodeURIComponent(anchor || "") + "&room_id=" + encodeURIComponent(room || "");
-  useEffect8(function() {
-    if (!room && !anchor) return;
-    let timer, stopped = false, request;
-    function poll() {
-      clearTimeout(timer);
-      if (request) request.abort();
-      if (stopped || document.hidden || document.visibilityState === "hidden") return;
-      const current = new AbortController();
-      request = current;
-      getJsonSameOrigin(url, current.signal).then((data) => {
-        if (!current.signal.aborted) set({ url, data });
-      }).catch(() => {
-        if (!current.signal.aborted) set(null);
-      }).finally(() => {
-        if (!stopped && !current.signal.aborted) timer = setTimeout(poll, 2e3);
-      });
-    }
-    document.addEventListener("visibilitychange", poll);
-    poll();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-      request?.abort();
-      document.removeEventListener("visibilitychange", poll);
-    };
-  }, [url, refresh]);
-  return result?.url === url ? result.data : null;
-}
-function CodexHeader(props) {
-  const t = props.t;
-  const running = props.runningHere === true;
-  const resetting = props.resetting === true;
-  const resetDisabled = running || resetting || !props.sessionId;
-  const modelText = props.modelLabel || t("codexModelDefault");
-  const sandboxKey = props.sandbox && CODEX_SANDBOX_LABEL_KEYS[props.sandbox] ? CODEX_SANDBOX_LABEL_KEYS[props.sandbox] : "";
-  const nameExtra = [h10("span", { key: "codex-model", className: "ec-model-chip", title: modelText }, modelText)];
-  if (sandboxKey) {
-    nameExtra.push(h10("span", { key: "codex-sandbox", className: "ec-model-chip ec-codex-sandbox-badge", title: t("codexSandboxLabel") + "：" + t(sandboxKey) }, t(sandboxKey)));
-  }
-  return h10(WorkspaceTopBar, {
-    t,
-    employee: "codex",
-    title: props.title || "",
-    cwd: props.cwd || "",
-    nameExtra,
-    statusPill: h10(PanelStatusDot, { t, level: running ? "busy" : props.status?.level || "idle", labelKey: running ? "codexRunning" : props.status?.key || "codexIdle" }),
-    actions: [
-      h10("button", {
-        key: "reset",
-        type: "button",
-        className: "ec-btn ec-codex-reset-btn",
-        disabled: resetDisabled,
-        title: running ? t("codexResetRunningHint") : t("codexReset"),
-        onClick: function() {
-          if (!resetDisabled && typeof props.onReset === "function") props.onReset();
-        }
-      }, resetting ? t("codexResetting") : t("codexReset"))
-    ]
-  });
-}
-function CodexTurnBlock(props) {
-  const t = props.t;
-  const turn = props.turn || {};
-  const status = typeof turn.status === "string" ? turn.status : "";
-  const running = status === "running";
-  const failed = status === "failed";
-  const cancelled = status === "cancelled";
-  const userText = String(turn.user_text === null || turn.user_text === void 0 ? "" : turn.user_text);
-  const replyText = String(turn.reply_text === null || turn.reply_text === void 0 ? "" : turn.reply_text);
-  const body = [];
-  const tools = Array.isArray(turn.timeline) ? turn.timeline.filter(function(x) {
-    return x && x.kind === "tool";
-  }) : [];
-  if (tools.length) body.push(h10(ToolGroup, { key: "tools", tools, turn: { status, started_at: turn.created_at, finished_at: turn.finished_at }, now: props.now, t }));
-  if (typeof turn.thinkingText === "string" && turn.thinkingText.trim()) {
-    body.push(h10(
-      "details",
-      { key: "thinking-text", className: "ec-thinking-fold" },
-      h10("summary", { className: "ec-sync-fold-btn" }, t("groupProcessThinking")),
-      h10("pre", { className: "ec-sync-fold-body" }, turn.thinkingText.trim())
-    ));
-  }
-  if (replyText) body.push(h10("div", { key: "text", className: "ec-reply-text" }, replyText));
-  if (running && !replyText && !tools.length) body.push(h10("div", { key: "thinking", className: "ec-thinking" }, h10(Spinner), h10("span", null, t("codexThinking"))));
-  if (failed || cancelled) {
-    const msg = sanitizeCodexErrorText(turn.error) || (failed ? t("codexTurnErrorFallback") : t("cancelledNote"));
-    body.push(h10(
-      "div",
-      { key: "turnerr", className: "ec-error-item", role: "alert" },
-      h10("div", null, msg),
-      turn.source !== "group" && userText && typeof props.onRetry === "function" ? h10("button", { type: "button", className: "ec-link", onClick: function() {
-        props.onRetry(userText);
-      } }, t("retrySend")) : null
-    ));
-  }
-  if (!running && !failed && !cancelled && !replyText) body.push(h10("div", { key: "empty", className: "ec-note" }, t("codexEmptyReply")));
-  const foot = [];
-  const stamp = turn.finished_at || turn.created_at;
-  if (stamp) {
-    const clock = fmtClock(stamp);
-    if (clock) foot.push(clock);
-  }
-  let durSec = null;
-  if ((!running || !asDate(turn.created_at)) && Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) durSec = turn.duration_seconds;
-  else {
-    const a = asDate(turn.created_at);
-    const b = turn.finished_at ? asDate(turn.finished_at) : running ? new Date(typeof props.now === "number" ? props.now : Date.now()) : null;
-    if (a && b) durSec = Math.max(0, (b.getTime() - a.getTime()) / 1e3);
-  }
-  if (durSec !== null) foot.push(t("duration") + " " + fmtSecs(durSec));
-  const toks = totalTokensOf(turn.usage);
-  if (toks !== null) foot.push(t("tokens", { n: fmtNumber(toks) }));
-  if (turn.model) foot.push(String(turn.model));
-  if (turn.effort) foot.push(t("codexEffortTag", { level: String(turn.effort) }));
-  if (turn.sandbox) foot.push(String(turn.sandbox));
-  if (foot.length) body.push(h10("div", { key: "foot", className: "ec-foot" }, foot.join(" · ")));
-  return SharedTurnBubble({
-    attachments: turn.attachments,
-    userContent: userText,
-    assistantClassName: "ec-assistant ec-codex-assistant",
-    turnStatus: status || void 0,
-    avatarKind: "codex",
-    avatarAlt: "ChatGPT",
-    assistantBodyClassName: "ec-assistant-body ec-codex-turn-body",
-    children: body
-  });
-}
-function CodexEmpty(props) {
-  const t = props.t;
-  return h10(
-    "div",
-    { className: "ec-empty" },
-    h10(Avatar, { kind: "codex", size: 64, alt: "ChatGPT" }),
-    h10("div", { className: "ec-empty-title" }, t("codexEmptyTitle")),
-    h10("div", { className: "ec-empty-hint" }, t("codexEmptyHint")),
-    h10("div", { className: "ec-starters" }, STARTERS.map(function(key) {
-      return h10("button", {
-        key,
-        type: "button",
-        className: "ec-starter",
-        onClick: function() {
-          if (typeof props.onPickStarter === "function") props.onPickStarter(t(key));
-        }
-      }, t(key));
-    }))
-  );
-}
-function CodexStatsDock(props) {
-  const t = props.t;
-  const m = props.metrics || { hasAny: false, input: null, cached: null, cacheWrite: null, output: null, reasoning: null };
-  const quota = props.quota || null;
-  const pills = [];
-  if (m.hasAny) {
-    const addStat = function(key, labelKey, value) {
-      if (value === null || value === void 0) return;
-      pills.push(h10(
-        "span",
-        {
-          key: "stat-" + key,
-          className: "ec-stat-pill ec-codex-stat",
-          title: t(labelKey) + " · " + fmtNumber(value),
-          "data-codex-stat": key
-        },
-        h10("span", { className: "ec-codex-stat-label" }, t(labelKey)),
-        h10("span", { className: "ec-codex-stat-val" }, formatCompactTokens(value))
-      ));
-    };
-    addStat("input", "codexUsageInput", m.input);
-    addStat("cached", "codexUsageCached", m.cached);
-    addStat("cacheWrite", "codexUsageCacheWrite", m.cacheWrite);
-    addStat("output", "codexUsageOutput", m.output);
-    addStat("reasoning", "codexUsageReasoning", m.reasoning);
-  } else {
-    pills.push(h10("span", { key: "stat-none", className: "ec-stat-pill ec-codex-stat ec-codex-stat--empty" }, t("codexUsageNone")));
-  }
-  let quotaText = t("codexQuotaUnknown");
-  let quotaTitle = t("codexQuotaUnknown");
-  let quotaEmpty = false;
-  if (quota && quota.ok) {
-    const bits = [];
-    if (quota.fiveH && quota.fiveH.remainingPct !== null) bits.push(t("codexQuotaFiveShort", { pct: formatCodexPct(quota.fiveH.remainingPct) }));
-    if (quota.weekly && quota.weekly.remainingPct !== null) bits.push(t("codexQuotaWeeklyShort", { pct: formatCodexPct(quota.weekly.remainingPct) }));
-    if (bits.length) {
-      quotaText = bits.join(" · ");
-      quotaTitle = quotaText;
-      const fiveReset = quota.fiveH && quota.fiveH.resetsAt ? fmtTime(quota.fiveH.resetsAt) : "";
-      const weekReset = quota.weekly && quota.weekly.resetsAt ? fmtTime(quota.weekly.resetsAt) : "";
-      if (fiveReset || weekReset) quotaTitle += " · " + t("codexQuotaResetsShort", { five: fiveReset || "—", weekly: weekReset || "—" });
-      if (quota.stale) quotaTitle += " · " + t("codexQuotaStale");
-      quotaEmpty = quota.available === false;
-    } else {
-      quotaText = t("codexQuotaEmpty");
-      quotaTitle = t("codexQuotaEmpty");
-      quotaEmpty = true;
-    }
-  }
-  pills.push(h10(
-    "span",
-    {
-      key: "stat-quota",
-      className: "ec-stat-pill ec-codex-quota-pill" + (quotaEmpty ? " ec-codex-quota-pill--empty" : ""),
-      title: quotaTitle,
-      "data-codex-stat": "quota"
-    },
-    h10("span", { className: "ec-codex-quota-label" }, t("codexQuotaLabel")),
-    h10("span", { className: "ec-codex-quota-val" }, quotaText)
-  ));
-  return MemberStatsDock({ className: "ec-codex-dock", pills });
-}
-function CodexComposer(props) {
-  const t = props.t;
-  const draft = typeof props.draft === "string" ? props.draft : "";
-  const taRef = useRef7(null);
-  const composingRef = useRef7(false);
-  const voicePair = useState8(false);
-  const voiceActive = voicePair[0];
-  const setVoiceActive = voicePair[1];
-  const overLimit = draft.length > MAX_MESSAGE_CHARS;
-  const hasSession = !!props.sessionId;
-  const runningHere = !!props.runningHere;
-  const sending = !!props.sending;
-  const awaitingHere = !!props.awaitingHere;
-  const stopping = !!props.stopping;
-  const media = useAttachmentDraft("codex-" + props.sessionId);
-  const canSend = hasSession && !runningHere && !sending && !awaitingHere && !stopping && !overLimit && !media.pending && (draft.trim().length > 0 || media.list.length > 0);
-  useEffect8(function() {
-    resizeNativeTextarea(taRef.current, draft);
-  }, [draft]);
-  const submit = function() {
-    if (!canSend) return;
-    if (typeof props.onSend !== "function") return;
-    if (media.list.length) {
-      const payload = { text: draft, model: props.model || "", effort: props.effort || "", sandbox: props.sandbox || CODEX_DEFAULT_SANDBOX, attachments: media.list };
-      Promise.resolve(props.onSend(payload)).then((ok) => {
-        if (ok) media.clear();
-      });
-      return;
-    }
-    props.onSend({ text: draft, model: props.model || "", effort: props.effort || "", sandbox: props.sandbox || CODEX_DEFAULT_SANDBOX });
-  };
-  const onKeyDown = function(e) {
-    if (!e || e.key !== "Enter") return;
-    if (e.shiftKey) return;
-    const native = e.nativeEvent || {};
-    if (native.isComposing || e.keyCode === 229 || composingRef.current) return;
-    if (typeof e.preventDefault === "function") e.preventDefault();
-    submit();
-  };
-  const insertVoiceText = function(text) {
-    if (typeof text !== "string" || !text) return;
-    const el = taRef.current;
-    let start = draft.length;
-    let end = draft.length;
-    try {
-      if (el && Number.isFinite(el.selectionStart) && Number.isFinite(el.selectionEnd)) {
-        start = el.selectionStart;
-        end = el.selectionEnd;
-      }
-    } catch (e) {
-    }
-    if (start < 0 || start > draft.length) start = draft.length;
-    if (end < start || end > draft.length) end = start;
-    const next = draft.slice(0, start) + text + draft.slice(end);
-    if (typeof props.setDraft === "function") props.setDraft(next);
-    try {
-      if (el) {
-        el.focus();
-        const pos = start + text.length;
-        setTimeout(function() {
-          try {
-            if (el && el.isConnected) el.setSelectionRange(pos, pos);
-          } catch (e) {
-          }
-        }, 0);
-      }
-    } catch (e) {
-    }
-  };
-  const models = Array.isArray(props.models) ? props.models : [];
-  const effortOptions = Array.isArray(props.effortOptions) && props.effortOptions.length ? props.effortOptions : CODEX_EFFORT_FALLBACK;
-  const errorText = props.error || props.modelsError || "";
-  const showDismiss = !!(props.error && typeof props.onDismissError === "function");
-  let hint = null;
-  if (overLimit) hint = h10("span", { className: "ec-over-limit", role: "alert" }, t("tooLong"));
-  else if (draft.length > 27e3) hint = h10("span", null, t("charCount", { n: draft.length }));
-  else if (props.sandboxHint === true) hint = h10("span", { className: "ec-codex-sandbox-hint", role: "status" }, t("codexSandboxHint"));
-  const modelOptions = [];
-  const modelOptionSeen = {};
-  const pushModelOption = function(slug, label) {
-    if (!slug || modelOptionSeen[slug]) return;
-    modelOptionSeen[slug] = true;
-    modelOptions.push(h10("option", { key: "m-" + slug, value: slug }, label || codexModelDisplay(models, slug)));
-  };
-  if (!models.some(function(m) {
-    return m && m.slug === CODEX_DEFAULT_MODEL;
-  })) {
-    pushModelOption(CODEX_DEFAULT_MODEL, CODEX_DEFAULT_MODEL_LABEL);
-  }
-  models.forEach(function(m) {
-    if (m && m.slug) pushModelOption(m.slug, codexModelDisplay(models, m.slug));
-  });
-  if (props.model) pushModelOption(props.model);
-  const effortSelectOptions = effortOptions.map(function(lv) {
-    return h10("option", { key: "e-" + lv, value: lv }, t(CODEX_EFFORT_LABEL_KEYS[lv] || "codexEffortMedium"));
-  });
-  const sandboxSelectOptions = CODEX_SANDBOX_MODES.map(function(sb) {
-    return h10("option", { key: "s-" + sb, value: sb }, t(CODEX_SANDBOX_LABEL_KEYS[sb] || "codexSandboxWorkspaceWrite"));
-  });
-  const voiceDisabled = !hasSession || sending || awaitingHere || stopping;
-  return SharedComposerShell({
-    t,
-    wrapClassName: "ec-composer-wrap ec-native-composer ec-codex-composer",
-    dataNative: "codex",
-    media,
-    insertText: insertVoiceText,
-    error: errorText,
-    showDismiss,
-    onDismissError: props.onDismissError,
-    draft,
-    textareaProps: {
-      ref: taRef,
-      value: draft,
-      placeholder: runningHere ? t("codexPlaceholderBusy") : t("codexComposerPlaceholder"),
-      disabled: !hasSession,
-      "aria-label": t("codexComposerPlaceholder"),
-      onChange: function(e) {
-        if (typeof props.setDraft === "function") props.setDraft(e && e.target ? e.target.value : "");
-      },
-      onKeyDown,
-      onCompositionStart: function() {
-        composingRef.current = true;
-      },
-      onCompositionEnd: function() {
-        composingRef.current = false;
-      }
-    },
-    hint,
-    voiceActive,
-    trailing: [
-      h10(
-        "span",
-        { className: "ec-native-model ec-codex-seat" },
-        h10(
-          "select",
-          {
-            className: "ec-model-select ec-native-model-select ec-codex-model-select",
-            value: props.model || "",
-            "aria-label": t("modelLabel"),
-            title: t("modelLabel"),
-            disabled: !hasSession || sending,
-            onChange: function(e) {
-              if (typeof props.onModelChange === "function") props.onModelChange(e && e.target ? e.target.value : "");
-            }
-          },
-          h10("option", { key: "__default", value: "" }, t("codexModelDefault")),
-          modelOptions
-        ),
-        h10("select", {
-          className: "ec-model-select ec-codex-effort-select",
-          value: props.effort || codexDefaultEffort(models, props.model || "", ""),
-          "aria-label": t("codexEffortLabel"),
-          title: t("codexEffortLabel"),
-          disabled: !hasSession || sending,
-          onChange: function(e) {
-            if (typeof props.onEffortChange === "function") props.onEffortChange(e && e.target ? e.target.value : "");
-          }
-        }, effortSelectOptions),
-        h10("select", {
-          className: "ec-model-select ec-codex-sandbox-select",
-          value: props.sandbox || CODEX_DEFAULT_SANDBOX,
-          "aria-label": t("codexSandboxLabel"),
-          title: t("codexSandboxLabel"),
-          disabled: !hasSession || sending,
-          onChange: function(e) {
-            if (typeof props.onSandboxChange === "function") props.onSandboxChange(e && e.target ? e.target.value : "");
-          }
-        }, sandboxSelectOptions)
-      ),
-      h10(EcVoiceButton, { t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertVoiceText, onActiveChange: setVoiceActive }),
-      runningHere ? h10("button", {
-        type: "button",
-        className: "ec-stop-btn ec-native-primary",
-        title: stopping ? t("stopping") : t("stop"),
-        "aria-label": stopping ? t("stopping") : t("stop"),
-        disabled: stopping,
-        onClick: function() {
-          if (typeof props.onStop === "function") props.onStop();
-        }
-      }, EC_STOP_SVG) : h10("button", {
-        type: "button",
-        className: "ec-send-btn ec-native-primary",
-        title: sending ? t("sending") : t("send"),
-        "aria-label": sending ? t("sending") : t("send"),
-        "aria-busy": sending || awaitingHere ? "true" : void 0,
-        disabled: !canSend,
-        onClick: submit
-      }, EC_SEND_SVG)
-    ],
-    dock: h10(CodexStatsDock, { t, metrics: props.metrics, quota: props.quota })
-  });
-}
-function CodexStream(props) {
-  const t = props.t;
-  const data = props.data;
-  const turns = privateTurns(props.turns);
-  const groupTurns = data && Array.isArray(data.group_turns) ? data.group_turns : Array.isArray(props.turns) ? props.turns.filter(function(x) {
-    return x && x.source === "group";
-  }) : [];
-  const awaiting = props.awaiting || null;
-  const inner = [];
-  if (data && props.error) {
-    inner.push(h10(
-      "div",
-      { key: "refresh-err", className: "ec-errorbar", role: "alert" },
-      h10("span", null, t("codexRefreshFailed")),
-      h10("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry"))
-    ));
-  }
-  if (!data && props.loading) {
-    inner.push(h10(
-      "div",
-      { key: "sk", className: "ec-skeleton", role: "status" },
-      h10("div", { className: "ec-skel ec-skel--title" }),
-      h10("div", { className: "ec-skel ec-skel--bubble" }),
-      h10("div", { className: "ec-note" }, t("codexLoadingThread"))
-    ));
-  }
-  if (!data && !props.loading && props.error) {
-    inner.push(h10(
-      "div",
-      { key: "load-err", className: "ec-empty", role: "alert" },
-      h10("div", { className: "ec-empty-title" }, t("codexLoadFailed", { msg: props.error })),
-      h10("button", { type: "button", className: "ec-btn", onClick: props.onReload }, t("retry"))
-    ));
-  }
-  if (data) {
-    if (turns.length) {
-      let prevDay = null;
-      turns.forEach(function(turn, idx) {
-        const dk = dayKeyOf(turn && turn.created_at);
-        const label = dayLabelOf(turn && turn.created_at, t);
-        if (label && dk !== prevDay) {
-          inner.push(h10("div", { key: "day-" + idx, className: "ec-day" }, label));
-          prevDay = dk;
-        }
-        inner.push(h10(CodexTurnBlock, {
-          key: turn && turn.id || "cturn-" + idx,
-          t,
-          turn,
-          now: props.now,
-          onRetry: props.onRetry
-        }));
-      });
-    } else if (!awaiting && !groupTurns.length) {
-      inner.push(h10(CodexEmpty, { key: "empty", t, onPickStarter: props.onPickStarter }));
-    }
-    if (groupTurns.length) {
-      inner.push(h10(GroupProcessPanel, { key: "group-process", kind: "codex", t, turns: groupTurns, now: props.now, sessionId: props.sessionId, defaultOpen: turns.length === 0 }));
-    }
-    if (awaiting) {
-      inner.push(h10(
-        import_react10.default.Fragment,
-        { key: "awaiting" },
-        h10("div", { className: "ec-user-row" }, h10("div", { className: "ec-user-bubble" }, String(awaiting.text || ""))),
-        h10("div", { className: "ec-awaiting" }, h10(Spinner), h10("span", null, t("codexAwaiting")))
-      ));
-    }
-  }
-  return SharedTurnStream({
-    t,
-    mode: "always",
-    wrapClassName: "ec-stream-wrap",
-    streamClassName: "ec-stream ec-codex-stream",
-    innerClassName: "ec-stream-inner",
-    streamRole: "log",
-    streamAriaLabel: t("codexStreamLabel"),
-    followDeps: [props.sessionId, turns.length, groupTurns.length, awaiting && awaiting.text, props.loading, props.scrollReset],
-    children: inner
-  });
-}
-function CodexWorkspace(props) {
-  const t = props.t;
-  const data = props.data || null;
-  const turns = data && Array.isArray(data.turns) ? data.turns : [];
-  const runningHere = !!(props.runningHere || codexIsRunningSnapshot(data));
-  const modelsPair = useState8({ data: [], error: "", loading: true });
-  const modelsState = modelsPair[0];
-  const setModelsState = modelsPair[1];
-  useEffect8(function() {
-    let alive = true;
-    setModelsState(function(prev) {
-      return { data: prev.data, error: "", loading: true };
-    });
-    Promise.resolve().then(function() {
-      return getJsonSameOrigin(CODEX_MODELS_URL);
-    }).then(function(json) {
-      if (alive) setModelsState({ data: normalizeCodexModels(json), error: "", loading: false });
-    }, function(err) {
-      if (!alive) return;
-      const msg = sanitizeCodexErrorText(err && (err.serverMessage || err.message));
-      setModelsState(function(prev) {
-        return { data: prev.data, error: msg || t("codexModelsFailed"), loading: false };
-      });
-    });
-    return function() {
-      alive = false;
-    };
-  }, [props.sessionId]);
-  const models = Array.isArray(props.models) ? props.models : modelsState.data;
-  const modelsError = props.modelsError !== void 0 ? props.modelsError : modelsState.error || "";
-  const modelPair = useState8("");
-  const modelChoice = modelPair[0];
-  const setModelChoice = modelPair[1];
-  const modelTouchedPair = useState8(false);
-  const modelTouched = modelTouchedPair[0];
-  const setModelTouched = modelTouchedPair[1];
-  const effortPair = useState8("");
-  const effortChoice = effortPair[0];
-  const setEffortChoice = effortPair[1];
-  const effortTouchedPair = useState8(false);
-  const effortTouched = effortTouchedPair[0];
-  const setEffortTouched = effortTouchedPair[1];
-  const sandboxPair = useState8("");
-  const sandboxChoice = sandboxPair[0];
-  const setSandboxChoice = sandboxPair[1];
-  useEffect8(function() {
-    setModelChoice("");
-    setModelTouched(false);
-    setEffortChoice("");
-    setEffortTouched(false);
-    setSandboxChoice("");
-  }, [props.sessionId]);
-  const snapshotModel = data && typeof data.model === "string" ? data.model : "";
-  useEffect8(function() {
-    if (modelTouched) return;
-    setModelChoice(function(prev) {
-      return prev === snapshotModel ? prev : snapshotModel;
-    });
-  }, [snapshotModel, modelTouched]);
-  const selectedModel = modelTouched ? modelChoice : modelChoice || snapshotModel || CODEX_DEFAULT_MODEL;
-  const effortOptions = codexEffortChoices(models, selectedModel);
-  const snapshotEffort = data && typeof data.effort === "string" ? data.effort : "";
-  const selectedEffort = effortTouched && effortChoice && effortOptions.indexOf(effortChoice) !== -1 ? effortChoice : codexDefaultEffort(models, selectedModel, snapshotEffort);
-  const snapshotSandbox = data && typeof data.sandbox === "string" && CODEX_SANDBOX_MODES.indexOf(data.sandbox) !== -1 ? data.sandbox : "";
-  const selectedSandbox = sandboxChoice || snapshotSandbox || CODEX_DEFAULT_SANDBOX;
-  const sandboxHint = selectedSandbox !== (snapshotSandbox || CODEX_DEFAULT_SANDBOX);
-  const onModelChange = function(v) {
-    setModelTouched(true);
-    setModelChoice(String(v || ""));
-    setEffortTouched(false);
-    setEffortChoice("");
-  };
-  const onEffortChange = function(v) {
-    setEffortTouched(true);
-    setEffortChoice(String(v || ""));
-  };
-  const onSandboxChange = function(v) {
-    const next = String(v || "");
-    setSandboxChoice(next);
-    if (next && typeof props.onSaveSandbox === "function") props.onSaveSandbox(next);
-  };
-  const metrics = codexTurnMetrics(turns);
-  const quota = normalizeCodexQuota(props.quota);
-  const session = props.session || null;
-  const title = session ? session.displayTitle || session.title || "" : "";
-  const cwd = session && session.cwd || "";
-  const modelLabel2 = selectedModel ? codexModelDisplay(models, selectedModel) || selectedModel : t("codexModelDefault");
-  return h10(
-    WorkspaceShell,
-    {
-      t,
-      className: "ec-codex",
-      notice: props.notice,
-      topbar: h10(CodexHeader, {
-        status: props.status,
-        t,
-        sessionId: props.sessionId,
-        title,
-        cwd,
-        modelLabel: modelLabel2,
-        sandbox: selectedSandbox,
-        runningHere,
-        resetting: props.resettingHere === true,
-        onReset: props.onReset
-      })
-    },
-    props.actionError ? h10("div", { key: "action-err", className: "ec-errorbar", role: "alert", style: { margin: "8px 16px 0" } }, h10("span", null, props.actionError)) : null,
-    h10(CodexStream, {
-      key: "stream",
-      t,
-      data,
-      turns,
-      sessionId: props.sessionId,
-      loading: props.snapLoading,
-      error: props.snapError,
-      onReload: props.onReload,
-      awaiting: props.awaitingHere ? { text: props.awaitingText || "" } : null,
-      now: props.now,
-      onRetry: props.onRetryTurn,
-      onPickStarter: props.onPickStarter,
-      scrollReset: props.scrollReset
-    }),
-    h10(CodexComposer, {
-      key: "composer",
-      t,
-      sessionId: props.sessionId,
-      draft: props.draft,
-      setDraft: props.setDraft,
-      models,
-      modelsError,
-      model: selectedModel,
-      effort: selectedEffort,
-      effortOptions,
-      sandbox: selectedSandbox,
-      sandboxHint,
-      onModelChange,
-      onEffortChange,
-      onSandboxChange,
-      runningHere,
-      sending: props.sendingHere === true,
-      awaitingHere: props.awaitingHere === true,
-      stopping: props.stoppingHere === true,
-      error: props.composerError || "",
-      onDismissError: props.onDismissError,
-      onSend: props.onSend,
-      onStop: props.onStop,
-      metrics,
-      quota,
-      voiceTranscribe: props.voiceTranscribe,
-      voiceAvailable: props.voiceAvailable
-    })
-  );
-}
-function GeminiWorkspace(props) {
-  const t = props.t;
-  const data = props.data;
-  const turns = data && Array.isArray(data.turns) ? data.turns : [];
-  const cwd = data && data.session && data.session.cwd || props.session && props.session.cwd || "";
-  return h10(
-    WorkspaceShell,
-    {
-      t,
-      className: "ec-gem",
-      notice: props.notice,
-      topbar: h10(ChatHeader, {
-        t,
-        data,
-        status: data && data.status,
-        binding: data && data.binding,
-        session: props.session,
-        cwd,
-        fallbackModel: props.model,
-        runningHere: props.runningHere,
-        busyOther: props.busyOther,
-        onNew: props.onNew,
-        newDisabled: props.newDisabled,
-        newing: props.newing,
-        onOpenProcess: props.onOpenProcess,
-        onEnterNative: props.onEnterNative
-      })
-    },
-    props.busyOther ? h10(BusyBanner, { t, title: props.busyTitle, canGo: props.occupiedVisible, onGo: props.onGoOccupied }) : null,
-    props.actionError ? h10("div", { className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" }, h10("span", null, props.actionError)) : null,
-    h10(MessageStream, {
-      t,
-      data,
-      turns,
-      sessionId: props.sessionId,
-      loading: props.snapLoading,
-      error: props.snapError,
-      onReload: props.onReload,
-      awaitingHere: props.awaitingHere,
-      now: props.now,
-      onRetryTurn: props.onRetryTurn,
-      onOpenJob: props.onOpenJob,
-      onPickStarter: props.onPickStarter,
-      scrollReset: props.scrollReset,
-      onHandoffToDeepSeek: props.onHandoffToDeepSeek
-    }),
-    h10(ComposerBox, {
-      t,
-      sessionId: props.sessionId,
-      draft: props.draft,
-      setDraft: props.setDraft,
-      model: props.model,
-      setModel: props.setModel,
-      runningHere: props.runningHere,
-      busyOther: props.busyOther,
-      sending: props.sendingHere,
-      awaitingHere: props.awaitingHere,
-      stopping: props.stoppingHere,
-      error: props.composerError,
-      onDismissError: props.onDismissError,
-      onSend: props.onSend,
-      onStop: props.onStop,
-      focusTick: props.focusTick,
-      data: props.data,
-      voiceTranscribe: props.voiceTranscribe,
-      voiceAvailable: props.voiceAvailable
-    })
-  );
-}
-function remoteConnectivityPill(health, connectivity) {
-  if (health && health.configured === false) return { level: "offline", key: "remotePillUnconfigured" };
-  const state = connectivity && typeof connectivity.state === "string" ? connectivity.state : "";
-  if (state === "online") return { level: "ok", key: "remotePillOnline" };
-  if (state === "offline") return { level: "offline", key: "remotePillOffline" };
-  return { level: "offline", key: "remotePillUnknown" };
-}
-function RemoteStatePill(props) {
-  const t = props.t;
-  const info = remoteConnectivityPill(props.health, props.connectivity);
-  const ok = info.level === "ok";
-  return h10(
-    "span",
-    { className: "ec-pill ec-pill--" + (ok ? "ok" : "offline") },
-    h10("span", { className: "ec-pill-dot", style: ok ? void 0 : { background: "var(--dsw-alias-state-idle-primary)" } }),
-    h10("span", null, t(info.key))
-  );
-}
-function RemotePendingItem(props) {
-  const t = props.t;
-  const item = props.item || {};
-  const typeKey = remoteTypeKey(item.type);
-  const title = item.title || item.user_text || item.workspace || item.id || "";
-  const mins = remoteRemainingMinutes(item, props.now);
-  const expired = mins !== null && mins <= 0;
-  return h10(
-    "div",
-    { className: "ec-remote-pending-item" },
-    h10("span", { className: "ec-remote-chip" }, t(typeKey)),
-    h10("span", { className: "ec-remote-pending-line" }, remoteSnippet(title, 80) || t(typeKey)),
-    item.workspace ? h10("span", { className: "ec-remote-meta" }, t("remoteWorkspaceTag", { name: String(item.workspace) })) : null,
-    mins !== null ? h10("span", { className: "ec-remote-remaining" + (expired ? " ec-remote-remaining--expired" : "") }, expired ? t("remoteExpired") : t("remoteRemainingMinutes", { n: mins })) : null
-  );
-}
-function RemotePendingBar(props) {
-  const t = props.t;
-  const data = props.data || null;
-  const pair = useState8(true);
-  const open = pair[0];
-  const setOpen = pair[1];
-  if (!data) {
-    if (props.error) {
-      return h10(
-        "div",
-        { className: "ec-remote-pending ec-remote-pending--error" },
-        h10(
-          "div",
-          { className: "ec-errorbar", role: "alert" },
-          h10("span", null, t("remotePendingError", { msg: String(props.error) })),
-          typeof props.onReload === "function" ? h10("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry")) : null
-        )
-      );
-    }
-    if (props.loading) return h10("div", { className: "ec-remote-pending ec-remote-pending--empty" }, h10("span", { className: "ec-remote-pending-emptytext" }, t("remotePendingLoading")));
-    return null;
-  }
-  const pending = Array.isArray(data.pending) ? data.pending : [];
-  const conn = data.connectivity && typeof data.connectivity === "object" ? data.connectivity : {};
-  const offline = conn.state === "offline";
-  if (!pending.length) {
-    return h10(
-      "div",
-      { className: "ec-remote-pending ec-remote-pending--empty" },
-      h10("span", { className: "ec-remote-pending-emptytext" }, t(offline ? "remotePendingNoneOffline" : "remotePendingNone"))
-    );
-  }
-  const codes = props.codes;
-  const hasTaskCode = pending.some(function(p) {
-    return p && p.type === "task" && p.caller_session_id === props.sessionId && codes && typeof codes.has === "function" && codes.has(p.id);
-  });
-  return h10(
-    "section",
-    { className: "ec-remote-pending", "aria-label": t("remotePendingTitle", { n: pending.length }) },
-    h10("button", {
-      type: "button",
-      className: "ec-remote-pending-head",
-      "aria-expanded": open,
-      onClick: function() {
-        setOpen(function(v) {
-          return !v;
-        });
-      }
-    }, h10("span", null, t("remotePendingTitle", { n: pending.length })), h10("span", { className: "ec-remote-pending-caret", "aria-hidden": true }, open ? "▾" : "▸")),
-    open ? h10("div", { className: "ec-remote-pending-list" }, pending.map(function(item, i) {
-      const key = item && item.id ? String(item.id) : "pending-" + i;
-      return h10(RemotePendingItem, { key, t, item, now: props.now });
-    })) : null,
-    h10(
-      "div",
-      { className: "ec-remote-pending-hint" },
-      h10("span", null, t("remotePendingHint")),
-      hasTaskCode ? h10("span", { className: "ec-remote-pending-extra" }, t("remotePendingTaskCodeHint")) : null
-    )
-  );
-}
-function RemoteApprovalCard(props) {
-  const t = props.t;
-  const entry = props.codeEntry;
-  const pair = useState8("");
-  const copyState = pair[0];
-  const setCopyState = pair[1];
-  if (!entry || typeof entry.code !== "string" || !entry.code) {
-    return h10("div", { className: "ec-remote-wait" }, t("remotePendingNoCode"));
-  }
-  const remaining = remoteCodeRemainingMs(entry, props.now);
-  const expired = remaining !== null && remaining <= 0;
-  const copy = function() {
-    if (expired) return;
-    setCopyState("");
-    Promise.resolve(copyText("/relay " + entry.code)).then(function() {
-      setCopyState("copied");
-    }, function() {
-      setCopyState("failed");
-    });
-  };
-  return h10(
-    "div",
-    { className: "ec-remote-code-card" + (expired ? " ec-remote-code-card--expired" : "") },
-    h10("div", { className: "ec-remote-code-label" }, t("remoteCodeLabel")),
-    h10("div", { className: "ec-remote-code" }, entry.code),
-    h10(
-      "div",
-      { className: "ec-remote-code-row" },
-      h10("button", {
-        type: "button",
-        className: "ec-btn ec-remote-copy-relay",
-        disabled: expired,
-        onClick: copy
-      }, copyState === "copied" ? t("copied") : t("remoteCopyRelay")),
-      remaining !== null ? h10(
-        "span",
-        { className: "ec-remote-code-countdown" + (expired ? " ec-remote-code-expired" : "") },
-        expired ? t("remoteCodeExpired") : t("remoteCodeExpiresIn", { time: formatRemoteCountdown(remaining) })
-      ) : null
-    ),
-    copyState === "failed" ? h10("div", { className: "ec-note", role: "alert" }, t("remoteCopyFailed")) : null
-  );
-}
-function RemoteTask(props) {
-  const t = props.t;
-  const task = props.task || {};
-  const state = typeof task.state === "string" ? task.state : "";
-  const userText = typeof task.user_text === "string" && task.user_text ? task.user_text : typeof task.title === "string" ? task.title : "";
-  const cardKids = [];
-  if (state === "pending") {
-    cardKids.push(h10(
-      "div",
-      { key: "pending", className: "ec-remote-pending-card" },
-      h10(RemoteApprovalCard, { t, codeEntry: props.codeEntry, now: props.now })
-    ));
-  } else if (REMOTE_ACTIVE_STATES.indexOf(state) !== -1) {
-    if (typeof task.progress === "string" && task.progress) {
-      cardKids.push(h10(CollapsibleText, { key: "progress", t, text: task.progress, className: "ec-remote-progress" }));
-    }
-    cardKids.push(h10("button", {
-      key: "stop",
-      type: "button",
-      className: "ec-btn ec-remote-stop",
-      disabled: true,
-      title: t("remoteStopUnsupported")
-    }, t("remoteStopUnsupported")));
-  } else if (state === "completed") {
-    const result = typeof task.result === "string" ? task.result : "";
-    cardKids.push(result ? h10(CollapsibleText, { key: "result", t, text: result, className: "ec-remote-result" }) : h10("div", { key: "noresult", className: "ec-note" }, t("remoteNoResult")));
-  } else if (state === "failed" || state === "denied" || state === "expired") {
-    const fallbackKey = state === "denied" ? "remoteTaskDeniedFallback" : state === "expired" ? "remoteTaskExpiredFallback" : "remoteTaskFailedFallback";
-    const errText = typeof task.error === "string" && task.error ? task.error : typeof task.progress === "string" && task.progress ? task.progress : t(fallbackKey);
-    cardKids.push(h10(
-      "div",
-      { key: "err", className: "ec-error-item ec-remote-error", role: "alert" },
-      h10("div", { className: "ec-remote-error-state" }, t(remoteStateKey(state))),
-      h10("div", { className: "ec-remote-error-text" }, String(errText))
-    ));
-  } else if (state === "cancelled") {
-    cardKids.push(h10("div", { key: "cancel", className: "ec-note" }, t("remoteStateCancelled") + (task.error ? " · " + String(task.error) : "")));
-  } else {
-    cardKids.push(h10("div", { key: "unknown", className: "ec-note" }, t("remoteUnknownStateNote", { state: String(state || "?").slice(0, 40) })));
-  }
-  const metaParts = [];
-  if (task.workspace) metaParts.push(t("remoteWorkspaceTag", { name: String(task.workspace) }));
-  if (task.approval === "intranet") metaParts.push(t("remoteApprovalIntranetTag"));
-  else if (task.approval === "local") metaParts.push(t("remoteApprovalLocalTag"));
-  const created = task.created_at ? fmtTime(task.created_at) : "";
-  const finished = task.finished_at ? fmtTime(task.finished_at) : "";
-  if (created) metaParts.push(created);
-  if (finished && finished !== created) metaParts.push("→ " + finished);
-  if (REMOTE_ACTIVE_STATES.includes(state)) metaParts.unshift(t(remoteStateKey(state)));
-  const card = h10(
-    "div",
-    { className: "ec-group-msg-card" },
-    cardKids.length ? cardKids : null,
-    metaParts.length ? h10("div", { className: "ec-remote-meta-row" }, metaParts.join(" · ")) : null
-  );
-  return SharedTurnBubble({
-    userRowClassName: "ec-user-row ec-remote-user-row",
-    userBubbleClassName: "ec-user-bubble ec-remote-user-bubble",
-    userContent: [
-      task.source === "tool" ? h10("div", { className: "ec-remote-via-row" }, h10("span", { className: "ec-source-tag" }, t("remoteViaDeepSeek"))) : null,
-      h10(CollapsibleText, { t, text: userText, className: "ec-remote-user-text" })
-    ],
-    assistantClassName: "ec-assistant ec-remote-assistant",
-    avatarTag: "span",
-    avatarKind: "intranet",
-    avatarAlt: t("remoteEmployeeName"),
-    assistantBodyClassName: "ec-assistant-body ec-remote-assistant-body",
-    children: card
-  });
-}
-function RemoteComposer(props) {
-  const t = props.t;
-  const draft = typeof props.draft === "string" ? props.draft : "";
-  const hasSession = !!props.sessionId;
-  const overLimit = draft.length > MAX_MESSAGE_CHARS;
-  const sending = !!props.sending;
-  const disabledReason = props.disabledReason || "";
-  const canSend = hasSession && !sending && !disabledReason && !overLimit && draft.trim().length > 0;
-  const taRef = useRef7(null);
-  const composingRef = useRef7(false);
-  const voiceActivePair = useState8(false);
-  const voiceActive = voiceActivePair[0];
-  const setVoiceActive = voiceActivePair[1];
-  useEffect8(function() {
-    resizeNativeTextarea(taRef.current, draft);
-  }, [draft]);
-  const submit = function() {
-    if (!canSend) return;
-    if (typeof props.onSend === "function") props.onSend();
-  };
-  const onKeyDown = function(e) {
-    if (e.key !== "Enter") return;
-    if (e.shiftKey) return;
-    const native = e.nativeEvent || {};
-    if (native.isComposing || e.keyCode === 229 || composingRef.current) return;
-    e.preventDefault();
-    submit();
-  };
-  const insertRemoteVoiceText = function(text) {
-    if (typeof text !== "string" || !text || typeof props.onChange !== "function") return;
-    const el = taRef.current;
-    let start = draft.length;
-    let end = draft.length;
-    try {
-      if (el && Number.isFinite(el.selectionStart) && Number.isFinite(el.selectionEnd)) {
-        start = el.selectionStart;
-        end = el.selectionEnd;
-      }
-    } catch (e) {
-    }
-    if (start < 0 || start > draft.length) start = draft.length;
-    if (end < start || end > draft.length) end = start;
-    const next = draft.slice(0, start) + text + draft.slice(end);
-    props.onChange(next);
-    try {
-      if (el) {
-        el.focus();
-        const pos = start + text.length;
-        setTimeout(function() {
-          try {
-            if (el && el.isConnected) el.setSelectionRange(pos, pos);
-          } catch (e) {
-          }
-        }, 0);
-      }
-    } catch (e) {
-    }
-  };
-  const voiceDisabled = !hasSession || sending || !!disabledReason;
-  let hint;
-  if (overLimit) hint = h10("span", { className: "ec-over-limit", role: "alert" }, t("tooLong"));
-  else if (disabledReason) hint = h10("span", { className: "ec-remote-hint-warn" }, disabledReason);
-  else if (draft.length > 27e3) hint = h10("span", null, t("charCount", { n: draft.length }));
-  else hint = null;
-  return SharedComposerShell({
-    t,
-    wrapClassName: "ec-composer-wrap ec-native-composer ec-remote-composer",
-    dataNative: "intranet",
-    attachmentsDisabled: true,
-    media: useAttachmentDraft(props.sessionId),
-    insertText: insertRemoteVoiceText,
-    top: h10(
-      "div",
-      { className: "ec-remote-composer-top" },
-      h10(
-        "span",
-        { className: "ec-remote-workspace-label", title: props.workspaceTitle || "" },
-        t("remoteComposerWorkspace", { name: props.workspaceName || t("remoteComposerNoWorkspace") })
-      ),
-      h10(
-        "label",
-        { className: "ec-remote-approval" },
-        h10("input", {
-          type: "checkbox",
-          checked: !!props.approvalIntranet,
-          disabled: sending,
-          onChange: function(e) {
-            if (typeof props.onApprovalChange === "function") props.onApprovalChange(!!(e && e.target && e.target.checked));
-          }
-        }),
-        h10("span", null, t("remoteApprovalToggle"))
-      )
-    ),
-    error: props.error,
-    showDismiss: true,
-    onDismissError: function() {
-      if (typeof props.onDismissError === "function") props.onDismissError();
-    },
-    draft,
-    textareaProps: {
-      ref: taRef,
-      value: draft,
-      placeholder: props.placeholder || t("remotePlaceholder"),
-      disabled: !hasSession,
-      "aria-label": props.placeholder || t("remotePlaceholder"),
-      onChange: function(e) {
-        if (typeof props.onChange === "function") props.onChange(e && e.target ? e.target.value : "");
-      },
-      onKeyDown,
-      onCompositionStart: function() {
-        composingRef.current = true;
-      },
-      onCompositionEnd: function() {
-        composingRef.current = false;
-      }
-    },
-    hint,
-    voiceActive,
-    trailing: [
-      h10(EcVoiceButton, { t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertRemoteVoiceText, onActiveChange: setVoiceActive }),
-      h10("button", { type: "button", className: "ec-send-btn ec-native-primary", title: sending ? t("sending") : t("send"), "aria-label": sending ? t("sending") : t("send"), "aria-busy": sending ? "true" : void 0, disabled: !canSend, onClick: submit }, EC_SEND_SVG)
-    ]
-  });
-}
-function RemoteWorkspace(props) {
-  const t = props.t;
-  const data = props.data || null;
-  const sessionId = props.sessionId || "";
-  const selected = props.session || null;
-  const health = props.health || { available: true, configured: true };
-  const session = data && data.session ? data.session : null;
-  const connectivity = data && data.connectivity ? data.connectivity : null;
-  const tasks = data && Array.isArray(data.tasks) ? data.tasks : [];
-  const pending = data && Array.isArray(data.pending) ? data.pending : [];
-  const codes = props.codes && typeof props.codes.get === "function" && typeof props.codes.has === "function" ? props.codes : /* @__PURE__ */ new Map();
-  const pendingNew = !!(session && session.pending_new_session === true) || !!(props.pendingNew && props.pendingNew.sessionId === sessionId && sessionId);
-  const recordsPair = useState8(false);
-  const recordsOpen = recordsPair[0];
-  const setRecordsOpen = recordsPair[1];
-  const contentSig = tasks.map(function(t2) {
-    if (!t2) return "";
-    return [t2.id || "", t2.state || "", t2.progress || "", t2.result || "", t2.error || "", t2.finished_at || ""].join("");
-  }).join("") + "" + codes.size + "" + Array.from(codes.keys()).join(",") + "" + (pendingNew ? "1" : "0") + "" + (props.sending ? "1" : "0") + "" + (props.loading ? "1" : "0") + "" + (props.error || "");
-  useEffect8(function() {
-    setRecordsOpen(false);
-  }, [sessionId]);
-  const needsTick = pending.length > 0 || !!(data && Number(data.active_count) > 0) || codes.size > 0;
-  const tickNow = useNow(!!needsTick);
-  const now = needsTick ? tickNow : Date.now();
-  const latestTask = remoteLastTask(data);
-  const remoteSessionId = session && typeof session.remote_session_id === "string" && session.remote_session_id ? session.remote_session_id : "";
-  const workspaceName = (selected && selected.cwd ? baseName(selected.cwd) : "") || latestTask && latestTask.workspace || "";
-  const title = workspaceName || selected && selected.displayTitle || t("remoteWorkspaceFallbackTitle");
-  const copyPair = useState8("");
-  const remoteCopy = copyPair[0];
-  const setRemoteCopy = copyPair[1];
-  useEffect8(function() {
-    setRemoteCopy("");
-  }, [sessionId, remoteSessionId]);
-  const copyScopeRef = useRef7({ sessionId, remoteSessionId });
-  copyScopeRef.current = { sessionId, remoteSessionId };
-  const copyRemoteId = function() {
-    if (!remoteSessionId || props.unavailable) return;
-    const atSession = sessionId;
-    const atRemote = remoteSessionId;
-    setRemoteCopy("");
-    Promise.resolve(copyText(remoteSessionId)).then(function() {
-      if (copyScopeRef.current.sessionId === atSession && copyScopeRef.current.remoteSessionId === atRemote) setRemoteCopy("copied");
-    }, function() {
-      if (copyScopeRef.current.sessionId === atSession && copyScopeRef.current.remoteSessionId === atRemote) setRemoteCopy("failed");
-    });
-  };
-  const subKids = [];
-  if (remoteSessionId) {
-    subKids.push(h10("button", {
-      key: "rid",
-      type: "button",
-      className: "ec-conv-chip",
-      title: remoteSessionId + " · " + t("remoteCopyRemoteSession"),
-      onClick: copyRemoteId
-    }, h10("span", null, shortId(remoteSessionId, 8)), remoteCopy === "copied" ? " ✓" : remoteCopy === "failed" ? " ×" : ""));
-  } else {
-    subKids.push(h10("span", { key: "rid", className: "ec-conv-none" }, t("remoteNoRemoteSession")));
-  }
-  if (remoteCopy === "failed") subKids.push(h10("span", { key: "copyfail", className: "ec-note", role: "alert" }, t("remoteCopyFailed")));
-  if (sessionId) subKids.push(h10("span", { key: "lsid", className: "ec-note" }, t("remoteLocalSessionShort", { id: shortId(sessionId, 8) })));
-  const actions = [
-    h10("button", {
-      key: "records",
-      type: "button",
-      className: "ec-btn",
-      "aria-haspopup": "dialog",
-      onClick: function() {
-        setRecordsOpen(true);
-      }
-    }, t("remoteRecords")),
-    h10("button", {
-      key: "refresh",
-      type: "button",
-      className: "ec-btn",
-      disabled: !!props.refreshing,
-      title: props.refreshing ? t("remoteRefreshing") : t("refresh"),
-      onClick: function() {
-        if (typeof props.onRefresh === "function") props.onRefresh();
-      }
-    }, props.refreshing ? t("remoteRefreshing") : t("refresh"))
-  ];
-  if (sessionId) {
-    actions.push(h10("button", {
-      key: "native",
-      type: "button",
-      className: "ec-btn",
-      title: t("openOriginalTitle"),
-      onClick: function() {
-        if (typeof props.onEnterNative === "function") props.onEnterNative();
-      }
-    }, t("openOriginal")));
-  }
-  const topbar = h10(WorkspaceTopBar, {
-    t,
-    employee: "ds_intranet",
-    title,
-    cwd: selected && selected.cwd || "",
-    statusPill: h10(RemoteStatePill, { t, health, connectivity }),
-    subExtra: subKids,
-    actions
-  });
-  const body = [];
-  if (props.actionError) {
-    body.push(h10("div", { key: "actionerr", className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" }, h10("span", null, props.actionError)));
-  }
-  if (props.error) {
-    body.push(h10(
-      "div",
-      { key: "snaperr", className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" },
-      h10("span", null, t("remoteSnapshotFailed", { msg: String(props.error) })),
-      typeof props.onReload === "function" ? h10("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry")) : null
-    ));
-  }
-  body.push(h10(EcErrorBoundary, {
-    key: "remote-pending-boundary",
-    renderFallback: function(err, retry) {
-      const msg = String(err && err.message || err || "").slice(0, 200);
-      return h10(
-        "div",
-        { className: "ec-remote-pending ec-remote-pending--empty" },
-        h10(
-          "div",
-          { className: "ec-errorbar", role: "alert" },
-          h10("span", null, t("remotePendingBarError", { msg })),
-          typeof retry === "function" ? h10("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
-        )
-      );
-    }
-  }, h10(RemotePendingBar, { t, sessionId, data, error: props.error, loading: props.loading, now, codes, onReload: props.onReload })));
-  const streamKids = [];
-  if (!data) {
-    if (props.loading) streamKids.push(h10("div", { key: "loading", className: "ec-remote-loading" }, h10(Spinner), h10("span", null, t("remoteLoading"))));
-    else if (!props.error) streamKids.push(h10("div", { key: "loading", className: "ec-remote-loading" }, h10(Spinner), h10("span", null, t("remoteLoading"))));
-  } else if (!tasks.length) {
-    streamKids.push(h10(
-      "div",
-      { key: "empty", className: "ec-empty" },
-      h10(Avatar, { kind: "intranet", size: 64, alt: t("remoteEmployeeName") }),
-      h10("div", { className: "ec-empty-title" }, t("remoteEmptyTitle")),
-      h10("div", { className: "ec-empty-hint" }, t("remoteEmptyHint"))
-    ));
-  } else {
-    tasks.forEach(function(task, i) {
-      const taskId = task && task.id ? String(task.id) : "task-" + i;
-      streamKids.push(h10(EcErrorBoundary, {
-        key: "task-" + taskId,
-        renderFallback: function(err, retry) {
-          const msg = String(err && err.message || err || "").slice(0, 200);
-          return h10(
-            "div",
-            { className: "ec-remote-card" },
-            h10("div", { className: "ec-error-item", role: "alert" }, t("remoteTaskCardError", { msg })),
-            typeof retry === "function" ? h10("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
-          );
-        }
-      }, h10(RemoteTask, { t, task, codeEntry: taskId ? codes.get(taskId) : null, now })));
-    });
-  }
-  if (pendingNew) {
-    const resetAt = props.pendingNew && props.pendingNew.sessionId === sessionId && props.pendingNew.reset_at ? props.pendingNew.reset_at : session && session.reset_at ? session.reset_at : "";
-    streamKids.push(h10(
-      "div",
-      { key: "new-marker", className: "ec-remote-marker", role: "status" },
-      h10("span", null, t("remoteNewMarker")),
-      resetAt ? h10("span", { className: "ec-remote-meta" }, t("remoteNewResetAt", { time: fmtTime(resetAt) })) : null
-    ));
-  }
-  body.push(SharedTurnStream({
-    t,
-    mode: "near",
-    elementKey: "stream-wrap",
-    wrapClassName: "ec-remote-stream-wrap",
-    streamClassName: "ec-remote-stream",
-    innerClassName: "ec-remote-stream-inner",
-    resetDeps: [sessionId],
-    followDeps: [contentSig],
-    jumpBehavior: "auto",
-    children: streamKids
-  }));
-  body.push(h10(EcErrorBoundary, {
-    key: "remote-composer-boundary",
-    renderFallback: function(err, retry) {
-      const msg = String(err && err.message || err || "").slice(0, 200);
-      return h10(
-        "div",
-        { className: "ec-composer-wrap ec-remote-composer" },
-        h10("div", { className: "ec-remote-loading" }, t("remoteComposerError", { msg })),
-        typeof retry === "function" ? h10("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
-      );
-    }
-  }, h10(RemoteComposer, {
-    t,
-    sessionId,
-    draft: props.draft,
-    onChange: props.onDraftChange,
-    onSend: props.onSend,
-    workspaceName,
-    workspaceTitle: selected && selected.cwd || "",
-    approvalIntranet: props.approvalIntranet,
-    onApprovalChange: props.onApprovalChange,
-    sending: !!props.sending,
-    disabledReason: props.disabledReason,
-    placeholder: props.placeholder,
-    error: props.composerError,
-    onDismissError: props.onDismissComposerError,
-    voiceTranscribe: props.voiceTranscribe,
-    voiceAvailable: props.voiceAvailable
-  })));
-  if (recordsOpen) {
-    body.push(h10(RemoteRecordsDrawer, {
-      key: "remote-records",
-      t,
-      data,
-      error: props.error,
-      loading: props.loading,
-      now,
-      onReload: props.onReload,
-      onClose: function() {
-        setRecordsOpen(false);
-      }
-    }));
-  }
-  return h10(WorkspaceShell, {
-    t,
-    className: "ec-remote",
-    topbar,
-    notice: props.notice
-  }, body);
 }
 
 // src/client/deepseek-embed.js
@@ -12638,7 +12803,7 @@ function ProcessDrawer(props) {
 setEcErrorReporter(pushDiagError);
 
 // src/client/styles.css
-var styles_default = '.ec-root{--ec-gemini-accent:#6d4fd6;position:relative;display:flex;flex-direction:column;width:100%;height:100%;flex:1 1 auto;min-width:0;min-height:0;overflow:hidden;box-sizing:border-box;container-type:inline-size;container-name:ec;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5;text-align:left;font-family:inherit}\nbody[data-ds-dark-theme] .ec-root:not(.ec-light),.ec-root.ec-dark{--ec-gemini-accent:#b39bff}\n.agy-panel{--ec-gemini-accent:#6d4fd6}\nbody[data-ds-dark-theme] .agy-panel{--ec-gemini-accent:#b39bff}\n.ec-root *,.ec-root *::before,.ec-root *::after{box-sizing:border-box}\n.ec-root button,.ec-root select,.ec-root textarea{font-family:inherit}\n.ec-root button:focus-visible,.ec-root select:focus-visible,.ec-root textarea:focus-visible{outline:2px solid var(--ec-gemini-accent);outline-offset:1px}\n@keyframes ec-spin{to{transform:rotate(360deg)}}\n@keyframes ec-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}\n@keyframes ec-slide-in{from{transform:translateX(28px);opacity:0}to{transform:translateX(0);opacity:1}}\n@keyframes ec-dot-pulse{0%,100%{opacity:1}50%{opacity:.3}}\n@media (prefers-reduced-motion: reduce){.ec-spin,.ec-skel,.ec-statusdot--busy{animation-duration:3s}.ec-codex-dot--busy{animation:none}.ec-drawer{animation:none}}\n.ec-spin{width:13px;height:13px;border-radius:50%;border:1.8px solid currentColor;border-right-color:transparent;display:inline-block;flex:none;animation:ec-spin .8s linear infinite}\n.ec-spin--sm{width:10px;height:10px;border-width:1.6px}\n.ec-note{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-muted{font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-mobile-strip{display:flex;align-items:center;gap:6px;height:48px;flex:none;padding:0 10px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);overflow-x:auto;scrollbar-width:none}\n.ec-mstrip-item{position:relative;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 10px 0 5px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer;flex:none}\n.ec-mstrip-item:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-mstrip-item--active{color:var(--dsw-alias-label-primary);font-weight:600;background:color-mix(in srgb,var(--ec-emp-accent) 12%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--ec-emp-accent) 30%,var(--dsw-alias-border-l1))}\n.ec-mstrip-name{white-space:nowrap}\n.ec-body{display:flex;flex:1 1 auto;min-width:0;min-height:0;overflow:hidden}\n.ec-rail{width:64px;flex:none;display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 0;background:var(--dsw-alias-bg-layer-1);border-right:1px solid var(--dsw-alias-border-l1);overflow-y:auto;scrollbar-width:none}\n.ec-rail--mid{width:56px}\n.ec-emp{position:relative;display:flex;align-items:center;justify-content:center;width:48px;height:48px;flex:none;padding:0;border:0;border-radius:14px;background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer}\n.ec-emp:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-emp--active{background:color-mix(in srgb,var(--ec-emp-accent) 13%,var(--dsw-alias-bg-layer-1))}\n.ec-emp-ind{display:none;position:absolute;left:-8px;top:50%;transform:translateY(-50%);width:3px;height:20px;border-radius:0 2px 2px 0;background:var(--ec-emp-accent)}\n.ec-emp--active .ec-emp-ind{display:block}\n.ec-rail--mid .ec-emp-ind{left:-4px}\n.ec-avatar{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-weight:700;line-height:1;user-select:none}\n.ec-avatar-img{display:block;width:100%;height:100%;object-fit:cover}\n.ec-avatar-fallback{display:flex;align-items:center;justify-content:center;width:100%;height:100%;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);font-weight:700}\n.ec-statusdot{position:absolute;right:-3px;bottom:-3px;display:block;border:2px solid var(--dsw-alias-bg-layer-1);border-radius:50%;background:var(--dsw-alias-state-success-primary)}\n.ec-statusdot--busy{background:transparent;border-color:var(--dsw-alias-bg-layer-1);border-right-color:var(--ec-emp-accent);border-bottom-color:var(--ec-emp-accent);animation:ec-spin .8s linear infinite}\n.ec-statusdot--warn{background:var(--dsw-alias-state-warn-primary)}\n.ec-statusdot--error{background:var(--dsw-alias-state-error-primary)}\n.ec-statusdot--idle{background:var(--dsw-alias-state-success-primary)}\n.ec-sessions{width:224px;flex:none;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--dsw-alias-bg-layer-1);border-right:1px solid var(--dsw-alias-border-l1)}\n.ec-sessions--full{width:100%;flex:1 1 auto;border-right:0}\n.ec-sessions-head{display:flex;align-items:center;justify-content:space-between;gap:6px;height:40px;padding:0 8px 0 14px;flex:none;min-width:0}\n.ec-sessions-title{font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-sessions-new{appearance:none;flex:none;height:24px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;line-height:1.2;white-space:nowrap;cursor:pointer}\n.ec-sessions-new:hover:not(:disabled){color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}\n.ec-sessions-new:disabled{opacity:.5;cursor:default}\n.ec-sessions-new--busy{opacity:.6;cursor:default}\n.ec-sessions-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 8px 14px;scrollbar-width:thin}\n.ec-icon-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;flex:none;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1;cursor:pointer}\n.ec-icon-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}\n.ec-session{position:relative;box-sizing:border-box;display:flex;flex-direction:column;gap:3px;width:100%;min-width:0;padding:8px 10px;margin:0 0 1px;border:0;border-radius:9px;background:transparent;color:var(--dsw-alias-label-primary);text-align:left;font:inherit;cursor:pointer;user-select:none}\n.ec-session:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-session--active{background:color-mix(in srgb,var(--ec-gemini-accent) 12%,var(--dsw-alias-bg-layer-2))}\n.ec-session-top{display:flex;align-items:center;gap:6px;min-width:0}\n.ec-session-name{flex:1 1 auto;min-width:0;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-session-trail{display:inline-flex;align-items:center;justify-content:flex-end;flex:none;min-height:20px}\n.ec-session-time{flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}\n.ec-session-actions{display:none;align-items:center;gap:2px;flex:none}\n.ec-session:hover .ec-session-actions,.ec-session:focus-within .ec-session-actions{display:inline-flex}\n.ec-session--has-actions:hover .ec-session-time,.ec-session--has-actions:focus-within .ec-session-time{display:none}\n.ec-session-act{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:0;border-radius:var(--dsw-radius-xs,4px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none}\n.ec-session-act:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}\n.ec-session-act:disabled{opacity:.45;cursor:default}\n.ec-session-menu{position:fixed;z-index:1100;min-width:140px;padding:4px;border:0;border-radius:var(--dsw-radius-md,12px);background:var(--dsw-specific-menu,var(--dsw-alias-bg-layer-2));backdrop-filter:var(--dsw-menu-backdrop-filter,none);--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);box-shadow:var(--dsw-elevation-prominent,var(--dsw-elevation-soft,none));display:flex;flex-direction:column;gap:2px}\n.ec-session-menu-item{appearance:none;display:flex;align-items:center;gap:8px;width:100%;padding:6px 10px;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;line-height:18px;text-align:left;cursor:pointer;white-space:nowrap}\n.ec-session-menu-item:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-session-menu-item svg{width:14px;height:14px;flex:none;color:var(--dsw-alias-label-secondary)}\n.ec-archive-confirm-modal{width:min(380px,calc(100% - 32px))}\n.ec-archive-confirm-desc{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-session-sub{display:flex;align-items:center;gap:5px;min-width:0;font-size:11.5px;line-height:1.4;color:var(--dsw-alias-label-secondary)}\n.ec-session-summary{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-session-bound{flex:none;color:var(--ec-gemini-accent);font-size:10px;line-height:1}\n.ec-session-divider{display:flex;align-items:center;gap:8px;margin:8px 4px 5px;font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}\n.ec-session-divider::before,.ec-session-divider::after{content:"";flex:1 1 auto;height:1px;background:var(--dsw-alias-border-l1)}\n.ec-sessions-empty{padding:18px 10px;text-align:center;font-size:12px;color:var(--dsw-alias-label-secondary);display:flex;flex-direction:column;gap:4px}\n.ec-ws{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative;background:var(--dsw-alias-bg-base)}\n.ec-root--wide .ec-ws{min-width:420px}\n.ec-ws-topbar{display:flex;align-items:center;gap:8px;height:44px;flex:none;min-width:0;padding:0 10px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);position:relative;z-index:24}\n.ec-ws-title-btn{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;height:30px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;font-weight:600;cursor:pointer}\n.ec-ws-title-btn:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-ws-title-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-ws-caret{flex:none;color:var(--dsw-alias-label-secondary);font-size:11px}\n.ec-ws-topbar-spacer{flex:1 1 auto}\n.ec-back-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;height:30px;flex:none;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;cursor:pointer}\n.ec-back-btn:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-ws-topbar-title{flex:1 1 auto;min-width:0;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-drop-mask{position:absolute;left:0;right:0;top:44px;bottom:0;z-index:26;background:transparent}\n.ec-session-drop{position:absolute;left:10px;top:42px;z-index:28;width:320px;max-width:calc(100% - 20px);max-height:min(70%,520px);display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 14px 36px color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent)}\n.ec-session-drop .ec-sessions{width:100%;flex:1 1 auto;border-right:0;background:transparent;max-height:100%;min-height:0}\n.ec-gem{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}\n.ec-chat-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;flex:none;padding:10px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base)}\n.ec-chat-id{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 220px}\n.ec-chat-idcol{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}\n.ec-chat-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-chat-name{font-size:14px;font-weight:700;letter-spacing:.01em}\n.ec-chat-sub{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-chat-title{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-chat-detail{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-tertiary)}\n.ec-chat-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:none}\n.ec-model-chip{display:inline-block;font-size:11px;font-weight:600;line-height:18px;padding:0 7px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ec-gemini-accent) 30%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--ec-gemini-accent) 10%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);white-space:nowrap;max-width:150px;overflow:hidden;text-overflow:ellipsis}\n.ec-pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:1px 8px 1px 7px;font-size:11.5px;font-weight:600;line-height:20px;border:1px solid transparent;white-space:nowrap}\n.ec-pill--running{color:var(--ec-gemini-accent);background:color-mix(in srgb,var(--ec-gemini-accent) 13%,transparent);border-color:color-mix(in srgb,var(--ec-gemini-accent) 30%,transparent)}\n.ec-pill--failed{color:var(--dsw-alias-state-error-primary);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 30%,transparent)}\n.ec-pill--idle{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l1)}\n.ec-pill--warn{color:var(--dsw-alias-state-warn-primary);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 12%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,transparent)}\n.ec-pill-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-success-primary);flex:none}\n.ec-conv-chip{appearance:none;display:inline-flex;align-items:center;gap:4px;max-width:140px;height:20px;padding:0 7px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:10.5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-conv-chip:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}\n.ec-conv-none{font-size:11px;color:var(--dsw-alias-label-tertiary)}\n.ec-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1.2;cursor:pointer;white-space:nowrap}\n.ec-btn:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-btn:disabled{opacity:.5;cursor:default}\n.ec-btn--new{border-color:color-mix(in srgb,var(--ec-gemini-accent) 38%,var(--dsw-alias-border-l1));color:var(--ec-gemini-accent);background:color-mix(in srgb,var(--ec-gemini-accent) 9%,var(--dsw-alias-bg-layer-1))}\n.ec-btn--primary{height:34px;padding:0 14px;border-color:transparent;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base);font-size:13px;font-weight:600}\n.ec-btn--primary:hover{background:var(--dsw-alias-brand-primary);filter:brightness(1.06)}\n.ec-link-btn{appearance:none;padding:0;border:0;background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}\n.ec-busy{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:none;padding:7px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 10%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:12px}\n.ec-busy-icon{color:var(--dsw-alias-state-warn-primary);font-size:13px;line-height:1}\n.ec-errorbar{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;padding:7px 10px;border-left:3px solid var(--dsw-alias-state-error-primary);border-radius:6px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:12px;overflow-wrap:anywhere}\n.ec-errorbar .ec-link{margin-left:auto;flex:none}\n.ec-link{appearance:none;border:0;background:transparent;padding:0;color:var(--dsw-alias-brand-primary);font:inherit;font-size:12px;cursor:pointer;text-align:left;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}\n.ec-stream-wrap{position:relative;flex:1 1 auto;min-height:0;min-width:0;display:flex}\n.ec-stream{flex:1 1 auto;min-height:0;min-width:0;margin-right:2px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;padding:16px 16px 8px;display:flex;flex-direction:column;scrollbar-width:thin}\n.ec-stream-inner{flex:1 1 auto;width:100%;max-width:min(calc(100% - 32px),880px);margin:0 auto;display:flex;flex-direction:column;gap:14px;min-width:0}\n.ec-empty{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:32px 12px;text-align:center;min-height:240px}\n.ec-empty-title{font-size:15px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-empty-hint{font-size:12.5px;color:var(--dsw-alias-label-secondary);max-width:360px}\n.ec-starters{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:4px}\n.ec-starter{appearance:none;padding:5px 12px;border:1px solid color-mix(in srgb,var(--ec-gemini-accent) 30%,var(--dsw-alias-border-l1));border-radius:999px;background:color-mix(in srgb,var(--ec-gemini-accent) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer}\n.ec-starter:hover{background:color-mix(in srgb,var(--ec-gemini-accent) 15%,var(--dsw-alias-bg-layer-1))}\n.ec-skeleton{display:flex;flex-direction:column;gap:10px;padding:20px 4px}\n.ec-skel{height:14px;border-radius:7px;background:linear-gradient(90deg,var(--dsw-alias-bg-layer-2),var(--dsw-alias-bg-layer-3),var(--dsw-alias-bg-layer-2));background-size:200% 100%;animation:ec-shimmer 1.4s linear infinite}\n.ec-skel--title{width:34%;height:18px}\n.ec-skel--line{width:82%}\n.ec-skel--line2{width:64%}\n.ec-skel--line3{width:73%}\n.ec-skel--bubble{width:46%;height:34px;align-self:flex-end;border-radius:12px}\n.ec-day{display:flex;align-items:center;gap:10px;font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;padding:2px 0}\n.ec-day::before,.ec-day::after{content:"";flex:1 1 auto;height:1px;background:var(--dsw-alias-border-l1)}\n.ec-user-row{display:flex;justify-content:flex-end;padding-left:38px;min-width:0}\n.ec-user-bubble{max-width:min(80%,560px);padding:9px 12px;border-radius:14px 14px 4px 14px;background:color-mix(in srgb,var(--ec-gemini-accent) 11%,var(--dsw-alias-bg-layer-2));border:1px solid color-mix(in srgb,var(--ec-gemini-accent) 20%,var(--dsw-alias-border-l1));color:var(--dsw-alias-label-primary);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:13.5px;line-height:1.6;min-width:0}\n.ec-source-tag{display:inline-block;margin-right:6px;padding:0 4px;border:1px solid var(--dsw-alias-border-l2);border-radius:4px;font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:10px;line-height:16px;color:var(--dsw-alias-label-secondary);vertical-align:1px}\n.ec-assistant{display:flex;align-items:flex-start;gap:10px;min-width:0}\n.ec-assistant-av{flex:none;padding-top:1px}\n.ec-assistant-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:6px}\n.ec-reply-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:inherit;font-size:13.5px;line-height:1.65;color:var(--dsw-alias-label-primary);min-width:0}\n.ec-thinking{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-toolgroup{display:flex;flex-direction:column;gap:6px;align-items:flex-start;min-width:0;max-width:100%}\n.ec-tool-run{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;line-height:22px;color:var(--dsw-alias-label-secondary);min-width:0}\n.ec-tool-run .ec-spin{color:var(--ec-gemini-accent)}\n.ec-tool-run-name{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-weight:600;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}\n.ec-tool-run-time{font-size:11px;color:var(--dsw-alias-label-tertiary)}\n.ec-tools-capsule{appearance:none;display:inline-flex;align-items:center;align-self:flex-start;max-width:100%;padding:4px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1.4;text-align:left;cursor:pointer;overflow-wrap:anywhere}\n.ec-tools-capsule:hover{color:var(--dsw-alias-label-primary)}\n.ec-tools-capsule--error{color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,var(--dsw-alias-border-l1))}\n.ec-tools-expanded{display:flex;flex-direction:column;gap:8px;min-width:0;width:100%}\n.ec-tool-card{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}\n.ec-tool-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-tool-name{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:12px;font-weight:600;overflow-wrap:anywhere;min-width:0}\n.ec-tool-state{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.ec-tool-state--error{color:var(--dsw-alias-state-error-primary)}\n.ec-k{font-size:11px;color:var(--dsw-alias-label-secondary);margin-bottom:2px}\n.ec-code{margin:0;padding:6px 7px;max-height:260px;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:11.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}\n.ec-details{min-width:0}\n.ec-details>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label-secondary);user-select:none;outline-offset:2px}\n.ec-details>summary:hover{color:var(--dsw-alias-label-primary)}\n.ec-details[open]>summary{margin-bottom:4px}\n.ec-error-item{display:flex;flex-direction:column;gap:3px;min-width:0;padding:2px 0 2px 8px;border-left:3px solid var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary);font-size:12px;overflow-wrap:anywhere}\n.ec-foot{display:flex;flex-wrap:wrap;gap:4px 2px;font-size:11px;color:var(--dsw-alias-label-tertiary)}\n.ec-awaiting{display:flex;align-items:center;gap:8px;padding:2px 0 2px 38px;font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-jump{position:absolute;right:16px;bottom:12px;z-index:6;appearance:none;display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 11px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer;box-shadow:0 6px 18px color-mix(in srgb,var(--dsw-alias-label-primary) 14%,transparent)}\n.ec-jump:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-composer-wrap{flex:none;min-width:0;padding:8px 16px 12px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base)}\n.ec-composer{width:100%;max-width:820px;margin:0 auto;display:flex;flex-direction:column;gap:5px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-1)}\n.ec-composer:focus-within{border-color:color-mix(in srgb,var(--ec-gemini-accent) 55%,var(--dsw-alias-border-l2))}\n.ec-composer-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-model-label{font-size:11px;color:var(--dsw-alias-label-secondary)}\n.ec-model-select{appearance:auto;height:26px;max-width:100%;padding:0 6px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer}\n.ec-model-select:disabled{opacity:.5;cursor:default}\n.ec-composer-busy{font-size:11.5px;color:var(--dsw-alias-state-warn-primary);min-width:0}\n.ec-textarea{display:block;width:100%;min-height:26px;max-height:200px;padding:4px 2px;border:0;border-radius:0;outline:0;resize:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13.5px;line-height:1.6;overflow-y:auto}\n.ec-textarea::placeholder{color:var(--dsw-alias-label-tertiary)}\n.ec-textarea:disabled{opacity:.6}\n.ec-composer-bottom{display:flex;align-items:center;gap:8px;min-width:0}\n.ec-composer-hint{flex:1 1 auto;min-width:0;font-size:11px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-over-limit{color:var(--dsw-alias-state-error-primary);white-space:normal}\n.ec-send-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:32px;min-width:64px;padding:0 14px;flex:none;border:1px solid transparent;border-radius:9px;background:var(--ec-gemini-accent);color:var(--dsw-alias-bg-base);font:inherit;font-size:13px;font-weight:600;cursor:pointer}\n.ec-send-btn:hover{filter:brightness(1.06)}\n.ec-send-btn:disabled{opacity:.42;cursor:default;filter:none}\n.ec-stop-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;min-width:64px;padding:0 13px;flex:none;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);border-radius:9px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent);color:var(--dsw-alias-state-error-primary);font:inherit;font-size:13px;font-weight:600;cursor:pointer}\n.ec-stop-btn:disabled{opacity:.5;cursor:default}\n.ec-stop-square{display:inline-block;width:9px;height:9px;border-radius:2px;background:currentColor}\n.ec-composer-error{width:100%;max-width:820px;margin:6px auto 0;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;font-size:12px;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n.ec-composer-error .ec-icon-btn{width:22px;height:22px;font-size:11px;color:inherit}\n/* v9/v12 native-aligned composer (Gemini / group / intranet): mirrors DSH InputBar geometry, hairline stroke, caret, scrollbar-gutter alignment & expanded voice bar. */\n.ec-native-composer{display:flex;flex-direction:column;align-items:center;gap:0;padding:0 calc(8px + var(--dsh-scrollbar-width,8px) + 2px) 4px 8px;border-top:0;background:var(--dsw-alias-bg-base);box-sizing:border-box}\n.ec-native-composer .ec-composer-error{box-sizing:border-box;width:100%;max-width:min(calc(100% - 16px),912px);margin:0 auto 6px}\n.ec-native-composer .ec-composer{box-sizing:border-box;width:100%;max-width:min(calc(100% - 16px),912px);margin:0 auto;display:flex;flex-direction:column;gap:12px;padding:8px 0 0;border:0;--dsw-elevation-stroke-color:var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-panel,16px);background:var(--dsw-specific-input-major,var(--dsw-alias-bg-layer-1));box-shadow:var(--dsw-elevation-soft,none);font-size:var(--dsh-content-font-size,14px);line-height:calc(24px + var(--dsh-content-font-delta,0px));--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2)}\n.ec-native-composer .ec-composer:focus-within{border-color:transparent}\n.ec-native-card{box-sizing:border-box}\n.ec-native-composer .ec-native-input{display:block;box-sizing:border-box;flex:none;width:calc(100% - 4px);min-height:36px;max-height:336px;padding:4px 8px 0 14px;margin:0 4px 0 0;border:0;border-radius:0;outline:0;resize:none;background:transparent;color:var(--dsw-alias-label-primary);caret-color:var(--dsw-alias-state-business-primary);font:inherit;font-size:var(--dsh-content-font-size,14px);line-height:inherit;overflow-y:auto}\n.ec-native-composer .ec-native-input::placeholder{color:var(--dsw-alias-label-caption)}\n.ec-native-composer .ec-native-input:disabled{opacity:.6}\n/* v11/v12: suppress big focus outline on mouse click in native-like composers\n   while keeping keyboard :focus-visible indication on the model select. */\n.ec-native-composer .ec-native-input:focus,.ec-native-composer .ec-native-input:focus-visible{outline:0!important;box-shadow:none!important}\n.ec-native-composer .ec-native-model-select:focus:not(:focus-visible){outline:0!important;box-shadow:none!important}\n.ec-native-composer .ec-composer:focus-within{outline:0!important;border-color:transparent!important;box-shadow:var(--dsw-elevation-soft,none)!important}\n.ec-native-composer .ec-native-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;min-width:0;padding:4px 8px 8px;box-sizing:border-box}\n.ec-native-composer .ec-native-row--voice .ec-composer-tools,.ec-native-composer .ec-native-row--voice .ec-composer-hint,.ec-native-composer .ec-native-row--voice .ec-native-model{display:none}\n.ec-native-composer .ec-native-row--voice .ec-native-trailing{flex:1 1 auto;margin-left:0;width:100%}\n.ec-native-composer .ec-composer-tools{display:flex;align-items:center;gap:12px;min-width:0;flex:1 1 auto}\n.ec-native-composer .ec-composer-hint{flex:0 1 auto;min-width:0;font-size:12px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}\n.ec-native-trailing{display:flex;align-items:center;gap:12px;flex:none;margin-left:auto;min-width:0}\n.ec-native-model{position:relative;display:inline-flex;align-items:center;min-width:0;height:28px;border-radius:var(--dsw-radius-sm,8px);color:var(--dsw-alias-label-secondary)}\n@media (hover:hover){.ec-native-model:hover{background:var(--dsw-alias-interactive-bg-hover)}}\n.ec-native-model-select{appearance:none;-webkit-appearance:none;height:28px;max-width:320px;min-width:0;padding:0 20px 0 8px;border:0;border-radius:var(--dsw-radius-sm,8px);outline:none;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;font-weight:400;cursor:pointer;text-overflow:ellipsis}\n.ec-native-model-select:disabled{color:var(--dsw-alias-label-dimmed);cursor:default}\n.ec-native-model-chevron{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:inline-flex;pointer-events:none;color:var(--dsw-alias-label-caption)}\n.ec-native-primary{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;min-width:32px;padding:0;border:0;border-radius:999px;background:var(--dsw-alias-button-info-fill);color:var(--dsw-alias-label-on-color);font:inherit;cursor:pointer;transition:background-color 100ms ease}\n@media (hover:hover){.ec-native-primary:hover:not(:disabled){background:var(--dsw-alias-button-info-hover)}}\n.ec-native-primary:disabled{opacity:.4;cursor:default}\n.ec-native-composer .ec-stop-btn.ec-native-primary{background:var(--dsw-alias-button-info-fill);border:0;color:var(--dsw-alias-label-on-color)}\n.ec-native-composer-dock{display:flex;align-items:center;justify-content:center;gap:12px;max-width:100%;padding-top:4px;min-height:calc(22px + var(--dsh-content-font-delta-secondary,0px));box-sizing:content-box}\n.ec-native-stat{display:inline-flex;align-items:center;gap:6px;min-height:20px;padding:1px 8px;border-radius:var(--dsw-radius-sm,8px);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px));font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary);white-space:nowrap}\n.ec-native-stat-sep{color:var(--dsw-alias-label-dimmed);margin:0 6px}\n.ec-stat-anchor{position:relative;display:inline-flex;min-width:0;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px))}\n.ec-stat-pill{appearance:none;display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;max-width:100%;padding:1px 8px;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-variant-numeric:tabular-nums;line-height:inherit;white-space:nowrap}\n.ec-stat-pill svg{width:14px;height:14px;flex:none}\nbutton.ec-stat-pill{cursor:pointer}\nbutton.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}\n@media (hover:hover){button.ec-stat-pill:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}}\n.ec-stat-label{min-width:0;overflow:hidden;text-overflow:ellipsis}\n.ec-stat-sep{color:var(--dsw-alias-label-dimmed);margin:0 6px}\n.ec-stat-dialog{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);z-index:1100;box-sizing:border-box;width:max-content;min-width:min(300px,calc(100vw - 24px));max-width:min(440px,calc(100vw - 24px));padding:16px;border:0;border-radius:var(--dsw-radius-lg,16px);background:var(--dsw-specific-menu,var(--dsw-alias-bg-layer-2));backdrop-filter:var(--dsw-menu-backdrop-filter,none);--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);box-shadow:var(--dsw-elevation-prominent,var(--dsw-elevation-soft,none));font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);cursor:default;text-align:left}\n.ec-stat-dialog-title{display:flex;justify-content:space-between;gap:16px;margin-bottom:8px;color:var(--dsw-alias-label-primary);font-weight:500}\n.ec-stat-dialog-label{display:inline-flex;align-items:center;gap:6px;min-width:0}\n.ec-stat-dialog-label svg{width:14px;height:14px;flex:none}\n.ec-stat-dialog-val{font-variant-numeric:tabular-nums}\n.ec-stat-dialog-rule{margin-bottom:10px;border-top:.5px solid var(--dsw-alias-border-l2)}\n.ec-stat-dialog-dl{display:grid;grid-template-columns:minmax(76px,auto) minmax(0,1fr);gap:6px 16px;margin:0;color:var(--dsw-alias-label-tertiary)}\n.ec-stat-dialog-dl dt,.ec-stat-dialog-dl dd{min-width:0;margin:0}\n.ec-stat-dialog-dl dd{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;text-align:right}\n.ec-composer-mic{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;padding:0;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}\n@media (hover:hover){.ec-composer-mic:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}}\n.ec-composer-mic:disabled{opacity:.5;cursor:default}\n.ec-voice-bar{display:flex;align-items:center;gap:10px;flex:1 1 auto;min-width:0;min-height:34px;color:var(--dsw-alias-label-secondary);font-size:12px}\n.ec-voice-status{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}\n.ec-voice-wave{display:flex;align-items:center;flex:1 1 auto;min-width:48px;height:24px;color:var(--dsw-alias-label-secondary);overflow:hidden}\n.ec-voice-wave-svg{display:block;width:100%;height:24px;color:var(--dsw-alias-label-secondary)}\n.ec-voice-wave-bar{display:block;flex:1 1 0;min-width:2px;max-width:4px;border-radius:999px;background:currentColor;opacity:.72}\n.ec-voice-round{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:var(--dsw-specific-selector,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary);font:inherit;cursor:pointer}\n.ec-voice-round:hover{background:var(--dsw-alias-interactive-bg-hover-solid)}\n.ec-voice-stop{background:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-label-on-color)}\n.ec-voice-square{display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--dsw-alias-state-error-primary)}\n.ec-voice-retry{appearance:none;flex:none;border:0;background:transparent;color:var(--dsw-alias-link);font:inherit;font-size:12px;cursor:pointer;padding:2px 6px}\n.ec-native-composer .ec-group-model-select{max-width:260px}\n.ec-group-model-seat{max-width:260px}\n@container ec (max-width: 599px){.ec-native-composer{padding:0 8px 4px}.ec-native-composer .ec-composer{max-width:100%}.ec-native-trailing{gap:8px}.ec-native-model-select{max-width:180px}}\n.ec-ds{flex:1 1 auto;min-height:0;overflow-y:auto;padding:24px 16px;display:flex;flex-direction:column;align-items:center;gap:12px;scrollbar-width:thin}\n.ec-ds-card{width:100%;max-width:680px;display:flex;flex-direction:column;gap:14px;padding:20px;border:1px solid var(--dsw-alias-border-l1);border-radius:16px;background:var(--dsw-alias-bg-layer-1)}\n.ec-ds-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;min-width:0}\n.ec-ds-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-ds-name-text{font-size:18px;font-weight:700}\n.ec-ds-title{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere;min-width:0}\n.ec-ds-rows{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--dsw-alias-border-l1)}\n.ec-ds-row{display:flex;gap:10px;min-width:0;font-size:12.5px}\n.ec-ds-k{flex:none;width:76px;color:var(--dsw-alias-label-secondary)}\n.ec-ds-v{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary)}\n.ec-ds-v--mono{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:12px}\n.ec-ds-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}\n.ec-ds-note{font-size:12px;color:var(--dsw-alias-label-secondary);max-width:680px;text-align:center}\n.ec-dsv2{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}\n.ec-dsv2-bar{flex:none;display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);min-width:0;flex-wrap:wrap}\n.ec-dsv2-id{display:flex;align-items:center;gap:8px;min-width:0}\n.ec-dsv2-name{font-weight:700;font-size:14px;color:var(--dsw-alias-label-primary)}\n.ec-dsv2-meta{display:flex;flex-direction:column;min-width:0;gap:1px}\n.ec-dsv2-title{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:420px}\n.ec-dsv2-path{font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:420px}\n.ec-dsv2-state{font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.ec-dsv2-actions{margin-left:auto;display:flex;align-items:center;gap:6px;flex:none}\n.ec-native-host{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;position:relative;background:var(--dsw-alias-bg-base)}\n.ec-native-wrap{position:relative;flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}\n.ec-native-surface{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}\n/* v12: restore DSH native InputBar inside DeepSeek private workspace so\n   attachments, slash commands, Plan/Permission chips, native ModelSelect,\n   native VoiceInput and native token/context docks work natively. */\n.ec-native-wrap>.ec-deepseek-composer{flex:none}\n.ec-deepseek-model{max-width:260px}\n.ec-deepseek-model-select{max-width:260px}\n.ec-native-status,.ec-native-empty{padding:20px;font-size:13px;color:var(--dsw-alias-label-secondary)}\n.ec-dsv2-fallback{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column}\n.ec-workspace-shell{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}\n.ec-shell-bar{flex:none}\n.ec-ws-shell-body{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column}\n.ec-chat-cwd{min-width:0;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}\n.ec-handoff-note{display:flex;align-items:flex-start;gap:7px;flex:none;padding:6px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:12px;line-height:1.5;overflow-wrap:anywhere}\n.ec-handoff-icon{flex:none;color:var(--dsw-alias-brand-primary);font-size:12px;line-height:1.5}\n.ec-handoff-row{display:flex;justify-content:flex-start;padding-top:2px;min-width:0}\n.ec-handoff-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:3px 9px;border:1px dashed color-mix(in srgb,var(--ec-gemini-accent) 42%,var(--dsw-alias-border-l1));border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;line-height:1.4;text-align:left;cursor:pointer}\n.ec-handoff-btn:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}\n.ec-error-fallback{flex:1 1 auto;min-height:0;height:100%;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:var(--dsw-alias-bg-base)}\n.ec-page-fallback{max-width:460px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:24px;border:1px solid var(--dsw-alias-border-l1);border-radius:16px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}\n.ec-ws-fallback{flex:1 1 auto;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:auto}\n.ec-sessions-head{display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:4px 6px;min-height:40px;height:auto;padding:5px 8px 5px 12px;flex:none;min-width:0}\n.ec-sessions-head .ec-icon-btn{margin-left:auto}\n.ec-view-switch{display:inline-flex;align-items:center;gap:1px;padding:1px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-2);flex:none}\n.ec-view-btn{appearance:none;border:0;background:transparent;padding:1px 5px;border-radius:5px;color:var(--dsw-alias-label-secondary);font:inherit;font-size:10.5px;line-height:18px;cursor:pointer;white-space:nowrap}\n.ec-view-btn:hover{color:var(--dsw-alias-label-primary)}\n.ec-view-btn--active{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-weight:600;box-shadow:0 1px 2px color-mix(in srgb,var(--dsw-alias-label-primary) 15%,transparent)}\n.ec-ws-group{display:flex;flex-direction:column;min-width:0}\n.ec-ws-group--nested{margin-left:10px;padding-left:6px;border-left:1px solid var(--dsw-alias-border-l1)}\n.ec-ws-group-head{display:flex;align-items:center;gap:5px;min-width:0;min-height:26px;padding:3px 4px;border-radius:7px;color:var(--dsw-alias-label-secondary);font-size:11.5px;font-weight:600}\n.ec-ws-new{margin-left:auto;padding:0 5px;border:0;background:transparent;color:inherit;cursor:pointer;font-size:16px;border-radius:4px}\n.ec-ws-new:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-ws-group-head:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-ws-toggle{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:none;padding:0;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:10px;line-height:1;cursor:pointer}\n.ec-ws-toggle:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}\n.ec-ws-toggle--static{cursor:default;opacity:.7}\n.ec-ws-toggle--static:hover{background:transparent;color:var(--dsw-alias-label-tertiary)}\n.ec-folder-icon{flex:none;color:var(--dsw-alias-label-secondary)}\n.ec-ws-group-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary);font-weight:600}\n.ec-ws-count{flex:none;padding:0 4px;border-radius:5px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary);font-size:10.5px;font-weight:600;line-height:16px}\n.ec-ws-run{flex:none;display:inline-flex;align-items:center;color:var(--ec-gemini-accent)}\n.ec-ws-group-body{display:flex;flex-direction:column;min-width:0}\n.ec-ws-rows{display:flex;flex-direction:column;min-width:0}\n.ec-ws-group--ungrouped{margin-top:4px;padding-top:3px;border-top:1px solid var(--dsw-alias-border-l1)}\n.ec-ws-group--ungrouped .ec-ws-group-title{color:var(--dsw-alias-label-secondary);font-weight:600}\n.ec-ds-workspace-empty{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:28px 16px;text-align:center}\n.ec-ds-empty{width:100%;max-width:680px;display:flex;flex-direction:column;align-items:center;gap:10px;padding:40px 20px;border:1px dashed var(--dsw-alias-border-l1);border-radius:16px;background:var(--dsw-alias-bg-layer-1);text-align:center}\n.ec-drawer-layer{position:absolute;inset:0;z-index:60;display:flex;justify-content:flex-end}\n.ec-drawer-mask{position:absolute;inset:0;background:color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent)}\n.ec-drawer{position:relative;display:flex;flex-direction:column;width:min(460px,100%);max-width:100%;height:100%;min-height:0;border-left:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);box-shadow:-12px 0 32px color-mix(in srgb,var(--dsw-alias-label-primary) 14%,transparent);animation:ec-slide-in .18s ease-out}\n.ec-drawer-head{display:flex;align-items:center;gap:8px;flex:none;padding:12px 14px;border-bottom:1px solid var(--dsw-alias-border-l1);min-width:0}\n.ec-drawer-headcol{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px}\n.ec-drawer-title{font-size:14px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-drawer-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 14px 28px;display:flex;flex-direction:column;gap:18px;scrollbar-width:thin}\n.ec-drawer-sec{display:flex;flex-direction:column;gap:8px;min-width:0}\n.ec-drawer-sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-drawer-sec-title{font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--dsw-alias-label-secondary)}\n.ec-proc-summary{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-proc-turn{display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px 10px 11px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base)}\n.ec-proc-turn-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:11px;color:var(--dsw-alias-label-secondary)}\n.ec-proc-turn-no{font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-jobs{display:flex;flex-direction:column;gap:8px;min-width:0}\n.ec-jobs-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-jobs-title{font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--dsw-alias-label-secondary)}\n.ec-related-badge{display:inline-block;margin-bottom:4px;padding:0 5px;border:1px solid color-mix(in srgb,var(--ec-gemini-accent) 38%,var(--dsw-alias-border-l1));border-radius:4px;font-size:10px;font-weight:600;line-height:16px;color:var(--ec-gemini-accent)}\n.ec-job-stack{display:flex;flex-direction:column;gap:8px;min-width:0}\n.ec-job-other{min-width:0}\n.ec-job-other>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label-secondary);padding:4px 0;user-select:none;outline-offset:2px}\n.ec-job-other>summary:hover{color:var(--dsw-alias-label-primary)}\n.ec-job-other[open]>summary{margin-bottom:6px}\n@container ec (max-width: 879px){.ec-inline-sessions{display:none}.ec-rail{width:56px}}\n@container ec (max-width: 599px){.ec-rail{display:none}.ec-chat-head{padding:8px 10px}.ec-stream{padding:12px 10px 6px}.ec-composer-wrap{padding:6px 10px 10px}.ec-ds{padding:14px 10px}.ec-ds-card{padding:14px}}\n.agy-panel{height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;padding:12px 14px 20px;display:flex;flex-direction:column;gap:12px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5;background:transparent;scrollbar-width:thin}\n.agy-panel *{box-sizing:border-box}\n.agy-head{display:flex;flex-direction:column;gap:8px;min-width:0}\n.agy-title-row{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}\n.agy-brand{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:14px;letter-spacing:.01em}\n.agy-brand svg{color:var(--dsw-alias-brand-primary);flex:none}\n.agy-spacer{flex:1 1 auto}\n.agy-readonly{font-size:11px;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:0 7px;line-height:18px;white-space:nowrap}\n.agy-chip{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:11px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:1px 6px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.agy-btn{appearance:none;font:inherit;font-size:12px;line-height:1.2;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:7px;padding:4px 9px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;max-width:100%}\n.agy-btn:hover{background:var(--dsw-alias-bg-layer-2)}\n.agy-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n.agy-btn.agy-icon{padding:4px 7px;font-size:13px;line-height:1}\n.agy-btn:disabled{opacity:.5;cursor:default}\n.agy-statusbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:12px;color:var(--dsw-alias-label-secondary);min-width:0}\n.agy-pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:1px 8px 1px 7px;font-size:12px;font-weight:600;line-height:20px;border:1px solid transparent;white-space:nowrap}\n.agy-pill-running{color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,transparent)}\n.agy-pill-completed{color:var(--dsw-alias-state-success-primary);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 14%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,transparent)}\n.agy-pill-failed{color:var(--dsw-alias-state-error-primary);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 14%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 30%,transparent)}\n.agy-pill-cancelled{color:var(--dsw-alias-state-idle-primary);background:color-mix(in srgb,var(--dsw-alias-state-idle-primary) 16%,transparent);border-color:var(--dsw-alias-border-l1)}\n.agy-pill-idle{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l1)}\n.agy-dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none;display:inline-block}\n.agy-spinner{width:10px;height:10px;border-radius:50%;border:1.8px solid currentColor;border-right-color:transparent;animation:agy-panel-spin .8s linear infinite;display:inline-block;flex:none}\n@keyframes agy-panel-spin{to{transform:rotate(360deg)}}\n@media (prefers-reduced-motion: reduce){.agy-spinner{animation-duration:2.4s}}\n.agy-muted{font-size:12px;color:var(--dsw-alias-label-secondary)}\n.agy-alert{padding:7px 9px;border-radius:7px;border:1px solid var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary);font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;display:flex;align-items:flex-start;gap:8px;flex-direction:column;min-width:0}\n.agy-alert .agy-btn{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l1)}\n.agy-turn-row{display:flex;align-items:center;gap:8px;min-width:0}\n.agy-turn-row>.agy-muted{white-space:nowrap;flex:none}\n.agy-select{flex:1 1 auto;min-width:0;max-width:100%;font:inherit;font-size:12px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:7px;padding:4px 6px;cursor:pointer}\n.agy-select:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n.agy-section{display:flex;flex-direction:column;gap:8px;min-width:0}\n.agy-section-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}\n.agy-section-title{font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--dsw-alias-label-secondary)}\n.agy-timeline{display:flex;flex-direction:column;gap:8px;min-width:0}\n.agy-msg{display:flex;flex-direction:column;gap:4px;min-width:0}\n.agy-msg-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--dsw-alias-label-secondary)}\n.agy-who{font-weight:700;letter-spacing:.02em;color:var(--dsw-alias-label-secondary)}\n.agy-who-agy{color:var(--dsw-alias-brand-primary)}\n.agy-msg-user{background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:9px;padding:8px 10px}\n.agy-msg-assistant{padding:0 2px}\n.agy-text{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;margin:0;font:inherit;min-width:0}\n.agy-mini-badge{font-size:10px;font-weight:600;padding:0 5px;border-radius:4px;line-height:16px;color:var(--dsw-alias-state-success-primary);border:1px solid color-mix(in srgb,var(--dsw-alias-state-success-primary) 35%,transparent)}\n.agy-streaming{display:inline-flex;align-items:center;gap:5px;color:var(--dsw-alias-brand-primary)}\n.agy-tool{border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);border-radius:9px;padding:7px 9px;display:flex;flex-direction:column;gap:6px;min-width:0}\n.agy-tool-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.agy-tool-badge{font-size:10px;font-weight:600;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l2);border-radius:4px;padding:0 4px;line-height:16px}\n.agy-tool-name{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:12px;font-weight:600;overflow-wrap:anywhere;min-width:0}\n.agy-tool-state{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-secondary);display:inline-flex;align-items:center;gap:4px;white-space:nowrap}\n.agy-tool-state-running{color:var(--dsw-alias-brand-primary)}\n.agy-tool-state-done{color:var(--dsw-alias-state-success-primary)}\n.agy-tool-state-error{color:var(--dsw-alias-state-error-primary)}\n.agy-code{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:11.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:6px 7px;margin:0;max-height:260px;overflow:auto;color:var(--dsw-alias-label-primary)}\n.agy-k{font-size:11px;color:var(--dsw-alias-label-secondary);margin-bottom:2px}\n.agy-details{min-width:0}\n.agy-details>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label-secondary);user-select:none;outline-offset:2px}\n.agy-details>summary:hover{color:var(--dsw-alias-label-primary)}\n.agy-link{appearance:none;background:transparent;border:none;padding:0;font:inherit;font-size:12px;color:var(--dsw-alias-brand-primary);cursor:pointer;text-align:left;overflow-wrap:anywhere;text-decoration:underline;text-underline-offset:2px}\n.agy-link:hover{text-decoration-thickness:2px}\n.agy-link:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px;border-radius:3px}\n.agy-error-item{border-left:3px solid var(--dsw-alias-state-error-primary);padding:2px 0 2px 8px;color:var(--dsw-alias-state-error-primary);display:flex;flex-direction:column;gap:2px;font-size:12px;overflow-wrap:anywhere;min-width:0}\n.agy-empty{border:1px dashed var(--dsw-alias-border-l1);border-radius:9px;padding:14px 12px;text-align:center;color:var(--dsw-alias-label-secondary);font-size:12px;display:flex;flex-direction:column;gap:4px}\n.agy-empty-title{font-weight:600;color:var(--dsw-alias-label-primary);font-size:13px}\n.agy-job{border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:6px;min-width:0}\n.agy-job-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.agy-job-id{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.agy-job-time{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.agy-job-task{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:120px;overflow:auto;min-width:0}\n.agy-job-sub{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11px;color:var(--dsw-alias-label-secondary);min-width:0}\n.agy-job-sub span{overflow-wrap:anywhere}\n.agy-session{display:flex;flex-direction:column;gap:4px;min-width:0}\n.agy-session-id{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:11px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:4px 6px;overflow-wrap:anywhere;word-break:break-all;user-select:all}\n.agy-btn-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}\n.agy-answer{display:flex;flex-direction:column;gap:3px;min-width:0}\n.agy-answer-toggle{font-weight:600;text-decoration:none}\n.agy-answer-pre{font:inherit;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;margin:0;padding:6px 8px;border-radius:7px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);max-height:320px;overflow:auto;min-width:0}\n.agy-note{font-size:11px;color:var(--dsw-alias-label-secondary)}\n.agy-note-error{color:var(--dsw-alias-state-error-primary)}\n.agy-footer{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid var(--dsw-alias-border-l1);padding-top:8px;margin-top:2px}\n.agy-open-btn{appearance:none;height:28px;padding:0 10px;border-radius:8px;cursor:pointer;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-primary);font-size:12px;line-height:1;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;font-family:inherit}\n.agy-open-btn:hover{background:var(--dsw-alias-bg-layer-1)}\n.agy-open-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n.agy-open-btn svg{color:var(--dsw-alias-brand-primary);flex:none}\n.agy-thread-head{display:flex;flex-direction:column;gap:6px;min-width:0}\n.agy-thread-id{display:flex;align-items:center;gap:8px;min-width:0}\n.agy-thread-name{font-size:14px;font-weight:700}\n.agy-thread-sub{font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.agy-turns{display:flex;flex-direction:column;gap:10px;min-width:0}\n.agy-turn-card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px 10px 11px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base)}\n.agy-turn-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:11px;color:var(--dsw-alias-label-secondary)}\n.agy-turn-no{font-weight:700;color:var(--dsw-alias-label-primary)}\n.agy-thread-empty{display:flex;flex-direction:column;gap:8px;align-items:flex-start;min-width:0}\n/* ==== v2.1 出差 DS (remote DSH) ==== */\n.ec-avatar-badge{position:absolute;left:-4px;bottom:-4px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;border-radius:50%;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);box-shadow:0 1px 3px color-mix(in srgb,var(--dsw-alias-label-primary) 16%,transparent);pointer-events:none;z-index:2}\n.ec-statusdot--ok{background:var(--dsw-alias-state-success-primary)}\n.ec-statusdot--offline{background:var(--dsw-alias-state-idle-primary)}\n.ec-pill--ok{color:var(--dsw-alias-state-success-primary);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 12%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,transparent)}\n.ec-pill--offline{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l1)}\n.ec-remote{--ec-gemini-accent:var(--dsw-alias-brand-primary)}\n.ec-remote-stream-wrap{position:relative;flex:1 1 auto;min-height:0;display:flex;flex-direction:column}\n.ec-remote-stream{flex:1 1 auto;min-height:0;margin-right:2px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:14px 16px 20px;scrollbar-width:thin}\n.ec-remote-stream-inner{width:100%;max-width:min(calc(100% - 32px),880px);margin:0 auto;display:flex;flex-direction:column;gap:14px;min-width:0}\n.ec-remote-loading{display:flex;align-items:center;justify-content:center;gap:8px;padding:18px 16px;font-size:12.5px;color:var(--dsw-alias-label-secondary);min-width:0}\n.ec-remote-empty{display:flex;flex-direction:column;gap:8px;align-items:flex-start;min-width:0;padding:8px 0;font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-remote-user-row{padding-left:38px}\n.ec-remote-user-bubble{color:var(--dsw-alias-label-primary)}\n.ec-remote-via-row{margin-bottom:4px}\n.ec-remote-user-text{font-size:13px;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap;min-width:0}\n.ec-remote-assistant{min-width:0;max-width:100%}\n.ec-remote-assistant-body{min-width:0;max-width:100%}\n.ec-remote-card{display:flex;flex-direction:column;gap:7px;min-width:0;max-width:100%;padding:9px 11px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base)}\n.ec-remote-card-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-remote-card-title{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);min-width:0;overflow-wrap:anywhere}\n.ec-remote-rawstate{font-size:10.5px;font-weight:500;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}\n.ec-remote-meta{font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-remote-meta-row{display:flex;flex-wrap:wrap;gap:2px 0;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-tertiary);min-width:0;overflow-wrap:anywhere}\n.ec-remote-progress{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;min-width:0;max-height:190px;overflow-y:auto;overscroll-behavior:contain}\n.ec-remote-result{font-size:13px;line-height:1.6;color:var(--dsw-alias-label-primary);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;min-width:0}\n.ec-remote-fold{display:inline-block;margin-top:3px;font-size:11.5px}\n.ec-remote-stop{opacity:.55;cursor:not-allowed;align-self:flex-start}\n.ec-remote-error{gap:3px}\n.ec-remote-error-state{font-size:11.5px;font-weight:700}\n.ec-remote-error-text{font-size:12.5px;line-height:1.55;overflow-wrap:anywhere;word-break:break-word;white-space:pre-wrap}\n.ec-remote-wait{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;padding:3px 0}\n.ec-remote-pending-card{display:flex;flex-direction:column;gap:6px;min-width:0}\n.ec-remote-code-card{display:flex;flex-direction:column;gap:5px;min-width:0;padding:8px 10px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 40%,var(--dsw-alias-border-l1));border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 8%,var(--dsw-alias-bg-base))}\n.ec-remote-code-card--expired{opacity:.7;border-color:var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}\n.ec-remote-code-label{font-size:11px;color:var(--dsw-alias-label-secondary)}\n.ec-remote-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:20px;font-weight:700;letter-spacing:2.5px;line-height:1.2;color:var(--dsw-alias-label-primary);user-select:all;overflow-wrap:anywhere}\n.ec-remote-code-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-remote-code-countdown{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-remote-code-expired{color:var(--dsw-alias-state-error-primary)}\n.ec-remote-copy-relay{padding:3px 9px;font-size:11.5px}\n.ec-remote-pending{flex:none;min-width:0;margin:8px 16px 0;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base);padding:7px 10px;display:flex;flex-direction:column;gap:5px}\n.ec-remote-pending--empty{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary)}\n.ec-remote-pending--error{background:var(--dsw-alias-bg-layer-1)}\n.ec-remote-pending-emptytext{font-size:11.5px}\n.ec-remote-pending-head{appearance:none;border:0;background:transparent;padding:0;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px;justify-content:space-between;cursor:pointer;min-width:0;text-align:left}\n.ec-remote-pending-caret{font-size:10px;color:var(--dsw-alias-label-tertiary);flex:none}\n.ec-remote-pending-list{display:flex;flex-direction:column;gap:4px;min-width:0;max-height:200px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px}\n.ec-remote-pending-item{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:11.5px;line-height:1.5}\n.ec-remote-chip{display:inline-flex;align-items:center;flex:none;height:18px;padding:0 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:5px;font-size:10.5px;font-weight:600;line-height:1;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);white-space:nowrap}\n.ec-remote-pending-line{flex:1 1 140px;min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary)}\n.ec-remote-remaining{flex:none;font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.ec-remote-remaining--expired{color:var(--dsw-alias-state-error-primary)}\n.ec-remote-pending-hint{display:flex;flex-wrap:wrap;gap:2px 8px;font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary);min-width:0}\n.ec-remote-pending-extra{color:var(--dsw-alias-state-warn-primary)}\n.ec-remote-marker{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;text-align:center;font-size:11.5px;font-weight:600;color:var(--dsw-alias-brand-primary);padding:8px 10px;border-top:1px dashed color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-border-l1));border-bottom:1px dashed color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-border-l1));min-width:0}\n.ec-remote-composer{min-width:0}\n.ec-remote-composer-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;width:100%;max-width:min(calc(100% - 16px),912px);margin:0 auto 6px;min-width:0}\n.ec-remote-workspace-label{font-size:11.5px;color:var(--dsw-alias-label-secondary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-remote-approval{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none;white-space:nowrap}\n.ec-remote-approval input{accent-color:var(--dsw-alias-brand-primary);margin:0;flex:none}\n.ec-remote-hint-warn{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n.ec-remote-records-drawer{width:min(520px,100%)}\n.ec-remote-drawer-close{flex:none;margin-left:auto}\n.ec-remote-records-list{display:flex;flex-direction:column;gap:8px;min-width:0}\n.ec-remote-record{display:flex;flex-direction:column;gap:6px;min-width:0;padding:9px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base)}\n.ec-remote-record-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-remote-record-title{font-size:12.5px;font-weight:700;line-height:1.45;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;white-space:pre-wrap}\n.ec-remote-record-text{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-primary);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;min-width:0}\n.ec-remote-record-meta{display:flex;flex-wrap:wrap;gap:2px 0;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-tertiary);min-width:0}\n/* ==== v3 G2 group chat (DeepSeek + Gemini models only) ==== */\n.ec-group-glyph{display:block;flex:none}\n.ec-rail-sep{flex:none;width:26px;height:1px;background:var(--dsw-alias-border-l1);margin:3px 0}\n.ec-emp--group,.ec-mstrip-item--group{--ec-emp-accent:var(--dsw-alias-brand-primary);--ec-gemini-accent:var(--dsw-alias-brand-primary)}\n.ec-group-avatar{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:50%;box-sizing:border-box;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-brand-primary);border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 26%,var(--dsw-alias-border-l1))}\n.ec-group-avatar--rail{width:40px;height:40px}\n.ec-group-avatar--strip{width:30px;height:30px}\n.ec-group-avatar--room{width:34px;height:34px;border-radius:10px}\n.ec-group-run-dot{position:absolute;right:-2px;bottom:-2px;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-brand-primary)}\n.ec-group{--ec-gemini-accent:var(--dsw-alias-brand-primary)}\n.ec-ws--group{min-width:0}\n.ec-ws--room{min-width:0}\n.ec-room-bar{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:38px;box-sizing:border-box;padding:6px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}\n.ec-web-box{padding:14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base);white-space:pre-wrap;overflow-wrap:anywhere;display:grid;gap:9px;min-width:0}\n.ec-web-modal{position:fixed;inset:0;z-index:1000;background:var(--dsw-alias-bg-layer-2);display:grid;place-items:center}\n.ec-web-modal .ec-web-box{width:min(410px,85vw);max-height:80vh;overflow:auto}\n.ec-web-box textarea{resize:vertical;min-height:130px;font:inherit;color:inherit;background:transparent}\n.ec-room-modes{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-room-mode{appearance:none;display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1.2;cursor:pointer;white-space:nowrap}\n.ec-room-mode:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}\n.ec-room-mode--active{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 38%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent);font-weight:600}\n.ec-room-mode--group.ec-room-mode--active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent)}\n@container ec (max-width: 599px){.ec-room-bar{padding:6px 10px}.ec-room-mode{height:24px;padding:0 8px;font-size:11.5px}}\n.ec-group-pane{min-width:0}\n.ec-group-pane .ec-group-new-btn{flex:none;height:24px;padding:0 8px;font-size:11px;white-space:nowrap}\n.ec-group-pane-state{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:22px 12px;font-size:12px;color:var(--dsw-alias-label-secondary);text-align:center}\n.ec-group-pane-empty{gap:6px}\n.ec-group-row{appearance:none;width:100%;display:flex;flex-direction:column;gap:4px;align-items:stretch;text-align:left;padding:8px 9px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;cursor:pointer;min-width:0;box-sizing:border-box}\n.ec-group-row:hover{background:var(--dsw-alias-bg-layer-1)}\n.ec-group-row--active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 28%,transparent)}\n.ec-group-row-top{display:flex;align-items:center;gap:6px;min-width:0}\n.ec-group-row-name{flex:1 1 auto;min-width:0;font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-group-row-time{flex:none;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}\n.ec-group-row-meta{display:flex;align-items:center;gap:6px;min-width:0}\n.ec-group-row-avs{display:inline-flex;gap:2px;flex:none}\n.ec-group-row-av{display:inline-flex}\n.ec-group-row-preview{flex:1 1 auto;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-group-row-run{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--dsw-alias-brand-primary)}\n.ec-group-modal-layer{align-items:center;justify-content:center}\n.ec-group-modal{position:relative;z-index:1;width:min(420px,calc(100% - 32px));background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;box-shadow:0 12px 36px color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent);display:flex;flex-direction:column;min-width:0;max-height:90%;overflow:hidden}\n.ec-group-modal-body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:8px;min-width:0}\n.ec-group-form-label{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-group-input,.ec-group-select{width:100%;box-sizing:border-box;min-width:0;height:30px;padding:4px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px}\n.ec-group-select{height:32px}\n.ec-group-modal-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:2px}\n.ec-group-member-run{display:flex;flex-direction:column;gap:5px;padding:7px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);min-width:0}\n.ec-group-member-run-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}\n.ec-group-member-run-name{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-role{font-size:11px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-tag{display:inline-flex;align-items:center;height:18px;padding:0 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;font-size:10.5px;line-height:1;font-weight:600;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);white-space:nowrap;flex:none}\n.ec-group-tag--intranet{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent)}\n.ec-group-tag--integration{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,var(--dsw-alias-border-l2))}\n.ec-group-tag--auto{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,var(--dsw-alias-border-l2))}\n.ec-group-tag--pinned{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,var(--dsw-alias-border-l2))}\n.ec-group-note{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-claim-error{color:var(--dsw-alias-state-warn-primary)}\n.ec-group-needs{display:flex;flex-direction:column;gap:6px;align-items:flex-start;font-size:12px;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}\n.ec-group-open-hub{align-self:flex-start}\n.ec-group-member-error-title{font-size:11.5px;font-weight:700}\n.ec-group-cancel-note{font-size:11.5px;color:var(--dsw-alias-label-secondary);padding-left:8px;border-left:3px solid var(--dsw-alias-border-l2);overflow-wrap:anywhere;white-space:pre-wrap}\n.ec-group-msg-text{font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;min-width:0;color:var(--dsw-alias-label-primary)}\n.ec-group-run-card{display:flex;flex-direction:column;gap:7px;min-width:0;padding:9px 10px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base)}\n.ec-group-run-card--terminal{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,var(--dsw-alias-border-l1))}\n.ec-group-run-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-group-run-title{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-run-refresh{margin-left:auto;font-size:11px}\n.ec-group-run-cancel{font-size:11px;color:var(--dsw-alias-state-error-primary)}\n.ec-group-route-reason{font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-run-members{display:flex;flex-direction:column;gap:6px;min-width:0}\n.ec-group-synth{display:flex;flex-direction:column;gap:5px;min-width:0;padding-top:6px;border-top:1px dashed var(--dsw-alias-border-l1)}\n.ec-group-synth-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}\n.ec-group-integrate-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-group-integrate-btn{height:26px;padding:0 10px;font-size:11.5px}\n.ec-group-integrate-error{font-size:11px;line-height:1.45;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n.ec-group-synth-name{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-injected{display:flex;flex-direction:column;gap:4px;min-width:0}\n.ec-group-injected-btn{align-self:flex-start;font-size:11.5px}\n.ec-group-injected-list{display:flex;flex-direction:column;gap:3px;min-width:0;padding:5px 7px;border:1px dashed var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1)}\n.ec-group-injected-item{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0;font-size:11.5px}\n.ec-group-injected-title{min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary)}\n.ec-group-msg-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:1px}\n.ec-group-msg-action{font-size:11px}\n.ec-group-sys{align-self:center;max-width:90%;padding:2px 8px;border-radius:7px;background:var(--dsw-alias-bg-layer-1);font-size:11.5px;color:var(--dsw-alias-label-secondary);text-align:center;overflow-wrap:anywhere;white-space:pre-wrap}\n.ec-group-user-row{padding-left:38px}\n.ec-group-user-col{display:flex;flex-direction:column;align-items:flex-end;gap:4px;min-width:0;max-width:min(82%,600px)}\n.ec-group-user-bubble{max-width:100%;min-width:0}\n.ec-group-assistant{gap:10px}\n.ec-group-msg-col{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:4px}\n.ec-group-msg-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}\n.ec-group-msg-name{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-msg-card{padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base);min-width:0}\n.ec-group-chip{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 5px 0 8px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,var(--dsw-alias-border-l2));border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,transparent);color:var(--dsw-alias-label-primary);font-size:11.5px;white-space:nowrap;box-sizing:border-box}\n.ec-group-chip--intranet{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 45%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 10%,transparent)}\n.ec-group-chip-name{overflow:hidden;text-overflow:ellipsis}\n.ec-group-chip-x{appearance:none;border:0;background:transparent;padding:0 2px;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;line-height:1;font-size:13px}\n.ec-group-ds-toggle{appearance:none;border:0;border-left:1px solid var(--dsw-alias-border-l2);background:transparent;padding:0 3px 0 5px;margin-left:1px;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;font-size:10.5px;line-height:1}\n.ec-group-ds-toggle--intranet{color:var(--dsw-alias-state-warn-primary);font-weight:700}\n.ec-group-chip-add{appearance:none;height:24px;padding:0 8px;border:1px dashed var(--dsw-alias-border-l2);border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;font-size:11px;box-sizing:border-box}\n.ec-group-composer{min-width:0}\n.ec-group-composer .ec-composer{position:relative}\n.ec-group-mention-menu{position:absolute;left:8px;bottom:calc(100% + 6px);z-index:40;display:flex;flex-direction:column;gap:2px;min-width:220px;max-width:min(360px,calc(100% - 16px));max-height:220px;overflow:auto;padding:4px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-soft,none)}\n.ec-group-mention-item{appearance:none;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-width:0;box-sizing:border-box;padding:5px 8px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1.4;text-align:left;cursor:pointer}\n.ec-group-mention-item:hover,.ec-group-mention-item--active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);color:var(--dsw-alias-brand-primary)}\n.ec-group-mention-item:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}\n.ec-group-mention-name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}\n.ec-group-mention-hint{flex:none;font-size:10.5px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}\n.ec-group-composer-top{width:100%;max-width:min(calc(100% - 16px),912px);margin:0 auto;min-width:0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px}\n.ec-group-composer-tip{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-group-confirm-all{width:100%;max-width:min(calc(100% - 16px),912px);margin:2px auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);font-size:12.5px;color:var(--dsw-alias-label-primary)}\n.ec-group-confirm-all-text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;line-height:1.45}\n.ec-group-confirm-all-send,.ec-group-confirm-all-cancel{flex:none}\n.ec-file-link{appearance:none;display:inline;border:0;padding:0;margin:0;background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;line-height:inherit;text-align:left;text-decoration:underline;text-underline-offset:2px;cursor:pointer;overflow-wrap:anywhere;word-break:break-word}\n.ec-file-link:hover{filter:brightness(1.1)}\n.ec-file-link:focus-visible{outline:2px solid var(--ec-gemini-accent);outline-offset:1px;border-radius:3px}\n.ec-ext-link{color:var(--dsw-alias-brand-primary);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere;word-break:break-word}\n.ec-ext-link:hover{filter:brightness(1.1)}\n.ec-group-reveal-error{margin-top:4px;color:var(--dsw-alias-state-error-primary)}\n.ec-group-manual-tag{font-size:10.5px;font-weight:700;color:var(--dsw-alias-state-warn-primary)}\n.ec-group-restore-auto{font-size:11px;margin-left:auto}\n.ec-group-route-error{width:100%;max-width:min(calc(100% - 16px),912px);margin:2px auto 0;font-size:11px;line-height:1.45;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n.ec-group-route-line{width:100%;max-width:min(calc(100% - 16px),912px);margin:2px auto 0;font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-dist-member{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base)}\n.ec-group-dist-member-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}\n.ec-group-dist-member-name{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-check{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none;min-width:0}\n.ec-group-check input{margin:0;accent-color:var(--dsw-alias-brand-primary);flex:none}\n.ec-group-field{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-group-dist-prompt{min-height:72px;resize:vertical;font-size:12.5px}\n.ec-group-drawer{width:min(520px,100%)}\n.ec-group-distribution-drawer{width:min(560px,100%)}\n.ec-group-drawer-close{flex:none;margin-left:auto}\n.ec-group-dist-section{display:flex;flex-direction:column;gap:7px;min-width:0}\n.ec-group-dist-section-title{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-drawer-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding-top:4px}\n.ec-group-danger-link{color:var(--dsw-alias-state-error-primary)}\n.ec-group-bar{min-width:0}\n.ec-group-head-member{display:inline-flex;align-items:center;gap:4px;min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:1px 6px 1px 3px;background:var(--dsw-alias-bg-layer-1);font-size:11px;color:var(--dsw-alias-label-primary)}\n.ec-group-head-member--off{opacity:.55}\n.ec-group-head-member-name{white-space:nowrap}\n.ec-group-head-channel{font-size:10px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}\n.ec-group-queue{font-size:10.5px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}\n.ec-group-dist-btn,.ec-group-cancel-btn{white-space:nowrap}\n.ec-group-empty{min-height:240px}\n.ec-group-msg-error,.ec-group-run-card .ec-group-msg-error{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-group-stream{min-width:0}\n.ec-group-name-input{height:32px;font-size:13px}\n.ec-group-member-error{margin-top:2px}\n/* ==== v4 G4.0 About-you memory + preflight confirm ==== */\n.ec-group-tag--confirmed{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 8%,transparent)}\n/* ==== v4 G4.1 work / casual tone mode ==== */\n@container ec (max-width: 599px){.ec-group .ec-chat-actions{flex:1 1 100%;justify-content:flex-start}}\n/* ==== v7 P0 unified inbox + memory exposure ==== */\n.ec-inbox-bar{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:none;min-height:30px;padding:2px 10px;box-sizing:border-box;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);min-width:0}\n.ec-inbox-bar-note{flex:1 1 auto;min-width:0;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-inbox-bar-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;flex:none;height:24px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap}\n.ec-inbox-bar-btn:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-inbox-bar-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n.ec-inbox-badge{display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-label-on-color);font-size:10.5px;font-weight:700;line-height:1}\n.ec-inbox-badge--zero{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary)}\n.ec-inbox-badge--unknown{background:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-label-on-color)}\n.ec-inbox-drawer{width:min(460px,100%)}\n.ec-inbox-list{display:flex;flex-direction:column;gap:7px;min-width:0}\n.ec-inbox-item{appearance:none;display:flex;flex-direction:column;gap:4px;width:100%;min-width:0;box-sizing:border-box;padding:8px 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;text-align:left;cursor:pointer}\n.ec-inbox-item:hover{background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l2)}\n.ec-inbox-item:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n.ec-inbox-item-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}\n.ec-inbox-item-type{display:inline-flex;align-items:center;height:19px;padding:0 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;font-size:10.5px;font-weight:700;color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.ec-inbox-item-type--remote_approval{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 35%,var(--dsw-alias-border-l2))}\n.ec-inbox-item-type--deepseek_needs_user{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l2))}\n.ec-inbox-item-where{font-size:12px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-inbox-item-go{margin-left:auto;flex:none;font-size:10.5px;color:var(--dsw-alias-brand-primary);white-space:nowrap}\n.ec-inbox-item-summary{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}\n.ec-inbox-item-meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}\n.ec-inbox-code-hint{color:var(--dsw-alias-state-warn-primary)}\n.ec-inbox-empty{display:flex;flex-direction:column;align-items:center;gap:5px;padding:24px 12px;text-align:center;font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-group-highlight{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px;border-radius:12px}\n.ec-group-member-highlight{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n/* ==== v5 Gemini App manual handoff (browser mode) ==== */\n.ec-group-row-run--waiting{color:var(--dsw-alias-state-warn-primary)}\n.ec-group-row-waitdot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-warn-primary)}\n.ec-group-tag--waiting{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 9%,transparent)}\n.ec-handoff-card{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding:10px 11px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 42%,var(--dsw-alias-border-l2));border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 8%,var(--dsw-alias-bg-base));min-width:0}\n.ec-handoff-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-handoff-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--dsw-alias-state-warn-primary)}\n.ec-handoff-title{font-size:12.5px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-handoff-explain{color:var(--dsw-alias-label-primary)}\n.ec-handoff-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-handoff-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}\n.ec-handoff-actions .ec-btn{font-size:11.5px;height:26px;padding:0 9px}\n.ec-handoff-prompt-wrap{display:flex;flex-direction:column;gap:4px;min-width:0}\n.ec-handoff-prompt{margin:0;padding:8px 9px;max-height:220px;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;cursor:text}\n.ec-handoff-prompt:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n.ec-handoff-paste-label{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-handoff-paste{width:100%;min-height:74px;box-sizing:border-box;resize:vertical}\n.ec-handoff-paste-count{align-self:flex-end;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}\n.ec-handoff-notice{font-size:11.5px;line-height:1.5;color:var(--dsw-alias-state-success-primary);overflow-wrap:anywhere}\n.ec-handoff-error{font-size:11.5px;overflow-wrap:anywhere}\n.ec-handoff-skip-confirm{display:flex;flex-direction:column;gap:6px;padding:8px 9px;border:1px dashed var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);min-width:0}\n.ec-handoff-copy-open{font-weight:600}\n.ec-handoff-toggle{font-size:11px}\n.ec-handoff-copy,.ec-handoff-open,.ec-handoff-skip-back{font-size:11px}\n.ec-handoff-import,.ec-handoff-retry,.ec-handoff-skip,.ec-handoff-cancel,.ec-handoff-skip-confirm-btn{min-height:26px}\n.ec-handoff-prompt-empty{color:var(--dsw-alias-label-tertiary)}\n.ec-handoff-app-hint{font-size:11px;color:var(--dsw-alias-label-tertiary)}\n.ec-handoff-skipped-note{font-size:11.5px}\n.ec-group-synth--waiting{border-style:dashed}\n.ec-group-msg-name--gemini-app{color:var(--dsw-alias-state-warn-primary)}\n/* v17 Phase A: turn cards, per-member context trace, citations and cleanup badge */\n.ec-group-context-trace{margin:6px 0 0;font-size:12px}\n.ec-group-turn-cards{width:100%;max-width:min(calc(100% - 32px),880px);margin:6px auto 0;font-size:12px;display:flex;flex-direction:column;min-width:0}\n.ec-group-cite-notice{width:100%;max-width:min(calc(100% - 32px),880px);margin:4px auto 0}\n.ec-group-context-btn,.ec-group-turn-cards-toggle{align-self:flex-start}\n.ec-group-context-list,.ec-group-turn-cards-list{margin-top:6px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);display:flex;flex-direction:column;gap:8px}\n.ec-group-context-member{padding:6px 0;border-top:1px dashed var(--dsw-alias-border-l2)}\n.ec-group-context-member:first-child{border-top:0}\n.ec-group-context-head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}\n.ec-group-context-mem{display:flex;flex-direction:column;gap:4px;margin-top:4px}\n.ec-group-turn-card{padding:6px 0;border-top:1px dashed var(--dsw-alias-border-l2);display:flex;flex-direction:column;gap:4px}\n.ec-group-turn-card:first-child{border-top:0}\n.ec-group-turn-head{display:flex;gap:8px;align-items:center}\n.ec-group-turn-id{font-weight:600}\n.ec-group-turn-user{color:var(--dsw-alias-label-secondary)}\n.ec-group-turn-row{display:flex;flex-direction:column;gap:4px;padding-left:8px}\n.ec-group-turn-row-head{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}\n.ec-group-turn-row-name{font-weight:600}\n.ec-group-turn-row-summary{color:var(--dsw-alias-label-secondary)}\n.ec-group-turn-expand,.ec-group-turn-cite,.ec-group-cleanup-badge{align-self:flex-start}\n.ec-group-cleanup{display:flex;flex-direction:column;gap:4px;margin-top:4px}\n.ec-group-cleanup-diff{padding:6px 8px;border:1px dashed var(--dsw-alias-border-l2);border-radius:8px;white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:auto}\n.ec-group-cleanup-sent{font-size:12px;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;word-break:break-word}\n.ec-group-raw-toggle{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;color:var(--dsw-alias-label-tertiary);margin-right:6px;white-space:nowrap}\n.ec-group-turn-cite--active{font-weight:600}\n.ec-group-turn-original{margin-top:4px;padding:6px 8px;border-left:2px solid var(--dsw-alias-border-l2);white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;color:var(--dsw-alias-label-secondary)}\n.ec-group-cite-action--active{font-weight:600}\n.ec-group-citations{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0;font-size:12px}\n.ec-group-citations-label{color:var(--dsw-alias-label-tertiary)}\n.ec-group-citation-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1)}\n.ec-group-citation-chip-text{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-group-citations-clear{align-self:center}\n/* v17 Phase B: employee manager and dynamic member pool */\n.ec-employees-drawer{width:min(560px,96vw);max-width:96vw}\n.ec-employee-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}\n.ec-employee-card{padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;display:flex;flex-direction:column;gap:5px}\n.ec-employee-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}\n.ec-employee-meta{display:flex;flex-direction:column;gap:2px}\n.ec-employee-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px}\n.ec-employee-form{margin-top:8px;padding:10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;display:flex;flex-direction:column;gap:6px}\n.ec-employee-save,.ec-employee-cancel{align-self:flex-start}\n.ec-employee-edit{font-size:12px}\n.ec-group-emp-btn{white-space:nowrap}\n.ec-group-dist-pool{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}\n.ec-group-member-add{font-size:12px}\n/* v17 Phase C: persona library, assignment templates/generation, habit feedback */\n.ec-employee-tabs{display:flex;gap:6px;margin-bottom:8px}\n.ec-employee-tab{padding:4px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer}\n.ec-employee-tab--active{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l1)}\n.ec-group-dist-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid var(--dsw-alias-border-l2);white-space:nowrap}\n.ec-group-dist-badge--inherited{color:var(--dsw-alias-label-secondary)}\n.ec-group-dist-badge--custom{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}\n.ec-group-restore-default{font-size:11.5px;align-self:flex-start}\n.ec-group-assign-gen-draft{border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px}\n.ec-group-assign-gen-summary{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}\n.ec-group-assign-gen-row{border-top:1px dashed var(--dsw-alias-border-l2);padding-top:6px;display:flex;flex-direction:column;gap:4px}\n.ec-group-assign-gen-check{display:flex;align-items:center;gap:5px;font-size:12px}\n.ec-group-assign-gen-match{font-size:11.5px;color:var(--dsw-alias-label-tertiary)}\n.ec-group-assign-gen-note{margin:0}\n.ec-group-handoff-card{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);min-width:0}\n.ec-group-handoff-head{display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap;min-width:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary)}\n.ec-group-handoff-badge{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;font-size:10.5px;font-weight:700;color:var(--dsw-alias-brand-primary);border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 9%,transparent);white-space:nowrap}\n.ec-group-handoff-effort{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:999px;font-size:10.5px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);white-space:nowrap}\n.ec-group-handoff-task{min-width:0;overflow-wrap:anywhere}\n.ec-group-handoff-report{font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-handoff-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}\n.ec-group-handoff-actions .ec-btn{font-size:11.5px;height:26px;padding:0 9px}\n.ec-group-handoff-error{font-size:11px;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n.ec-group-open-dm{margin-left:6px;font-size:11.5px;white-space:nowrap}\n.ec-sync-fold{display:flex;flex-direction:column;gap:4px;margin-bottom:4px}\n.ec-sync-fold-btn{align-self:flex-start;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);border-radius:999px;padding:1px 8px;font-size:11px;line-height:1.5;cursor:pointer}\n.ec-sync-fold-body{margin:0;padding:6px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.45;white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto}\n.ec-sync-body{white-space:pre-wrap;word-break:break-word}\n.ec-group-handoff-hint{font-size:11px;color:var(--dsw-alias-label-tertiary)}\n/* ==== v22 ChatGPT (Codex) employee + peak/quota routing ==== */\n.ec-codex{--ec-gemini-accent:var(--dsw-alias-brand-primary)}\n.ec-codex-stream .ec-stream-inner{gap:16px}\n.ec-codex-assistant .ec-assistant-av{flex:none}\n.ec-codex-turn-body{display:flex;flex-direction:column;gap:8px;min-width:0}\n.ec-codex-composer .ec-native-model.ec-codex-seat{height:auto;min-height:28px;gap:4px;max-width:100%;min-width:0;flex-wrap:wrap;justify-content:flex-end}\n.ec-codex-model-select{height:26px;font-size:12px;max-width:190px}\n.ec-codex-effort-select{height:26px;font-size:12px;max-width:104px}\n.ec-codex-sandbox-select{height:26px;font-size:12px;max-width:210px}\n.ec-codex-sandbox-hint{color:var(--dsw-alias-state-warn-primary);font-weight:500}\n.ec-codex-dot{display:inline-block;flex:none;width:7px;height:7px;margin-left:1px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}\n.ec-codex-dot--ok{background:var(--dsw-alias-state-success-primary)}\n.ec-codex-dot--warn{background:var(--dsw-alias-state-warn-primary)}\n.ec-codex-dot--error{background:var(--dsw-alias-state-error-primary)}\n.ec-codex-dot--idle{background:var(--dsw-alias-state-idle-primary)}\n.ec-codex-dot--busy{background:var(--dsw-alias-state-business-primary);animation:ec-dot-pulse 1.1s ease-in-out infinite}\n.ec-codex-dock{flex-wrap:wrap;gap:4px 10px;padding-left:8px;padding-right:8px}\n.ec-codex-stat,.ec-codex-quota-pill{gap:4px;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px))}\n.ec-codex-stat-label{color:var(--dsw-alias-label-tertiary)}\n.ec-codex-stat-val{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}\n.ec-codex-stat--empty{color:var(--dsw-alias-label-tertiary)}\n.ec-codex-quota-label{color:var(--dsw-alias-label-tertiary)}\n.ec-codex-quota-val{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}\n.ec-codex-quota-pill--empty .ec-codex-quota-val{color:var(--dsw-alias-state-warn-primary)}\n.ec-codex-reset-btn{white-space:nowrap}\n.ec-codex-sandbox-badge{font-size:11px;color:var(--dsw-alias-label-secondary)}\n.ec-thinking-fold{display:flex;flex-direction:column;gap:4px}\n.ec-group-process-panel{display:flex;flex-direction:column;gap:10px;margin-top:4px}\n.ec-group-process-panel--running .ec-group-process-toggle{color:var(--dsw-alias-state-business-primary)}\n.ec-group-process-toggle{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:600;padding:3px 10px;cursor:pointer}\n.ec-group-process-caret{color:var(--dsw-alias-label-tertiary);font-size:11px}\n.ec-group-process-list{display:flex;flex-direction:column;gap:14px}\n.ec-group-process-card{display:flex;flex-direction:column;gap:8px}\n.ec-group-process-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}\n.ec-group-process-text{font-size:12.5px}\n.ec-group-mention{color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);border-radius:4px;padding:0 2px;font-weight:600}\n.ec-group-run-pill-reason{font-weight:400;color:var(--dsw-alias-label-tertiary);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-group-msg-route{display:inline-block;max-width:100%;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}\n.ec-group-assign-gen-prompt{width:100%;min-height:72px;resize:vertical}\n.ec-group-assign-gen-role{width:100%}\n.ec-group-assign-gen-body{width:100%;min-height:64px;resize:vertical}\n@container ec (max-width: 599px){.ec-codex-composer .ec-native-trailing{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}.ec-codex-composer .ec-codex-seat{flex:1 1 100%;justify-content:flex-end}.ec-codex-model-select{max-width:160px}.ec-codex-sandbox-select{max-width:160px}}\n\n/* wave2: behavior-only class hooks (styled via combined ec-btn/ec-link or parent rules). No declarations: zero visual change. */\n.ec-group-cite-action,.ec-group-handoff-go,.ec-group-handoff-fill,.ec-group-assign-gen,.ec-group-assign-gen-actions,.ec-group-assign-gen-btn,.ec-group-assign-gen-regenerate,.ec-group-assign-gen-apply{}\n\n.ec-group-main-layout{display:flex;flex:1;min-height:0;position:relative}\n.ec-group-chat-col{display:flex;flex:1;min-width:0;flex-direction:column}\n.ec-group-members-toggle[aria-expanded=true]{color:var(--dsw-alias-brand-primary)}\n.ec-qq-member-panel{flex:none;width:224px;box-sizing:border-box;padding:8px;overflow:auto;border-left:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}\n.ec-qq-member-panel h4{font-size:12px;color:var(--dsw-alias-label-secondary);margin:12px 6px 5px}\n.ec-qq-member-row,.ec-qq-member-row>button{display:flex;align-items:center;height:42px;gap:6px}\n.ec-qq-member-row>button{flex:1;min-width:0;cursor:pointer;border:0;background:transparent;font:inherit;color:inherit}\n.ec-qq-member-row:hover,.ec-qq-member-row:focus-within{background:var(--dsw-alias-bg-layer-2);border-radius:8px}\n.ec-qq-member-name{overflow:hidden;text-overflow:ellipsis}\n.ec-qq-member-row[title="已停用"]>button{opacity:.55}\n.ec-qq-member-panel .ec-statusdot--idle{background:var(--dsw-alias-state-idle-primary)}\n.ec-qq-member-panel .ec-statusdot--busy{background:var(--ec-gemini-accent);animation:ec-member-pulse 1s ease-in-out infinite alternate}\n@keyframes ec-member-pulse{to{opacity:.4}}\n.ec-qq-member-quick{display:flex;width:0;overflow:hidden}\n.ec-qq-member-quick .ec-btn{padding:3px 5px;white-space:nowrap}\n.ec-qq-member-row:is(:hover,:focus-within) .ec-qq-member-quick{width:auto}\n.ec-qq-member-card{position:absolute;right:12px;top:12px;width:200px;max-height:90%;overflow:auto;box-sizing:border-box;z-index:4;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;overflow-wrap:anywhere;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:14px;padding:14px}\n@container ec (max-width:840px){.ec-qq-member-panel{position:absolute;inset:0 0 0 auto;z-index:5}}\n\n.ec-composer--dragover{outline:2px dashed var(--dsw-alias-brand-primary);outline-offset:-3px}\n.ec-attach-btn,.ec-msg-att-btn{display:grid;place-items:center;cursor:pointer;background:transparent;border:0;border-radius:9px;color:var(--dsw-alias-label-secondary);padding:0}\n.ec-attach-btn{width:30px;height:30px}\n.ec-attach-btn:hover,.ec-msg-att-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-brand-primary)}\n.ec-composer-attachments,.ec-msg-attachments{display:flex;gap:8px;flex-wrap:wrap}\n.ec-composer-attachments{padding:4px 12px 0}\n.ec-composer-attachments>div{position:relative;display:grid;place-items:center;width:64px;height:64px;border-radius:10px;background:var(--dsw-alias-bg-layer-2)}\n.ec-composer-attachments img{width:100%;height:100%;position:absolute;inset:0;object-fit:cover;border-radius:inherit}\n.ec-composer-attachments .ec-spin{position:relative;background:var(--dsw-alias-bg-layer-1)}\n.ec-composer-attachments button{position:absolute;top:-5px;right:-5px;width:20px;height:20px;border:1px solid var(--dsw-alias-border-l1);border-radius:50%;background:var(--dsw-alias-bg-layer-1);color:inherit;cursor:pointer;padding:0;line-height:1}\n.ec-msg-attachments{margin:4px 0}\n.ec-msg-att-img{display:block;max-width:100%;width:148px;height:108px;object-fit:cover;border-radius:9px}\n.ec-img-lightbox[open]{display:grid;place-items:center;position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;padding:0;border:0;background:transparent}\n.ec-img-lightbox::backdrop{background:var(--dsw-alias-bg-mask-photo)}\n.ec-img-lightbox img{max-width:94vw;max-height:92vh;object-fit:contain;border-radius:8px}\n.ec-img-lightbox button{position:absolute;top:16px;right:16px;font-size:22px;background:var(--dsw-alias-bg-layer-1)}\n';
+var styles_default = '.ec-root{--ec-gemini-accent:#6d4fd6;position:relative;display:flex;flex-direction:column;width:100%;height:100%;flex:1 1 auto;min-width:0;min-height:0;overflow:hidden;box-sizing:border-box;container-type:inline-size;container-name:ec;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5;text-align:left;font-family:inherit}\nbody[data-ds-dark-theme] .ec-root:not(.ec-light),.ec-root.ec-dark{--ec-gemini-accent:#b39bff}\n.agy-panel{--ec-gemini-accent:#6d4fd6}\nbody[data-ds-dark-theme] .agy-panel{--ec-gemini-accent:#b39bff}\n.ec-root *,.ec-root *::before,.ec-root *::after{box-sizing:border-box}\n.ec-root button,.ec-root select,.ec-root textarea{font-family:inherit}\n.ec-root button:focus-visible,.ec-root select:focus-visible,.ec-root textarea:focus-visible{outline:2px solid var(--ec-gemini-accent);outline-offset:1px}\n@keyframes ec-spin{to{transform:rotate(360deg)}}\n@keyframes ec-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}\n@keyframes ec-slide-in{from{transform:translateX(28px);opacity:0}to{transform:translateX(0);opacity:1}}\n@keyframes ec-dot-pulse{0%,100%{opacity:1}50%{opacity:.3}}\n@media (prefers-reduced-motion: reduce){.ec-spin,.ec-skel,.ec-statusdot--busy{animation-duration:3s}.ec-codex-dot--busy{animation:none}.ec-drawer{animation:none}}\n.ec-spin{width:13px;height:13px;border-radius:50%;border:1.8px solid currentColor;border-right-color:transparent;display:inline-block;flex:none;animation:ec-spin .8s linear infinite}\n.ec-spin--sm{width:10px;height:10px;border-width:1.6px}\n.ec-note{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-muted{font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-mobile-strip{display:flex;align-items:center;gap:6px;height:48px;flex:none;padding:0 10px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);overflow-x:auto;scrollbar-width:none}\n.ec-mstrip-item{position:relative;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 10px 0 5px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer;flex:none}\n.ec-mstrip-item:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-mstrip-item--active{color:var(--dsw-alias-label-primary);font-weight:600;background:color-mix(in srgb,var(--ec-emp-accent) 12%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--ec-emp-accent) 30%,var(--dsw-alias-border-l1))}\n.ec-mstrip-name{white-space:nowrap}\n.ec-body{display:flex;flex:1 1 auto;min-width:0;min-height:0;overflow:hidden}\n.ec-rail{width:64px;flex:none;display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 0;background:var(--dsw-alias-bg-layer-1);border-right:1px solid var(--dsw-alias-border-l1);overflow-y:auto;scrollbar-width:none}\n.ec-rail--mid{width:56px}\n.ec-emp{position:relative;display:flex;align-items:center;justify-content:center;width:48px;height:48px;flex:none;padding:0;border:0;border-radius:14px;background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer}\n.ec-emp:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-emp--active{background:color-mix(in srgb,var(--ec-emp-accent) 13%,var(--dsw-alias-bg-layer-1))}\n.ec-emp-ind{display:none;position:absolute;left:-8px;top:50%;transform:translateY(-50%);width:3px;height:20px;border-radius:0 2px 2px 0;background:var(--ec-emp-accent)}\n.ec-emp--active .ec-emp-ind{display:block}\n.ec-rail--mid .ec-emp-ind{left:-4px}\n.ec-avatar{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-weight:700;line-height:1;user-select:none}\n.ec-avatar-img{display:block;width:100%;height:100%;object-fit:cover}\n.ec-avatar-fallback{display:flex;align-items:center;justify-content:center;width:100%;height:100%;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);font-weight:700}\n.ec-statusdot{position:absolute;right:-3px;bottom:-3px;display:block;border:2px solid var(--dsw-alias-bg-layer-1);border-radius:50%;background:var(--dsw-alias-state-success-primary)}\n.ec-statusdot--busy{background:transparent;border-color:var(--dsw-alias-bg-layer-1);border-right-color:var(--ec-emp-accent);border-bottom-color:var(--ec-emp-accent);animation:ec-spin .8s linear infinite}\n.ec-statusdot--warn{background:var(--dsw-alias-state-warn-primary)}\n.ec-statusdot--error{background:var(--dsw-alias-state-error-primary)}\n.ec-statusdot--idle{background:var(--dsw-alias-state-success-primary)}\n.ec-sessions{width:224px;flex:none;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--dsw-alias-bg-layer-1);border-right:1px solid var(--dsw-alias-border-l1)}\n.ec-sessions--full{width:100%;flex:1 1 auto;border-right:0}\n.ec-sessions-head{display:flex;align-items:center;justify-content:space-between;gap:6px;height:40px;padding:0 8px 0 14px;flex:none;min-width:0}\n.ec-sessions-title{font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-sessions-new{appearance:none;flex:none;height:24px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;line-height:1.2;white-space:nowrap;cursor:pointer}\n.ec-sessions-new:hover:not(:disabled){color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}\n.ec-sessions-new:disabled{opacity:.5;cursor:default}\n.ec-sessions-new--busy{opacity:.6;cursor:default}\n.ec-sessions-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 8px 14px;scrollbar-width:thin}\n.ec-icon-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;flex:none;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1;cursor:pointer}\n.ec-icon-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}\n.ec-session{position:relative;box-sizing:border-box;display:flex;flex-direction:column;gap:3px;width:100%;min-width:0;padding:8px 10px;margin:0 0 1px;border:0;border-radius:9px;background:transparent;color:var(--dsw-alias-label-primary);text-align:left;font:inherit;cursor:pointer;user-select:none}\n.ec-session:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-session--active{background:color-mix(in srgb,var(--ec-gemini-accent) 12%,var(--dsw-alias-bg-layer-2))}\n.ec-session-top{display:flex;align-items:center;gap:6px;min-width:0}\n.ec-session-name{flex:1 1 auto;min-width:0;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-session-trail{display:inline-flex;align-items:center;justify-content:flex-end;flex:none;min-height:20px}\n.ec-session-time{flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}\n.ec-session-actions{display:none;align-items:center;gap:2px;flex:none}\n.ec-session:hover .ec-session-actions,.ec-session:focus-within .ec-session-actions{display:inline-flex}\n.ec-session--has-actions:hover .ec-session-time,.ec-session--has-actions:focus-within .ec-session-time{display:none}\n.ec-session-act{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:0;border-radius:var(--dsw-radius-xs,4px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none}\n.ec-session-act:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}\n.ec-session-act:disabled{opacity:.45;cursor:default}\n.ec-session-menu{position:fixed;z-index:1100;min-width:140px;padding:4px;border:0;border-radius:var(--dsw-radius-md,12px);background:var(--dsw-specific-menu,var(--dsw-alias-bg-layer-2));backdrop-filter:var(--dsw-menu-backdrop-filter,none);--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);box-shadow:var(--dsw-elevation-prominent,var(--dsw-elevation-soft,none));display:flex;flex-direction:column;gap:2px}\n.ec-session-menu-item{appearance:none;display:flex;align-items:center;gap:8px;width:100%;padding:6px 10px;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;line-height:18px;text-align:left;cursor:pointer;white-space:nowrap}\n.ec-session-menu-item:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-session-menu-item svg{width:14px;height:14px;flex:none;color:var(--dsw-alias-label-secondary)}\n.ec-archive-confirm-modal{width:min(380px,calc(100% - 32px))}\n.ec-archive-confirm-desc{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-session-sub{display:flex;align-items:center;gap:5px;min-width:0;font-size:11.5px;line-height:1.4;color:var(--dsw-alias-label-secondary)}\n.ec-session-summary{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-session-bound{flex:none;color:var(--ec-gemini-accent);font-size:10px;line-height:1}\n.ec-session-divider{display:flex;align-items:center;gap:8px;margin:8px 4px 5px;font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}\n.ec-session-divider::before,.ec-session-divider::after{content:"";flex:1 1 auto;height:1px;background:var(--dsw-alias-border-l1)}\n.ec-sessions-empty{padding:18px 10px;text-align:center;font-size:12px;color:var(--dsw-alias-label-secondary);display:flex;flex-direction:column;gap:4px}\n.ec-ws{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative;background:var(--dsw-alias-bg-base)}\n.ec-root--wide .ec-ws{min-width:420px}\n.ec-ws-topbar{display:flex;align-items:center;gap:8px;height:44px;flex:none;min-width:0;padding:0 10px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);position:relative;z-index:24}\n.ec-ws-title-btn{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;height:30px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;font-weight:600;cursor:pointer}\n.ec-ws-title-btn:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-ws-title-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-ws-caret{flex:none;color:var(--dsw-alias-label-secondary);font-size:11px}\n.ec-ws-topbar-spacer{flex:1 1 auto}\n.ec-back-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;height:30px;flex:none;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;cursor:pointer}\n.ec-back-btn:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-ws-topbar-title{flex:1 1 auto;min-width:0;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-drop-mask{position:absolute;left:0;right:0;top:44px;bottom:0;z-index:26;background:transparent}\n.ec-session-drop{position:absolute;left:10px;top:42px;z-index:28;width:320px;max-width:calc(100% - 20px);max-height:min(70%,520px);display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 14px 36px color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent)}\n.ec-session-drop .ec-sessions{width:100%;flex:1 1 auto;border-right:0;background:transparent;max-height:100%;min-height:0}\n.ec-gem{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}\n.ec-chat-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;flex:none;padding:10px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base)}\n.ec-chat-id{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 220px}\n.ec-chat-idcol{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}\n.ec-chat-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-chat-name{font-size:14px;font-weight:700;letter-spacing:.01em}\n.ec-chat-sub{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-chat-title{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-chat-detail{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-tertiary)}\n.ec-chat-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:none}\n.ec-model-chip{display:inline-block;font-size:11px;font-weight:600;line-height:18px;padding:0 7px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ec-gemini-accent) 30%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--ec-gemini-accent) 10%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);white-space:nowrap;max-width:150px;overflow:hidden;text-overflow:ellipsis}\n.ec-pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:1px 8px 1px 7px;font-size:11.5px;font-weight:600;line-height:20px;border:1px solid transparent;white-space:nowrap}\n.ec-pill--running{color:var(--ec-gemini-accent);background:color-mix(in srgb,var(--ec-gemini-accent) 13%,transparent);border-color:color-mix(in srgb,var(--ec-gemini-accent) 30%,transparent)}\n.ec-pill--failed{color:var(--dsw-alias-state-error-primary);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 30%,transparent)}\n.ec-pill--idle{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l1)}\n.ec-pill--warn{color:var(--dsw-alias-state-warn-primary);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 12%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,transparent)}\n.ec-pill-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-success-primary);flex:none}\n.ec-conv-chip{appearance:none;display:inline-flex;align-items:center;gap:4px;max-width:140px;height:20px;padding:0 7px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:10.5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-conv-chip:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}\n.ec-conv-none{font-size:11px;color:var(--dsw-alias-label-tertiary)}\n.ec-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1.2;cursor:pointer;white-space:nowrap}\n.ec-btn:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-btn:disabled{opacity:.5;cursor:default}\n.ec-btn--new{border-color:color-mix(in srgb,var(--ec-gemini-accent) 38%,var(--dsw-alias-border-l1));color:var(--ec-gemini-accent);background:color-mix(in srgb,var(--ec-gemini-accent) 9%,var(--dsw-alias-bg-layer-1))}\n.ec-btn--primary{height:34px;padding:0 14px;border-color:transparent;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base);font-size:13px;font-weight:600}\n.ec-btn--primary:hover{background:var(--dsw-alias-brand-primary);filter:brightness(1.06)}\n.ec-link-btn{appearance:none;padding:0;border:0;background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}\n.ec-busy{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:none;padding:7px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 10%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:12px}\n.ec-busy-icon{color:var(--dsw-alias-state-warn-primary);font-size:13px;line-height:1}\n.ec-errorbar{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;padding:7px 10px;border-left:3px solid var(--dsw-alias-state-error-primary);border-radius:6px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:12px;overflow-wrap:anywhere}\n.ec-errorbar .ec-link{margin-left:auto;flex:none}\n.ec-link{appearance:none;border:0;background:transparent;padding:0;color:var(--dsw-alias-brand-primary);font:inherit;font-size:12px;cursor:pointer;text-align:left;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}\n.ec-stream-wrap{position:relative;flex:1 1 auto;min-height:0;min-width:0;display:flex}\n.ec-stream{flex:1 1 auto;min-height:0;min-width:0;margin-right:2px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;padding:16px 16px 8px;display:flex;flex-direction:column;scrollbar-width:thin}\n.ec-stream-inner{flex:1 1 auto;width:100%;max-width:min(calc(100% - 32px),880px);margin:0 auto;display:flex;flex-direction:column;gap:14px;min-width:0}\n.ec-empty{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:32px 12px;text-align:center;min-height:240px}\n.ec-empty-title{font-size:15px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-empty-hint{font-size:12.5px;color:var(--dsw-alias-label-secondary);max-width:360px}\n.ec-starters{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:4px}\n.ec-starter{appearance:none;padding:5px 12px;border:1px solid color-mix(in srgb,var(--ec-gemini-accent) 30%,var(--dsw-alias-border-l1));border-radius:999px;background:color-mix(in srgb,var(--ec-gemini-accent) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer}\n.ec-starter:hover{background:color-mix(in srgb,var(--ec-gemini-accent) 15%,var(--dsw-alias-bg-layer-1))}\n.ec-skeleton{display:flex;flex-direction:column;gap:10px;padding:20px 4px}\n.ec-skel{height:14px;border-radius:7px;background:linear-gradient(90deg,var(--dsw-alias-bg-layer-2),var(--dsw-alias-bg-layer-3),var(--dsw-alias-bg-layer-2));background-size:200% 100%;animation:ec-shimmer 1.4s linear infinite}\n.ec-skel--title{width:34%;height:18px}\n.ec-skel--line{width:82%}\n.ec-skel--line2{width:64%}\n.ec-skel--line3{width:73%}\n.ec-skel--bubble{width:46%;height:34px;align-self:flex-end;border-radius:12px}\n.ec-day{display:flex;align-items:center;gap:10px;font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;padding:2px 0}\n.ec-day::before,.ec-day::after{content:"";flex:1 1 auto;height:1px;background:var(--dsw-alias-border-l1)}\n.ec-user-row{display:flex;justify-content:flex-end;padding-left:38px;min-width:0}\n.ec-user-bubble{max-width:min(80%,560px);padding:9px 12px;border-radius:14px 14px 4px 14px;background:color-mix(in srgb,var(--ec-gemini-accent) 11%,var(--dsw-alias-bg-layer-2));border:1px solid color-mix(in srgb,var(--ec-gemini-accent) 20%,var(--dsw-alias-border-l1));color:var(--dsw-alias-label-primary);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:13.5px;line-height:1.6;min-width:0}\n.ec-source-tag{display:inline-block;margin-right:6px;padding:0 4px;border:1px solid var(--dsw-alias-border-l2);border-radius:4px;font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:10px;line-height:16px;color:var(--dsw-alias-label-secondary);vertical-align:1px}\n.ec-assistant{display:flex;align-items:flex-start;gap:10px;min-width:0}\n.ec-assistant-av{flex:none;padding-top:1px}\n.ec-assistant-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:6px}\n.ec-reply-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:inherit;font-size:13.5px;line-height:1.65;color:var(--dsw-alias-label-primary);min-width:0}\n.ec-thinking{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-toolgroup{display:flex;flex-direction:column;gap:6px;align-items:flex-start;min-width:0;max-width:100%}\n.ec-tool-run{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;line-height:22px;color:var(--dsw-alias-label-secondary);min-width:0}\n.ec-tool-run .ec-spin{color:var(--ec-gemini-accent)}\n.ec-tool-run-name{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-weight:600;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}\n.ec-tool-run-time{font-size:11px;color:var(--dsw-alias-label-tertiary)}\n.ec-tools-capsule{appearance:none;display:inline-flex;align-items:center;align-self:flex-start;max-width:100%;padding:4px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1.4;text-align:left;cursor:pointer;overflow-wrap:anywhere}\n.ec-tools-capsule:hover{color:var(--dsw-alias-label-primary)}\n.ec-tools-capsule--error{color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,var(--dsw-alias-border-l1))}\n.ec-tools-expanded{display:flex;flex-direction:column;gap:8px;min-width:0;width:100%}\n.ec-tool-card{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}\n.ec-tool-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-tool-name{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:12px;font-weight:600;overflow-wrap:anywhere;min-width:0}\n.ec-tool-state{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.ec-tool-state--error{color:var(--dsw-alias-state-error-primary)}\n.ec-k{font-size:11px;color:var(--dsw-alias-label-secondary);margin-bottom:2px}\n.ec-code{margin:0;padding:6px 7px;max-height:260px;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:11.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}\n.ec-details{min-width:0}\n.ec-details>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label-secondary);user-select:none;outline-offset:2px}\n.ec-details>summary:hover{color:var(--dsw-alias-label-primary)}\n.ec-details[open]>summary{margin-bottom:4px}\n.ec-error-item{display:flex;flex-direction:column;gap:3px;min-width:0;padding:2px 0 2px 8px;border-left:3px solid var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary);font-size:12px;overflow-wrap:anywhere}\n.ec-foot{display:flex;flex-wrap:wrap;gap:4px 2px;font-size:11px;color:var(--dsw-alias-label-tertiary)}\n.ec-awaiting{display:flex;align-items:center;gap:8px;padding:2px 0 2px 38px;font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-jump{position:absolute;right:16px;bottom:12px;z-index:6;appearance:none;display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 11px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer;box-shadow:0 6px 18px color-mix(in srgb,var(--dsw-alias-label-primary) 14%,transparent)}\n.ec-jump:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-composer-wrap{flex:none;min-width:0;padding:8px 16px 12px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base)}\n.ec-composer{width:100%;max-width:820px;margin:0 auto;display:flex;flex-direction:column;gap:5px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-1)}\n.ec-composer:focus-within{border-color:color-mix(in srgb,var(--ec-gemini-accent) 55%,var(--dsw-alias-border-l2))}\n.ec-composer-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-model-label{font-size:11px;color:var(--dsw-alias-label-secondary)}\n.ec-model-select{appearance:auto;height:26px;max-width:100%;padding:0 6px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer}\n.ec-model-select:disabled{opacity:.5;cursor:default}\n.ec-composer-busy{font-size:11.5px;color:var(--dsw-alias-state-warn-primary);min-width:0}\n.ec-textarea{display:block;width:100%;min-height:26px;max-height:200px;padding:4px 2px;border:0;border-radius:0;outline:0;resize:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13.5px;line-height:1.6;overflow-y:auto}\n.ec-textarea::placeholder{color:var(--dsw-alias-label-tertiary)}\n.ec-textarea:disabled{opacity:.6}\n.ec-composer-bottom{display:flex;align-items:center;gap:8px;min-width:0}\n.ec-composer-hint{flex:1 1 auto;min-width:0;font-size:11px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-over-limit{color:var(--dsw-alias-state-error-primary);white-space:normal}\n.ec-send-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:32px;min-width:64px;padding:0 14px;flex:none;border:1px solid transparent;border-radius:9px;background:var(--ec-gemini-accent);color:var(--dsw-alias-bg-base);font:inherit;font-size:13px;font-weight:600;cursor:pointer}\n.ec-send-btn:hover{filter:brightness(1.06)}\n.ec-send-btn:disabled{opacity:.42;cursor:default;filter:none}\n.ec-stop-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;min-width:64px;padding:0 13px;flex:none;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);border-radius:9px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent);color:var(--dsw-alias-state-error-primary);font:inherit;font-size:13px;font-weight:600;cursor:pointer}\n.ec-stop-btn:disabled{opacity:.5;cursor:default}\n.ec-stop-square{display:inline-block;width:9px;height:9px;border-radius:2px;background:currentColor}\n.ec-composer-error{width:100%;max-width:820px;margin:6px auto 0;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;font-size:12px;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n.ec-composer-error .ec-icon-btn{width:22px;height:22px;font-size:11px;color:inherit}\n/* v9/v12 native-aligned composer (Gemini / group / intranet): mirrors DSH InputBar geometry, hairline stroke, caret, scrollbar-gutter alignment & expanded voice bar. */\n.ec-native-composer{display:flex;flex-direction:column;align-items:center;gap:0;padding:0 calc(8px + var(--dsh-scrollbar-width,8px) + 2px) 4px 8px;border-top:0;background:var(--dsw-alias-bg-base);box-sizing:border-box}\n.ec-native-composer .ec-composer-error{box-sizing:border-box;width:100%;max-width:min(calc(100% - 16px),912px);margin:0 auto 6px}\n.ec-native-composer .ec-composer{box-sizing:border-box;width:100%;max-width:min(calc(100% - 16px),912px);margin:0 auto;display:flex;flex-direction:column;gap:12px;padding:8px 0 0;border:0;--dsw-elevation-stroke-color:var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-panel,16px);background:var(--dsw-specific-input-major,var(--dsw-alias-bg-layer-1));box-shadow:var(--dsw-elevation-soft,none);font-size:var(--dsh-content-font-size,14px);line-height:calc(24px + var(--dsh-content-font-delta,0px));--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2)}\n.ec-native-composer .ec-composer:focus-within{border-color:transparent}\n.ec-native-card{box-sizing:border-box}\n.ec-native-composer .ec-native-input{display:block;box-sizing:border-box;flex:none;width:calc(100% - 4px);min-height:36px;max-height:336px;padding:4px 8px 0 14px;margin:0 4px 0 0;border:0;border-radius:0;outline:0;resize:none;background:transparent;color:var(--dsw-alias-label-primary);caret-color:var(--dsw-alias-state-business-primary);font:inherit;font-size:var(--dsh-content-font-size,14px);line-height:inherit;overflow-y:auto}\n.ec-native-composer .ec-native-input::placeholder{color:var(--dsw-alias-label-caption)}\n.ec-native-composer .ec-native-input:disabled{opacity:.6}\n/* v11/v12: suppress big focus outline on mouse click in native-like composers\n   while keeping keyboard :focus-visible indication on the model select. */\n.ec-native-composer .ec-native-input:focus,.ec-native-composer .ec-native-input:focus-visible{outline:0!important;box-shadow:none!important}\n.ec-native-composer .ec-native-model-select:focus:not(:focus-visible){outline:0!important;box-shadow:none!important}\n.ec-native-composer .ec-composer:focus-within{outline:0!important;border-color:transparent!important;box-shadow:var(--dsw-elevation-soft,none)!important}\n.ec-native-composer .ec-native-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;min-width:0;padding:4px 8px 8px;box-sizing:border-box}\n.ec-native-composer .ec-native-row--voice .ec-composer-tools,.ec-native-composer .ec-native-row--voice .ec-composer-hint,.ec-native-composer .ec-native-row--voice .ec-native-model{display:none}\n.ec-native-composer .ec-native-row--voice .ec-native-trailing{flex:1 1 auto;margin-left:0;width:100%}\n.ec-native-composer .ec-composer-tools{display:flex;align-items:center;gap:12px;min-width:0;flex:1 1 auto}\n.ec-native-composer .ec-composer-hint{flex:0 1 auto;min-width:0;font-size:12px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}\n.ec-native-trailing{display:flex;align-items:center;gap:12px;flex:none;margin-left:auto;min-width:0}\n.ec-native-model{position:relative;display:inline-flex;align-items:center;min-width:0;height:28px;border-radius:var(--dsw-radius-sm,8px);color:var(--dsw-alias-label-secondary)}\n@media (hover:hover){.ec-native-model:hover{background:var(--dsw-alias-interactive-bg-hover)}}\n.ec-native-model-select{appearance:none;-webkit-appearance:none;height:28px;max-width:320px;min-width:0;padding:0 20px 0 8px;border:0;border-radius:var(--dsw-radius-sm,8px);outline:none;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;font-weight:400;cursor:pointer;text-overflow:ellipsis}\n.ec-native-model-select:disabled{color:var(--dsw-alias-label-dimmed);cursor:default}\n.ec-native-model-chevron{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:inline-flex;pointer-events:none;color:var(--dsw-alias-label-caption)}\n.ec-native-primary{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;min-width:32px;padding:0;border:0;border-radius:999px;background:var(--dsw-alias-button-info-fill);color:var(--dsw-alias-label-on-color);font:inherit;cursor:pointer;transition:background-color 100ms ease}\n@media (hover:hover){.ec-native-primary:hover:not(:disabled){background:var(--dsw-alias-button-info-hover)}}\n.ec-native-primary:disabled{opacity:.4;cursor:default}\n.ec-native-composer .ec-stop-btn.ec-native-primary{background:var(--dsw-alias-button-info-fill);border:0;color:var(--dsw-alias-label-on-color)}\n.ec-native-composer-dock{display:flex;align-items:center;justify-content:center;gap:12px;max-width:100%;padding-top:4px;min-height:calc(22px + var(--dsh-content-font-delta-secondary,0px));box-sizing:content-box}\n.ec-native-stat{display:inline-flex;align-items:center;gap:6px;min-height:20px;padding:1px 8px;border-radius:var(--dsw-radius-sm,8px);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px));font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary);white-space:nowrap}\n.ec-native-stat-sep{color:var(--dsw-alias-label-dimmed);margin:0 6px}\n.ec-stat-anchor{position:relative;display:inline-flex;min-width:0;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px))}\n.ec-stat-pill{appearance:none;display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;max-width:100%;padding:1px 8px;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-variant-numeric:tabular-nums;line-height:inherit;white-space:nowrap}\n.ec-stat-pill svg{width:14px;height:14px;flex:none}\nbutton.ec-stat-pill{cursor:pointer}\nbutton.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}\n@media (hover:hover){button.ec-stat-pill:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}}\n.ec-stat-label{min-width:0;overflow:hidden;text-overflow:ellipsis}\n.ec-stat-sep{color:var(--dsw-alias-label-dimmed);margin:0 6px}\n.ec-stat-dialog{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);z-index:1100;box-sizing:border-box;width:max-content;min-width:min(300px,calc(100vw - 24px));max-width:min(440px,calc(100vw - 24px));padding:16px;border:0;border-radius:var(--dsw-radius-lg,16px);background:var(--dsw-specific-menu,var(--dsw-alias-bg-layer-2));backdrop-filter:var(--dsw-menu-backdrop-filter,none);--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);box-shadow:var(--dsw-elevation-prominent,var(--dsw-elevation-soft,none));font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);cursor:default;text-align:left}\n.ec-stat-dialog-title{display:flex;justify-content:space-between;gap:16px;margin-bottom:8px;color:var(--dsw-alias-label-primary);font-weight:500}\n.ec-stat-dialog-label{display:inline-flex;align-items:center;gap:6px;min-width:0}\n.ec-stat-dialog-label svg{width:14px;height:14px;flex:none}\n.ec-stat-dialog-val{font-variant-numeric:tabular-nums}\n.ec-stat-dialog-rule{margin-bottom:10px;border-top:.5px solid var(--dsw-alias-border-l2)}\n.ec-stat-dialog-dl{display:grid;grid-template-columns:minmax(76px,auto) minmax(0,1fr);gap:6px 16px;margin:0;color:var(--dsw-alias-label-tertiary)}\n.ec-stat-dialog-dl dt,.ec-stat-dialog-dl dd{min-width:0;margin:0}\n.ec-stat-dialog-dl dd{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;text-align:right}\n.ec-composer-mic{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;padding:0;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}\n@media (hover:hover){.ec-composer-mic:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}}\n.ec-composer-mic:disabled{opacity:.5;cursor:default}\n.ec-voice-bar{display:flex;align-items:center;gap:10px;flex:1 1 auto;min-width:0;min-height:34px;color:var(--dsw-alias-label-secondary);font-size:12px}\n.ec-voice-status{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}\n.ec-voice-wave{display:flex;align-items:center;flex:1 1 auto;min-width:48px;height:24px;color:var(--dsw-alias-label-secondary);overflow:hidden}\n.ec-voice-wave-svg{display:block;width:100%;height:24px;color:var(--dsw-alias-label-secondary)}\n.ec-voice-wave-bar{display:block;flex:1 1 0;min-width:2px;max-width:4px;border-radius:999px;background:currentColor;opacity:.72}\n.ec-voice-round{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:var(--dsw-specific-selector,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary);font:inherit;cursor:pointer}\n.ec-voice-round:hover{background:var(--dsw-alias-interactive-bg-hover-solid)}\n.ec-voice-stop{background:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-label-on-color)}\n.ec-voice-square{display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--dsw-alias-state-error-primary)}\n.ec-voice-retry{appearance:none;flex:none;border:0;background:transparent;color:var(--dsw-alias-link);font:inherit;font-size:12px;cursor:pointer;padding:2px 6px}\n.ec-native-composer .ec-group-model-select{max-width:260px}\n.ec-group-model-seat{max-width:260px}\n@container ec (max-width: 599px){.ec-native-composer{padding:0 8px 4px}.ec-native-composer .ec-composer{max-width:100%}.ec-native-trailing{gap:8px}.ec-native-model-select{max-width:180px}}\n.ec-ds{flex:1 1 auto;min-height:0;overflow-y:auto;padding:24px 16px;display:flex;flex-direction:column;align-items:center;gap:12px;scrollbar-width:thin}\n.ec-ds-card{width:100%;max-width:680px;display:flex;flex-direction:column;gap:14px;padding:20px;border:1px solid var(--dsw-alias-border-l1);border-radius:16px;background:var(--dsw-alias-bg-layer-1)}\n.ec-ds-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;min-width:0}\n.ec-ds-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-ds-name-text{font-size:18px;font-weight:700}\n.ec-ds-title{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere;min-width:0}\n.ec-ds-rows{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--dsw-alias-border-l1)}\n.ec-ds-row{display:flex;gap:10px;min-width:0;font-size:12.5px}\n.ec-ds-k{flex:none;width:76px;color:var(--dsw-alias-label-secondary)}\n.ec-ds-v{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary)}\n.ec-ds-v--mono{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:12px}\n.ec-ds-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}\n.ec-ds-note{font-size:12px;color:var(--dsw-alias-label-secondary);max-width:680px;text-align:center}\n.ec-dsv2{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}\n.ec-dsv2-bar{flex:none;display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);min-width:0;flex-wrap:wrap}\n.ec-dsv2-id{display:flex;align-items:center;gap:8px;min-width:0}\n.ec-dsv2-name{font-weight:700;font-size:14px;color:var(--dsw-alias-label-primary)}\n.ec-dsv2-meta{display:flex;flex-direction:column;min-width:0;gap:1px}\n.ec-dsv2-title{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:420px}\n.ec-dsv2-path{font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:420px}\n.ec-dsv2-state{font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.ec-dsv2-actions{margin-left:auto;display:flex;align-items:center;gap:6px;flex:none}\n.ec-native-host{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;position:relative;background:var(--dsw-alias-bg-base)}\n.ec-native-wrap{position:relative;flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}\n.ec-native-surface{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}\n/* v12: restore DSH native InputBar inside DeepSeek private workspace so\n   attachments, slash commands, Plan/Permission chips, native ModelSelect,\n   native VoiceInput and native token/context docks work natively. */\n.ec-native-wrap>.ec-deepseek-composer{flex:none}\n.ec-deepseek-model{max-width:260px}\n.ec-deepseek-model-select{max-width:260px}\n.ec-native-status,.ec-native-empty{padding:20px;font-size:13px;color:var(--dsw-alias-label-secondary)}\n.ec-dsv2-fallback{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column}\n.ec-workspace-shell{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}\n.ec-shell-bar{flex:none}\n.ec-ws-shell-body{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column}\n.ec-chat-cwd{min-width:0;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}\n.ec-handoff-note{display:flex;align-items:flex-start;gap:7px;flex:none;padding:6px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:12px;line-height:1.5;overflow-wrap:anywhere}\n.ec-handoff-icon{flex:none;color:var(--dsw-alias-brand-primary);font-size:12px;line-height:1.5}\n.ec-handoff-row{display:flex;justify-content:flex-start;padding-top:2px;min-width:0}\n.ec-handoff-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:3px 9px;border:1px dashed color-mix(in srgb,var(--ec-gemini-accent) 42%,var(--dsw-alias-border-l1));border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;line-height:1.4;text-align:left;cursor:pointer}\n.ec-handoff-btn:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}\n.ec-error-fallback{flex:1 1 auto;min-height:0;height:100%;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:var(--dsw-alias-bg-base)}\n.ec-page-fallback{max-width:460px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:24px;border:1px solid var(--dsw-alias-border-l1);border-radius:16px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}\n.ec-ws-fallback{flex:1 1 auto;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:auto}\n.ec-sessions-head{display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:4px 6px;min-height:40px;height:auto;padding:5px 8px 5px 12px;flex:none;min-width:0}\n.ec-sessions-head .ec-icon-btn{margin-left:auto}\n.ec-view-switch{display:inline-flex;align-items:center;gap:1px;padding:1px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-2);flex:none}\n.ec-view-btn{appearance:none;border:0;background:transparent;padding:1px 5px;border-radius:5px;color:var(--dsw-alias-label-secondary);font:inherit;font-size:10.5px;line-height:18px;cursor:pointer;white-space:nowrap}\n.ec-view-btn:hover{color:var(--dsw-alias-label-primary)}\n.ec-view-btn--active{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-weight:600;box-shadow:0 1px 2px color-mix(in srgb,var(--dsw-alias-label-primary) 15%,transparent)}\n.ec-ws-group{display:flex;flex-direction:column;min-width:0}\n.ec-ws-group--nested{margin-left:10px;padding-left:6px;border-left:1px solid var(--dsw-alias-border-l1)}\n.ec-ws-group-head{display:flex;align-items:center;gap:5px;min-width:0;min-height:26px;padding:3px 4px;border-radius:7px;color:var(--dsw-alias-label-secondary);font-size:11.5px;font-weight:600}\n.ec-ws-new{margin-left:auto;padding:0 5px;border:0;background:transparent;color:inherit;cursor:pointer;font-size:16px;border-radius:4px}\n.ec-ws-new:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-ws-group-head:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-ws-toggle{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:none;padding:0;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:10px;line-height:1;cursor:pointer}\n.ec-ws-toggle:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}\n.ec-ws-toggle--static{cursor:default;opacity:.7}\n.ec-ws-toggle--static:hover{background:transparent;color:var(--dsw-alias-label-tertiary)}\n.ec-folder-icon{flex:none;color:var(--dsw-alias-label-secondary)}\n.ec-ws-group-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary);font-weight:600}\n.ec-ws-count{flex:none;padding:0 4px;border-radius:5px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary);font-size:10.5px;font-weight:600;line-height:16px}\n.ec-ws-run{flex:none;display:inline-flex;align-items:center;color:var(--ec-gemini-accent)}\n.ec-ws-group-body{display:flex;flex-direction:column;min-width:0}\n.ec-ws-rows{display:flex;flex-direction:column;min-width:0}\n.ec-ws-group--ungrouped{margin-top:4px;padding-top:3px;border-top:1px solid var(--dsw-alias-border-l1)}\n.ec-ws-group--ungrouped .ec-ws-group-title{color:var(--dsw-alias-label-secondary);font-weight:600}\n.ec-ds-workspace-empty{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:28px 16px;text-align:center}\n.ec-ds-empty{width:100%;max-width:680px;display:flex;flex-direction:column;align-items:center;gap:10px;padding:40px 20px;border:1px dashed var(--dsw-alias-border-l1);border-radius:16px;background:var(--dsw-alias-bg-layer-1);text-align:center}\n.ec-drawer-layer{position:absolute;inset:0;z-index:60;display:flex;justify-content:flex-end}\n.ec-drawer-mask{position:absolute;inset:0;background:color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent)}\n.ec-drawer{position:relative;display:flex;flex-direction:column;width:min(460px,100%);max-width:100%;height:100%;min-height:0;border-left:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);box-shadow:-12px 0 32px color-mix(in srgb,var(--dsw-alias-label-primary) 14%,transparent);animation:ec-slide-in .18s ease-out}\n.ec-drawer-head{display:flex;align-items:center;gap:8px;flex:none;padding:12px 14px;border-bottom:1px solid var(--dsw-alias-border-l1);min-width:0}\n.ec-drawer-headcol{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px}\n.ec-drawer-title{font-size:14px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-drawer-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 14px 28px;display:flex;flex-direction:column;gap:18px;scrollbar-width:thin}\n.ec-drawer-sec{display:flex;flex-direction:column;gap:8px;min-width:0}\n.ec-drawer-sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-drawer-sec-title{font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--dsw-alias-label-secondary)}\n.ec-proc-summary{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-proc-turn{display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px 10px 11px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base)}\n.ec-proc-turn-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:11px;color:var(--dsw-alias-label-secondary)}\n.ec-proc-turn-no{font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-jobs{display:flex;flex-direction:column;gap:8px;min-width:0}\n.ec-jobs-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-jobs-title{font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--dsw-alias-label-secondary)}\n.ec-related-badge{display:inline-block;margin-bottom:4px;padding:0 5px;border:1px solid color-mix(in srgb,var(--ec-gemini-accent) 38%,var(--dsw-alias-border-l1));border-radius:4px;font-size:10px;font-weight:600;line-height:16px;color:var(--ec-gemini-accent)}\n.ec-job-stack{display:flex;flex-direction:column;gap:8px;min-width:0}\n.ec-job-other{min-width:0}\n.ec-job-other>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label-secondary);padding:4px 0;user-select:none;outline-offset:2px}\n.ec-job-other>summary:hover{color:var(--dsw-alias-label-primary)}\n.ec-job-other[open]>summary{margin-bottom:6px}\n@container ec (max-width: 879px){.ec-inline-sessions{display:none}.ec-rail{width:56px}}\n@container ec (max-width: 599px){.ec-rail{display:none}.ec-chat-head{padding:8px 10px}.ec-stream{padding:12px 10px 6px}.ec-composer-wrap{padding:6px 10px 10px}.ec-ds{padding:14px 10px}.ec-ds-card{padding:14px}}\n.agy-panel{height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;padding:12px 14px 20px;display:flex;flex-direction:column;gap:12px;color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5;background:transparent;scrollbar-width:thin}\n.agy-panel *{box-sizing:border-box}\n.agy-head{display:flex;flex-direction:column;gap:8px;min-width:0}\n.agy-title-row{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}\n.agy-brand{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:14px;letter-spacing:.01em}\n.agy-brand svg{color:var(--dsw-alias-brand-primary);flex:none}\n.agy-spacer{flex:1 1 auto}\n.agy-readonly{font-size:11px;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:0 7px;line-height:18px;white-space:nowrap}\n.agy-chip{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:11px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:1px 6px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.agy-btn{appearance:none;font:inherit;font-size:12px;line-height:1.2;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:7px;padding:4px 9px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;max-width:100%}\n.agy-btn:hover{background:var(--dsw-alias-bg-layer-2)}\n.agy-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n.agy-btn.agy-icon{padding:4px 7px;font-size:13px;line-height:1}\n.agy-btn:disabled{opacity:.5;cursor:default}\n.agy-statusbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:12px;color:var(--dsw-alias-label-secondary);min-width:0}\n.agy-pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:1px 8px 1px 7px;font-size:12px;font-weight:600;line-height:20px;border:1px solid transparent;white-space:nowrap}\n.agy-pill-running{color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,transparent)}\n.agy-pill-completed{color:var(--dsw-alias-state-success-primary);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 14%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,transparent)}\n.agy-pill-failed{color:var(--dsw-alias-state-error-primary);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 14%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 30%,transparent)}\n.agy-pill-cancelled{color:var(--dsw-alias-state-idle-primary);background:color-mix(in srgb,var(--dsw-alias-state-idle-primary) 16%,transparent);border-color:var(--dsw-alias-border-l1)}\n.agy-pill-idle{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l1)}\n.agy-dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none;display:inline-block}\n.agy-spinner{width:10px;height:10px;border-radius:50%;border:1.8px solid currentColor;border-right-color:transparent;animation:agy-panel-spin .8s linear infinite;display:inline-block;flex:none}\n@keyframes agy-panel-spin{to{transform:rotate(360deg)}}\n@media (prefers-reduced-motion: reduce){.agy-spinner{animation-duration:2.4s}}\n.agy-muted{font-size:12px;color:var(--dsw-alias-label-secondary)}\n.agy-alert{padding:7px 9px;border-radius:7px;border:1px solid var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary);font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;display:flex;align-items:flex-start;gap:8px;flex-direction:column;min-width:0}\n.agy-alert .agy-btn{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l1)}\n.agy-turn-row{display:flex;align-items:center;gap:8px;min-width:0}\n.agy-turn-row>.agy-muted{white-space:nowrap;flex:none}\n.agy-select{flex:1 1 auto;min-width:0;max-width:100%;font:inherit;font-size:12px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:7px;padding:4px 6px;cursor:pointer}\n.agy-select:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n.agy-section{display:flex;flex-direction:column;gap:8px;min-width:0}\n.agy-section-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}\n.agy-section-title{font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--dsw-alias-label-secondary)}\n.agy-timeline{display:flex;flex-direction:column;gap:8px;min-width:0}\n.agy-msg{display:flex;flex-direction:column;gap:4px;min-width:0}\n.agy-msg-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--dsw-alias-label-secondary)}\n.agy-who{font-weight:700;letter-spacing:.02em;color:var(--dsw-alias-label-secondary)}\n.agy-who-agy{color:var(--dsw-alias-brand-primary)}\n.agy-msg-user{background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:9px;padding:8px 10px}\n.agy-msg-assistant{padding:0 2px}\n.agy-text{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;margin:0;font:inherit;min-width:0}\n.agy-mini-badge{font-size:10px;font-weight:600;padding:0 5px;border-radius:4px;line-height:16px;color:var(--dsw-alias-state-success-primary);border:1px solid color-mix(in srgb,var(--dsw-alias-state-success-primary) 35%,transparent)}\n.agy-streaming{display:inline-flex;align-items:center;gap:5px;color:var(--dsw-alias-brand-primary)}\n.agy-tool{border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);border-radius:9px;padding:7px 9px;display:flex;flex-direction:column;gap:6px;min-width:0}\n.agy-tool-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.agy-tool-badge{font-size:10px;font-weight:600;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l2);border-radius:4px;padding:0 4px;line-height:16px}\n.agy-tool-name{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:12px;font-weight:600;overflow-wrap:anywhere;min-width:0}\n.agy-tool-state{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-secondary);display:inline-flex;align-items:center;gap:4px;white-space:nowrap}\n.agy-tool-state-running{color:var(--dsw-alias-brand-primary)}\n.agy-tool-state-done{color:var(--dsw-alias-state-success-primary)}\n.agy-tool-state-error{color:var(--dsw-alias-state-error-primary)}\n.agy-code{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:11.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:6px 7px;margin:0;max-height:260px;overflow:auto;color:var(--dsw-alias-label-primary)}\n.agy-k{font-size:11px;color:var(--dsw-alias-label-secondary);margin-bottom:2px}\n.agy-details{min-width:0}\n.agy-details>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label-secondary);user-select:none;outline-offset:2px}\n.agy-details>summary:hover{color:var(--dsw-alias-label-primary)}\n.agy-link{appearance:none;background:transparent;border:none;padding:0;font:inherit;font-size:12px;color:var(--dsw-alias-brand-primary);cursor:pointer;text-align:left;overflow-wrap:anywhere;text-decoration:underline;text-underline-offset:2px}\n.agy-link:hover{text-decoration-thickness:2px}\n.agy-link:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px;border-radius:3px}\n.agy-error-item{border-left:3px solid var(--dsw-alias-state-error-primary);padding:2px 0 2px 8px;color:var(--dsw-alias-state-error-primary);display:flex;flex-direction:column;gap:2px;font-size:12px;overflow-wrap:anywhere;min-width:0}\n.agy-empty{border:1px dashed var(--dsw-alias-border-l1);border-radius:9px;padding:14px 12px;text-align:center;color:var(--dsw-alias-label-secondary);font-size:12px;display:flex;flex-direction:column;gap:4px}\n.agy-empty-title{font-weight:600;color:var(--dsw-alias-label-primary);font-size:13px}\n.agy-job{border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);border-radius:10px;padding:9px 10px;display:flex;flex-direction:column;gap:6px;min-width:0}\n.agy-job-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.agy-job-id{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.agy-job-time{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.agy-job-task{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:120px;overflow:auto;min-width:0}\n.agy-job-sub{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11px;color:var(--dsw-alias-label-secondary);min-width:0}\n.agy-job-sub span{overflow-wrap:anywhere}\n.agy-session{display:flex;flex-direction:column;gap:4px;min-width:0}\n.agy-session-id{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:11px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:4px 6px;overflow-wrap:anywhere;word-break:break-all;user-select:all}\n.agy-btn-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}\n.agy-answer{display:flex;flex-direction:column;gap:3px;min-width:0}\n.agy-answer-toggle{font-weight:600;text-decoration:none}\n.agy-answer-pre{font:inherit;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;margin:0;padding:6px 8px;border-radius:7px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);max-height:320px;overflow:auto;min-width:0}\n.agy-note{font-size:11px;color:var(--dsw-alias-label-secondary)}\n.agy-note-error{color:var(--dsw-alias-state-error-primary)}\n.agy-footer{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid var(--dsw-alias-border-l1);padding-top:8px;margin-top:2px}\n.agy-open-btn{appearance:none;height:28px;padding:0 10px;border-radius:8px;cursor:pointer;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-primary);font-size:12px;line-height:1;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;font-family:inherit}\n.agy-open-btn:hover{background:var(--dsw-alias-bg-layer-1)}\n.agy-open-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n.agy-open-btn svg{color:var(--dsw-alias-brand-primary);flex:none}\n.agy-thread-head{display:flex;flex-direction:column;gap:6px;min-width:0}\n.agy-thread-id{display:flex;align-items:center;gap:8px;min-width:0}\n.agy-thread-name{font-size:14px;font-weight:700}\n.agy-thread-sub{font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.agy-turns{display:flex;flex-direction:column;gap:10px;min-width:0}\n.agy-turn-card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px 10px 11px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base)}\n.agy-turn-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:11px;color:var(--dsw-alias-label-secondary)}\n.agy-turn-no{font-weight:700;color:var(--dsw-alias-label-primary)}\n.agy-thread-empty{display:flex;flex-direction:column;gap:8px;align-items:flex-start;min-width:0}\n/* ==== v2.1 出差 DS (remote DSH) ==== */\n.ec-avatar-badge{position:absolute;left:-4px;bottom:-4px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;border-radius:50%;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);box-shadow:0 1px 3px color-mix(in srgb,var(--dsw-alias-label-primary) 16%,transparent);pointer-events:none;z-index:2}\n.ec-statusdot--ok{background:var(--dsw-alias-state-success-primary)}\n.ec-statusdot--offline{background:var(--dsw-alias-state-idle-primary)}\n.ec-pill--ok{color:var(--dsw-alias-state-success-primary);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 12%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,transparent)}\n.ec-pill--offline{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l1)}\n.ec-remote{--ec-gemini-accent:var(--dsw-alias-brand-primary)}\n.ec-remote-stream-wrap{position:relative;flex:1 1 auto;min-height:0;display:flex;flex-direction:column}\n.ec-remote-stream{flex:1 1 auto;min-height:0;margin-right:2px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:14px 16px 20px;scrollbar-width:thin}\n.ec-remote-stream-inner{width:100%;max-width:min(calc(100% - 32px),880px);margin:0 auto;display:flex;flex-direction:column;gap:14px;min-width:0}\n.ec-remote-loading{display:flex;align-items:center;justify-content:center;gap:8px;padding:18px 16px;font-size:12.5px;color:var(--dsw-alias-label-secondary);min-width:0}\n.ec-remote-empty{display:flex;flex-direction:column;gap:8px;align-items:flex-start;min-width:0;padding:8px 0;font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-remote-user-row{padding-left:38px}\n.ec-remote-user-bubble{color:var(--dsw-alias-label-primary)}\n.ec-remote-via-row{margin-bottom:4px}\n.ec-remote-user-text{font-size:13px;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap;min-width:0}\n.ec-remote-assistant{min-width:0;max-width:100%}\n.ec-remote-assistant-body{min-width:0;max-width:100%}\n.ec-remote-card{display:flex;flex-direction:column;gap:7px;min-width:0;max-width:100%;padding:9px 11px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base)}\n.ec-remote-card-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-remote-card-title{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);min-width:0;overflow-wrap:anywhere}\n.ec-remote-rawstate{font-size:10.5px;font-weight:500;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}\n.ec-remote-meta{font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-remote-meta-row{display:flex;flex-wrap:wrap;gap:2px 0;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-tertiary);min-width:0;overflow-wrap:anywhere}\n.ec-remote-progress{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;min-width:0;max-height:190px;overflow-y:auto;overscroll-behavior:contain}\n.ec-remote-result{font-size:13px;line-height:1.6;color:var(--dsw-alias-label-primary);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;min-width:0}\n.ec-remote-fold{display:inline-block;margin-top:3px;font-size:11.5px}\n.ec-remote-stop{opacity:.55;cursor:not-allowed;align-self:flex-start}\n.ec-remote-error{gap:3px}\n.ec-remote-error-state{font-size:11.5px;font-weight:700}\n.ec-remote-error-text{font-size:12.5px;line-height:1.55;overflow-wrap:anywhere;word-break:break-word;white-space:pre-wrap}\n.ec-remote-wait{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;padding:3px 0}\n.ec-remote-pending-card{display:flex;flex-direction:column;gap:6px;min-width:0}\n.ec-remote-code-card{display:flex;flex-direction:column;gap:5px;min-width:0;padding:8px 10px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 40%,var(--dsw-alias-border-l1));border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 8%,var(--dsw-alias-bg-base))}\n.ec-remote-code-card--expired{opacity:.7;border-color:var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}\n.ec-remote-code-label{font-size:11px;color:var(--dsw-alias-label-secondary)}\n.ec-remote-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:20px;font-weight:700;letter-spacing:2.5px;line-height:1.2;color:var(--dsw-alias-label-primary);user-select:all;overflow-wrap:anywhere}\n.ec-remote-code-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-remote-code-countdown{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-remote-code-expired{color:var(--dsw-alias-state-error-primary)}\n.ec-remote-copy-relay{padding:3px 9px;font-size:11.5px}\n.ec-remote-pending{flex:none;min-width:0;margin:8px 16px 0;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base);padding:7px 10px;display:flex;flex-direction:column;gap:5px}\n.ec-remote-pending--empty{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary)}\n.ec-remote-pending--error{background:var(--dsw-alias-bg-layer-1)}\n.ec-remote-pending-emptytext{font-size:11.5px}\n.ec-remote-pending-head{appearance:none;border:0;background:transparent;padding:0;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px;justify-content:space-between;cursor:pointer;min-width:0;text-align:left}\n.ec-remote-pending-caret{font-size:10px;color:var(--dsw-alias-label-tertiary);flex:none}\n.ec-remote-pending-list{display:flex;flex-direction:column;gap:4px;min-width:0;max-height:200px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px}\n.ec-remote-pending-item{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:11.5px;line-height:1.5}\n.ec-remote-chip{display:inline-flex;align-items:center;flex:none;height:18px;padding:0 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:5px;font-size:10.5px;font-weight:600;line-height:1;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);white-space:nowrap}\n.ec-remote-pending-line{flex:1 1 140px;min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary)}\n.ec-remote-remaining{flex:none;font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.ec-remote-remaining--expired{color:var(--dsw-alias-state-error-primary)}\n.ec-remote-pending-hint{display:flex;flex-wrap:wrap;gap:2px 8px;font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary);min-width:0}\n.ec-remote-pending-extra{color:var(--dsw-alias-state-warn-primary)}\n.ec-remote-marker{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;text-align:center;font-size:11.5px;font-weight:600;color:var(--dsw-alias-brand-primary);padding:8px 10px;border-top:1px dashed color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-border-l1));border-bottom:1px dashed color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-border-l1));min-width:0}\n.ec-remote-composer{min-width:0}\n.ec-remote-composer-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;width:100%;max-width:min(calc(100% - 16px),912px);margin:0 auto 6px;min-width:0}\n.ec-remote-workspace-label{font-size:11.5px;color:var(--dsw-alias-label-secondary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-remote-approval{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none;white-space:nowrap}\n.ec-remote-approval input{accent-color:var(--dsw-alias-brand-primary);margin:0;flex:none}\n.ec-remote-hint-warn{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n.ec-remote-records-drawer{width:min(520px,100%)}\n.ec-remote-drawer-close{flex:none;margin-left:auto}\n.ec-remote-records-list{display:flex;flex-direction:column;gap:8px;min-width:0}\n.ec-remote-record{display:flex;flex-direction:column;gap:6px;min-width:0;padding:9px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base)}\n.ec-remote-record-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-remote-record-title{font-size:12.5px;font-weight:700;line-height:1.45;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;white-space:pre-wrap}\n.ec-remote-record-text{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-primary);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;min-width:0}\n.ec-remote-record-meta{display:flex;flex-wrap:wrap;gap:2px 0;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-tertiary);min-width:0}\n/* ==== v3 G2 group chat (DeepSeek + Gemini models only) ==== */\n.ec-group-glyph{display:block;flex:none}\n.ec-rail-sep{flex:none;width:26px;height:1px;background:var(--dsw-alias-border-l1);margin:3px 0}\n.ec-emp--group,.ec-mstrip-item--group{--ec-emp-accent:var(--dsw-alias-brand-primary);--ec-gemini-accent:var(--dsw-alias-brand-primary)}\n.ec-group-avatar{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:50%;box-sizing:border-box;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-brand-primary);border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 26%,var(--dsw-alias-border-l1))}\n.ec-group-avatar--rail{width:40px;height:40px}\n.ec-group-avatar--strip{width:30px;height:30px}\n.ec-group-avatar--room{width:34px;height:34px;border-radius:10px}\n.ec-group-run-dot{position:absolute;right:-2px;bottom:-2px;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-brand-primary)}\n.ec-group{--ec-gemini-accent:var(--dsw-alias-brand-primary)}\n.ec-ws--group{min-width:0}\n.ec-ws--room{min-width:0}\n.ec-room-bar{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:38px;box-sizing:border-box;padding:6px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}\n.ec-web-box{padding:14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base);white-space:pre-wrap;overflow-wrap:anywhere;display:grid;gap:9px;min-width:0}\n.ec-web-modal{position:fixed;inset:0;z-index:1000;background:var(--dsw-alias-bg-layer-2);display:grid;place-items:center}\n.ec-web-modal .ec-web-box{width:min(410px,85vw);max-height:80vh;overflow:auto}\n.ec-web-box textarea{resize:vertical;min-height:130px;font:inherit;color:inherit;background:transparent}\n.ec-room-modes{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-room-mode{appearance:none;display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1.2;cursor:pointer;white-space:nowrap}\n.ec-room-mode:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}\n.ec-room-mode--active{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 38%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent);font-weight:600}\n.ec-room-mode--group.ec-room-mode--active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent)}\n@container ec (max-width: 599px){.ec-room-bar{padding:6px 10px}.ec-room-mode{height:24px;padding:0 8px;font-size:11.5px}}\n.ec-group-pane{min-width:0}\n.ec-group-pane .ec-group-new-btn{flex:none;height:24px;padding:0 8px;font-size:11px;white-space:nowrap}\n.ec-group-pane-state{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:22px 12px;font-size:12px;color:var(--dsw-alias-label-secondary);text-align:center}\n.ec-group-pane-empty{gap:6px}\n.ec-group-row{appearance:none;width:100%;display:flex;flex-direction:column;gap:4px;align-items:stretch;text-align:left;padding:8px 9px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;cursor:pointer;min-width:0;box-sizing:border-box}\n.ec-group-row:hover{background:var(--dsw-alias-bg-layer-1)}\n.ec-group-row--active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 28%,transparent)}\n.ec-group-row-top{display:flex;align-items:center;gap:6px;min-width:0}\n.ec-group-row-name{flex:1 1 auto;min-width:0;font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-group-row-time{flex:none;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}\n.ec-group-row-meta{display:flex;align-items:center;gap:6px;min-width:0}\n.ec-group-row-avs{display:inline-flex;gap:2px;flex:none}\n.ec-group-row-av{display:inline-flex}\n.ec-group-row-preview{flex:1 1 auto;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-group-row-run{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--dsw-alias-brand-primary)}\n.ec-group-modal-layer{align-items:center;justify-content:center}\n.ec-group-modal{position:relative;z-index:1;width:min(420px,calc(100% - 32px));background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;box-shadow:0 12px 36px color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent);display:flex;flex-direction:column;min-width:0;max-height:90%;overflow:hidden}\n.ec-group-modal-body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:8px;min-width:0}\n.ec-group-form-label{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-group-input,.ec-group-select{width:100%;box-sizing:border-box;min-width:0;height:30px;padding:4px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px}\n.ec-group-select{height:32px}\n.ec-group-modal-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:2px}\n.ec-group-member-run{display:flex;flex-direction:column;gap:5px;padding:7px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);min-width:0}\n.ec-group-member-run-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}\n.ec-group-member-run-name{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-role{font-size:11px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-tag{display:inline-flex;align-items:center;height:18px;padding:0 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;font-size:10.5px;line-height:1;font-weight:600;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);white-space:nowrap;flex:none}\n.ec-group-tag--intranet{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent)}\n.ec-group-tag--integration{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,var(--dsw-alias-border-l2))}\n.ec-group-tag--auto{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,var(--dsw-alias-border-l2))}\n.ec-group-tag--pinned{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,var(--dsw-alias-border-l2))}\n.ec-group-note{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-claim-error{color:var(--dsw-alias-state-warn-primary)}\n.ec-group-needs{display:flex;flex-direction:column;gap:6px;align-items:flex-start;font-size:12px;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}\n.ec-group-open-hub{align-self:flex-start}\n.ec-group-member-error-title{font-size:11.5px;font-weight:700}\n.ec-group-cancel-note{font-size:11.5px;color:var(--dsw-alias-label-secondary);padding-left:8px;border-left:3px solid var(--dsw-alias-border-l2);overflow-wrap:anywhere;white-space:pre-wrap}\n.ec-group-msg-text{font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;min-width:0;color:var(--dsw-alias-label-primary)}\n.ec-group-run-card{display:flex;flex-direction:column;gap:7px;min-width:0;padding:9px 10px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base)}\n.ec-group-run-card--terminal{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,var(--dsw-alias-border-l1))}\n.ec-group-run-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-group-run-title{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-run-refresh{margin-left:auto;font-size:11px}\n.ec-group-run-cancel{font-size:11px;color:var(--dsw-alias-state-error-primary)}\n.ec-group-route-reason{font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-run-members{display:flex;flex-direction:column;gap:6px;min-width:0}\n.ec-group-synth{display:flex;flex-direction:column;gap:5px;min-width:0;padding-top:6px;border-top:1px dashed var(--dsw-alias-border-l1)}\n.ec-group-synth-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}\n.ec-group-integrate-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-group-integrate-btn{height:26px;padding:0 10px;font-size:11.5px}\n.ec-group-integrate-error{font-size:11px;line-height:1.45;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n.ec-group-synth-name{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-injected{display:flex;flex-direction:column;gap:4px;min-width:0}\n.ec-group-injected-btn{align-self:flex-start;font-size:11.5px}\n.ec-group-injected-list{display:flex;flex-direction:column;gap:3px;min-width:0;padding:5px 7px;border:1px dashed var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1)}\n.ec-group-injected-item{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0;font-size:11.5px}\n.ec-group-injected-title{min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary)}\n.ec-group-msg-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:1px}\n.ec-group-msg-action{font-size:11px}\n.ec-group-sys{align-self:center;max-width:90%;padding:2px 8px;border-radius:7px;background:var(--dsw-alias-bg-layer-1);font-size:11.5px;color:var(--dsw-alias-label-secondary);text-align:center;overflow-wrap:anywhere;white-space:pre-wrap}\n.ec-group-user-row{padding-left:38px}\n.ec-group-user-col{display:flex;flex-direction:column;align-items:flex-end;gap:4px;min-width:0;max-width:min(82%,600px)}\n.ec-group-user-bubble{max-width:100%;min-width:0}\n.ec-group-assistant{gap:10px}\n.ec-group-msg-col{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:4px}\n.ec-group-msg-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}\n.ec-group-msg-name{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-msg-card{padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base);min-width:0}\n.ec-group-chip{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 5px 0 8px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,var(--dsw-alias-border-l2));border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,transparent);color:var(--dsw-alias-label-primary);font-size:11.5px;white-space:nowrap;box-sizing:border-box}\n.ec-group-chip--intranet{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 45%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 10%,transparent)}\n.ec-group-chip-name{overflow:hidden;text-overflow:ellipsis}\n.ec-group-chip-x{appearance:none;border:0;background:transparent;padding:0 2px;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;line-height:1;font-size:13px}\n.ec-group-ds-toggle{appearance:none;border:0;border-left:1px solid var(--dsw-alias-border-l2);background:transparent;padding:0 3px 0 5px;margin-left:1px;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;font-size:10.5px;line-height:1}\n.ec-group-ds-toggle--intranet{color:var(--dsw-alias-state-warn-primary);font-weight:700}\n.ec-group-chip-add{appearance:none;height:24px;padding:0 8px;border:1px dashed var(--dsw-alias-border-l2);border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;font-size:11px;box-sizing:border-box}\n.ec-group-composer{min-width:0}\n.ec-group-composer .ec-composer{position:relative}\n.ec-group-mention-menu{position:absolute;left:8px;bottom:calc(100% + 6px);z-index:40;display:flex;flex-direction:column;gap:2px;min-width:220px;max-width:min(360px,calc(100% - 16px));max-height:220px;overflow:auto;padding:4px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-soft,none)}\n.ec-group-mention-item{appearance:none;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-width:0;box-sizing:border-box;padding:5px 8px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1.4;text-align:left;cursor:pointer}\n.ec-group-mention-item:hover,.ec-group-mention-item--active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);color:var(--dsw-alias-brand-primary)}\n.ec-group-mention-item:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}\n.ec-group-mention-name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}\n.ec-group-mention-hint{flex:none;font-size:10.5px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}\n.ec-group-composer-top{width:100%;max-width:min(calc(100% - 16px),912px);margin:0 auto;min-width:0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px}\n.ec-group-composer-tip{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-group-confirm-all{width:100%;max-width:min(calc(100% - 16px),912px);margin:2px auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);font-size:12.5px;color:var(--dsw-alias-label-primary)}\n.ec-group-confirm-all-text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;line-height:1.45}\n.ec-group-confirm-all-send,.ec-group-confirm-all-cancel{flex:none}\n.ec-file-link{appearance:none;display:inline;border:0;padding:0;margin:0;background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;line-height:inherit;text-align:left;text-decoration:underline;text-underline-offset:2px;cursor:pointer;overflow-wrap:anywhere;word-break:break-word}\n.ec-file-link:hover{filter:brightness(1.1)}\n.ec-file-link:focus-visible{outline:2px solid var(--ec-gemini-accent);outline-offset:1px;border-radius:3px}\n.ec-ext-link{color:var(--dsw-alias-brand-primary);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere;word-break:break-word}\n.ec-ext-link:hover{filter:brightness(1.1)}\n.ec-group-reveal-error{margin-top:4px;color:var(--dsw-alias-state-error-primary)}\n.ec-group-manual-tag{font-size:10.5px;font-weight:700;color:var(--dsw-alias-state-warn-primary)}\n.ec-group-restore-auto{font-size:11px;margin-left:auto}\n.ec-group-route-error{width:100%;max-width:min(calc(100% - 16px),912px);margin:2px auto 0;font-size:11px;line-height:1.45;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n.ec-group-route-line{width:100%;max-width:min(calc(100% - 16px),912px);margin:2px auto 0;font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-dist-member{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base)}\n.ec-group-dist-member-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}\n.ec-group-dist-member-name{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-check{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none;min-width:0}\n.ec-group-check input{margin:0;accent-color:var(--dsw-alias-brand-primary);flex:none}\n.ec-group-field{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-group-dist-prompt{min-height:72px;resize:vertical;font-size:12.5px}\n.ec-group-drawer{width:min(520px,100%)}\n.ec-group-distribution-drawer{width:min(560px,100%)}\n.ec-group-drawer-close{flex:none;margin-left:auto}\n.ec-group-dist-section{display:flex;flex-direction:column;gap:7px;min-width:0}\n.ec-group-dist-section-title{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-drawer-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding-top:4px}\n.ec-group-danger-link{color:var(--dsw-alias-state-error-primary)}\n.ec-group-bar{min-width:0}\n.ec-group-head-member{display:inline-flex;align-items:center;gap:4px;min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:1px 6px 1px 3px;background:var(--dsw-alias-bg-layer-1);font-size:11px;color:var(--dsw-alias-label-primary)}\n.ec-group-head-member--off{opacity:.55}\n.ec-group-head-member-name{white-space:nowrap}\n.ec-group-head-channel{font-size:10px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}\n.ec-group-queue{font-size:10.5px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}\n.ec-group-dist-btn,.ec-group-cancel-btn{white-space:nowrap}\n.ec-group-empty{min-height:240px}\n.ec-group-msg-error,.ec-group-run-card .ec-group-msg-error{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-group-stream{min-width:0}\n.ec-group-name-input{height:32px;font-size:13px}\n.ec-group-member-error{margin-top:2px}\n/* ==== v4 G4.0 About-you memory + preflight confirm ==== */\n.ec-group-tag--confirmed{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 8%,transparent)}\n/* ==== v4 G4.1 work / casual tone mode ==== */\n@container ec (max-width: 599px){.ec-group .ec-chat-actions{flex:1 1 100%;justify-content:flex-start}}\n/* ==== v7 P0 unified inbox + memory exposure ==== */\n.ec-inbox-bar{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:none;min-height:30px;padding:2px 10px;box-sizing:border-box;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);min-width:0}\n.ec-inbox-bar-note{flex:1 1 auto;min-width:0;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-inbox-bar-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;flex:none;height:24px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap}\n.ec-inbox-bar-btn:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-inbox-bar-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n.ec-inbox-badge{display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-label-on-color);font-size:10.5px;font-weight:700;line-height:1}\n.ec-inbox-badge--zero{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary)}\n.ec-inbox-badge--unknown{background:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-label-on-color)}\n.ec-inbox-drawer{width:min(460px,100%)}\n.ec-inbox-list{display:flex;flex-direction:column;gap:7px;min-width:0}\n.ec-inbox-item{appearance:none;display:flex;flex-direction:column;gap:4px;width:100%;min-width:0;box-sizing:border-box;padding:8px 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;text-align:left;cursor:pointer}\n.ec-inbox-item:hover{background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l2)}\n.ec-inbox-item:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n.ec-inbox-item-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}\n.ec-inbox-item-type{display:inline-flex;align-items:center;height:19px;padding:0 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;font-size:10.5px;font-weight:700;color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.ec-inbox-item-type--remote_approval{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 35%,var(--dsw-alias-border-l2))}\n.ec-inbox-item-type--deepseek_needs_user{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l2))}\n.ec-inbox-item-where{font-size:12px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-inbox-item-go{margin-left:auto;flex:none;font-size:10.5px;color:var(--dsw-alias-brand-primary);white-space:nowrap}\n.ec-inbox-item-summary{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}\n.ec-inbox-item-meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}\n.ec-inbox-code-hint{color:var(--dsw-alias-state-warn-primary)}\n.ec-inbox-empty{display:flex;flex-direction:column;align-items:center;gap:5px;padding:24px 12px;text-align:center;font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-group-highlight{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px;border-radius:12px}\n.ec-group-member-highlight{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n/* ==== v5 Gemini App manual handoff (browser mode) ==== */\n.ec-group-row-run--waiting{color:var(--dsw-alias-state-warn-primary)}\n.ec-group-row-waitdot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-warn-primary)}\n.ec-group-tag--waiting{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 9%,transparent)}\n.ec-handoff-card{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding:10px 11px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 42%,var(--dsw-alias-border-l2));border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 8%,var(--dsw-alias-bg-base));min-width:0}\n.ec-handoff-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-handoff-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--dsw-alias-state-warn-primary)}\n.ec-handoff-title{font-size:12.5px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-handoff-explain{color:var(--dsw-alias-label-primary)}\n.ec-handoff-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-handoff-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}\n.ec-handoff-actions .ec-btn{font-size:11.5px;height:26px;padding:0 9px}\n.ec-handoff-prompt-wrap{display:flex;flex-direction:column;gap:4px;min-width:0}\n.ec-handoff-prompt{margin:0;padding:8px 9px;max-height:220px;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;cursor:text}\n.ec-handoff-prompt:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n.ec-handoff-paste-label{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-handoff-paste{width:100%;min-height:74px;box-sizing:border-box;resize:vertical}\n.ec-handoff-paste-count{align-self:flex-end;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}\n.ec-handoff-notice{font-size:11.5px;line-height:1.5;color:var(--dsw-alias-state-success-primary);overflow-wrap:anywhere}\n.ec-handoff-error{font-size:11.5px;overflow-wrap:anywhere}\n.ec-handoff-skip-confirm{display:flex;flex-direction:column;gap:6px;padding:8px 9px;border:1px dashed var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);min-width:0}\n.ec-handoff-copy-open{font-weight:600}\n.ec-handoff-toggle{font-size:11px}\n.ec-handoff-copy,.ec-handoff-open,.ec-handoff-skip-back{font-size:11px}\n.ec-handoff-import,.ec-handoff-retry,.ec-handoff-skip,.ec-handoff-cancel,.ec-handoff-skip-confirm-btn{min-height:26px}\n.ec-handoff-prompt-empty{color:var(--dsw-alias-label-tertiary)}\n.ec-handoff-app-hint{font-size:11px;color:var(--dsw-alias-label-tertiary)}\n.ec-handoff-skipped-note{font-size:11.5px}\n.ec-group-synth--waiting{border-style:dashed}\n.ec-group-msg-name--gemini-app{color:var(--dsw-alias-state-warn-primary)}\n/* v17 Phase A: turn cards, per-member context trace, citations and cleanup badge */\n.ec-group-context-trace{margin:6px 0 0;font-size:12px}\n.ec-group-turn-cards{width:100%;max-width:min(calc(100% - 32px),880px);margin:6px auto 0;font-size:12px;display:flex;flex-direction:column;min-width:0}\n.ec-group-cite-notice{width:100%;max-width:min(calc(100% - 32px),880px);margin:4px auto 0}\n.ec-group-context-btn,.ec-group-turn-cards-toggle{align-self:flex-start}\n.ec-group-context-list,.ec-group-turn-cards-list{margin-top:6px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);display:flex;flex-direction:column;gap:8px}\n.ec-group-context-member{padding:6px 0;border-top:1px dashed var(--dsw-alias-border-l2)}\n.ec-group-context-member:first-child{border-top:0}\n.ec-group-context-head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}\n.ec-group-context-mem{display:flex;flex-direction:column;gap:4px;margin-top:4px}\n.ec-group-turn-card{padding:6px 0;border-top:1px dashed var(--dsw-alias-border-l2);display:flex;flex-direction:column;gap:4px}\n.ec-group-turn-card:first-child{border-top:0}\n.ec-group-turn-head{display:flex;gap:8px;align-items:center}\n.ec-group-turn-id{font-weight:600}\n.ec-group-turn-user{color:var(--dsw-alias-label-secondary)}\n.ec-group-turn-row{display:flex;flex-direction:column;gap:4px;padding-left:8px}\n.ec-group-turn-row-head{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}\n.ec-group-turn-row-name{font-weight:600}\n.ec-group-turn-row-summary{color:var(--dsw-alias-label-secondary)}\n.ec-group-turn-expand,.ec-group-turn-cite,.ec-group-cleanup-badge{align-self:flex-start}\n.ec-group-cleanup{display:flex;flex-direction:column;gap:4px;margin-top:4px}\n.ec-group-cleanup-diff{padding:6px 8px;border:1px dashed var(--dsw-alias-border-l2);border-radius:8px;white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:auto}\n.ec-group-cleanup-sent{font-size:12px;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;word-break:break-word}\n.ec-group-raw-toggle{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;color:var(--dsw-alias-label-tertiary);margin-right:6px;white-space:nowrap}\n.ec-group-turn-cite--active{font-weight:600}\n.ec-group-turn-original{margin-top:4px;padding:6px 8px;border-left:2px solid var(--dsw-alias-border-l2);white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;color:var(--dsw-alias-label-secondary)}\n.ec-group-cite-action--active{font-weight:600}\n.ec-group-citations{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0;font-size:12px}\n.ec-group-citations-label{color:var(--dsw-alias-label-tertiary)}\n.ec-group-citation-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1)}\n.ec-group-citation-chip-text{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-group-citations-clear{align-self:center}\n/* v17 Phase B: employee manager and dynamic member pool */\n.ec-employees-drawer{width:min(560px,96vw);max-width:96vw}\n.ec-employee-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}\n.ec-employee-card{padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;display:flex;flex-direction:column;gap:5px}\n.ec-employee-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}\n.ec-employee-meta{display:flex;flex-direction:column;gap:2px}\n.ec-employee-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px}\n.ec-employee-form{margin-top:8px;padding:10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;display:flex;flex-direction:column;gap:6px}\n.ec-employee-save,.ec-employee-cancel{align-self:flex-start}\n.ec-employee-edit{font-size:12px}\n.ec-group-emp-btn{white-space:nowrap}\n.ec-group-dist-pool{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}\n.ec-group-member-add{font-size:12px}\n/* v17 Phase C: persona library, assignment templates/generation, habit feedback */\n.ec-employee-tabs{display:flex;gap:6px;margin-bottom:8px}\n.ec-employee-tab{padding:4px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer}\n.ec-employee-tab--active{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l1)}\n.ec-group-dist-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid var(--dsw-alias-border-l2);white-space:nowrap}\n.ec-group-dist-badge--inherited{color:var(--dsw-alias-label-secondary)}\n.ec-group-dist-badge--custom{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}\n.ec-group-restore-default{font-size:11.5px;align-self:flex-start}\n.ec-group-assign-gen-draft{border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px}\n.ec-group-assign-gen-summary{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}\n.ec-group-assign-gen-row{border-top:1px dashed var(--dsw-alias-border-l2);padding-top:6px;display:flex;flex-direction:column;gap:4px}\n.ec-group-assign-gen-check{display:flex;align-items:center;gap:5px;font-size:12px}\n.ec-group-assign-gen-match{font-size:11.5px;color:var(--dsw-alias-label-tertiary)}\n.ec-group-assign-gen-note{margin:0}\n.ec-group-handoff-card{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);min-width:0}\n.ec-group-handoff-head{display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap;min-width:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary)}\n.ec-group-handoff-badge{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;font-size:10.5px;font-weight:700;color:var(--dsw-alias-brand-primary);border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 9%,transparent);white-space:nowrap}\n.ec-group-handoff-effort{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:999px;font-size:10.5px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);white-space:nowrap}\n.ec-group-handoff-task{min-width:0;overflow-wrap:anywhere}\n.ec-group-handoff-report{font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-handoff-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}\n.ec-group-handoff-actions .ec-btn{font-size:11.5px;height:26px;padding:0 9px}\n.ec-group-handoff-error{font-size:11px;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n.ec-group-open-dm{margin-left:6px;font-size:11.5px;white-space:nowrap}\n.ec-sync-fold{display:flex;flex-direction:column;gap:4px;margin-bottom:4px}\n.ec-sync-fold-btn{align-self:flex-start;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);border-radius:999px;padding:1px 8px;font-size:11px;line-height:1.5;cursor:pointer}\n.ec-sync-fold-body{margin:0;padding:6px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.45;white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto}\n.ec-sync-body{white-space:pre-wrap;word-break:break-word}\n.ec-group-handoff-hint{font-size:11px;color:var(--dsw-alias-label-tertiary)}\n/* ==== v22 ChatGPT (Codex) employee + peak/quota routing ==== */\n.ec-codex{--ec-gemini-accent:var(--dsw-alias-brand-primary)}\n.ec-codex-stream .ec-stream-inner{gap:16px}\n.ec-codex-assistant .ec-assistant-av{flex:none}\n.ec-codex-turn-body{display:flex;flex-direction:column;gap:8px;min-width:0}\n.ec-codex-composer .ec-native-model.ec-codex-seat{height:auto;min-height:28px;gap:4px;max-width:100%;min-width:0;flex-wrap:wrap;justify-content:flex-end}\n.ec-codex-model-select{height:26px;font-size:12px;max-width:190px}\n.ec-codex-effort-select{height:26px;font-size:12px;max-width:104px}\n.ec-codex-sandbox-select{height:26px;font-size:12px;max-width:210px}\n.ec-codex-sandbox-hint{color:var(--dsw-alias-state-warn-primary);font-weight:500}\n.ec-codex-dot{display:inline-block;flex:none;width:7px;height:7px;margin-left:1px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}\n.ec-codex-dot--ok{background:var(--dsw-alias-state-success-primary)}\n.ec-codex-dot--warn{background:var(--dsw-alias-state-warn-primary)}\n.ec-codex-dot--error{background:var(--dsw-alias-state-error-primary)}\n.ec-codex-dot--idle{background:var(--dsw-alias-state-idle-primary)}\n.ec-codex-dot--busy{background:var(--dsw-alias-state-business-primary);animation:ec-dot-pulse 1.1s ease-in-out infinite}\n.ec-codex-dock{flex-wrap:wrap;gap:4px 10px;padding-left:8px;padding-right:8px}\n.ec-codex-stat,.ec-codex-quota-pill{gap:4px;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px))}\n.ec-codex-stat-label{color:var(--dsw-alias-label-tertiary)}\n.ec-codex-stat-val{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}\n.ec-codex-stat--empty{color:var(--dsw-alias-label-tertiary)}\n.ec-codex-quota-label{color:var(--dsw-alias-label-tertiary)}\n.ec-codex-quota-val{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}\n.ec-codex-quota-pill--empty .ec-codex-quota-val{color:var(--dsw-alias-state-warn-primary)}\n.ec-codex-reset-btn{white-space:nowrap}\n.ec-codex-sandbox-badge{font-size:11px;color:var(--dsw-alias-label-secondary)}\n.ec-thinking-fold{display:flex;flex-direction:column;gap:4px}\n.ec-group-process-panel{display:flex;flex-direction:column;gap:10px;margin-top:4px}\n.ec-group-process-panel--running .ec-group-process-toggle{color:var(--dsw-alias-state-business-primary)}\n.ec-group-process-toggle{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:600;padding:3px 10px;cursor:pointer}\n.ec-group-process-caret{color:var(--dsw-alias-label-tertiary);font-size:11px}\n.ec-group-process-list{display:flex;flex-direction:column;gap:14px}\n.ec-group-process-card{display:flex;flex-direction:column;gap:8px}\n.ec-group-process-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}\n.ec-group-process-text{font-size:12.5px}\n.ec-group-mention{color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);border-radius:4px;padding:0 2px;font-weight:600}\n.ec-group-run-pill-reason{font-weight:400;color:var(--dsw-alias-label-tertiary);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-group-msg-route{display:inline-block;max-width:100%;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}\n.ec-group-assign-gen-prompt{width:100%;min-height:72px;resize:vertical}\n.ec-group-assign-gen-role{width:100%}\n.ec-group-assign-gen-body{width:100%;min-height:64px;resize:vertical}\n@container ec (max-width: 599px){.ec-codex-composer .ec-native-trailing{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}.ec-codex-composer .ec-codex-seat{flex:1 1 100%;justify-content:flex-end}.ec-codex-model-select{max-width:160px}.ec-codex-sandbox-select{max-width:160px}}\n\n/* wave2: behavior-only class hooks (styled via combined ec-btn/ec-link or parent rules). No declarations: zero visual change. */\n.ec-group-cite-action,.ec-group-handoff-go,.ec-group-handoff-fill,.ec-group-assign-gen,.ec-group-assign-gen-actions,.ec-group-assign-gen-btn,.ec-group-assign-gen-regenerate,.ec-group-assign-gen-apply{}\n\n.ec-group-main-layout{display:flex;flex:1;min-height:0;position:relative}\n.ec-group-chat-col{display:flex;flex:1;min-width:0;flex-direction:column}\n.ec-group-members-toggle[aria-expanded=true]{color:var(--dsw-alias-brand-primary)}\n.ec-qq-member-panel{flex:none;width:244px;box-sizing:border-box;padding:8px;overflow:auto;border-left:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}\n.ec-qq-member-panel h4{font-size:12px;color:var(--dsw-alias-label-secondary);margin:12px 6px 5px}\n.ec-qq-member-row,.ec-qq-member-row>button{display:flex;align-items:center;height:42px;gap:6px}\n.ec-qq-member-row>button{flex:1;min-width:0;cursor:pointer;border:0;background:transparent;font:inherit;color:inherit}\n.ec-qq-member-row:hover,.ec-qq-member-row:focus-within{background:var(--dsw-alias-bg-layer-2);border-radius:8px}\n.ec-qq-member-name{overflow:hidden;text-overflow:ellipsis}\n.ec-qq-member-row[title="已停用"]>button{opacity:.55}\n.ec-qq-member-panel .ec-statusdot--idle{background:var(--dsw-alias-state-idle-primary)}\n.ec-qq-member-panel .ec-statusdot--busy{background:var(--ec-gemini-accent);animation:ec-member-pulse 1s ease-in-out infinite alternate}\n@keyframes ec-member-pulse{to{opacity:.4}}\n.ec-qq-member-quick{display:flex;width:0;overflow:hidden}\n.ec-qq-member-quick .ec-btn{padding:3px 5px;white-space:nowrap}\n.ec-qq-member-row:is(:hover,:focus-within) .ec-qq-member-quick{width:auto}\n.ec-group-side-settings{display:grid;gap:12px;padding:0 8px 16px;border-bottom:1px solid var(--dsw-alias-border-l1)}\n.ec-group-side-settings h4{margin:6px 0 0}\n.ec-group-side-settings>span>.ec-btn,.ec-group-side-select{width:100%}\n.ec-group-side-members{padding-bottom:12px}\n.ec-switch{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}\n.ec-switch:disabled{opacity:.55;cursor:default}\n.ec-switch-track{display:flex;width:32px;height:18px;box-sizing:border-box;padding:2px;border-radius:12px;background:var(--dsw-alias-border-l2);transition:background .18s}\n.ec-switch-thumb{width:14px;height:14px;border-radius:50%;background:var(--dsw-alias-bg-base);transition:transform .18s}\n.ec-switch--on .ec-switch-track{background:var(--dsw-alias-brand-primary)}\n.ec-switch--on .ec-switch-thumb{transform:translateX(14px)}\n@media (prefers-reduced-motion:reduce){.ec-switch-track,.ec-switch-thumb{transition:none}}\n.ec-qq-member-card{position:absolute;right:12px;top:12px;width:min(300px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;box-sizing:border-box;z-index:6;display:grid;gap:11px;overflow-wrap:anywhere;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:14px;padding:16px;box-shadow:0 8px 24px var(--dsw-alias-bg-mask-1)}\n.ec-member-profile,.ec-member-actions{display:flex;align-items:center;gap:10px}\n.ec-member-profile>div,.ec-member-actions .ec-btn{flex:1;min-width:0}\n.ec-member-profile small,.ec-qq-member-card>small{display:block;color:var(--dsw-alias-label-secondary)}\n@container ec (max-width:840px){.ec-qq-member-panel{position:absolute;inset:0 0 0 auto;z-index:5}}\n\n.ec-composer--dragover{outline:2px dashed var(--dsw-alias-brand-primary);outline-offset:-3px}\n.ec-attach-btn,.ec-msg-att-btn{display:grid;place-items:center;cursor:pointer;background:transparent;border:0;border-radius:9px;color:var(--dsw-alias-label-secondary);padding:0}\n.ec-attach-btn{width:30px;height:30px}\n.ec-attach-btn:hover,.ec-msg-att-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-brand-primary)}\n.ec-composer-attachments,.ec-msg-attachments{display:flex;gap:8px;flex-wrap:wrap}\n.ec-composer-attachments{padding:4px 12px 0}\n.ec-composer-attachments>div{position:relative;display:grid;place-items:center;width:64px;height:64px;border-radius:10px;background:var(--dsw-alias-bg-layer-2)}\n.ec-composer-attachments img{width:100%;height:100%;position:absolute;inset:0;object-fit:cover;border-radius:inherit}\n.ec-composer-attachments .ec-spin{position:relative;background:var(--dsw-alias-bg-layer-1)}\n.ec-composer-attachments button{position:absolute;top:-5px;right:-5px;width:20px;height:20px;border:1px solid var(--dsw-alias-border-l1);border-radius:50%;background:var(--dsw-alias-bg-layer-1);color:inherit;cursor:pointer;padding:0;line-height:1}\n.ec-msg-attachments{margin:4px 0}\n.ec-msg-att-img{display:block;max-width:100%;width:148px;height:108px;object-fit:cover;border-radius:9px}\n.ec-img-lightbox[open]{display:grid;place-items:center;position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;padding:0;border:0;background:transparent}\n.ec-img-lightbox::backdrop{background:var(--dsw-alias-bg-mask-photo)}\n.ec-img-lightbox img{max-width:94vw;max-height:92vh;object-fit:contain;border-radius:8px}\n.ec-img-lightbox button{position:absolute;top:16px;right:16px;font-size:22px;background:var(--dsw-alias-bg-layer-1)}\n';
 
 // src/client/index.js
 var h12 = import_react12.default.createElement;

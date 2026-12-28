@@ -19,7 +19,7 @@ const srcPath = path.resolve(here, '..', 'dist', 'client.js')
 let src = fs.readFileSync(srcPath, 'utf8').replace(/\r\n/g, '\n')
 
 const exportNames = [
-  'GroupMemberPanel', 'MessageAttachments', 'ImageLightbox',
+  'ToggleSwitch', 'MemberConfigCard', 'GroupMemberPanel', 'MessageAttachments', 'ImageLightbox',
   'visibleDmText', 'MemoryRepoDrawer',
   'EmployeeCenterPage', 'EmployeeRail', 'MobileStrip', 'RoomModeBar', 'roomIdForAnchor', 'normalizeRoomMode', 'SessionsPane', 'ChatHeader', 'BusyBanner',
   'ToolDetail', 'ToolGroup', 'GeminiTurnBlock', 'GeminiEmpty', 'StreamSkeleton', 'MessageStream',
@@ -4971,10 +4971,10 @@ await (async () => {
     && storageMap.get('ec.group.members.open.v1') === 'false')
   toggle()
   const panelProps = findOne(workspace.output, el => el.type === T.GroupMemberPanel).props
-  const actions = []
+  const actions = [], patches = []
   const panel = mountManual(T.GroupMemberPanel, { ...panelProps, busy:new Set(['gemini']),
     cooldowns:{deepseek:{status:'resting',resetAt:gFutureIso}},
-    onOpenMemberDm: id => actions.push(id), onToggleMemberEnabled: async (id, enabled) => actions.push([id, enabled]) })
+    onOpenMemberDm: id => actions.push(id), anchorId:'anchor', onUpdateGroup: async patch => patches.push(patch) })
   const rows = findEls(panel.output, el => el.props.className === 'ec-qq-member-row')
   check2('waveB busy first, resting time and disabled last', rows.length === 4 && textOf(rows[0]).includes('回复中')
     && rows[2].props.title.includes('休假') && rows[3].props.title === '已停用')
@@ -4984,17 +4984,85 @@ await (async () => {
   const draft = mountManual(T.GroupComposer, {...composerProps,fillDraft:{seq:10,text:'hello'}})
   draft.update(composerProps)
   check2('waveB mention appends without losing draft', ta(draft).props.value === 'hello @Gemini ')
-  const open = () => { findOne(rows[0], el => el.type === 'button').props.onClick(); panel.flush() }
-  open()
-  await btn(panel, '本群停用').props.onClick()
-  panel.flush()
-  btn(panel, '进入私聊').props.onClick()
-  panel.flush()
-  check2('waveB member card toggles and opens correct DM', JSON.stringify(actions) === '[["gemini",false],"gemini"]' && !cls(panel,'ec-qq-member-card'))
-  open()
-  for (const listener of [...documentStub._listeners.keydown]) listener({key:'Escape'})
-  panel.flush()
-  check2('waveB Escape closes member card', !cls(panel,'ec-qq-member-card'))
+  const settings = cls(panel,'ec-group-side-settings')
+  const dropdown = cls(panel,'ec-group-side-select')
+  const switches = host => findEls(host.output, el => el.type === T.ToggleSwitch).map(el => T.ToggleSwitch(el.props))
+  const options = el => findEls(el,x=>x.type==='option').map(x=>x.props.value)
+  check2('waveC two sections, only local enabled synthesis choices and research', !!settings && !!cls(panel,'ec-group-side-members')
+    && options(dropdown).join(',') === ',deepseek,gemini' && capture(settings).text.includes('去 Gemini 调研')
+    && findEls(settings,x=>x.type==='select').length === 1 && !findOne(settings,x=>x.type==='input'))
+  const toggles = switches(panel)
+  check2('waveC handoff and cleanup switches, no checkboxes', toggles.length===2 && toggles.every(el => el.props.role==='switch' && el.props['aria-checked']==='true'))
+  await dropdown.props.onChange({target:{value:''}})
+  await dropdown.props.onChange({target:{value:'deepseek'}})
+  for (const sw of toggles) { sw.props.onClick(); await settle(0) }
+  check2('waveC exact group setting payloads',JSON.stringify(patches)===JSON.stringify([
+    {group_id:group.id,synthesis:false},{group_id:group.id,synthesis:true,synthesisExecutor:'deepseek'},
+    {group_id:group.id,autoHandoff:false,autoHandoffMaxHops:10},{group_id:group.id,voiceCleanup:false}]))
+  const open = i => { findOne(rows[i], el => el.type === 'button').props.onClick(); panel.flush() }
+  const cardNode = () => findOne(panel.output, el => el.type===T.MemberConfigCard)
+  const mountCard = i => { open(i); return mountManual(T.MemberConfigCard,cardNode().props) }
+  const selects = card => findEls(card.output,el=>el.type==='select')
+  const previous = globalThis.fetch, requests = []
+  globalThis.fetch = async (url,init) => {
+    requests.push({url,body:init?.body && JSON.parse(init.body)})
+    if (url.endsWith('/personas')) return vmJsonResponse(200,{ok:true,personas:[
+      {memberId:'deepseek',path:'D:/personas/deepseek.md'}, {memberId:'ds_intranet',path:'D:/personas/ds_intranet.md'}]})
+    if (url.endsWith('/models')) return vmJsonResponse(200,{ok:true,models:[
+      {slug:'test-codex',supported_reasoning_levels:['medium','high']}]})
+    return vmJsonResponse(200,{ok:true})
+  }
+  try {
+    const card = mountCard(0)
+    check2('waveC Gemini configuration, no online persona editing', !!cls(card,'ec-qq-member-card') && !ta(card)
+      && options(selects(card)[0]).includes('gemini-4-neon-low') && options(selects(card)[0]).includes('')
+      && options(selects(card)[1]).join(',')==='low,medium,high')
+    switches(card)[0].props.onClick()
+    const input = findOne(card.output,x=>x.type==='input')
+    input.props.onChange({target:{value:' '}}); card.flush()
+    await btn(card,'保存配置').props.onClick(); card.flush()
+    check2('waveC invalid name blocked locally', !requests.length && !!cls(card,'ec-errorbar') && input.props.maxLength===40)
+    input.props.onChange({target:{value:'小助手'}})
+    selects(card)[0].props.onChange({target:{value:'gemini-4-neon-low'}})
+    selects(card)[1].props.onChange({target:{value:'low'}}); card.flush()
+    const save = btn(card,'保存配置').props.onClick
+    await Promise.all([save(),save()]); panel.flush()
+    const saved = requests[0].body.employee
+    const changed = patches.at(-1).members.find(m=>m.id==='gemini')
+    check2('waveC save once globally and disable locally', requests.length===1 && requests[0].url.endsWith('/employees/save')
+      && saved.displayName==='小助手' && saved.defaultEffort==='low' && saved.modelId==='gemini-4-neon-low'
+      && !('enabled' in saved) && changed.enabled===false && changed.displayName===saved.displayName && !cardNode())
+    card.unmount()
+    const dmCard = mountCard(0)
+    btn(dmCard, '进入私聊').props.onClick(); panel.flush()
+    check2('waveB member card opens correct DM', actions.join(',')==='gemini' && !cardNode())
+    dmCard.unmount()
+    const ds = mountCard(2)
+    check2('waveC DeepSeek local effort', options(selects(ds)[0]).join(',')==='auto,normal,high')
+    ds.unmount()
+    const intra = mountCard(1)
+    await btn(intra,'打开人设文件位置').props.onClick()
+    check2('waveC intranet uses its own persona and locked remote effort', requests.at(-2).url.endsWith('/personas')
+      && requests.at(-1).url.endsWith('/fs/reveal') && requests.at(-1).body.path==='D:/personas/ds_intranet.md'
+      && selects(intra)[0].props.disabled && !ta(intra))
+    intra.unmount()
+    const codex = mountCard(3)
+    await settle(0); codex.flush()
+    check2('waveC Codex fallback and permissions', requests.at(-1).url.endsWith('/codex/models')
+      && options(selects(codex)[0]).includes('gpt-6.3-astra') && options(selects(codex)[1]).includes('xhigh')
+      && options(selects(codex)[2]).join(',')==='read-only,workspace-write,danger-full-access')
+    selects(codex)[0].props.onChange({target:{value:'test-codex'}}); codex.flush()
+    check2('waveC Codex levels follow model', options(selects(codex)[1]).join(',')==='medium,high')
+    selects(codex)[2].props.onChange({target:{value:'read-only'}}); codex.flush()
+    await btn(codex,'保存配置').props.onClick(); panel.flush()
+    check2('waveC Codex synchronizes prefs and room', requests.at(-1).url.endsWith('/codex/prefs')
+      && requests.at(-1).body.dsh_session_id==='anchor' && requests.at(-1).body.sandbox==='read-only' && patches.at(-1).codexSandbox==='read-only')
+    codex.unmount()
+    open(0)
+    for (const listener of [...documentStub._listeners.keydown]) listener({key:'Escape'})
+    panel.flush()
+    check2('waveB Escape closes member card', !cardNode())
+  } finally { globalThis.fetch=previous }
   panel.unmount(); workspace.unmount(); draft.unmount()
 
   const file = { name:'photo.png',type:'image/png',size:8 }

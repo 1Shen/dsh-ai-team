@@ -9,7 +9,7 @@ const useRef = React.useRef
 import { CODEX_DEFAULT_SANDBOX, CODEX_SANDBOX_LABEL_KEYS, CODEX_SANDBOX_MODES, EMPLOYEE_LIST_URL, EMPLOYEE_SAVE_URL, GROUP_CITED_MAX, GROUP_DEFAULT_INTRANET_KEYWORDS, GROUP_MAX_TEXT_CHARS, ID, PERSONA_LIST_URL } from './i18n.js'
 import { copyText, formatRemoteCountdown, getJsonSameOrigin, groupActiveBusyMembers, groupActiveRunsOf, groupCallModeKey, groupDrafts, groupMakeRequestId, groupMemberAvatarKind, groupMemberDmEmployee, groupMemberMentionAliases, groupModelMembers, groupNormalizeEffortChoice, groupParseList, groupPreviewRoute, groupProviderAllowedChannels, groupProviderDefaultChannel, groupProviderLabel, groupRouteErrorKey, groupRouteReasonArray, groupRunHasMemberMessage, groupRunHasSynthesisMessage, groupStatusKey, groupSynthesisExecutorOf, groupSynthesisRoleName, groupUpdateCitations, isGroupSynthesisRoleName, postJsonRemote, remoteErrorText, useNow } from './api.js'
 import { Avatar, MessageAttachments, CollapsibleText, EC_SEND_SVG, EcErrorBoundary, Spinner, resizeNativeTextarea, revealErrorText, revealPath } from './primitives.js'
-import { GroupGlyph, WebBridge, WorkspaceShell } from './navigation.js'
+import { GroupGlyph, WorkspaceShell } from './navigation.js'
 import { EcVoiceButton } from './voice.js'
 import { SharedComposerShell, useAttachmentDraft } from './composer-shell.js'
 
@@ -1530,7 +1530,6 @@ export function GroupWorkspace(props) {
       h('div', { className: 'ec-chat-idcol' },
         h('div', { className: 'ec-chat-line' },
           h('span', { className: 'ec-chat-name' }, group.name || t('groupUnnamed')),
-          h(WebBridge, { key: groupId, t, roomId: groupId, messages, anchor: group.anchorSessionId || props.anchorId, title: props.sessionTitle || group.name }),
           activeRun ? h(GroupRunPill, { t: t, status: activeRun.status || 'running', reason: groupRouteReasonArray(activeRun.routeReason).join('；') || undefined })
             : terminalRun ? h(GroupRunPill, { t: t, status: terminalRun.status || 'failed', reason: groupRouteReasonArray(terminalRun.routeReason).join('；') || undefined })
               : h('span', { className: 'ec-pill ec-pill--idle' }, h('span', { className: 'ec-pill-dot', style: { background: 'var(--dsw-alias-state-success-primary)' } }), h('span', null, t('groupIdle')))),
@@ -1651,9 +1650,7 @@ export function GroupWorkspace(props) {
         key: groupId, t, members: modelMembers, busy: activeBusyMembers, cooldowns: props.cooldowns,
         onMention: name => setComposerFill({ seq: Date.now() + Math.random(), mode: 'append', text: '@' + name + ' ' }),
         onOpenMemberDm: props.onOpenMemberDm,
-        onToggleMemberEnabled: (id, enabled) => saveDistribution({
-          group_id: groupId, members: group.members.map(m => m.id === id ? { ...m, enabled } : m),
-        }),
+        group, anchorId: props.anchorId, sessionTitle: props.sessionTitle, onUpdateGroup: saveDistribution,
       }) : null))
 }
 

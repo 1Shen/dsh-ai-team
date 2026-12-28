@@ -1,8 +1,107 @@
 import React from 'react'
-import { groupMemberAvatarKind, groupMemberDmEmployee, remoteErrorText } from './api.js'
-import { Avatar, restingBadge } from './primitives.js'
+import { getJsonSameOrigin, postJsonRemote, groupMemberAvatarKind, groupMemberDmEmployee, remoteErrorText } from './api.js'
+import { Avatar, restingBadge, revealPath, revealErrorText, ToggleSwitch } from './primitives.js'
+
+import { WebBridge } from './navigation.js'
+import { normalizeCodexModels, codexEffortChoices } from './workspaces.js'
+import {
+  CODEX_DEFAULT_MODEL, CODEX_DEFAULT_SANDBOX, CODEX_MODELS_URL, CODEX_PREFS_URL, CODEX_SANDBOX_MODES,
+  CODEX_EFFORT_LABEL_KEYS, EMPLOYEE_SAVE_URL, MODEL_OPTIONS, PERSONA_LIST_URL,
+} from './i18n.js'
 
 const h = React.createElement
+const sandboxNames = { 'read-only': '只读', 'workspace-write': '工作区可写', 'danger-full-access': '完全访问' }
+const option = (value, text) => h('option', { key: value, value }, text)
+const button = (text, onClick, disabled) => h('button', { type: 'button', className: 'ec-btn', onClick, disabled }, text)
+const field = (label, control) => h('label', { className: 'ec-group-field' }, label, control)
+const notice = error => error ? h('div', { role: 'alert', className: 'ec-errorbar' }, error) : null
+
+export function MemberConfigCard({ entry, group, anchor, t, onUpdateGroup, onClose, cardRef }) {
+  const { m, name, label, avatar, mention, dm } = entry
+  const codex = m.provider === 'codex'
+  const gemini = m.provider === 'gemini'
+  const remote = m.id === 'ds_intranet'
+  const provider = remote ? '内网' : gemini ? 'Antigravity' : codex ? 'Codex' : '本地'
+  const [displayName, rename] = React.useState(name)
+  const [enabled, enable] = React.useState(m.enabled !== false)
+  const [modelId, chooseModel] = React.useState(m.modelId || (codex ? CODEX_DEFAULT_MODEL : ''))
+  const [effort, chooseEffort] = React.useState(m.defaultEffort || (codex ? 'medium' : gemini ? 'high' : 'auto'))
+  const [sandbox, chooseSandbox] = React.useState(group.codexSandbox || CODEX_DEFAULT_SANDBOX)
+  const [models, setModels] = React.useState([])
+  const [saving, setSaving] = React.useState(false)
+  const [error, setError] = React.useState('')
+  const lock = React.useRef(false)
+  React.useEffect(() => {
+    if (!codex) return
+    let live = true
+    getJsonSameOrigin(CODEX_MODELS_URL).then(data => {
+      if (live) setModels(normalizeCodexModels(data))
+    }, () => {}) // Offline: keep the current model and built-in fallback.
+    return () => { live = false }
+  }, [codex])
+
+  const choices = new Map(codex ? models.map(x => [x.slug, x.display_name]) : MODEL_OPTIONS.map(x => [x.id, x.label]))
+  if (codex && !choices.has(CODEX_DEFAULT_MODEL)) choices.set(CODEX_DEFAULT_MODEL, CODEX_DEFAULT_MODEL)
+  if (gemini) choices.set('', '跟随默认')
+  if (!choices.has(modelId)) choices.set(modelId, modelId)
+  const known = models.find(x => x.slug === modelId)
+  const levels = codex ? (known?.supported_reasoning_levels.length ? codexEffortChoices(models, modelId) : ['low','medium','high','xhigh'])
+    : gemini ? ['low','medium','high'] : ['auto','normal','high']
+  const fallback = known?.default_reasoning_level || (gemini ? 'high' : codex ? 'medium' : 'auto')
+  const selected = levels.includes(effort) ? effort : levels.includes(fallback) ? fallback : levels[0]
+  const effortLabel = v => v === 'auto' ? '自动' : v === 'normal' ? '普通' : t(CODEX_EFFORT_LABEL_KEYS[v])
+  async function locate() {
+    setError('')
+    try {
+      const { personas } = await getJsonSameOrigin(PERSONA_LIST_URL)
+      const file = personas?.find(x => x?.memberId === m.id)
+      if (!file?.path) return setError('未找到该成员的人设文件。')
+      await revealPath(file.path, { groupId: group.id, anchorId: anchor })
+    } catch (err) { setError(revealErrorText(t, err)) }
+  }
+  async function save() {
+    if (lock.current) return
+    const clean = displayName.trim()
+    if (!clean || clean.length > 40) return setError('显示名需为 1–40 字。')
+    lock.current = true
+    setSaving(true)
+    setError('')
+    try {
+      const employee = { id: m.id, displayName: clean, modelId, defaultEffort: remote ? m.defaultEffort || 'auto' : selected }
+      await postJsonRemote(EMPLOYEE_SAVE_URL, { group_id: group.id, employee })
+      const members = group.members.map(item => item.id === m.id ? { ...item, ...employee, enabled } : item)
+      const patch = { group_id: group.id, members }
+      if (!enabled && group.synthesis && group.synthesisExecutor === m.id) patch.synthesis = false
+      if (codex) {
+        if (anchor) await postJsonRemote(CODEX_PREFS_URL, { dsh_session_id: anchor, sandbox })
+        patch.codexSandbox = sandbox
+      }
+      await onUpdateGroup(patch)
+      onClose()
+    } catch (err) { setError(remoteErrorText(t, err, 'groupDistSaveFailed')) }
+    finally { lock.current = false; setSaving(false) }
+  }
+  return h('div', { className: 'ec-qq-member-card', ref: cardRef, role: 'dialog', 'aria-label': name },
+    h('div', { className: 'ec-member-profile' }, avatar(44),
+      h('div', null, h('strong', null, name), h('small', null, provider + ' · ' + label)),
+      button('×', onClose, saving)),
+    notice(error),
+    h(ToggleSwitch, { label: '本群启用', checked: enabled, disabled: saving, onChange: enable }),
+    h('small', null, '显示名、模型和思考强度同步到所有群。'),
+    field('显示名', h('input', { className: 'ec-group-input', value: displayName, maxLength: 40, disabled: saving,
+      onChange: e => rename(e.target.value) })),
+    field('模型', codex || gemini ? h('select', { className: 'ec-group-select', value: modelId, disabled: saving,
+      onChange: e => chooseModel(e.target.value) }, Array.from(choices, ([id, text]) => option(id, text)))
+      : h('span', null, modelId || (remote ? '内网远端配置' : '跟随本机 DSH'))),
+    field('思考强度', h('select', { className: 'ec-group-select', value: remote ? '' : selected, disabled: saving || remote,
+      onChange: e => chooseEffort(e.target.value) }, remote ? option('', '由内网远端控制') : levels.map(v => option(v, effortLabel(v))))),
+    codex ? field('执行权限', h('select', { className: 'ec-group-select', 'data-codex-sandbox': '1', value: sandbox,
+      disabled: saving, onChange: e => chooseSandbox(e.target.value) }, CODEX_SANDBOX_MODES.map(v => option(v, sandboxNames[v])))) : null,
+    button('打开人设文件位置', locate, saving),
+    h('button', { type: 'button', className: 'ec-btn ec-btn--primary', onClick: save, disabled: saving }, saving ? '保存中…' : '保存配置'),
+    h('div', { className: 'ec-member-actions' }, button('@TA 发言', mention, saving), button('进入私聊', dm, saving)))
+}
+
 
 export function GroupMemberPanel(props) {
   const { members, busy, t } = props
@@ -37,7 +136,6 @@ export function GroupMemberPanel(props) {
     groups[off ? 2 : rest ? 1 : 0].push({ m, name, label, working, rest, avatar, mention, dm })
   }
   groups[0].sort((a, b) => Number(b.working) - Number(a.working))
-  const button = (text, onClick, disabled) => h('button', { type: 'button', className: 'ec-btn', onClick, disabled }, text)
   function row({ m, name, label, working, rest, avatar, mention, dm }) {
     return h('div', { key: m.id, className: 'ec-qq-member-row', title: label },
       h('button', { type: 'button', onClick: () => { select(m.id); setError('') } },
@@ -46,28 +144,35 @@ export function GroupMemberPanel(props) {
         rest ? h('small', null, '休假') : working ? h('small', null, label) : null),
       h('div', { className: 'ec-qq-member-quick' }, button('@', mention), button('私聊', dm)))
   }
-  function profile({ m, name, label, avatar, mention, dm }) {
-    const provider = { gemini: 'Antigravity', codex: 'Codex', ds_intranet: '内网' }[m.id] || '本地'
-    async function toggle() {
-      if (lock.current) return
-      lock.current = true
-      setSaving(true)
-      setError('')
-      try { await props.onToggleMemberEnabled(m.id, m.enabled === false) }
-      catch (err) { setError(remoteErrorText(t, err, 'groupDistSaveFailed')) }
-      finally { lock.current = false; setSaving(false) }
-    }
-    return h('div', { className: 'ec-qq-member-card', ref: card, role: 'dialog', 'aria-label': name },
-      avatar(44), h('strong', null, name), h('span', null, provider + ' · ' + label),
-      m.modelId ? h('small', null, m.modelId) : null,
-      h('div', null, button('@TA 发言', mention), button('进入私聊', dm)),
-      button(m.enabled === false ? '本群启用' : '本群停用', toggle, saving),
-      error ? h('div', { role: 'alert', className: 'ec-errorbar' }, error) : null)
-  }
+  const { group, onUpdateGroup } = props
+  const anchor = group.anchorSessionId || props.anchorId
+  const local = members.filter(m => m.enabled !== false && m.id !== 'ds_intranet')
   const current = groups.flat().find(x => x.m.id === selected)
+  async function update(patch) {
+    if (lock.current) return
+    lock.current = true
+    setSaving(true)
+    setError('')
+    try { await onUpdateGroup({ group_id: group.id, ...patch }) }
+    catch (err) { setError(remoteErrorText(t, err, 'groupDistSaveFailed')) }
+    finally { lock.current = false; setSaving(false) }
+  }
   return h('aside', { className: 'ec-qq-member-panel' },
-    groups.map((items, i) => items.length ? h('section', { key: i },
-      h('h4', null, ['在线 / 工作中', '休假中', '已停用'][i] + ' · ' + items.length),
-      items.map(row)) : null),
-    current ? profile(current) : null)
+    h('section', { className: 'ec-group-side-settings' },
+      h('h4', null, '群设置'), notice(error),
+      field('整合模型', h('select', { className: 'ec-group-select ec-group-side-select', 'data-synthesis-select': '1',
+        disabled: saving, value: group.synthesis ? group.synthesisExecutor : '',
+        onChange: e => update(e.target.value ? { synthesis: true, synthesisExecutor: e.target.value } : { synthesis: false }),
+      }, option('', '不整合'), local.map(m => option(m.id, m.displayName || m.id)))),
+      h(ToggleSwitch, { label: '自动交接', checked: group.autoHandoff !== false, disabled: saving,
+        onChange: autoHandoff => update({ autoHandoff, autoHandoffMaxHops: 10 }) }),
+      h(ToggleSwitch, { label: '语音清理', checked: group.voiceCleanup !== false, disabled: saving,
+        onChange: voiceCleanup => update({ voiceCleanup }) }),
+      h(WebBridge, { t, roomId: group.id, messages: group.messages || [], anchor, title: props.sessionTitle || group.name })),
+    h('section', { className: 'ec-group-side-members' },
+      groups.map((items, i) => items.length ? h('section', { key: i },
+        h('h4', null, ['在线 / 工作中', '休假中', '已停用'][i] + ' · ' + items.length),
+        items.map(row)) : null)),
+    current ? h(MemberConfigCard, { key: current.m.id, entry: current, group, anchor, t, onUpdateGroup,
+      cardRef: card, onClose: () => select('') }) : null)
 }
