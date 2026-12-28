@@ -250,8 +250,8 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
           if (name === 'read_group_history' && ['ROOM_NOT_FOUND', 'INVALID_HISTORY_ARGS', 'HISTORY_UNAVAILABLE'].includes(err.code))
             return reply(400, { ok: false, code: err.code, error: err.message })
           if (name === 'group_handoff' && ['NO_ACTIVE_TURN', 'AMBIGUOUS_TURN', 'HANDOFF_UNAVAILABLE',
-            'INVALID_HANDOFF_TARGET', 'SELF_HANDOFF', 'SENSITIVE_CONTENT', 'INVALID_HANDOFF_TASK',
-            'INVALID_HANDOFF_REPORT', 'INVALID_HANDOFF_EFFORT'].includes(err.code))
+            'INVALID_HANDOFF_SELECTOR', 'INVALID_HANDOFF_TARGET', 'SELF_HANDOFF', 'SENSITIVE_CONTENT',
+            'INVALID_HANDOFF_TASK', 'INVALID_HANDOFF_REPORT', 'INVALID_HANDOFF_EFFORT'].includes(err.code))
             return reply(400, { ok: false, code: err.code, error: err.message })
           throw err
         }

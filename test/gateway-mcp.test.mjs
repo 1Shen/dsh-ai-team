@@ -75,6 +75,11 @@ test('stdio tools/list schema and /mcp controlled business errors reach tools/ca
     const error = JSON.parse(call.content[0].text)
     assert.deepEqual(error, { ok: false, code: 'NO_ACTIVE_TURN', error: '当前没有进行中的群聊成员轮次，无法创建交接卡。' })
     assert.deepEqual(await res.json(), error)
+    const badSel = await fetch('http://127.0.0.1:' + gateway.port + '/mcp', { method: 'POST',
+      headers: { authorization: 'Bearer ' + gateway.token },
+      body: JSON.stringify({ name: 'group_handoff', arguments: { to: 'codex', task: 'test', from: '   ' } }) })
+    assert.equal(badSel.status, 400)
+    assert.equal((await badSel.json()).code, 'INVALID_HANDOFF_SELECTOR')
     await assert.rejects(createMcp()('group_handoff', {}), { code: 'HANDOFF_UNAVAILABLE' })
   } finally { await gateway.close() }
 })
