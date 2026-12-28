@@ -17,7 +17,7 @@ export function normalize(raw,memberId) {
   const events = []
   const add = (type,text) => { if (typeof text === 'string' && text) events.push({type,text,memberId}) }
   const text = u.content?.text ?? u.text ?? u.delta ?? u.content
-  if (/thought|reasoning/.test(type)) add('thought_delta',text ?? u.thought ?? u.reasoning)
+  if (/thought|thinking|reasoning/.test(type)) add('thought_delta',text ?? u.thought ?? u.reasoning)
   else {
     add('thought_delta',u.thought ?? u.reasoning)
     if (['agent_message_chunk','text','message','assistant','content','delta'].includes(type) && u.role !== 'user') add('text_delta',text)

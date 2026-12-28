@@ -60,12 +60,12 @@ test('ACP reuse and cancel, handshake fallback and codex binding',async t=>{
   assert.equal((await agy.call({...data,callerKey:'fallback'})).text,'fallback')
   assert.ok(calls.at(-1).includes('stream-json'))
   assert.ok(calls.at(-1).some(a => a.startsWith('--print=')))
-  assert.ok(!calls.at(-1).includes('--dangerously-skip-permissions'))
+  assert.ok(calls.at(-1).includes('--dangerously-skip-permissions'))
   const codex=createCodexAdapter({startCodexJob:async args=>({status:'completed',final_text:'ok',session_id:args.session_id})})
   assert.equal((await codex.call({...data,sessionId:'resume'})).sessionId,'resume')
 })
 
-test('default transport is stream-json with --print=, safe model default and no top-level skip flag', async t => {
+test('default transport is stream-json with --print=, safe model default and full permission flag', async t => {
   const db=openDb(':memory:')
   const calls=[]
   const agy=createGeminiAdapter({db,spawn(bin,args,options){
@@ -83,9 +83,9 @@ test('default transport is stream-json with --print=, safe model default and no 
   const res=await agy.call({callerKey:'default-test',cwd:process.cwd(),prompt:'hello',prefix:'[人设]'})
   assert.equal(res.text,'你好')
   assert.equal(res.sessionId,'conv-1')
-  assert.deepEqual(calls[0].args,['--output-format','stream-json','--model','gemini-4-neon-high','--print=[人设]\n\nhello'])
+  assert.deepEqual(calls[0].args,['--output-format','stream-json','--dangerously-skip-permissions','--model','gemini-4-neon-high','--print=[人设]\n\nhello'])
   assert.equal(calls[0].options.stdio[0],'ignore')
-  assert.ok(!calls[0].args.includes('--dangerously-skip-permissions'))
+  assert.ok(calls[0].args.includes('--dangerously-skip-permissions'))
 })
 
 test('stream-json rejects over 30000 chars with controlled TOO_LONG and never spawns', async t => {

@@ -98,7 +98,7 @@ export function createCodexAdapter(options = {}) {
     prompt,
     model = null,
     effort = null,
-    sandbox = 'workspace-write',
+    sandbox = 'danger-full-access',
     sessionId = null,
     signal,
     timeoutMs = 600_000,

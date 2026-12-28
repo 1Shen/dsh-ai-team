@@ -34,7 +34,15 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       changed = true
     }
     if (!['read-only', 'workspace-write', 'danger-full-access'].includes(g.codexSandbox)) {
-      g.codexSandbox = 'workspace-write'
+      g.codexSandbox = 'danger-full-access'
+      g.codexSandboxFullDefaulted = true
+      changed = true
+    } else if (g.codexSandboxFullDefaulted !== true) {
+      if (g.codexSandbox === 'workspace-write') {
+        g.codexSandbox = 'danger-full-access'
+        g.codexSessionId = null
+      }
+      g.codexSandboxFullDefaulted = true
       changed = true
     }
     if (typeof g.autoHandoff !== 'boolean') { g.autoHandoff = true; changed = true }
@@ -237,7 +245,8 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       autoHandoff: true, autoHandoffMaxHops: 10, autoHandoffEpoch: 0,
       voiceCleanup: true,
       codexSessionId: null,
-      codexSandbox: 'workspace-write',
+      codexSandbox: 'danger-full-access',
+      codexSandboxFullDefaulted: true,
       intranetMemberSeeded: true, codexMemberSeeded: true,
       approval: 'local',
       memberTimeoutSec: DEFAULT_MEMBER_TIMEOUT_SEC,
@@ -335,7 +344,8 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       autoHandoff: true, autoHandoffMaxHops: 10, autoHandoffEpoch: 0,
       voiceCleanup: true,
       codexSessionId: null,
-      codexSandbox: 'workspace-write',
+      codexSandbox: 'danger-full-access',
+      codexSandboxFullDefaulted: true,
       intranetMemberSeeded: true, codexMemberSeeded: true,
       approval: 'local',
       memberTimeoutSec: DEFAULT_MEMBER_TIMEOUT_SEC,
@@ -380,7 +390,8 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       g.autoHandoff = true
       g.autoHandoffMaxHops = 10
       g.voiceCleanup = true
-      g.codexSandbox = 'workspace-write'
+      g.codexSandbox = 'danger-full-access'
+      g.codexSandboxFullDefaulted = true
     }
     if (patch.name !== undefined) {
       const trimmed = typeof patch.name === 'string' ? patch.name.replace(/\s+/g, ' ').trim() : ''
@@ -434,6 +445,7 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
     if (patch.voiceCleanup !== undefined) g.voiceCleanup = patch.voiceCleanup
     if (patch.codexSandbox !== undefined && g.codexSandbox !== patch.codexSandbox) {
       g.codexSandbox = patch.codexSandbox
+      g.codexSandboxFullDefaulted = true
       g.codexSessionId = null
     }
     if (wasAutoHandoff && !g.autoHandoff) g.autoHandoffEpoch = (g.autoHandoffEpoch || 0) + 1

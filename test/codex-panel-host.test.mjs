@@ -240,7 +240,7 @@ test('codex host: send returns accepted, completes in background, updates bindin
   assert.equal(other.bound, false)
   assert.equal(other.session_id, null)
   assert.deepEqual(other.turns, [])
-  assert.equal(other.sandbox, 'workspace-write', 'default sandbox')
+  assert.equal(other.sandbox, 'danger-full-access', 'default sandbox')
   assert.equal(other.model, 'gpt-6.3-astra', 'unset model displays the gpt-6.3-astra default')
   assert.equal(other.effort, null)
 })

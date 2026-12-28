@@ -26,7 +26,7 @@ export function createRunnerMember({ lifecycle, store, adapters, currentAdapters
       attempts += 1
       if (updateState) updateMemberState(groupId, runId, memberId, { attempts, status: 'running', waitReason: undefined })
       try {
-        return await adapter.call({ callerKey, cwd, prompt, model, effort, signal, timeoutMs, roomId:groupId })
+        return await adapter.call({ callerKey, cwd, prompt, model, effort, signal, timeoutMs, roomId:groupId, runId })
       } catch (err) {
         if (signal.aborted || err?.name === 'AbortError') throw err
         if (isQuotaExhaustedError(err)) throw err
@@ -69,10 +69,11 @@ export function createRunnerMember({ lifecycle, store, adapters, currentAdapters
     const groupSandbox = (fresh && typeof fresh.codexSandbox === 'string' && fresh.codexSandbox)
       || (group && typeof group.codexSandbox === 'string' && group.codexSandbox)
       || null
-    const sandbox = (groupSandbox && groupSandbox !== 'workspace-write' ? groupSandbox : null)
-      || panelSandbox
+    const sandbox = (groupSandbox && groupSandbox !== 'danger-full-access' ? groupSandbox : null)
+      || (panelSandbox && panelSandbox !== 'danger-full-access' && !groupSandbox ? panelSandbox : null)
       || groupSandbox
-      || 'workspace-write'
+      || panelSandbox
+      || 'danger-full-access'
     if (anchor) {
       const bindingInfo = typeof codexPanel.getBindingInfo === 'function' ? codexPanel.getBindingInfo(anchor) : null
       const boundId = bindingInfo ? bindingInfo.codex_session_id : codexPanel.getBinding(anchor)

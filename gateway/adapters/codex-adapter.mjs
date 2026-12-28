@@ -199,7 +199,7 @@ export function buildExecArgs(opts, lastMessageFile) {
     throw new Error(`invalid approval policy: ${approvalPolicy} (expected ${APPROVAL_POLICIES.join('|')})`)
   }
   const rawSandbox = typeof opts.sandbox === 'string' && opts.sandbox.trim() ? opts.sandbox.trim() : null
-  const sandbox = rawSandbox || (isResume ? null : 'workspace-write')
+  const sandbox = rawSandbox || (isResume ? null : 'danger-full-access')
   if (sandbox && !SANDBOX_MODES.includes(sandbox)) {
     throw new Error(`invalid sandbox mode: ${sandbox} (expected ${SANDBOX_MODES.join('|')})`)
   }
@@ -365,7 +365,7 @@ export async function startCodexJob(opts = {}) {
   if (!prompt) throw new Error('prompt is required')
   const cwd = opts.cwd ? path.resolve(opts.cwd) : process.cwd()
   if (!fs.existsSync(cwd)) throw new Error(`cwd does not exist: ${cwd}`)
-  const sandbox = opts.sandbox || 'workspace-write'
+  const sandbox = opts.sandbox || 'danger-full-access'
   if (!SANDBOX_MODES.includes(sandbox)) {
     throw new Error(`invalid sandbox mode: ${sandbox}`)
   }

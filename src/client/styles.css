@@ -823,12 +823,12 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-codex-reset-btn{white-space:nowrap}
 .ec-codex-sandbox-badge{font-size:11px;color:var(--dsw-alias-label-secondary)}
 .ec-thinking-fold{display:flex;flex-direction:column;gap:4px}
-.ec-group-process-panel{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
-.ec-group-process-panel--running{border-color:var(--dsw-alias-state-business-primary)}
-.ec-group-process-toggle{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;border:none;background:transparent;color:var(--dsw-alias-label-primary);font-size:12.5px;font-weight:600;padding:0;cursor:pointer}
+.ec-group-process-panel{display:flex;flex-direction:column;gap:10px;margin-top:4px}
+.ec-group-process-panel--running .ec-group-process-toggle{color:var(--dsw-alias-state-business-primary)}
+.ec-group-process-toggle{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:600;padding:3px 10px;cursor:pointer}
 .ec-group-process-caret{color:var(--dsw-alias-label-tertiary);font-size:11px}
-.ec-group-process-list{display:flex;flex-direction:column;gap:8px}
-.ec-group-process-card{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base)}
+.ec-group-process-list{display:flex;flex-direction:column;gap:14px}
+.ec-group-process-card{display:flex;flex-direction:column;gap:8px}
 .ec-group-process-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .ec-group-process-text{font-size:12.5px}
 .ec-group-mention{color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);border-radius:4px;padding:0 2px;font-weight:600}

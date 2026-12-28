@@ -11,6 +11,7 @@ import { buildExecArgs } from '../gateway/adapters/codex-adapter.mjs'
 import { createGroupStore } from '../gateway/repo-rooms.mjs'
 import { deriveRoomId } from '../gateway/routing.mjs'
 import { createGroupResource } from '../gateway/routes-group.mjs'
+import { normalize } from '../gateway/normalize.mjs'
 
 function makeReq(method, urlPath, body = null) {
   const init = {
@@ -146,25 +147,25 @@ test('codexPanel streams live group events to snapshot and exposes /api/codex/pr
   }
 })
 
-test('buildExecArgs defaults new exec to workspace-write and bypasses sandbox for danger-full-access', () => {
+test('buildExecArgs defaults new exec to danger-full-access and bypasses sandbox for both new and resume', () => {
   const fresh = buildExecArgs({ cwd: 'C:\\tmp' }, 'C:\\tmp\\out.txt')
-  assert.ok(fresh.includes('-s'))
-  assert.equal(fresh[fresh.indexOf('-s') + 1], 'workspace-write')
+  assert.ok(fresh.includes('--dangerously-bypass-approvals-and-sandbox'))
 
-  const fullNew = buildExecArgs({ cwd: 'C:\\tmp', sandbox: 'danger-full-access' }, 'C:\\tmp\\out.txt')
-  assert.ok(fullNew.includes('--dangerously-bypass-approvals-and-sandbox'))
+  const ws = buildExecArgs({ cwd: 'C:\\tmp', sandbox: 'workspace-write' }, 'C:\\tmp\\out.txt')
+  assert.ok(ws.includes('-s'))
+  assert.equal(ws[ws.indexOf('-s') + 1], 'workspace-write')
 
   const fullResume = buildExecArgs({ session_id: 'thr_1', sandbox: 'danger-full-access' }, 'C:\\tmp\\out.txt')
   assert.ok(fullResume.includes('--dangerously-bypass-approvals-and-sandbox'))
 })
 
-test('group update persists codexSandbox and triggers panel sandbox sync', async () => {
+test('group update defaults codexSandbox to danger-full-access and triggers panel sandbox sync', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'group-sandbox-'))
   try {
     const store = createGroupStore(dir, { layout: 'rooms' })
     const roomId = deriveRoomId('anchor-sb1')
     const meta = store.ensureNativeRoom({ roomId, anchorSessionId: 'anchor-sb1', cwd: dir, title: '测试房' })
-    assert.equal(meta.codexSandbox, 'workspace-write')
+    assert.equal(meta.codexSandbox, 'danger-full-access')
     const synced = []
     const resource = createGroupResource({
       store,
@@ -172,12 +173,50 @@ test('group update persists codexSandbox and triggers panel sandbox sync', async
       server: { getPort: () => 47820, getProtocol: () => 'http:' },
       onCodexSandboxChange: async (anchor, sandbox) => { synced.push({ anchor, sandbox }) },
     })
-    const res = await resource(makeReq('POST', '/api/group/update', { group_id: roomId, codexSandbox: 'danger-full-access' }))
+    const res = await resource(makeReq('POST', '/api/group/update', { group_id: roomId, codexSandbox: 'workspace-write' }))
     assert.equal(res.status, 200)
     const json = await res.json()
-    assert.equal(json.group.codexSandbox, 'danger-full-access')
-    assert.deepEqual(synced, [{ anchor: 'anchor-sb1', sandbox: 'danger-full-access' }])
+    assert.equal(json.group.codexSandbox, 'workspace-write')
+    assert.deepEqual(synced, [{ anchor: 'anchor-sb1', sandbox: 'workspace-write' }])
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('geminiDm persists groupTurns across restart, recovers running turns, backfills group history and normalizes thinking', async () => {
+  const db = openDb(':memory:')
+  try {
+    assert.deepEqual(normalize({ type: 'thinking', text: '分析中' }, 'gemini'), [{ type: 'thought_delta', text: '分析中', memberId: 'gemini' }])
+    const mk = (loadGroupHistory = null) => geminiDm({
+      db,
+      agy: { call: async () => ({ text: 'ok' }), cancel() {}, reset() {} },
+      resolve: async (id) => ({ id, cwd: process.cwd(), title: '测试房' }),
+      prefix: () => '',
+      cooldown: null,
+      complete: () => {},
+      assets: async () => new Response('ok'),
+      loadGroupHistory,
+    })
+    const dm1 = mk()
+    const tid1 = dm1.beginGroupTurn('sess-persist-1', { roomId: 'r-p1', runId: 'run-1', userText: '第一问' })
+    dm1.finishGroupTurn('sess-persist-1', tid1, { status: 'completed', text: '第一答' })
+    dm1.beginGroupTurn('sess-persist-1', { roomId: 'r-p1', runId: 'run-2', userText: '中断问' })
+
+    // Simulate restart with same SQLite db + historical group message backfill
+    const dm2 = mk(() => [{
+      turn_id: 'gh-old-1', source: 'group', group_id: 'r-p1', run_id: 'run-old',
+      user_text: '历史问题', response: '历史回复', thinkingText: '历史思考',
+      timeline: [], status: 'completed', started_at: '2026-12-28T01:00:00.000Z', finished_at: '2026-12-28T01:00:01.000Z',
+    }])
+    const res = await dm2.route(makeReq('GET', '/api/snapshot?dsh_session_id=sess-persist-1'))
+    const snap = await res.json()
+    assert.equal(snap.ok, true)
+    assert.equal(snap.turns.length, 0, 'private turns remain clean')
+    assert.equal(snap.group_turns.length, 3)
+    assert.equal(snap.group_turns[0].response, '历史回复')
+    assert.equal(snap.group_turns[1].response, '第一答')
+    assert.equal(snap.group_turns[2].status, 'failed', 'interrupted running turn recovered on restart')
+  } finally {
+    db.close()
   }
 })

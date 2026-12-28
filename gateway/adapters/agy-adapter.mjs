@@ -84,8 +84,17 @@ export function createGeminiAdapter({ db, spawn = start, bin = agyProbeOptions()
       if (raw.result?.response && !text) raw = { type: 'text', text: raw.result.response }
       if (raw.step_update) {
         const s = raw.step_update
-        if (s.step_type === 'tool') raw = { type: s.state === 'ACTIVE' ? 'tool_call' : 'tool_result',
-          callId: String(s.step_index), name: s.tool_info?.name, ok: s.state === 'DONE', summary: s.tool_info?.output }
+        if (s.step_type === 'tool') {
+          const ti = s.tool_info && typeof s.tool_info === 'object' ? s.tool_info : {}
+          const params = ti.parameters && typeof ti.parameters === 'object' ? ti.parameters : null
+          const name = (params && typeof params.ToolName === 'string' && params.ToolName)
+            || (typeof ti.name === 'string' && ti.name) || (typeof s.tool_name === 'string' && s.tool_name) || 'tool'
+          const rawOut = ti.output
+          const summary = typeof rawOut === 'string' ? rawOut.slice(0, 512)
+            : (rawOut !== undefined && rawOut !== null ? (() => { try { return JSON.stringify(rawOut).slice(0, 512) } catch { return String(rawOut).slice(0, 512) } })() : '')
+          raw = { type: s.state === 'ACTIVE' ? 'tool_call' : 'tool_result',
+            callId: String(s.step_index), name, ok: s.state === 'DONE', summary }
+        }
         else raw = { ...s, type: s.step_type === 'agent_response' ? 'text' : s.step_type, text: s.text_delta }
       }
       for (const event of normalize(raw, 'gemini')) {
@@ -146,7 +155,7 @@ export function createGeminiAdapter({ db, spawn = start, bin = agyProbeOptions()
       }
       if (fallback && !text) {
         abort.signal.throwIfAborted()
-        const args = ['--output-format', 'stream-json']
+        const args = ['--output-format', 'stream-json', '--dangerously-skip-permissions']
         const useModel = model || DEFAULT_MODEL
         if (useModel) args.push('--model', useModel)
         if (id) args.push('--conversation', id)

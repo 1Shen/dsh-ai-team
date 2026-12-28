@@ -118,7 +118,7 @@ export function createGroupResource({ distiller = null, memberCooldown = null, g
       synthesisExecutor: 'gemini',
       autoHandoff: true, autoHandoffMaxHops: 10, autoHandoffEpoch: 0,
       voiceCleanup: true,
-      codexSandbox: 'workspace-write',
+      codexSandbox: 'danger-full-access',
       memberTimeoutSec: null,
       messages: [],
       runs: [],

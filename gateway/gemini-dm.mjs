@@ -3,12 +3,26 @@ import {meta,saveDm} from './db.mjs'
 import {randomUUID} from 'node:crypto'
 import {SESSION_ID_RE,MODEL_ID_RE} from './http.mjs'
 
-export function geminiDm({db,agy,resolve,prefix,cooldown,complete,assets}) {
-  const state=meta(db,'dm:gemini') || {bindings:{},turns:{}}
+export function geminiDm({db,agy,resolve,prefix,cooldown,complete,assets,loadGroupHistory=null}) {
+  const loaded=meta(db,'dm:gemini')
+  const state={
+    bindings:loaded?.bindings && typeof loaded.bindings==='object' ? loaded.bindings : {},
+    turns:loaded?.turns && typeof loaded.turns==='object' ? loaded.turns : {},
+    groupTurns:loaded?.groupTurns && typeof loaded.groupTurns==='object' ? loaded.groupTurns : {},
+  }
   const active=new Map()
-  const groupTurns=new Map()
   const groupActive=new Map()
   const persist=()=>saveDm(db,'gemini',state)
+  let recovered=false
+  for(const list of Object.values(state.groupTurns)){
+    if(!Array.isArray(list))continue
+    for(const item of list){
+      if(item && item.status==='running'){
+        item.status='failed';item.error=item.error||'任务中断';item.finished_at=item.finished_at||new Date().toISOString();recovered=true
+      }
+    }
+  }
+  if(recovered){try{persist()}catch{}}
   const fail=(status,code,error)=>Response.json({ok:false,code,error},{status})
   function applyEvent(t,e){
     if(!t||!e||typeof e!=='object')return
@@ -26,26 +40,27 @@ export function geminiDm({db,agy,resolve,prefix,cooldown,complete,assets}) {
     if(e.name){item.name=e.name;item.display_name=e.name}
     if(e.type==='tool_result'){item.state=e.ok===false?'error':'done';if(e.summary)item.summary=String(e.summary).slice(0,512)}
   }
-  function beginGroupTurn(anchor,{roomId='',userText='',model=''}={}){
+  function beginGroupTurn(anchor,{roomId='',runId='',userText='',model=''}={}){
     if(!anchor||!SESSION_ID_RE.test(anchor))return null
     const key='dm:'+anchor
-    const turn={turn_id:'gt-'+randomUUID(),source:'group',group_id:roomId,user_text:String(userText||'').slice(0,1200),
+    const turn={turn_id:'gt-'+randomUUID(),source:'group',group_id:roomId,run_id:runId||'',user_text:String(userText||'').slice(0,1200),
       response:'',thinkingText:'',timeline:[],status:'running',model:model||null,started_at:new Date().toISOString()}
-    const list=(groupTurns.get(key)||[]).concat(turn).slice(-10)
-    groupTurns.set(key,list)
+    const prev=Array.isArray(state.groupTurns[key])?state.groupTurns[key]:[]
+    state.groupTurns[key]=prev.concat(turn).slice(-10)
     groupActive.set(key,turn)
+    try{persist()}catch{}
     return turn.turn_id
   }
   function pushGroupEvent(anchor,turnId,e){
     if(!anchor||!turnId)return
     const key='dm:'+anchor
-    const turn=(groupTurns.get(key)||[]).find(x=>x.turn_id===turnId)
+    const turn=(Array.isArray(state.groupTurns[key])?state.groupTurns[key]:[]).find(x=>x&&x.turn_id===turnId)
     if(turn)applyEvent(turn,e)
   }
   function finishGroupTurn(anchor,turnId,{status='completed',text='',usage=null,error=null}={}){
     if(!anchor||!turnId)return
     const key='dm:'+anchor
-    const turn=(groupTurns.get(key)||[]).find(x=>x.turn_id===turnId)
+    const turn=(Array.isArray(state.groupTurns[key])?state.groupTurns[key]:[]).find(x=>x&&x.turn_id===turnId)
     if(!turn)return
     turn.status=status
     if(text)turn.response=text
@@ -53,6 +68,25 @@ export function geminiDm({db,agy,resolve,prefix,cooldown,complete,assets}) {
     if(error)turn.error=error
     turn.finished_at=new Date().toISOString()
     if(groupActive.get(key)?.turn_id===turnId)groupActive.delete(key)
+    try{persist()}catch{}
+  }
+  function mergedGroupTurns(sid,key){
+    const saved=Array.isArray(state.groupTurns[key])?state.groupTurns[key].filter(Boolean):[]
+    if(typeof loadGroupHistory!=='function')return saved
+    let history=[]
+    try{const res=loadGroupHistory(sid);if(Array.isArray(res))history=res}catch{history=[]}
+    if(!history.length)return saved
+    const seenRunIds=new Set(saved.map(x=>x.run_id).filter(Boolean))
+    const seenTexts=new Set(saved.map(x=>String(x.response||'').trim().slice(0,120)).filter(Boolean))
+    const extras=[]
+    for(const item of history){
+      if(!item||typeof item!=='object')continue
+      if(item.run_id && seenRunIds.has(item.run_id))continue
+      const sig=String(item.response||'').trim().slice(0,120)
+      if(sig && seenTexts.has(sig))continue
+      extras.push(item)
+    }
+    return extras.concat(saved).sort((a,b)=>(Date.parse(a.started_at||0)||0)-(Date.parse(b.started_at||0)||0)).slice(-10)
   }
   async function route(req) {
     const url=new URL(req.url)
@@ -77,7 +111,7 @@ export function geminiDm({db,agy,resolve,prefix,cooldown,complete,assets}) {
       const info=await resolve(sid)
       const running=active.get(key)
       const gRunning=groupActive.get(key)||null
-      const gList=groupTurns.get(key)||[]
+      const gList=mergedGroupTurns(sid,key)
       const failed=turns.at(-1)?.status==='failed'
       const busy=Boolean(running||gRunning)
       return Response.json({ok:true,version:1,generated_at:new Date().toISOString(),session:{...info,id:sid},binding,

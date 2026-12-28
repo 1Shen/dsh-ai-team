@@ -84,7 +84,7 @@ test('createCodexAdapter: completed job returns text/sessionId/jobId/usage/effor
   assert.equal(start.session_id, 'thread-old')
   assert.equal(start.model, 'gpt-5-codex')
   assert.equal(start.effort, 'high')
-  assert.equal(start.sandbox, 'workspace-write')
+  assert.equal(start.sandbox, 'danger-full-access')
   assert.equal(start.timeout_seconds, 600)
   assert.equal(start.wait_seconds, 0)
   // First wait uses the default 600s deadline (slice capped at 600s).
@@ -99,7 +99,7 @@ test('createCodexAdapter: completed job returns text/sessionId/jobId/usage/effor
   assert.equal(calls.start[1].session_id, null)
   assert.equal(calls.start[1].model, null)
   assert.equal(calls.start[1].effort, null)
-  assert.equal(calls.start[1].sandbox, 'workspace-write')
+  assert.equal(calls.start[1].sandbox, 'danger-full-access')
   assert.equal(calls.start[1].session_id === undefined, false)
 })
 
@@ -422,7 +422,7 @@ test('runner: codex member runs via @gpt / @ChatGPT / ChatGPT，/ @codex; sessio
   assert.equal(call1.cwd, dir)
   assert.equal(call1.model, 'gpt-6.3-astra')
   assert.equal(call1.effort, 'medium', 'auto effort plan.codex low for a normal task')
-  assert.equal(call1.sandbox, 'workspace-write')
+  assert.equal(call1.sandbox, 'danger-full-access')
   assert.equal(call1.sessionId, null, 'first codex turn starts a new thread')
   assert.ok(call1.prompt.includes('帮我实现一个排序函数'))
   // Session id persisted on the room and exposed by snapshots.
@@ -508,7 +508,7 @@ test('runner: codex can be the synthesis executor', async (t) => {
   assert.equal(calls.codex.length, 1)
   assert.ok(calls.codex[0].prompt.includes('[群聊整合]'))
   assert.equal(calls.codex[0].callerKey, `group:${g.id}:codex`)
-  assert.equal(calls.codex[0].sandbox, 'workspace-write')
+  assert.equal(calls.codex[0].sandbox, 'danger-full-access')
   const synthMsg = store.getGroupDetail(g.id).messages.find(m => m.roleName === 'ChatGPT·整合')
   assert.ok(synthMsg && synthMsg.channel === 'codex' && synthMsg.memberId === 'codex')
   assert.equal(store.getGroupMeta(g.id).codexSessionId, 'thread-codex-1')

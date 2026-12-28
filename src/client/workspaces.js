@@ -835,7 +835,7 @@ export function CodexStream(props) {
       inner.push(h(CodexEmpty, { key: 'empty', t: t, onPickStarter: props.onPickStarter }))
     }
     if (groupTurns.length) {
-      inner.push(h(GroupProcessPanel, { key: 'group-process', kind: 'codex', t: t, turns: groupTurns, now: props.now }))
+      inner.push(h(GroupProcessPanel, { key: 'group-process', kind: 'codex', t: t, turns: groupTurns, now: props.now, sessionId: props.sessionId, defaultOpen: turns.length === 0 }))
     }
     if (awaiting) {
       inner.push(h(React.Fragment, { key: 'awaiting' },

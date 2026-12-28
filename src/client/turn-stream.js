@@ -5,7 +5,7 @@ const useEffect = React.useEffect
 const useRef = React.useRef
 import { STARTERS } from './i18n.js'
 import { asDate, dayKeyOf, dayLabelOf, fmtClock, fmtNumber, fmtSecs, modelDisplay, parseGroupSyncPrompt, totalTokensOf } from './api.js'
-import { Avatar, Spinner, ToolGroup, visibleDmText } from './primitives.js'
+import { Avatar, CollapsibleText, Spinner, ToolGroup, visibleDmText } from './primitives.js'
 
 export function privateTurns(turns) {
   return (Array.isArray(turns) ? turns : []).filter(turn =>
@@ -208,19 +208,30 @@ export function StreamSkeleton(props) {
     h('div', { className: 'ec-note' }, t('loadingThread')))
 }
 
+function cleanGroupTurnPrompt(raw) {
+  let s = visibleDmText(String(raw || ''))
+  const parsed = parseGroupSyncPrompt(s)
+  if (parsed && typeof parsed.body === 'string' && parsed.body.trim()) s = parsed.body
+  s = s.replace(/^\[群聊设定[^\]]*\][\s\S]*?(?:\n\n|$)/, '').replace(/^\[人设\][\s\S]*?(?:\n\n|$)/, '').trim()
+  return s || '（群聊消息）'
+}
+
 export function GroupProcessPanel(props) {
   const t = props.t
   const list = Array.isArray(props.turns) ? props.turns.filter(Boolean) : []
   const hasRunning = list.some(function (x) { return x && x.status === 'running' })
-  const openPair = useState(function () { return hasRunning })
+  const openPair = useState(function () { return hasRunning || props.defaultOpen === true })
   const open = openPair[0]
   const setOpen = openPair[1]
   useEffect(function () {
-    if (hasRunning) setOpen(true)
-  }, [hasRunning])
+    if (hasRunning || props.defaultOpen === true) setOpen(true)
+  }, [hasRunning, props.defaultOpen])
   if (!list.length) return null
-  const recent = list.slice(-5).reverse()
-  return h('div', { className: 'ec-group-process-panel' + (hasRunning ? ' ec-group-process-panel--running' : ''), 'data-group-process': props.kind || 'member' },
+  const recent = list.slice(-10)
+  const avatarKind = props.kind === 'codex' ? 'codex' : 'gemini'
+  const avatarAlt = avatarKind === 'codex' ? 'ChatGPT' : 'Gemini'
+  const revealCtx = props.sessionId ? { anchorId: props.sessionId } : null
+  return h('div', { className: 'ec-group-process-panel' + (hasRunning ? ' ec-group-process-panel--running' : ''), 'data-group-process': avatarKind },
     h('button', {
       type: 'button',
       className: 'ec-group-process-toggle',
@@ -240,23 +251,36 @@ export function GroupProcessPanel(props) {
       const a = asDate(started)
       const b = turn.finished_at ? asDate(turn.finished_at) : (running ? new Date(typeof props.now === 'number' ? props.now : Date.now()) : null)
       const durSec = a && b ? Math.max(0, (b.getTime() - a.getTime()) / 1000) : null
-      const metaBits = []
-      if (started) { const clk = fmtClock(started); if (clk) metaBits.push(clk) }
-      if (durSec !== null) metaBits.push(t('duration') + ' ' + fmtSecs(durSec))
-      if (turn.model) metaBits.push(String(turn.model))
-      if (turn.sandbox) metaBits.push(String(turn.sandbox))
-      return h('div', { key: turn.turn_id || turn.id || ('gp-' + idx), className: 'ec-group-process-card', 'data-turn-status': status },
-        h('div', { className: 'ec-group-process-head' },
-          h('span', { className: 'ec-pill ec-pill--' + (running ? 'running' : status === 'completed' ? 'ok' : status === 'failed' ? 'failed' : 'idle') },
-            running ? h(Spinner, { small: true }) : null,
-            h('span', null, running ? t('groupProcessRunning') : (status === 'completed' ? '已完成' : status === 'cancelled' ? '已取消' : '失败'))),
-          metaBits.length ? h('span', { className: 'ec-note' }, metaBits.join(' · ')) : null),
-        tools.length ? h(ToolGroup, { key: 'tools', tools: tools, turn: { status: status, started_at: started, finished_at: turn.finished_at }, now: props.now, t: t }) : null,
-        thinking ? h('details', { key: 'think', className: 'ec-thinking-fold', open: running && !text ? true : undefined },
+      const foot = []
+      if (started) { const clk = fmtClock(started); if (clk) foot.push(clk) }
+      if (durSec !== null) foot.push(t('duration') + ' ' + fmtSecs(durSec))
+      const toks = totalTokensOf(turn.usage)
+      if (toks !== null) foot.push(t('tokens', { n: fmtNumber(toks) }))
+      if (turn.model) foot.push(String(turn.model))
+      if (turn.sandbox) foot.push(String(turn.sandbox))
+      const body = []
+      if (tools.length) body.push(h(ToolGroup, { key: 'tools', tools: tools, turn: { status: status, started_at: started, finished_at: turn.finished_at }, now: props.now, t: t }))
+      if (thinking) {
+        body.push(h('details', { key: 'think', className: 'ec-thinking-fold', open: running && !text ? true : undefined },
           h('summary', { className: 'ec-sync-fold-btn' }, t('groupProcessThinking')),
-          h('pre', { className: 'ec-sync-fold-body' }, thinking)) : null,
-        text ? h('div', { key: 'text', className: 'ec-reply-text ec-group-process-text' }, text) : (running && !tools.length && !thinking ? h('div', { key: 'wait', className: 'ec-thinking' }, h(Spinner), h('span', null, t('thinking'))) : null),
-        turn.error ? h('div', { key: 'err', className: 'ec-error-item', role: 'alert' }, String(turn.error)) : null)
+          h('pre', { className: 'ec-sync-fold-body' }, thinking)))
+      }
+      if (text) {
+        body.push(h('div', { key: 'text', className: 'ec-reply-text' },
+          h(CollapsibleText, { t: t, text: text, revealContext: revealCtx })))
+      } else if (running && !tools.length && !thinking) {
+        body.push(h('div', { key: 'wait', className: 'ec-thinking' }, h(Spinner), h('span', null, avatarKind === 'codex' ? t('codexThinking') : t('thinking'))))
+      }
+      if (turn.error) body.push(h('div', { key: 'err', className: 'ec-error-item', role: 'alert' }, String(turn.error)))
+      if (foot.length) body.push(h('div', { key: 'foot', className: 'ec-foot' }, foot.join(' · ')))
+      return h('div', { key: turn.turn_id || turn.id || ('gp-' + idx), className: 'ec-group-process-card', 'data-turn-status': status },
+        SharedTurnBubble({
+          userContent: [h('span', { key: 'tag', className: 'ec-source-tag' }, '群聊'), cleanGroupTurnPrompt(turn.user_text)],
+          avatarKind: avatarKind,
+          avatarAlt: avatarAlt,
+          turnStatus: status,
+          children: body,
+        }))
     })) : null)
 }
 
@@ -300,7 +324,7 @@ export function MessageStream(props) {
       inner.push(h(GeminiEmpty, { key: 'empty', t: t, onPickStarter: props.onPickStarter }))
     }
     if (groupTurns.length) {
-      inner.push(h(GroupProcessPanel, { key: 'group-process', kind: 'gemini', t: t, turns: groupTurns, now: props.now }))
+      inner.push(h(GroupProcessPanel, { key: 'group-process', kind: 'gemini', t: t, turns: groupTurns, now: props.now, sessionId: sessionId, defaultOpen: turns.length === 0 }))
     }
     if (awaitingHere) {
       inner.push(h('div', { key: 'awaiting', className: 'ec-awaiting' }, h(Spinner), h('span', null, t('awaiting'))))

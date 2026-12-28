@@ -834,10 +834,10 @@ check('v21 effort enhancement & Gemini/unlimited defaults: report/md preview rul
 const codexJs = src.slice(src.indexOf('function normalizeCodexModels('), src.indexOf('function GeminiWorkspace(')) + '\n' + composerShellText
 const codexCssStart = css.indexOf('/* ==== v22 ChatGPT (Codex) employee + peak/quota routing ==== */')
 const codexCss = codexCssStart >= 0 ? css.slice(codexCssStart) : ''
-check('v22 codex endpoints + constants: snapshot/models/quota/send/cancel/reset exact URLs; fixed effort/sandbox enums; default sandbox workspace-write; 2s running poll / 30s quota poll',
+check('v22 codex endpoints + constants: snapshot/models/quota/send/cancel/reset exact URLs; fixed effort/sandbox enums; default sandbox danger-full-access; 2s running poll / 30s quota poll',
   [['CODEX_SNAPSHOT_URL', '/agy-panel/api/codex/snapshot'], ['CODEX_MODELS_URL', '/agy-panel/api/codex/models'], ['CODEX_QUOTA_URL', '/agy-panel/api/codex/quota'], ['CODEX_SEND_URL', '/agy-panel/api/codex/send'], ['CODEX_CANCEL_URL', '/agy-panel/api/codex/cancel'], ['CODEX_RESET_URL', '/agy-panel/api/codex/reset']].every(function (pair) { return src.indexOf('const ' + pair[0] + " = '" + pair[1] + "'") >= 0 })
   && src.indexOf("const CODEX_SANDBOX_MODES = ['read-only', 'workspace-write', 'danger-full-access']") >= 0
-  && src.indexOf("const CODEX_DEFAULT_SANDBOX = 'workspace-write'") >= 0
+  && src.indexOf("const CODEX_DEFAULT_SANDBOX = 'danger-full-access'") >= 0
   && src.indexOf("const CODEX_EFFORT_VALUES = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']") >= 0
   && src.indexOf("const CODEX_EFFORT_FALLBACK = ['low', 'medium', 'high']") >= 0
   && /const CODEX_POLL_RUNNING_MS = 2000/.test(src) && /const CODEX_QUOTA_POLL_MS = 30000/.test(src)
