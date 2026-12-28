@@ -1,8 +1,8 @@
-// Safe OS file reveal: validate a local path inside allowed roots, then ask the
-// file manager to highlight it. Never executes the target file itself.
+// Safe OS file reveal: validate an existing local path (no UNC, no non-file
+// URI schemes), then ask the file manager to highlight it. Never executes the
+// target file itself.
 import fs from 'node:fs'
 import path from 'node:path'
-import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { execFile } from 'node:child_process'
 
@@ -47,8 +47,7 @@ function defaultReveal(target, isDirectory, platform) {
   })
 }
 
-export function createFsReveal({ store = null, groupDir = '', dataDir = '', platform = process.platform, spawnExplorer = null } = {}) {
-  const isWin = platform === 'win32'
+export function createFsReveal({ store = null, platform = process.platform, spawnExplorer = null } = {}) {
   const realOrNull = p => { try { return p ? fs.realpathSync(p) : null } catch { return null } }
   function roomCwd(body) {
     const gid = typeof body?.group_id === 'string' ? body.group_id.trim() : ''
@@ -60,27 +59,11 @@ export function createFsReveal({ store = null, groupDir = '', dataDir = '', plat
     }
     return room && typeof room.cwd === 'string' ? room.cwd : ''
   }
-  function allowedRoots(cwd) {
-    const raw = [cwd]
-    try { for (const g of store?.listGroupSummaries?.() || []) raw.push(g && g.cwd) } catch { /* ignore */ }
-    raw.push(groupDir || store?.dir || '')
-    raw.push(dataDir || process.env.TEAM_GATEWAY_DIR || path.join(process.env.DSH_HOME || path.join(os.homedir(), '.dsh'), 'team-gateway'))
-    return [...new Set(raw.filter(Boolean).map(realOrNull).filter(Boolean))]
-  }
-  function insideRoot(root, target) {
-    const r = isWin ? root.toLowerCase() : root
-    const t = isWin ? target.toLowerCase() : target
-    const rel = path.relative(r, t)
-    if (!rel) return true
-    if (path.isAbsolute(rel)) return false
-    return rel !== '..' && !rel.startsWith('..' + path.sep)
-  }
   async function reveal(body = {}) {
     const cwd = roomCwd(body)
     const candidate = normalizeRevealPath(body.path, cwd)
     const realTarget = realOrNull(candidate)
     if (!realTarget) throw fail(404, 'FILE_NOT_FOUND', '文件不存在或无法访问。')
-    if (!allowedRoots(cwd).some(root => insideRoot(root, realTarget))) throw fail(403, 'PATH_OUT_OF_SCOPE', '文件路径不在允许的工作范围内。')
     let isDirectory = false
     try { isDirectory = fs.statSync(realTarget).isDirectory() } catch { throw fail(404, 'FILE_NOT_FOUND', '文件不存在或无法访问。') }
     try {
