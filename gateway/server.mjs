@@ -176,7 +176,7 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
       if(id==='ds_intranet')return relay.callIntranet({...data,roomId:args.room_id})
       const created=await host('/session/create',{cwd})
       return deepseek.callLocal({...data,sessionId:created.sessionId,requestId:callerKey})
-    })
+    }, { stageHandoff: runner.stageHandoff })
   const listener=http.createServer(async(req,res)=>{
     const reply=(status,data)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(data))}
     const auth=Buffer.from(req.headers.authorization || ''), expected=Buffer.from('Bearer '+token)
@@ -191,7 +191,16 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
       for await(const chunk of req){size+=Buffer.byteLength(chunk);if(size>limit)return reply(413,{error:'size'});body+=chunk}
       if(url.pathname==='/mcp'){
         const {name,arguments:args}=JSON.parse(body)
-        return reply(200,await invoke(name,args))
+        try {
+          return reply(200,await invoke(name,args))
+        } catch (err) {
+          // Never forward system errors (paths, stack traces) to MCP clients.
+          if (name === 'group_handoff' && ['NO_ACTIVE_TURN', 'AMBIGUOUS_TURN', 'HANDOFF_UNAVAILABLE',
+            'INVALID_HANDOFF_TARGET', 'SELF_HANDOFF', 'SENSITIVE_CONTENT', 'INVALID_HANDOFF_TASK',
+            'INVALID_HANDOFF_REPORT', 'INVALID_HANDOFF_EFFORT'].includes(err.code))
+            return reply(400, { ok: false, code: err.code, error: err.message })
+          throw err
+        }
       }
       if(url.pathname==='/attach'){
         const next=JSON.parse(body)

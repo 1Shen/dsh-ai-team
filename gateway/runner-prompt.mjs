@@ -250,7 +250,8 @@ export async function buildMemberDeltaSection({ messages, memberId, selfEmployee
 
 export function computeMemberPromptFingerprint({ group, member, channel }) {
   const payload = JSON.stringify({
-    v: 4,
+    v: 5,
+    groupId: group?.id || '',
     groupName: group && group.name ? group.name : '',
     memberId: member && member.id ? member.id : '',
     displayName: member && member.displayName ? member.displayName : '',
@@ -282,8 +283,12 @@ export function clipTextToBudget(text, maxChars) {
  *  B unchanged + other members spoke   -> [群聊同步]+userText
  *  C unchanged + nobody else spoke     -> userText only
  */
-export function buildSlimMemberPrompt({ group, member, includeConfig = false, persona = '', personal = '', deltaLines = '', userText = '' }) {
-  const configLine = `[群聊设定 · ${normInline(group && group.name)}] 规则：不替他人发言，不泄密；长交付落盘 docs/reports/；需交接时末尾附单行 GROUP_HANDOFF。ds_intranet 唯一具备内网代码库与内网环境访问权，凡涉及内网代码、内网服务或公司私有环境，必须将 GROUP_HANDOFF.to 设为 "ds_intranet"，严禁交给 "deepseek"。格式示例：<!-- GROUP_HANDOFF {"to":"<memberId>","task":"<一句话交接任务>","report":"<可选工作区报告路径>","effort":"high"} -->（report 与 effort 可省略，effort 仅限 normal/high；不需要交接时不要输出该标记）。仅当确实需要对方接手下一步时才输出 GROUP_HANDOFF，任务已闭环或需等待用户拍板时严禁输出。`
+export function buildSlimMemberPrompt({ group, member, channel = member?.defaultChannel, includeConfig = false, persona = '', personal = '', deltaLines = '', userText = '' }) {
+  const remote = member?.id === 'ds_intranet' || channel === 'intranet'
+  const rule = remote
+    ? '确需交接时在末尾单独一行写 <!-- GROUP_HANDOFF {"to":"<memberId>","task":"..."} -->，memberId 仅限 deepseek/gemini/codex。任务已闭环或待用户拍板时省略。'
+    : '仅在确需他人接手下一步时调用 MCP 工具 group_handoff（传入 to/task，可附 report/effort；并行时传 from 与 room_id；无需手写交接标记；任务已闭环或待用户拍板时不调用）。ds_intranet 唯一具备内网代码库与内网环境访问权，涉及内网必须交给 ds_intranet，严禁交给 deepseek。'
+  const configLine = `[群聊设定 · ${normInline(group?.name)} | room=${group?.id || ''} | me=${member?.id || ''}] 规则：不替他人发言，不泄密；长交付落盘 docs/reports/；${rule}`
   let cfg = includeConfig ? configLine + (persona ? '\n[人设]\n' + persona : '') : ''
   const stable = cfg
   if (personal) cfg += '\n' + personal
@@ -365,41 +370,57 @@ export function safeErrorMessage(err, fallback = '执行失败，请稍后重试
 
 export const GROUP_HANDOFF_TAIL_RE = /\s*<!--\s*GROUP_HANDOFF\b((?:(?!-->)[\s\S])*?)-->\s*$/
 
-/**
- * Parse and strip the optional tail handoff suggestion from member output.
- * Never throws; invalid targets/content yield handoff:null with the marker
- * stripped from the returned display text.
- */
+// Reserved IDs and aliases take precedence over editable display names.
+const handoffAliases = new Map([
+  ['gpt', 'codex'], ['chatgpt', 'codex'], ['出差ds', 'ds_intranet'],
+  ['内网ds', 'ds_intranet'], ['内网', 'ds_intranet'],
+])
+
+export function resolveHandoffMemberId(value, group) {
+  const key = typeof value === 'string' ? value.trim() : ''
+  if (!key || !Array.isArray(group?.members)) return ''
+  const members = group.members.filter(m => typeof m?.id === 'string')
+  const folded = key.toLowerCase()
+  const exact = members.find(m => m.id === key) || members.find(m => m.id.toLowerCase() === folded)
+  const reserved = handoffAliases.get(folded.replace(/\s+/g, '')) || folded
+  const target = exact || members.find(m => m.id === reserved)
+  if (target) return target.enabled === false ? '' : target.id
+  if (['deepseek', 'gemini', 'codex', 'ds_intranet'].includes(reserved)) return ''
+  const matches = members.filter(m => m.enabled !== false && normInline(m.displayName).toLowerCase() === folded)
+  return matches.length === 1 ? matches[0].id : ''
+}
+
+export function normalizeGroupHandoffInput(raw, { group, memberId = '', activeCodes = [], strictReport = false } = {}) {
+  const fail = (code, message) => ({ ok: false, code, message })
+  const to = resolveHandoffMemberId(raw?.to, group)
+  if (!to) return fail('INVALID_HANDOFF_TARGET', '请指定本群已启用的目标成员。')
+  if (to === memberId) return fail('SELF_HANDOFF', '不能将任务交接给自己。')
+  let task = typeof raw.task === 'string' ? normInline(raw.task) : ''
+  if (!task) return fail('INVALID_HANDOFF_TASK', '请填写非空的交接任务。')
+  let report = typeof raw.report === 'string' ? raw.report.trim() : ''
+  // Check the entire input before truncating the task or discarding a long path.
+  if (detectSensitiveContent(task, activeCodes).sensitive || detectSensitiveContent(report, activeCodes).sensitive)
+    return fail('SENSITIVE_CONTENT', '交接内容含敏感信息，请移除后重试。')
+  if (task.length > GROUP_HANDOFF_MAX_TASK_CHARS)
+    task = task.slice(0, GROUP_HANDOFF_MAX_TASK_CHARS - 1).replace(/[\uD800-\uDBFF]$/, '') + '…'
+  if ((raw.report !== undefined && typeof raw.report !== 'string') || report.length > GROUP_HANDOFF_MAX_REPORT_CHARS) {
+    if (strictReport) return fail('INVALID_HANDOFF_REPORT', '报告路径须为不超过 260 字符的字符串。')
+    report = ''
+  }
+  const effort = normalizeEffortOverride(raw.effort)
+  if (strictReport && raw.effort !== undefined && !effort)
+    return fail('INVALID_HANDOFF_EFFORT', '请使用 normal 或 high 档位。')
+  return { ok: true, handoff: { to, task, ...(report ? { report } : {}), ...(effort ? { effort } : {}) } }
+}
+
+// Keep older clients and intranet replies compatible. Never echo rejected marker content.
 export function parseGroupHandoffTail(rawText, { group = null, memberId = '', activeCodes = [] } = {}) {
   const original = String(rawText ?? '')
   const m = original.match(GROUP_HANDOFF_TAIL_RE)
   if (!m) return { text: original, handoff: null, matched: false }
-  const text = original.slice(0, m.index).replace(/\s+$/, '')
-  const invalid = { text, handoff: null, matched: true }
-  let parsed = null
-  try { parsed = JSON.parse(String(m[1] ?? '').trim()) } catch { return invalid }
-  if (!isPlainObject(parsed)) return invalid
-  const to = typeof parsed.to === 'string' ? parsed.to.trim() : ''
-  const task = typeof parsed.task === 'string' ? parsed.task.replace(/\s+/g, ' ').trim() : ''
-  if (!to || !task || task.length > GROUP_HANDOFF_MAX_TASK_CHARS) return invalid
-  const members = Array.isArray(group?.members) ? group.members : []
-  const target = members.find(x => x && x.id === to && x.enabled !== false) || null
-  if (!target || to === memberId) return invalid
-  if (detectSensitiveContent(task, activeCodes).sensitive) return invalid
-  let report = undefined
-  if (parsed.report !== undefined && parsed.report !== null) {
-    if (typeof parsed.report !== 'string') return invalid
-    const cleanReport = parsed.report.trim()
-    if (cleanReport) {
-      if (cleanReport.length > GROUP_HANDOFF_MAX_REPORT_CHARS) return invalid
-      if (detectSensitiveContent(cleanReport, activeCodes).sensitive) return invalid
-      report = cleanReport
-    }
-  }
-  const effort = normalizeEffortOverride(parsed.effort) || undefined
-  return {
-    text,
-    handoff: { to, task, ...(report ? { report } : {}), ...(effort ? { effort } : {}) },
-    matched: true,
-  }
+  const result = { text: original.slice(0, m.index).trimEnd(), handoff: null, matched: true }
+  let raw
+  try { raw = JSON.parse(m[1]) } catch { return { ...result, error: 'INVALID_HANDOFF_JSON' } }
+  const parsed = normalizeGroupHandoffInput(raw, { group, memberId, activeCodes })
+  return parsed.ok ? { ...result, handoff: parsed.handoff } : { ...result, error: parsed.code }
 }

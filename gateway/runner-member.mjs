@@ -1,7 +1,7 @@
 import { buildEffortRecord, sleepAbortable, roomSessionIdOf, groupRequestId, safeErrorMessage, parseGroupHandoffTail } from './runner-prompt.mjs'
 import { DEFAULT_MEMBER_TIMEOUT_SEC, redactSensitiveText } from './repo-rooms.mjs'
 import { isQuotaExhaustedError } from './cooldown.mjs'
-export function createRunnerMember({ attachments, lifecycle, store, adapters, currentAdapters, now, geminiBusyWaitMs, geminiBusyRetryMs, memberTimeoutMsOverride, cooldown, distiller, codexPanel, storeCode, clearCode, getActiveCodes }) {
+export function createRunnerMember({ activeMemberTurns, attachments, lifecycle, store, adapters, currentAdapters, now, geminiBusyWaitMs, geminiBusyRetryMs, memberTimeoutMsOverride, cooldown, distiller, codexPanel, storeCode, clearCode, getActiveCodes }) {
   function updateMemberState(groupId, runId, memberId, patch) {
     store.updateRun(groupId, runId, (r) => {
       const item = r.members.find(m => m.memberId === memberId)
@@ -132,6 +132,9 @@ export function createRunnerMember({ attachments, lifecycle, store, adapters, cu
     let memberRequestId = ''
     let memberJobId = ''
     let memberUsage = null, thinkingText='', toolEvents=[]
+    const turnKey = run.id + ':' + memberId
+    const slot = { groupId: group.id, runId: run.id, memberId, startedAt, signal, stagedHandoff: null }
+    activeMemberTurns.set(turnKey, slot)
 
     try {
       if (!sessionId && memberMeta.provider !== 'codex') throw Object.assign(new Error('房间会话尚未就绪，请稍后重试。'), { code: 'ROOM_ANCHOR_MISSING' })
@@ -269,7 +272,7 @@ export function createRunnerMember({ attachments, lifecycle, store, adapters, cu
       const rawText = typeof text === 'string' ? text : ''
       const parsedHandoff = parseGroupHandoffTail(rawText, { group, memberId: memberMeta.id, activeCodes })
       const cleanText = redactSensitiveText(parsedHandoff.text, activeCodes)
-      const handoff = parsedHandoff.handoff
+      const handoff = slot.stagedHandoff || parsedHandoff.handoff
       const finishedAt = now()
       updateMemberState(group.id, run.id, memberId, {
         status: 'done',
@@ -337,6 +340,7 @@ export function createRunnerMember({ attachments, lifecycle, store, adapters, cu
       })
       return { memberId, displayName: memberMeta.displayName, channel, status, error: errMsg }
     } finally {
+      activeMemberTurns.delete(turnKey)
       if (ctxRun.activeDeepseek && ctxRun.activeDeepseek.memberId === memberId) ctxRun.activeDeepseek = null
       if (ctxRun.activeGemini && ctxRun.activeGemini.memberId === memberId) ctxRun.activeGemini = null
       if (ctxRun.activeCodex && ctxRun.activeCodex.memberId === memberId) ctxRun.activeCodex = null

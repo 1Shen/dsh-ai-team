@@ -1,5 +1,5 @@
 export * from './runner-prompt.mjs'
-import { MAX_GLOBAL_CONCURRENT_RUNS, DEFAULT_GEMINI_BUSY_WAIT_MS, DEFAULT_GEMINI_BUSY_RETRY_MS, memberSlotsOfRun } from './runner-prompt.mjs'
+import { normalizeGroupHandoffInput, resolveHandoffMemberId, MAX_GLOBAL_CONCURRENT_RUNS, DEFAULT_GEMINI_BUSY_WAIT_MS, DEFAULT_GEMINI_BUSY_RETRY_MS, memberSlotsOfRun } from './runner-prompt.mjs'
 import { createAutoHandoff } from './handoff.mjs'
 import { createRunnerSynthesis } from './runner-synthesis.mjs'
 import { createRunnerQueue } from './runner-queue.mjs'
@@ -34,6 +34,26 @@ export function createGroupRunner({ attachments,
 
   const lifecycle = { stopped: false }
   const pendingInputs = new Set()
+  const activeMemberTurns = new Map()
+
+  function stageHandoff(args = {}) {
+    const roomId = args?.room_id || args?.roomId
+    const from = args?.from || args?.from_member_id
+    const matches = [...activeMemberTurns.values()].filter(slot => {
+      if (slot.signal.aborted || (roomId && roomId !== slot.groupId)) return false
+      return !from || resolveHandoffMemberId(from, store.getGroupMeta(slot.groupId)) === slot.memberId
+    })
+    if (!matches.length) throw handoffError(400, 'NO_ACTIVE_TURN', '当前没有进行中的群聊成员轮次，无法创建交接卡。')
+    if (matches.length > 1) throw handoffError(400, 'AMBIGUOUS_TURN', '当前有多个成员并行执行，请传入 from 和 room_id。')
+    const [slot] = matches
+    const group = store.getGroupMeta(slot.groupId)
+    const result = normalizeGroupHandoffInput(args, { group, memberId: slot.memberId, activeCodes: getActiveCodes(), strictReport: true })
+    if (!result.ok) throw handoffError(400, result.code, result.message)
+    const replaced = !!slot.stagedHandoff
+    slot.stagedHandoff = result.handoff
+    return { ok: true, room_id: slot.groupId, run_id: slot.runId, from: slot.memberId, handoff: { ...result.handoff }, replaced }
+  }
+
   let cancelQueuedForHandoff = () => {}
   const handoffs = createAutoHandoff({
     store,
@@ -323,7 +343,7 @@ export function createGroupRunner({ attachments,
     return seedPromise
   }
 
-  const { updateMemberState, runGeminiWithBusyRetry, callCodexAdapter, executeSingleMember, resolveMemberTimeoutMs } = createRunnerMember({ attachments, lifecycle,
+  const { updateMemberState, runGeminiWithBusyRetry, callCodexAdapter, executeSingleMember, resolveMemberTimeoutMs } = createRunnerMember({ activeMemberTurns, attachments, lifecycle,
     store, adapters, currentAdapters, now, geminiBusyWaitMs, geminiBusyRetryMs, memberTimeoutMsOverride, cooldown, distiller, codexPanel, storeCode: (...args) => storeCode(...args), clearCode: (...args) => clearCode(...args), getActiveCodes: (...args) => getActiveCodes(...args)
   })
 
@@ -402,6 +422,7 @@ export function createGroupRunner({ attachments,
     ensureRoomAnchor,
     createRoomSession,
     enqueueMessage,
+    stageHandoff,
     triggerHandoff: handoffs.trigger,
     cancelAutoHandoff: handoffs.cancel,
     synthesizeRun,

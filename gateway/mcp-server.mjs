@@ -5,9 +5,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 
-export function createMcp(db,list,ask) {
+export function createMcp(db,list,ask,{ stageHandoff } = {}) {
   const busy=new Map()
   return async function invoke(name,args={}) {
+    if (name === 'group_handoff') {
+      if (typeof stageHandoff !== 'function') throw Object.assign(new Error('当前网关未启用群聊交接。'), { code: 'HANDOFF_UNAVAILABLE' })
+      return await stageHandoff(args)
+    }
     const agents=list().map(a=>({...a,active:busy.get(a.id)||null}))
     if(name==='list_agents')return agents
     if(name==='get_agent_status')return agents.find(a=>a.id===args.member_id) || null
@@ -30,6 +34,22 @@ const tools=['ask_agent','list_agents','get_agent_status'].map((name,i)=>({
   name,inputSchema:{type:'object',properties:Object.fromEntries((i===0?['target_member_id','task','cwd','room_id','trace_id','from_member_id']:i===2?['member_id']:[]).map(k=>[k,{type:'string'}])),
     required:i===0?['target_member_id','task']:i===2?['member_id']:[]}
 }))
+tools.push({
+  name: 'group_handoff',
+  description: '在当前群聊成员回复中暂存一张交接卡，同轮重调会覆盖。并行执行时请指定 from 和 room_id。仅在确需他人接手时调用。',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      to: { type: 'string', enum: ['deepseek', 'gemini', 'codex', 'ds_intranet'] },
+      task: { type: 'string', description: '下一步任务，超过 300 字符将截断。' },
+      report: { type: 'string', maxLength: 260 },
+      effort: { type: 'string', enum: ['normal', 'high'] },
+      from: { type: 'string', enum: ['deepseek', 'gemini', 'codex'] },
+      room_id: { type: 'string' },
+    },
+    required: ['to', 'task'],
+  },
+})
 async function rpc(msg){
   if(msg.method==='initialize')return {protocolVersion:msg.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'team-gateway',version:'1.0'}}
   if(msg.method==='tools/list')return {tools}

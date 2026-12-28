@@ -146,7 +146,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
           group,
           groupId,
         })
-        const prompt = buildSlimMemberPrompt({ group, member: memberMeta, includeConfig, persona, personal, deltaLines, userText: taskText })
+        const prompt = buildSlimMemberPrompt({ group, member: memberMeta, channel, includeConfig, persona, personal, deltaLines, userText: taskText })
         const trace = buildContextTrace({
           channel,
           recentTrace: zeroRecentTrace,
