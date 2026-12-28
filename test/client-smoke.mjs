@@ -324,7 +324,7 @@ const t = function (key, vars) {
     toolRunning: '运行中', toolDone: '完成', toolError: '错误', argsLabel: '参数', outputLabel: '输出（{n} 字符）', outputEmpty: '（无输出）',
     truncated: '内容过长，已截断',
     geminiStreamLabel: 'Gemini 对话',
-    panelLabel: 'AI们', employeesLabel: '成员切换',
+    geminiNoUsage: '暂无用量', panelLabel: 'AI们', employeesLabel: '成员切换',
     sessionsTitle: '会话', sessionsCollapse: '收起会话列表', sessionsExpand: '展开会话列表', sessionsBack: '← 会话列表', sessionsEmpty: '还没有可显示的会话',
     sessionsEmptyHint: '提示', otherSessions: '其他会话', noGeminiYet: '尚未与 Gemini 对话', boundGemini: '已绑定 Gemini 对话', sessionMenuTitle: '切换会话',
     noSessionSelected: '未选择会话', pickSession: '请先在会话列表中选择一个会话。', newing: '正在新开…', loadingThread: '正在加载 Gemini 对话…',
@@ -3335,7 +3335,12 @@ const v9GemSel = v9GemWithUsage.hosts.filter(function (el) { return el.type === 
 const v9GemMic = v9GemWithUsage.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-composer-mic') !== -1 })[0]
 const v9GemSend = v9GemWithUsage.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-send-btn') !== -1 })[0]
 check2('v9 Gemini composer: model select + voice mic + icon send sit in the native-style trailing row; usage metrics render native StatsPills (compact tok + cache hit + activity turns)', !!v9GemDock && v9GemWithUsage.text.indexOf('1 轮') >= 0 && v9GemWithUsage.text.indexOf('150 tok') >= 0 && v9GemWithUsage.text.indexOf('缓存命中 23%') >= 0 && !!v9GemSel && v9GemSel.props.className.indexOf('ec-native-model-select') >= 0 && !!v9GemMic && v9GemMic.props.disabled === false && !!v9GemSend && v9GemSend.props['aria-label'] === '发送' && v9GemSend.props.title === '发送')
-check2('v9 Gemini composer: without usage the dock still renders reserved empty row (aria-hidden) and shows no fake metrics', !!v9GemEmptyDock && v9GemEmptyDock.props['aria-hidden'] === 'true' && v9GemEmptyDock.props.children === null && v9GemNoUsage.text.indexOf('tok') === -1 && v9GemNoUsage.text.indexOf('缓存命中') === -1)
+check2('Gemini empty usage shows a placeholder without fake metrics', !!v9GemEmptyDock && v9GemNoUsage.text.includes('暂无用量') && !v9GemNoUsage.text.includes('tok'))
+const mixedUsage = T.geminiComposerMetrics({turns:[{turn_id:'d',usage:{prompt_tokens:8,completion_tokens:2}}],
+  group_turns:[{run_id:'g',usage:{inputTokens:1,cacheReadTokens:3,cacheWriteTokens:2,outputTokens:4,totalTokens:10}},
+    {run_id:'g',usage:{totalTokens:10}},{turn_id:'d',usage:{total_tokens:10}}]})
+expect('Gemini combines DM and group usage once per turn', mixedUsage.turnsCount===2 && mixedUsage.totalTokens===20 &&
+  mixedUsage.cacheReadSum===3 && mixedUsage.cacheWriteSum===2 && mixedUsage.inputSum===9 && mixedUsage.outputSum===6)
 const v12StatsMetrics = T.geminiComposerMetrics({ turns: [
   { tools: [{ name: 'a' }, { name: 'b' }], usage: { input_tokens: 150000, output_tokens: 5000, total_tokens: 155000, cache_read_tokens: 3900000 } },
 ] })

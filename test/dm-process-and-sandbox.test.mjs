@@ -74,6 +74,8 @@ test('groupGemini streams live group tool/thought/text progress to Gemini DM sna
     const end = await endRes.json()
     assert.equal(end.group_running, false)
     assert.equal(end.active_group_turn, null)
+    assert.equal(end.group_conversation_id, 'gem-s1')
+    assert.equal(end.group_turns[0].usage.total_tokens, 120)
     assert.equal(end.group_turns.length, 1)
     assert.equal(end.group_turns[0].status, 'completed')
     assert.equal(end.group_turns[0].response, '已完成排查。')
@@ -187,7 +189,7 @@ test('geminiDm persists groupTurns across restart, recovers running turns, backf
   const db = openDb(':memory:')
   try {
     assert.deepEqual(normalize({ type: 'thinking', text: '分析中' }, 'gemini'), [{ type: 'thought_delta', text: '分析中', memberId: 'gemini' }])
-    const mk = (loadGroupHistory = null) => geminiDm({
+    const mk = (loadGroupHistory = null, loadGroupSessionId = null) => geminiDm({
       db,
       agy: { call: async () => ({ text: 'ok' }), cancel() {}, reset() {} },
       resolve: async (id) => ({ id, cwd: process.cwd(), title: '测试房' }),
@@ -195,25 +197,27 @@ test('geminiDm persists groupTurns across restart, recovers running turns, backf
       cooldown: null,
       complete: () => {},
       assets: async () => new Response('ok'),
-      loadGroupHistory,
+      loadGroupHistory, loadGroupSessionId,
     })
     const dm1 = mk()
     const tid1 = dm1.beginGroupTurn('sess-persist-1', { roomId: 'r-p1', runId: 'run-1', userText: '第一问' })
-    dm1.finishGroupTurn('sess-persist-1', tid1, { status: 'completed', text: '第一答' })
+    dm1.finishGroupTurn('sess-persist-1', tid1, { status: 'completed', text: '第一答', sessionId:'old' })
     dm1.beginGroupTurn('sess-persist-1', { roomId: 'r-p1', runId: 'run-2', userText: '中断问' })
 
     // Simulate restart with same SQLite db + historical group message backfill
-    const dm2 = mk(() => [{
+    const dm2 = mk(() => [{run_id:'run-1',usage:{inputTokens:17}}, {
       turn_id: 'gh-old-1', source: 'group', group_id: 'r-p1', run_id: 'run-old',
       user_text: '历史问题', response: '历史回复', thinkingText: '历史思考',
       timeline: [], status: 'completed', started_at: '2026-12-28T01:00:00.000Z', finished_at: '2026-12-28T01:00:01.000Z',
-    }])
+    }], () => 'from-sql')
     const res = await dm2.route(makeReq('GET', '/api/snapshot?dsh_session_id=sess-persist-1'))
     const snap = await res.json()
     assert.equal(snap.ok, true)
     assert.equal(snap.turns.length, 0, 'private turns remain clean')
     assert.equal(snap.group_turns.length, 3)
     assert.equal(snap.group_turns[0].response, '历史回复')
+    assert.equal(snap.group_conversation_id, 'from-sql')
+    assert.equal(snap.group_turns[1].usage.inputTokens,17)
     assert.equal(snap.group_turns[1].response, '第一答')
     assert.equal(snap.group_turns[2].status, 'failed', 'interrupted running turn recovered on restart')
   } finally {

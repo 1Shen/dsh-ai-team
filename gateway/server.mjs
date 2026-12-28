@@ -113,7 +113,7 @@ export function groupGemini(agy,dm){
       if(gTurnId)dm.pushGroupEvent?.(anchor,gTurnId,e)
       prevOnEvent?.(e)
     }})).then(res=>{
-      if(gTurnId)dm.finishGroupTurn?.(anchor,gTurnId,{status:'completed',text:res?.text||'',usage:res?.usage||null})
+      if(gTurnId)dm.finishGroupTurn?.(anchor,gTurnId,{status:'completed',text:res?.text||'',sessionId:res?.sessionId,usage:res?.usage||null})
       return res
     },err=>{
       if(gTurnId)dm.finishGroupTurn?.(anchor,gTurnId,{status:err?.name==='AbortError'?'cancelled':'failed',error:err?.message||'Gemini 调用未完成'})
@@ -180,6 +180,10 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
       if(member)store.appendMessage(event.groupId,{role:'member',memberId:event.memberId,displayName:member.displayName,
         text:event.messageText,channelId:'group',meta:{kind:'quota_notice',event:event.type,resetAt:event.resetAt}})
     }})
+  const loadGeminiGroupSessionId=anchor=>{
+    const room=store.listGroupSummaries().find(g=>g.anchorSessionId===anchor)
+    return room && db.prepare('SELECT external_session_id FROM sessions WHERE key=?').get('group:'+room.id+':gemini')?.external_session_id
+  }
   const loadGeminiGroupHistory=anchor=>{
     const room=store.listGroupSummaries().find(g=>g && g.anchorSessionId===anchor)
     if(!room?.id)return []
@@ -191,12 +195,13 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
     }
     return msgs.filter(m=>m && m.role==='member' && m.memberId==='gemini' && m.meta?.kind!=='quota_notice').slice(-10).map(m=>({
       turn_id:'gh-'+m.id,source:'group',group_id:room.id,run_id:m.runId||'',
+      usage:store.getRun(room.id,m.runId)?.members?.find(member=>member.memberId==='gemini')?.usage,
       attachments:userByRun.get(m.runId)?.attachments,user_text:userByRun.get(m.runId)?.text||'',response:m.text||'',thinkingText:m.thinkingText||'',
       timeline:Array.isArray(m.toolEvents)?m.toolEvents:[],status:'completed',
       started_at:m.createdAt||null,finished_at:m.createdAt||null,
     }))
   }
-  const dm=geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete:distiller.recordTurn,loadGroupHistory:loadGeminiGroupHistory,
+  const dm=geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete:distiller.recordTurn,loadGroupHistory:loadGeminiGroupHistory,loadGroupSessionId:loadGeminiGroupSessionId,
     assets:createResource(createBridgeStore(path.join(root,'agy-bridge')),server,{assetsDir:fileURLToPath(new URL('../assets',import.meta.url))})})
   const runner=createGroupRunner({attachments,store,distiller,db,cooldown,codexPanel:panel,autoSeed:false,
     adapters:{deepseek,relay,codex,gemini:groupGemini(agy,dm)},

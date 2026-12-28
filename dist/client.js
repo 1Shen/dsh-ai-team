@@ -827,6 +827,9 @@ var zhNative = {
   composerUsageDialogTitle: "Token 用量",
   composerUsageRoundRow: "本轮用量",
   composerUsageCacheHitRow: "缓存命中",
+  geminiTotal: "总计",
+  geminiCache: "缓存",
+  geminiNoUsage: "暂无用量",
   composerUsageInputRow: "未缓存输入",
   composerUsageCacheReadRow: "缓存读取",
   composerUsageOutputRow: "输出",
@@ -1500,7 +1503,10 @@ function formatCacheHitPercentNative(cacheReadTokens, promptTokens) {
   return "99." + "9".repeat(places - 1) + String(10 - loss);
 }
 function geminiComposerMetrics(data) {
-  const turns = data && Array.isArray(data.turns) ? data.turns : [];
+  const turns = [...data?.turns || [], ...data?.group_turns || []].filter(Boolean).sort((a, b) => (Date.parse(a.started_at) || 0) - (Date.parse(b.started_at) || 0));
+  const ids = /* @__PURE__ */ new Set();
+  let cacheWriteSum = 0;
+  let hasWrite = false;
   let hasAny = false;
   let turnsCount = 0;
   let stepsCount = 0;
@@ -1515,12 +1521,26 @@ function geminiComposerMetrics(data) {
   for (let i = 0; i < turns.length; i++) {
     const turn = turns[i];
     if (!turn || typeof turn !== "object") continue;
+    const keys = [turn.turn_id, turn.run_id].filter(Boolean);
+    if (keys.some((id) => ids.has(id))) continue;
+    keys.forEach((id) => ids.add(id));
     turnsCount += 1;
     if (Array.isArray(turn.tools)) stepsCount += turn.tools.length;
     else if (typeof turn.tool_count === "number" && Number.isFinite(turn.tool_count)) stepsCount += Math.max(0, Math.round(turn.tool_count));
     const meta = turn.meta && typeof turn.meta === "object" ? turn.meta : null;
-    const usage = turn.usage && typeof turn.usage === "object" ? turn.usage : meta && meta.usage && typeof meta.usage === "object" ? meta.usage : meta && meta.last_step_usage && typeof meta.last_step_usage === "object" ? meta.last_step_usage : null;
-    if (!usage) continue;
+    const raw = turn.usage && typeof turn.usage === "object" ? turn.usage : meta && meta.usage && typeof meta.usage === "object" ? meta.usage : meta && meta.last_step_usage && typeof meta.last_step_usage === "object" ? meta.last_step_usage : null;
+    if (!raw) continue;
+    const usage = {
+      input_tokens: raw.input_tokens ?? raw.prompt_tokens ?? raw.inputTokens,
+      cache_read_tokens: raw.cache_read_tokens ?? raw.cached_tokens ?? raw.cacheReadTokens,
+      cache_write_tokens: raw.cache_write_tokens ?? raw.cacheWriteTokens,
+      output_tokens: raw.output_tokens ?? raw.completion_tokens ?? raw.outputTokens,
+      total_tokens: raw.total_tokens ?? raw.totalTokens
+    };
+    if (Number.isFinite(usage.cache_write_tokens)) {
+      cacheWriteSum += Math.max(0, usage.cache_write_tokens);
+      hasWrite = true;
+    }
     const tokens = totalTokensOf(usage);
     if (typeof usage.input_tokens === "number" && Number.isFinite(usage.input_tokens)) {
       inputSum += Math.max(0, usage.input_tokens);
@@ -1547,6 +1567,8 @@ function geminiComposerMetrics(data) {
     totalTokens,
     inputSum,
     cacheReadSum,
+    cacheWriteSum,
+    hasWrite,
     outputSum,
     hasInput,
     hasCacheField,
@@ -1598,11 +1620,8 @@ function GeminiStatsDock(props) {
   useEffect(function() {
     if (!m.hasAny && open) setOpen(false);
   }, [m.hasAny, open]);
-  const hasDockContent = !!(m.hasAny || m.turnsCount > 0);
-  if (!hasDockContent) {
-    return MemberStatsDock({ ariaHidden: true });
-  }
   const pills = [];
+  if (!m.hasAny) pills.push(h("span", { key: "empty", className: "ec-stat-pill ec-codex-stat--empty" }, t("geminiNoUsage")));
   if (m.turnsCount > 0) {
     const actText = m.stepsCount > 0 ? t("composerStatsCounts", { turns: m.turnsCount, steps: m.stepsCount }) : t("composerStatsTurns", { turns: m.turnsCount });
     pills.push(h(
@@ -1635,6 +1654,7 @@ function GeminiStatsDock(props) {
     if (m.hasCacheField) {
       rows.push(h("dt", { key: "cr-k" }, t("composerUsageCacheReadRow")), h("dd", { key: "cr-v" }, t("composerTokCount", { count: fmtNumber(m.cacheReadSum) })));
     }
+    if (m.hasWrite) rows.push(h("dt", { key: "cw-k" }, t("codexUsageCacheWrite")), h("dd", { key: "cw-v" }, fmtNumber(m.cacheWriteSum)));
     if (m.hasOutput) {
       rows.push(h("dt", { key: "o-k" }, t("composerUsageOutputRow")), h("dd", { key: "o-v" }, t("composerTokCount", { count: fmtNumber(m.outputSum) })));
     }
@@ -1660,7 +1680,7 @@ function GeminiStatsDock(props) {
         h(
           "span",
           { className: "ec-stat-label" },
-          compactTotal,
+          t("geminiTotal") + " " + compactTotal,
           cacheText ? h("span", { className: "ec-stat-sep", "aria-hidden": true }, "·") : null,
           cacheText || null
         )
@@ -1678,8 +1698,21 @@ function GeminiStatsDock(props) {
         h("dl", { className: "ec-stat-dialog-dl" }, rows)
       ) : null
     ));
+    for (const [key, value] of [
+      ["codexUsageInput", m.hasInput ? m.inputSum : null],
+      ["geminiCache", m.hasCacheField || m.hasWrite ? m.cacheReadSum + m.cacheWriteSum : null],
+      ["codexUsageOutput", m.hasOutput ? m.outputSum : null]
+    ]) {
+      if (value == null) continue;
+      pills.push(h(
+        "span",
+        { key, className: "ec-stat-pill ec-codex-stat", title: t(key) + " · " + fmtNumber(value) },
+        h("span", { className: "ec-codex-stat-label" }, t(key)),
+        h("span", { className: "ec-codex-stat-val" }, formatCompactTokens(value))
+      ));
+    }
   }
-  return MemberStatsDock({ pills });
+  return MemberStatsDock({ className: "ec-codex-dock", pills });
 }
 var EcErrorBoundary = class extends import_react.default.Component {
   constructor(props) {

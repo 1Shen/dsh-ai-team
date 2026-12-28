@@ -4,11 +4,12 @@ import {meta,saveDm} from './db.mjs'
 import {randomUUID} from 'node:crypto'
 import {SESSION_ID_RE,MODEL_ID_RE} from './http.mjs'
 
-export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,assets,loadGroupHistory=null}) {
+export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,assets,loadGroupHistory=null,loadGroupSessionId=null}) {
   const loaded=meta(db,'dm:gemini')
   const state={
     bindings:loaded?.bindings && typeof loaded.bindings==='object' ? loaded.bindings : {},
     turns:loaded?.turns && typeof loaded.turns==='object' ? loaded.turns : {},
+    groupSessions:loaded?.groupSessions || {},
     groupTurns:loaded?.groupTurns && typeof loaded.groupTurns==='object' ? loaded.groupTurns : {},
   }
   const active=new Map()
@@ -58,13 +59,14 @@ export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,as
     const turn=(Array.isArray(state.groupTurns[key])?state.groupTurns[key]:[]).find(x=>x&&x.turn_id===turnId)
     if(turn)applyEvent(turn,e)
   }
-  function finishGroupTurn(anchor,turnId,{status='completed',text='',usage=null,error=null}={}){
+  function finishGroupTurn(anchor,turnId,{status='completed',text='',usage=null,sessionId='',error=null}={}){
     if(!anchor||!turnId)return
     const key='dm:'+anchor
     const turn=(Array.isArray(state.groupTurns[key])?state.groupTurns[key]:[]).find(x=>x&&x.turn_id===turnId)
     if(!turn)return
     turn.status=status
     if(text)turn.response=text
+    if(sessionId)state.groupSessions[key]=sessionId
     if(usage)turn.usage=usage
     if(error)turn.error=error
     turn.finished_at=new Date().toISOString()
@@ -77,14 +79,18 @@ export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,as
     let history=[]
     try{const res=loadGroupHistory(sid);if(Array.isArray(res))history=res}catch{history=[]}
     if(!history.length)return saved
-    const seenRunIds=new Set(saved.map(x=>x.run_id).filter(Boolean))
+    const savedByRun=new Map(saved.filter(x=>x.run_id).map(x=>[x.run_id,x]))
     const seenTexts=new Set(saved.map(x=>String(x.response||'').trim().slice(0,120)).filter(Boolean))
     const extras=[]
     for(const item of history){
       if(!item||typeof item!=='object')continue
-      if(item.run_id && seenRunIds.has(item.run_id))continue
+      const existing=savedByRun.get(item.run_id)
+      if(existing){
+        if(!existing.usage && item.usage)existing.usage=item.usage
+        continue
+      }
       const sig=String(item.response||'').trim().slice(0,120)
-      if(sig && seenTexts.has(sig))continue
+      if(!item.run_id && sig && seenTexts.has(sig))continue
       extras.push(item)
     }
     return extras.concat(saved).sort((a,b)=>(Date.parse(a.started_at||0)||0)-(Date.parse(b.started_at||0)||0)).slice(-10)
@@ -117,6 +123,7 @@ export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,as
       const busy=Boolean(running||gRunning)
       return Response.json({ok:true,version:1,generated_at:new Date().toISOString(),session:{...info,id:sid},binding,
         status:{state:busy?'thinking':failed?'failed':'idle',label:running?'思考中':gRunning?'群聊执行中':failed?'失败':'空闲',model:binding?.model},
+        group_conversation_id:loadGroupSessionId?.(sid)||state.groupSessions[key]||null,
         active_turn:running || null,active_group_turn:gRunning,group_running:Boolean(gRunning),group_turns:gList,
         turns,jobs:[],jobs_total:0,jobs_truncated:false,turn_error:null})
     }
