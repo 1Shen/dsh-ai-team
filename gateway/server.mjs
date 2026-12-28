@@ -37,12 +37,17 @@ export function readGroupHistory(store, args, codes = []) {
   const clean = value => redactSensitiveText(value, codes)
   const needle = query.trim().toLowerCase()
   const messages = []
+  const pageCursors = new Set()
   let before, found = !cursor, total = 0, remaining = 40000, hasMore = false
   do {
     const page = store.getMessagesPage(id, { before, limit: 200, channelId: 'group' })
-    if (!page) fail('HISTORY_UNAVAILABLE', '群聊历史不可用。')
+    if (!Array.isArray(page?.messages) || (page.hasMore && !page.nextBefore) ||
+        (page.nextBefore && pageCursors.has(page.nextBefore))) {
+      fail('HISTORY_UNAVAILABLE', '群聊历史不可用。')
+    }
     before = page.nextBefore
-    for (const m of page.messages.reverse()) {
+    if (before) pageCursors.add(before)
+    for (const m of page.messages.slice().reverse()) {
       if (m.meta?.kind === 'quota_notice' || (m.channelId || 'group') !== 'group') continue
       if (!found) { found = m.id === cursor; continue }
       const who = m.role === 'user' ? 'user' : m.memberId

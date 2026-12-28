@@ -1,3 +1,4 @@
+import { cleanupGroupFixture } from './group-fixture.mjs'
 // v22 runtime tests: ChatGPT (Codex) adapter + runner/store wiring + peak/valley
 // auto coding route + three-way GROUP_HANDOFF + trigger aliases + migration.
 // Everything is zero-network: codex-runner jobs, codex quota probe and the
@@ -360,14 +361,13 @@ function makeRunner(store, dir, options = {}) {
 test('anchored group migrates a legacy thread, persists the turn and respects panel reset', async t => {
   const { createCodexPanelHost } = await import('../gateway/codex-panel.mjs')
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const anchor = 'S-anchored'
   const g = store.createGroup({ name: 'Test', anchorSessionId: anchor, cwd: dir })
   store.setCodexSessionId(g.id, 'legacy')
   const panel = createCodexPanelHost({ bridgeDir: dir })
   const { runner, calls } = makeRunner(store, dir, { codexPanel: panel })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   for (const expected of ['legacy', 'thread-codex-1', null]) {
     const { run } = await runner.enqueueMessage({ groupId: g.id, text: '@gpt hello' })
     await runner.waitIdle()
@@ -468,13 +468,12 @@ test('runner: codex member runs via @gpt / @ChatGPT / ChatGPT，/ @codex; sessio
 
 test('runner: codex adapter failure is reported through the normal failed-member structure (never waiting_handoff / never raw stderr)', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: 'Codex 失败群', anchorSessionId: 'hub-codex-fail', cwd: dir })
   const { runner } = makeRunner(store, dir, {
     codexReply: () => { throw Object.assign(new Error('ChatGPT（Codex）尚未登录，请用户在本机终端运行 codex login 完成授权。'), { code: 'CODEX_NOT_LOGGED_IN' }) },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const { run } = await runner.enqueueMessage({ groupId: g.id, text: '@ChatGPT 帮我看看' })
   await runner.waitIdle()
   const stored = store.getRun(g.id, run.id)
@@ -488,14 +487,13 @@ test('runner: codex adapter failure is reported through the normal failed-member
 
 test('runner: codex can be the synthesis executor', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: 'Codex 整合群', anchorSessionId: 'hub-codex-synth', cwd: dir })
   store.updateGroup(g.id, { synthesis: true, synthesisExecutor: 'codex' })
   const { runner, calls } = makeRunner(store, dir, {
     codexReply: (args) => (String(args.prompt).includes('[群聊整合]') ? 'ChatGPT 整合结果' : 'ChatGPT 成员回复'),
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const { run } = await runner.enqueueMessage({ groupId: g.id, text: '请一起分析这个方案', override: { members: ['deepseek', 'gemini'] } })
   await runner.waitIdle()
   const stored = store.getRun(g.id, run.id)
@@ -516,14 +514,13 @@ test('runner: codex can be the synthesis executor', async (t) => {
 
 test('runner: GROUP_HANDOFF works to and from codex (three-way exchange), marker stripped, handoff card fields kept', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '三方交接群', anchorSessionId: 'hub-codex-handoff', cwd: dir })
   const { runner } = makeRunner(store, dir, {
     codexReply: () => '已实现排序函数。\n<!-- GROUP_HANDOFF {"to":"deepseek","task":"请复核排序函数边界","report":"docs/reports/sort.md","effort":"high"} -->',
     dsReply: () => '收到复核。\n<!-- GROUP_HANDOFF {"to":"codex","task":"请修复空数组边界"} -->',
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
 
   // codex → deepseek
   const r1 = (await runner.enqueueMessage({ groupId: g.id, text: '@ChatGPT 实现排序函数' })).run

@@ -3,11 +3,12 @@ import path from 'node:path'
 
 export function openDb(file) {
   const db = new DatabaseSync(file)
-  db.exec(`
+  try {
+    db.exec(`
+PRAGMA busy_timeout = 5000;
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = NORMAL;
 PRAGMA foreign_keys = ON;
-PRAGMA busy_timeout = 5000;
 
 CREATE TABLE IF NOT EXISTS kv_meta (
   key        TEXT PRIMARY KEY,
@@ -190,17 +191,32 @@ CREATE TABLE IF NOT EXISTS distill_cursors (
   updated_at      TEXT NOT NULL
 );
 `)
-  return db
+    return db
+  } catch (err) {
+    db.close()
+    throw err
+  }
 }
 
+// A failed outer transaction can also invalidate a mutable document touched
+// inside it. Reload those documents only after SQLite has rolled back.
+const rollbackListeners = new WeakMap()
 export function transaction(db, fn) {
   if (db.isTransaction) return fn()
   db.exec('BEGIN IMMEDIATE')
+  const reload = new Set()
+  rollbackListeners.set(db, reload)
   try {
     const result = fn()
     db.exec('COMMIT')
     return result
-  } catch (err) { db.exec('ROLLBACK'); throw err }
+  } catch (err) {
+    if (db.isTransaction) db.exec('ROLLBACK')
+    for (const restore of reload) restore()
+    throw err
+  } finally {
+    rollbackListeners.delete(db)
+  }
 }
 const json = JSON.stringify
 const now = () => new Date().toISOString()
@@ -232,7 +248,7 @@ export function saveDm(db,member,data) {
     meta(db,'dm:'+member,data)
     const dataBindings=data.bindings && typeof data.bindings==='object' ? data.bindings : {}
     const dataTurns=data.turns && typeof data.turns==='object' ? data.turns : {}
-    for (const row of db.prepare("SELECT id,anchor_id FROM channels WHERE type='dm' AND member_id=?").all(member)) {
+    for (const row of db.prepare("SELECT id,anchor_id FROM channels WHERE type='dm' AND room_id IS NULL AND member_id=?").all(member)) {
       const key='dm:'+row.anchor_id
       if (!dataBindings[key] && !dataTurns[key]?.length) {
         db.prepare('DELETE FROM sessions WHERE key=?').run(row.id)
@@ -294,9 +310,21 @@ export function saveDocument(db,key,data) {
     } else {
       const id = key+':group'
       channel(db,id,key,'group',null,'')
-      db.prepare('DELETE FROM messages WHERE channel_id=?').run(id)
+      // Keep room-local DMs out of the group projection. Standalone panel
+      // channels have NULL room_id and are synchronized separately in saveDm.
+      db.prepare('DELETE FROM messages WHERE room_id=?').run(key)
+      db.prepare("DELETE FROM channels WHERE room_id=? AND type='dm'").run(key)
       db.prepare('DELETE FROM runs WHERE room_id=?').run(key)
-      for (const m of Array.isArray(data.messages) ? data.messages : []) if (m && typeof m === 'object' && typeof m.id === 'string' && m.id) message(db,id,key,m)
+      for (const m of Array.isArray(data.messages) ? data.messages : []) {
+        if (!m || typeof m.id !== 'string' || !m.id) continue
+        const scope = m.channelId || 'group'
+        if (scope === 'group') message(db,id,key,m)
+        else if (/^dm:[a-z][a-z0-9_-]{1,30}$/.test(scope)) {
+          const privateId = key + ':' + scope
+          channel(db,privateId,key,'dm',scope.slice(3),'')
+          message(db,privateId,key,m)
+        }
+      }
       const runValues = Array.isArray(data.runs) ? data.runs : (data.runs && typeof data.runs === 'object' ? Object.values(data.runs) : [])
       for (const r of runValues) if (r && typeof r === 'object' && typeof r.id === 'string' && r.id) upsert(db,'runs',{id:r.id,room_id:key,channel_id:id,
         request_id:r.requestId || '',status:r.status || 'done',payload_json:json(r),created_at:String(r.createdAt || now()),updated_at:now()})
@@ -306,8 +334,18 @@ export function saveDocument(db,key,data) {
 export function sqlDocuments(db) {
   return (file,defaults) => {
     const key = path.basename(file,'.json')
-    let data = meta(db,'doc:'+key) || defaults()
-    const touch = () => saveDocument(db,key,data)
+    const read = () => meta(db,'doc:'+key) || defaults()
+    let data = read()
+    function reload() { data = read() }
+    function touch() {
+      const outer = rollbackListeners.get(db)
+      if (outer) outer.add(reload)
+      try { saveDocument(db,key,data) }
+      catch (err) {
+        if (!outer) reload()
+        throw err
+      }
+    }
     return {get:()=>data,set(next){data=next;touch()},touch,flush:async()=>{},corruptBackupPath:()=>null,isWriteProtected:()=>false}
   }
 }

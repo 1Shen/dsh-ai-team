@@ -1,3 +1,4 @@
+import { cleanupGroupFixture } from './group-fixture.mjs'
 // v20: HTTP employees removed. This file keeps the still-relevant Phase B
 // runner coverage (member routing, synthesis executor selection, global
 // employee availability overlay, adapter prechecks) using the built-in
@@ -47,10 +48,9 @@ function makeRunner(store, dir, handlers = {}) {
 
 test('Gemini employee as group member: @mention routes to the gemini adapter with its role prompt; no DeepSeek call', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const { runner, calls } = makeRunner(store, dir)
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const g = store.createGroup({ name: 'Gemini成员路由群', anchorSessionId: 'hub-gemini-route', cwd: dir })
   store.updateGroup(g.id, { members: g.members.map(m => m.id === 'deepseek' ? { ...m, defaultCall: false } : m) })
   const r = (await runner.enqueueMessage({ groupId: g.id, text: '@gemini 请调研一下这个方向' })).run
@@ -72,10 +72,9 @@ test('Gemini employee as group member: @mention routes to the gemini adapter wit
 
 test('auto and manual synthesis can use the Gemini employee executor; DeepSeek only answers as member', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const { runner, calls } = makeRunner(store, dir)
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const g = store.createGroup({ name: 'Gemini整合执行者群', anchorSessionId: 'hub-gemini-synth', cwd: dir })
   store.updateGroup(g.id, { members: g.members, synthesis: true, synthesisExecutor: 'gemini' })
   const r = (await runner.enqueueMessage({ groupId: g.id, text: '两位一起回答', override: { members: ['deepseek', 'gemini'] } })).run
@@ -115,10 +114,9 @@ test('auto and manual synthesis can use the Gemini employee executor; DeepSeek o
 
 test('global employee disabled overlay blocks routing and runtime calls; re-enable restores without losing history config', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const { runner, calls } = makeRunner(store, dir)
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const g = store.createGroup({ name: '全局停用员工群', anchorSessionId: 'hub-disabled-overlay', cwd: dir })
   const geminiMember = g.members.find(m => m.id === 'gemini')
   store.updateGroup(g.id, { members: [{ ...geminiMember, defaultCall: true }] })
@@ -141,10 +139,9 @@ test('global employee disabled overlay blocks routing and runtime calls; re-enab
 
 test('manual synthesizeRun prechecks the selected Gemini executor adapter (not DeepSeek); works with DeepSeek adapter absent', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const { runner, calls } = makeRunner(store, dir)
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const g = store.createGroup({ name: 'Gemini手动整合预检群', anchorSessionId: 'hub-gemini-precheck', cwd: dir })
   store.updateGroup(g.id, { members: g.members, synthesis: false, synthesisExecutor: 'gemini' })
   const r = (await runner.enqueueMessage({ groupId: g.id, text: '两位先回答，稍后手动整合', override: { members: ['deepseek', 'gemini'] } })).run

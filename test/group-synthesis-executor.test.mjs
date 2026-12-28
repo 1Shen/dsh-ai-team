@@ -1,3 +1,4 @@
+import { cleanupGroupFixture } from './group-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -40,7 +41,6 @@ test('synthesisExecutor: default gemini (v21), deepseek update persists, invalid
 
 test('auto synthesis runs on Gemini when synthesisExecutor=gemini; DeepSeek only answers as member', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: 'Gemini 自动整合群', anchorSessionId: 'hub-auto-gem', cwd: dir })
   store.updateGroup(g.id, { synthesis: true, synthesisExecutor: 'gemini' })
@@ -68,7 +68,7 @@ test('auto synthesis runs on Gemini when synthesisExecutor=gemini; DeepSeek only
       relay: { isAvailable: () => false },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const run = (await runner.enqueueMessage({ groupId: g.id, text: '两位一起回答', override: { members: ['deepseek', 'gemini'] } })).run
   await runner.waitIdle()
   const stored = store.getRun(g.id, run.id)

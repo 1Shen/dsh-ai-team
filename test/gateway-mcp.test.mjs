@@ -127,6 +127,9 @@ test('staging validates before replacing, wins over legacy marker and expires wi
   assert.deepEqual(next.handoff, { to: 'ds_intranet', task: '验证 环境', report: 'docs/r.md', effort: 'high' })
   const sensitive = 'API_KEY=' + 'x'.repeat(20)
   for (const [args, code] of [
+    [{ from: '' }, 'INVALID_HANDOFF_SELECTOR'], [{ room_id: false }, 'INVALID_HANDOFF_SELECTOR'],
+    [{ room_id: id, roomId: 'another' }, 'INVALID_HANDOFF_SELECTOR'],
+    [{ from: 0 }, 'INVALID_HANDOFF_SELECTOR'], [{ from: null }, 'INVALID_HANDOFF_SELECTOR'],
     [{ room_id: 'other' }, 'NO_ACTIVE_TURN'], [{ from: 'ghost' }, 'NO_ACTIVE_TURN'],
     [{ to: 'ghost' }, 'INVALID_HANDOFF_TARGET'], [{ to: ' DeepSeek ' }, 'SELF_HANDOFF'],
     [{ task: '  ' }, 'INVALID_HANDOFF_TASK'], [{ report: 42 }, 'INVALID_HANDOFF_REPORT'],
@@ -214,11 +217,14 @@ test('read_group_history uses SQLite room documents and excludes private rows, q
   const {id} = store.createGroup({name:'历史',cwd:dir,anchorSessionId:'history'})
   const add = msg => store.appendMessage(id, {role:'member', memberId:'gemini', text:'secret-sample', ...msg})
   const first = add({role:'user',text:'First'})
-  add({channelId:'dm:gemini'})
+  const privateMessage = add({channelId:'dm:gemini'})
+  const channel = db.prepare('SELECT channel_id FROM messages WHERE id=?').get(privateMessage.id)
+  assert.equal(channel.channel_id, id + ':dm:gemini')
   add({meta:{kind:'quota_notice',event:'member_back'}})
   add({thinkingText:'secret-sample'+'x'.repeat(3000),handoff:{to:'codex',task:'secret-sample'}})
   const invoke = createMcp(null,null,null,{readGroupHistory:args=>readGroupHistory(store,args,['secret-sample'])})
   const read = args => invoke('read_group_history',{room_id:id,...args})
+  await assert.rejects(read({before_id:privateMessage.id}), {code:'INVALID_HISTORY_ARGS'})
   const page = await read({limit:1})
   assert.equal(page.total_matched,2)
   assert.ok(page.has_more && !page.messages[0].thinking)
@@ -247,4 +253,10 @@ test('delta preserves every step after self, excludes current input and bounds h
   assert.equal(lines.length,21)
   assert.match(lines[0],/read_group_history/)
   assert.equal(lines[1],'- gemini：'+'a'.repeat(399)+'…')
+})
+
+test('history fails closed on a repeating cursor and never mutates the store page', () => {
+  const messages = Object.freeze([{id:'a',role:'user',text:'one'},{id:'b',role:'user',text:'two'}])
+  const store = {getGroupMeta:()=>({}),getMessagesPage:()=>({messages,hasMore:true,nextBefore:'a'})}
+  assert.throws(() => readGroupHistory(store,{room_id:'test'}), {code:'HISTORY_UNAVAILABLE'})
 })

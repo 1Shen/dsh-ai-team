@@ -1,3 +1,4 @@
+import { cleanupGroupFixture } from './group-fixture.mjs'
 // Synthetic numeric strings for redaction tests only.
 const sampleDigits1 = String(1).padStart(8, '0')
 import test from 'node:test'
@@ -24,7 +25,6 @@ function extractSection(text, heading) {
 
 test('parallel multi-model run + DeepSeek local synthesis + auto memory + no auto loop', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '员工协作群', anchorSessionId: 'hub-1', cwd: dir })
   store.updateGroup(g.id, { synthesis: true, synthesisExecutor: 'deepseek' }) // explicit opt-in to auto synthesis with DeepSeek executor
@@ -57,7 +57,7 @@ test('parallel multi-model run + DeepSeek local synthesis + auto memory + no aut
       relay: { isAvailable: () => false },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
 
   const { run } = await runner.enqueueMessage({
     groupId: g.id,
@@ -93,7 +93,6 @@ test('parallel multi-model run + DeepSeek local synthesis + auto memory + no aut
 
 test('pure intranet task calls ONLY DeepSeek(intranet), burn-on-read claimCode never persists code', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '员工协作群', anchorSessionId: 'hub-intra', cwd: dir })
   store.updateGroup(g.id, { approval: 'intranet' })
@@ -128,7 +127,7 @@ test('pure intranet task calls ONLY DeepSeek(intranet), burn-on-read claimCode n
       },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
 
   const { run } = await runner.enqueueMessage({ groupId: g.id, text: '@出差DS 只读检查内网测试服的进程状态' })
   await new Promise(r => setTimeout(r, 20))
@@ -169,7 +168,6 @@ test('pure intranet task calls ONLY DeepSeek(intranet), burn-on-read claimCode n
 
 test('Gemini busy retry + timeout, DeepSeek needs_user recovery, cancel & queue pumping + global concurrency <= 2', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g1 = store.createGroup({ name: '群1', anchorSessionId: 'hub-g1', cwd: dir })
   const g2 = store.createGroup({ name: '群2', anchorSessionId: 'hub-g2', cwd: dir })
@@ -244,7 +242,7 @@ test('Gemini busy retry + timeout, DeepSeek needs_user recovery, cancel & queue 
       },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
 
   // Gemini busy retry test
   const rGem = await runner.enqueueMessage({ groupId: g1.id, text: '@Gemini 帮我做个调研评估' })
@@ -290,7 +288,6 @@ test('Gemini busy retry + timeout, DeepSeek needs_user recovery, cancel & queue 
 
 test('createDeepSeekAdapter handles truncated wait fallback to events() + rpcId matching and restart recovery', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
 
   // Unit test extractAssistantText with chronological events + rpcId
   const chrono = [
@@ -332,7 +329,7 @@ test('createDeepSeekAdapter handles truncated wait fallback to events() + rpcId 
 
   const store2 = createGroupStore(dir)
   const runner2 = createGroupRunner({ store: store2, autoSeed: false })
-  t.after(() => runner2.stop())
+  cleanupGroupFixture(t, dir, store2, runner2)
   const recovered = store2.getRun(g.id, 'r-leftover')
   assert.equal(recovered.status, 'failed')
   assert.match(recovered.error, /进程重启/)
@@ -341,7 +338,6 @@ test('createDeepSeekAdapter handles truncated wait fallback to events() + rpcId 
 
 test('v20 slim prompt: first-use [群聊设定]/[共享记忆] carries confirmed about-you only (pinned first, max 8, <=2500); inferred never injected; synthesis stays compact', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '画像注入群', anchorSessionId: 'hub-profile', cwd: dir })
   store.updateGroup(g.id, { synthesis: true, synthesisExecutor: 'deepseek' })
@@ -371,7 +367,7 @@ test('v20 slim prompt: first-use [群聊设定]/[共享记忆] carries confirmed
       relay: { isAvailable: () => false },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
 
   const { run } = await runner.enqueueMessage({ groupId: g.id, text: '请设计一个页面并写出实现代码', override: { members: ['deepseek', 'gemini'] } })
   await runner.waitIdle()
@@ -395,7 +391,6 @@ test('v20 slim prompt: first-use [群聊设定]/[共享记忆] carries confirmed
 
 test('full Markdown per member, compact synthesis', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   store.ensureLibraryFiles()
   const ds = '长文'.repeat(1250) + '\n\n正文'
@@ -427,7 +422,7 @@ test('full Markdown per member, compact synthesis', async (t) => {
       relay: { isAvailable: () => false },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const { run } = await runner.enqueueMessage({ groupId: g.id, text: '请设计一个页面并写出实现代码', override: { members: ['deepseek', 'gemini'] } })
   await runner.waitIdle()
   assert.equal(store.getRun(g.id, run.id).status, 'done')
@@ -452,7 +447,6 @@ test('full Markdown per member, compact synthesis', async (t) => {
 
 test('static effort, intranet uncontrolled, applied:false record never fakes success', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '档位边界群', anchorSessionId: 'hub-effort-2', cwd: dir })
   const dsCalls = []
@@ -498,7 +492,7 @@ test('static effort, intranet uncontrolled, applied:false record never fakes suc
       },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
 
   // 1) DeepSeek intranet channel: no effort passed to relay; member record uncontrolled; plan.intranet uncontrolled.
   const complexIntranet = '内网测试服架构重构、多文件迁移、并发性能排查部署评审'
@@ -542,7 +536,6 @@ test('static effort, intranet uncontrolled, applied:false record never fakes suc
 
 test('slim default flow: synthesis OFF keeps local finalAnswerText + auto memory; on-demand synthesizeRun spends one extra call, is idempotent and validates', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '按需整合群', anchorSessionId: 'hub-ondemand', cwd: dir })
   store.updateGroup(g.id, { synthesisExecutor: 'deepseek' })
@@ -567,7 +560,7 @@ test('slim default flow: synthesis OFF keeps local finalAnswerText + auto memory
       relay: { isAvailable: () => false },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
 
   const { run } = await runner.enqueueMessage({ groupId: g.id, text: '你好，给点建议', override: { members: ['deepseek', 'gemini'] } })
   await runner.waitIdle()
@@ -607,7 +600,6 @@ test('slim default flow: synthesis OFF keeps local finalAnswerText + auto memory
 
 test('manual synthesis holds the per-group lock, rejects concurrent synthesis, can be cancelled without cancelling the finished run, and resumes queued messages', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '按需整合锁群', anchorSessionId: 'hub-synth-lock', cwd: dir })
   store.updateGroup(g.id, { synthesisExecutor: 'deepseek' })
@@ -639,7 +631,7 @@ test('manual synthesis holds the per-group lock, rejects concurrent synthesis, c
       relay: { isAvailable: () => false },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const run1 = (await runner.enqueueMessage({ groupId: g.id, text: '第一条', override: { members: ['deepseek', 'gemini'] } })).run
   await runner.waitIdle()
   assert.equal(store.getRun(g.id, run1.id).status, 'done')
@@ -702,7 +694,7 @@ test('adapter effort matrix and normal manual handoff to Codex', async t => {
     }},
     codex:{isAvailable:()=>true,call:async ({effort})=>{seen.push(effort);return {text:'已复核'}}},
   }})
-  t.after(async()=>{runner.stop();await store.flushAll();fs.rmSync(dir,{recursive:true,force:true})})
+  cleanupGroupFixture(t, dir, store, runner)
   await runner.enqueueMessage({groupId:id,text:'@DeepSeek 开始'})
   await runner.waitIdle()
   const card = store.getGroupDetail(id).messages.find(m=>m.handoff)

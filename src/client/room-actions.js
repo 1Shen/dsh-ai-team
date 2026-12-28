@@ -10,7 +10,7 @@ export function createRoomActions(state, navigation) {
     setActionError, t, abortHandoff, roomMetaByAnchor, setSelectedId,
     setSelectedGroupId, workspaces, newRoomBusy, setNewRoomBusy, groupMode,
     effectiveEmployee, setPendingNewAnchor, selected, remoteKnownRef, occupiedId,
-    occupiedVisible, props,
+    occupiedVisible, props, navigationSeq,
   } = state
   const { currentRoomId, applyRoomMode, switchEmployee, errorTextForRoom, selectSession } = navigation
 
@@ -90,6 +90,7 @@ export function createRoomActions(state, navigation) {
   }
   const adoptNativeSession = function (id) {
     if (typeof id === 'string' && id) {
+      navigationSeq.current++
       if (id !== selectedId) abortHandoff()
       const byAnchor = roomMetaByAnchor.get(id)
       const rid = byAnchor && byAnchor.id ? byAnchor.id : roomIdForAnchor(id)
@@ -105,6 +106,7 @@ export function createRoomActions(state, navigation) {
     const targetId = opts && opts.workspaceId
     const target = targetId && workspaces && (workspaces.items || []).find(function (w) { return w.workspaceId === targetId })
     if (newRoomBusy) return Promise.resolve(null)
+    const ticket = ++navigationSeq.current
     setNewRoomBusy(true)
     setActionError(null)
     const rid0 = currentRoomId()
@@ -116,6 +118,11 @@ export function createRoomActions(state, navigation) {
     if (!targetId && meta0 && meta0.kind === 'legacy-group' && rid0) payload.room_id = rid0
     const finishNewRoom = function (sid) {
       if (typeof sid !== 'string' || !sid) throw Object.assign(new Error(t('roomNewFailed')), { serverMessage: t('roomNewFailed') })
+      if (ticket !== navigationSeq.current) {
+        reloadRooms()
+        setNewRoomBusy(false)
+        return sid
+      }
       const newRid = roomIdForAnchor(sid)
       const mode = opts && opts.keepMode === false ? 'dm:deepseek' : roomModeFromState(groupMode, effectiveEmployee)
       setPendingNewAnchor(sid)
@@ -128,7 +135,7 @@ export function createRoomActions(state, navigation) {
     }
     const failNewRoom = function (e) {
       setNewRoomBusy(false)
-      setActionError({ sessionId: selectedId, text: errorTextForRoom(e, 'roomNewFailed') })
+      if (ticket === navigationSeq.current) setActionError({ sessionId: selectedId, text: errorTextForRoom(e, 'roomNewFailed') })
       return null
     }
     // Prefer the native client Sessions service: it attaches the new

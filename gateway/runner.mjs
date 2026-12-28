@@ -37,8 +37,16 @@ export function createGroupRunner({ attachments,
   const activeMemberTurns = new Map()
 
   function stageHandoff(args = {}) {
-    const roomId = args?.room_id || args?.roomId
-    const from = args?.from || args?.from_member_id
+    const selector = (key, alias) => {
+      const values = [args?.[key], args?.[alias]].filter(v => v !== undefined)
+      if (values.some(v => typeof v !== 'string' || !v.trim()) ||
+          (values.length === 2 && values[0].trim() !== values[1].trim())) {
+        throw handoffError(400, 'INVALID_HANDOFF_SELECTOR', '房间或发起成员标识为空、格式错误或互相冲突。')
+      }
+      return values[0]?.trim()
+    }
+    const roomId = selector('room_id', 'roomId')
+    const from = selector('from', 'from_member_id')
     const matches = [...activeMemberTurns.values()].filter(slot => {
       if (slot.signal.aborted || (roomId && roomId !== slot.groupId)) return false
       return !from || resolveHandoffMemberId(from, store.getGroupMeta(slot.groupId)) === slot.memberId

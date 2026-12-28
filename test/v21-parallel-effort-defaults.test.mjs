@@ -1,3 +1,4 @@
+import { cleanupGroupFixture } from './group-fixture.mjs'
 // v21 backend: effort enhancements (explicit override/handoff effort, report
 // reference high), same-group parallel member-slot scheduling, activeRuns[],
 // per-run cancel, and upgraded defaults (unlimited timeout, Gemini planner/
@@ -65,7 +66,6 @@ test('v21 memberSlotsOfRun: local/intranet DeepSeek, Gemini agy/gemini-app, call
 
 test('v21 same-group parallel: disjoint slots run together, overlapping slots queue, pump starts newly free slots, activeRuns[] snapshot', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '并行群', anchorSessionId: 'S-par', cwd: dir })
   store.updateGroup(g.id, { synthesis: false })
@@ -100,7 +100,7 @@ test('v21 same-group parallel: disjoint slots run together, overlapping slots qu
       relay: { isAvailable: () => false },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
 
   // A (DeepSeek local) starts and holds deepseek:local.
   const A = (await runner.enqueueMessage({ groupId: g.id, text: 'TASK-DS-A', override: { members: ['deepseek'] } })).run
@@ -209,7 +209,6 @@ test('v21 global concurrency default is 4; explicit maxGlobalConcurrent still ho
 
 test('v21 manual synthesis occupies only the executor slot: unrelated run stays parallel, pending scan skips blocked head, executor-slot conflict is 409 GROUP_BUSY', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '整合槽位群', anchorSessionId: 'S-synth-slot', cwd: dir })
   store.updateGroup(g.id, { synthesisExecutor: 'deepseek' })
@@ -253,7 +252,7 @@ test('v21 manual synthesis occupies only the executor slot: unrelated run stays 
       relay: { isAvailable: () => false },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
 
   // Finished run F (both members quick).
   const F = (await runner.enqueueMessage({ groupId: g.id, text: '先做一轮', override: { members: ['deepseek', 'gemini'] } })).run
@@ -324,7 +323,6 @@ test('v21 manual synthesis occupies only the executor slot: unrelated run stays 
 
 test('v21 cancel: run_id cancels only that run/queued run; no run_id cancels all active runs and clears pendingQueue; route passes run_id', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '取消群', anchorSessionId: 'S-cancel', cwd: dir })
   store.updateGroup(g.id, { synthesis: false })
@@ -359,7 +357,7 @@ test('v21 cancel: run_id cancels only that run/queued run; no run_id cancels all
       relay: { isAvailable: () => false },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
 
   // Two parallel active runs A (DeepSeek) and B (Gemini).
   const A = (await runner.enqueueMessage({ groupId: g.id, text: 'TASK-DS-A', override: { members: ['deepseek'] } })).run

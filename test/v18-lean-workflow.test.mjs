@@ -1,3 +1,4 @@
+import { cleanupGroupFixture } from './group-fixture.mjs'
 // Synthetic numeric strings for redaction tests only.
 const sampleDigits1 = String(1).padStart(8, '0')
 import test from 'node:test'
@@ -93,16 +94,14 @@ test('v18 old room compatibility: legacy fields ignored, clarifySessionId hidden
 
 test('v18 assignment draft generation is removed from runner', async (t) => {
   const dir = makeTempDir('dsh-v18-noassign-')
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const { runner } = makeRunner(store, dir, {})
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   assert.equal(typeof runner.generateAssignmentDraft, 'undefined')
 })
 
 test('v18 explicit multi-member request still runs members in parallel', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '显式并行群', anchorSessionId: 'hub-parallel', cwd: dir })
   let resolveGeminiStarted
@@ -120,7 +119,7 @@ test('v18 explicit multi-member request still runs members in parallel', async (
       return { text: 'Gemini 并行完成' }
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const enq = await runner.enqueueMessage({ groupId: g.id, text: '请两位一起看这个任务', override: { members: ['deepseek', 'gemini'] }, requestId: 'v18-parallel' })
   assert.deepEqual(enq.run.called.slice().sort(), ['deepseek', 'gemini'])
   await runner.waitIdle()
@@ -132,11 +131,10 @@ test('v18 explicit multi-member request still runs members in parallel', async (
 
 test('v18 work-mode member prompt includes clarification, long-report and handoff agreements', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '工作态约定群', anchorSessionId: 'hub-work-rules', cwd: dir })
   const { runner, calls } = makeRunner(store, dir)
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   await runner.enqueueMessage({ groupId: g.id, text: '请整理一份完整设计', override: { members: ['deepseek'] } })
   await runner.waitIdle()
   const prompt = calls.ds[0].prompt
@@ -249,7 +247,6 @@ test('v18 GROUP_HANDOFF host parsing is applied to DeepSeek and Gemini outputs b
 
 test('v18 GROUP_HANDOFF is parsed before redaction: sk- key and /relay code in marker are rejected, marker stripped from clean body', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '交接脱敏顺序群', anchorSessionId: 'hub-handoff-redact', cwd: dir })
   const marker = (obj) => '\n<!-- GROUP_HANDOFF ' + JSON.stringify(obj) + ' -->'
@@ -257,7 +254,7 @@ test('v18 GROUP_HANDOFF is parsed before redaction: sk- key and /relay code in m
     deepseek: async () => ({ text: '正文一' + marker({ to: 'gemini', task: 'sk-1234567890abcdef1234' }) }),
     gemini: async () => ({ text: '正文二' + marker({ to: 'deepseek', task: '请复核', report: '/relay ' + sampleDigits1 }) }),
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   await runner.enqueueMessage({ groupId: g.id, text: '密钥标记测试', override: { members: ['deepseek'] } })
   await runner.waitIdle()
   await runner.enqueueMessage({ groupId: g.id, text: '验证码标记测试', override: { members: ['gemini'] } })

@@ -3,7 +3,7 @@ import { LS_COLLAPSED, LS_LAST_EMPLOYEE, ROOM_ANCHOR_URL, ROOM_MODE_URL } from '
 import { postJsonRemote } from './api.js'
 export function createRoomNavigation(state) {
   const {
-    setCollapsed, selectedGroupId, roomMetaById, selectedId, roomMetaByAnchor,
+    navigationSeq, setCollapsed, selectedGroupId, roomMetaById, selectedId, roomMetaByAnchor,
     t, reloadRooms, roomTitleHint, setSelectedGroupId, setSelectedId,
     abortHandoff, setGroupMode, setDrawerOpen, setMobilePage, setInboxFocus,
     healthAvailable, setEmployee, setActionError, setInboxOpen, loadInbox,
@@ -37,6 +37,7 @@ export function createRoomNavigation(state) {
   const applyRoomMode = function (roomId, mode, anchorId, persist) {
     const normalized = normalizeRoomMode(mode) || 'group'
     if (!roomId) return Promise.resolve(false)
+    navigationSeq.current++
     if (persist) {
       writeRoomMode(roomId, normalized)
       const payload = { room_id: roomId, mode: normalized }
@@ -105,15 +106,21 @@ export function createRoomNavigation(state) {
       })
     })
   }
+  function openAfterAnchor(rid, mode, persist) {
+    const ticket = ++navigationSeq.current
+    ensureLegacyAnchorFor(rid).then(anchor => {
+      if (ticket === navigationSeq.current) return applyRoomMode(rid, mode, anchor, persist)
+    }).catch(e => {
+      if (ticket === navigationSeq.current) setActionError({ sessionId: selectedId, text: errorTextForRoom(e, 'roomAnchorFailed') })
+    })
+  }
   const switchEmployee = function (id) {
     if (id !== 'gemini' && id !== 'deepseek' && id !== 'ds_intranet' && id !== 'codex') return
     if (id === 'ds_intranet' && !healthAvailable) return
     const rid = currentRoomId()
     const meta = rid ? roomMetaById.get(rid) : null
     if (meta && meta.kind === 'legacy-group' && !meta.anchorSessionId) {
-      ensureLegacyAnchorFor(rid).then(function (anchor) {
-        return applyRoomMode(rid, 'dm:' + id, anchor, true)
-      }).catch(function (e) { setActionError({ sessionId: selectedId, text: errorTextForRoom(e, 'roomAnchorFailed') }) })
+      openAfterAnchor(rid, 'dm:' + id, true)
       return
     }
     const anchor = selectedId || (meta && meta.anchorSessionId) || ''
@@ -158,9 +165,7 @@ export function createRoomNavigation(state) {
         if (anchor) {
           applyRoomMode(rid, modeWanted, anchor, false)
         } else {
-          ensureLegacyAnchorFor(rid).then(function (sid) {
-            return applyRoomMode(rid, modeWanted, sid, false)
-          }).catch(function (e) { setActionError({ sessionId: selectedId, text: errorTextForRoom(e, 'roomAnchorFailed') }) })
+          openAfterAnchor(rid, modeWanted, false)
         }
       } else {
         applyRoomMode(rid, 'group', (meta && meta.anchorSessionId) || '', false)

@@ -1,3 +1,4 @@
+import { cleanupGroupFixture } from './group-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -147,7 +148,6 @@ test('native rooms are lazy, idempotent, anchor-unique, and keep lastMode/hub/cl
 
 test('v20 native room group sends run directly on the unified anchor session S: no hidden hub is created and caller keys equal S', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const wd = path.join(dir, 'ws')
   fs.mkdirSync(wd, { recursive: true })
   const store = createGroupStore(dir, { layout: 'rooms' })
@@ -180,7 +180,7 @@ test('v20 native room group sends run directly on the unified anchor session S: 
       relay: { isAvailable: () => false },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
 
   await Promise.all([
     runner.enqueueMessage({ groupId: roomA, text: '@Gemini 只回复 A' }),
@@ -322,7 +322,6 @@ test('room routes: /api/rooms/snapshot + mode + lazy native group send + hidden 
 
 test('POST /api/rooms/new creates an embedded native room anchor using room/source/default cwd, creates no hub/clarify, and reports failures', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const wdRoom = path.join(dir, 'room-ws')
   const wdSource = path.join(dir, 'source-ws')
   const wdDefault = path.join(dir, 'default-ws')
@@ -350,7 +349,7 @@ test('POST /api/rooms/new creates an embedded native room anchor using room/sour
       relay: { isAvailable: () => false },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const resource = createGroupResource({
     store, runner, now: () => 5000,
     resolveCwdForSession: async (sid) => (sid === 'session-source-anchor' ? wdSource : null),

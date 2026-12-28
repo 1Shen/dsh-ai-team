@@ -1,3 +1,4 @@
+import { cleanupGroupFixture } from './group-fixture.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -21,7 +22,6 @@ async function waitUntil(fn, ms = 3000) {
 
 test('B3: concurrent first enqueueMessage with same request_id on native room deduplicates; existing anchor is reused (no hidden hub created)', async (t) => {
   const dir = makeTmpDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const wd = path.join(dir, 'ws')
   fs.mkdirSync(wd, { recursive: true })
   const store = createGroupStore(path.join(dir, 'ec'), { layout: 'rooms' })
@@ -49,7 +49,7 @@ test('B3: concurrent first enqueueMessage with same request_id on native room de
       relay: { isAvailable: () => false },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
 
   const [a, b] = await Promise.all([
     runner.enqueueMessage({ groupId: roomId, text: '@DeepSeek 并发双击', requestId: 'req-same-1' }),
@@ -66,7 +66,6 @@ test('B3: concurrent first enqueueMessage with same request_id on native room de
 
 test('B4: cancelGroupRun is not overwritten to done by a late-resolving adapter', async (t) => {
   const dir = makeTmpDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const wd = path.join(dir, 'ws')
   fs.mkdirSync(wd, { recursive: true })
   const store = createGroupStore(path.join(dir, 'ec'), { layout: 'rooms' })
@@ -89,7 +88,7 @@ test('B4: cancelGroupRun is not overwritten to done by a late-resolving adapter'
       relay: { isAvailable: () => false },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
 
   const enq = await runner.enqueueMessage({ groupId: g.id, text: '@DeepSeek 慢任务' })
   await waitUntil(() => typeof resolveAdapter === 'function')
@@ -109,11 +108,11 @@ test('B4: cancelGroupRun is not overwritten to done by a late-resolving adapter'
 
 test('B5: native rooms exceed legacy 30-group cap without ROOM_LIMIT and deleteRoom works cleanly', async (t) => {
   const dir = makeTmpDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const wd = path.join(dir, 'ws')
   fs.mkdirSync(wd, { recursive: true })
   const store = createGroupStore(path.join(dir, 'ec'), { layout: 'rooms' })
 
+  cleanupGroupFixture(t, dir, store)
   assert.ok(MAX_ROOMS > MAX_GROUPS)
   for (let i = 0; i < MAX_GROUPS + 10; i++) {
     const anchor = `session-b5-${i}`

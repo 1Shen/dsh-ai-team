@@ -48,6 +48,8 @@ const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 
 const clientDir = path.join(root, 'src', 'client')
 const clientSourceFiles = fs.existsSync(clientDir) ? fs.readdirSync(clientDir).map(name => path.join(clientDir, name)) : []
 
+const nonLf = [...new Set([...sourceFiles, ...clientSourceFiles])].filter(file => fs.readFileSync(file).includes(13))
+check('source/config LF' + (nonLf.length ? ' (' + nonLf.map(relative).join(', ') + ')' : ''), nonLf.length === 0)
 check('Windows', process.platform === 'win32')
 check('Node >= 24', Number(process.versions.node.split('.')[0]) >= 24)
 for (const name of ['package.json', 'cordis.patch.yml', 'locale/zh.json', 'locale/en.json', 'gateway/server.mjs', 'gateway/db.mjs', 'gateway/memory-distiller.mjs', 'gateway/text-clean.mjs', 'gateway/handoff.mjs', 'build.mjs', 'dist/client.js', 'src/client/index.js', 'src/client/i18n.js', 'src/client/api.js', 'src/client/primitives.js', 'src/client/navigation.js', 'src/client/turn-stream.js', 'src/client/voice.js', 'src/client/composer-shell.js', 'src/client/workspace-gemini.js', 'src/client/workspace-codex.js', 'src/client/workspace-remote.js', 'src/client/group-composer.js', 'src/client/group-messages.js', 'src/client/page-layout.js', 'src/client/page-state.js', 'src/client/group.js', 'src/client/drawers.js', 'src/client/deepseek-embed.js', 'src/client/styles.css', 'AGENTS.md']) check(name, valid(name))

@@ -12,6 +12,7 @@ export function useRemoteHealth() {
   const setHealth = pair[1]
   const noncePair = useState(0)
   const nonce = noncePair[0]
+  const setNonce = noncePair[1]
   useEffect(function () {
     let disposed = false
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
@@ -75,6 +76,7 @@ export function useRemoteSnapshot(sessionId, employee, available, onSnapshot, on
     let disposed = false
     let timer = null
     let controller = null
+    let reqSeq = 0
     let inFlight = false
     const currentSid = sid
     const isHidden = function () { return typeof document !== 'undefined' && document.visibilityState === 'hidden' }
@@ -89,6 +91,7 @@ export function useRemoteSnapshot(sessionId, employee, available, onSnapshot, on
     const tick = function () {
       if (disposed || inFlight || isHidden()) return
       clearTimer()
+      const seq = ++reqSeq
       inFlight = true
       controller = typeof AbortController !== 'undefined' ? new AbortController() : null
       const url = REMOTE_SNAPSHOT_URL + (currentSid ? '?dsh_session_id=' + encodeURIComponent(currentSid) : '')
@@ -114,7 +117,7 @@ export function useRemoteSnapshot(sessionId, employee, available, onSnapshot, on
           return json
         })
       }).then(function (json) {
-        if (disposed) return
+        if (disposed || seq !== reqSeq) return
         inFlight = false
         dataRef.current = json
         setSt({ key: currentSid, data: json, error: null, loading: false })
@@ -123,7 +126,7 @@ export function useRemoteSnapshot(sessionId, employee, available, onSnapshot, on
         } catch (e) { /* cache/code bookkeeping must not break polling */ }
         schedule()
       }).catch(function (e) {
-        if (disposed) return
+        if (disposed || seq !== reqSeq) return
         inFlight = false
         if (e && e.name === 'AbortError') return
         if (e && e.status === 404) {
@@ -142,6 +145,8 @@ export function useRemoteSnapshot(sessionId, employee, available, onSnapshot, on
     const onVisibility = function () {
       if (disposed) return
       if (isHidden()) {
+        reqSeq++
+        inFlight = false
         clearTimer()
         if (controller) { try { controller.abort() } catch (e) { /* ignore */ } }
         return

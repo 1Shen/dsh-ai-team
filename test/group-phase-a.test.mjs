@@ -1,3 +1,4 @@
+import { cleanupGroupFixture } from './group-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -57,10 +58,9 @@ function makeRunner(store, dir, handlers = {}) {
 
 test('per-member contextTrace is channel-accurate for mixed intranet/normal members; memory snapshots are frozen metadata', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const { runner, calls } = makeRunner(store, dir)
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const g = store.createGroup({ name: '混合通道追踪群', anchorSessionId: 'hub-mixed-trace', cwd: dir })
   const result = await runner.enqueueMessage({
     groupId: g.id, text: '检查 trace 记忆',
@@ -82,7 +82,6 @@ test('per-member contextTrace is channel-accurate for mixed intranet/normal memb
 
 test('turn cards persist locally (zero extra model calls); v20 slim prompt injects no recent transcript, cards or quoted originals; quoted ids still recorded', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   let replyNo = 0
   const { runner, calls } = makeRunner(store, dir, {
@@ -93,7 +92,7 @@ test('turn cards persist locally (zero extra model calls); v20 slim prompt injec
         : { text: '结论：第 ' + replyNo + ' 轮完成。\n\n细节：继续处理。' + '补充细节。'.repeat(80) }
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const g = store.createGroup({ name: '回合卡集成群', anchorSessionId: 'hub-turn-cards', cwd: dir })
   const r1 = (await runner.enqueueMessage({ groupId: g.id, text: '第一轮：处理 legacy-parser 并写报告', override: { members: ['deepseek'] } })).run
   await runner.waitIdle()
@@ -155,10 +154,9 @@ test('turn cards persist locally (zero extra model calls); v20 slim prompt injec
 
 test('P1 regression: capitalized names in a normal task do not auto-expand history; P2 quoted ids are capped at 8 server-side', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const { runner, calls } = makeRunner(store, dir)
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const g = store.createGroup({ name: 'P1 误判回归群', anchorSessionId: 'hub-p1-regress', cwd: dir })
   const oldUser = store.appendMessage(g.id, { role: 'user', text: '旧任务：看看 Gemini 和 DeepSeek 的 Phase 结论' })
   const oldReply = store.appendMessage(g.id, { role: 'member', memberId: 'deepseek', displayName: 'DeepSeek', roleName: '规划/架构/编码', channel: 'local', text: '旧回复：Gemini 与 DeepSeek 的 Phase 历史内容，不该被自动展开。', runId: 'r-old', status: 'done' })

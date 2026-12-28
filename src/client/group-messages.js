@@ -364,6 +364,7 @@ export function GroupHandoffCard(props) {
   const countdown = card.state === 'countdown'
   const checking = card.state === 'checking_quota'
   const dispatched = card.state === 'dispatched'
+  const locked = ['queued', 'running', 'done', 'completed', 'triggered', 'limit'].includes(card.state) || card.reason === 'limit'
   const canCancel = countdown || checking || props.queued
   const running = props.running === true && !canCancel && !dispatched
   const remaining = Math.max(0, Math.ceil((card.dueAt - (props.now || Date.now())) / 1000))
@@ -378,7 +379,7 @@ export function GroupHandoffCard(props) {
       resting: 'groupRelayResting', target: 'groupRelayTarget',
     }[card.reason] || 'groupRelayFailed', card) : ''
   const doSend = function () {
-    if (busy || running) return
+    if (busy || running || locked || checking || dispatched) return
     setBusy(true); setError('')
     Promise.resolve().then(function () { return props.onHandoffSend(props.sourceMessageId, countdown) }).then(function () {
       setBusy(false)
@@ -400,7 +401,7 @@ export function GroupHandoffCard(props) {
       } }, t('cancel')) : null,
       checking || dispatched ? null : h('button', {
         type: 'button', className: 'ec-btn ec-btn--primary ec-group-handoff-go',
-        disabled: busy || running, title: running ? t('groupHandoffRunningHint') : undefined,
+        disabled: busy || running || locked, title: running ? t('groupHandoffRunningHint') : undefined,
         onClick: doSend,
       }, busy ? t('groupHandoffSending') : countdown ? t('groupRelayNow') : t('groupHandoffGo', { name: name })),
       canCancel || dispatched ? null : h('button', {

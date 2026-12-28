@@ -1,3 +1,4 @@
+import { cleanupGroupFixture } from './group-fixture.mjs'
 // v22 polish regression tests:
 // 1) DeepSeek adapter waits for background child sessions before finalizing.
 // 2) Production (no injected geminiQuota probe) skips the Gemini App preflight
@@ -114,7 +115,6 @@ test('polish: abort signal and timeout guard still stop the child-wait loop (nev
 
 test('polish: Gemini quota failure without an injected quota probe is a normal failed member (no waiting_handoff, no preflight)', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '无预检群', anchorSessionId: 'hub-noquota', cwd: dir })
   let gemCalls = 0
@@ -135,7 +135,7 @@ test('polish: Gemini quota failure without an injected quota probe is a normal f
       relay: { isAvailable: () => false },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const res = await runner.enqueueMessage({ groupId: g.id, text: '@Gemini 帮我写一段说明' })
   await runner.waitIdle()
   const run = store.getRun(g.id, res.run.id)

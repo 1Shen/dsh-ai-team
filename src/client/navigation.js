@@ -458,28 +458,46 @@ export function WebBridge({ t, roomId, messages, anchor, title }) {
   const [prompt, setPrompt] = useState('')
   const [busy, setBusy] = useState(false)
   const base = '/agy-panel/api/gemini-web/'
-  const refresh = () => getJsonSameOrigin(base + 'status').then(setStatus, () => setStatus({}))
-  useEffect(() => { show(''); refresh() }, [roomId])
+  const generation = React.useRef(0)
+  const pending = React.useRef(null)
+  function refresh() {
+    pending.current?.abort()
+    const controller = new AbortController()
+    pending.current = controller
+    const apply = data => { if (!controller.signal.aborted) setStatus(data) }
+    return getJsonSameOrigin(base + 'status', controller.signal).then(apply, () => apply({}))
+  }
+  useEffect(() => {
+    show(''); setPrompt(''); notify(''); setBusy(false); refresh()
+    return () => {
+      generation.current++
+      pending.current?.abort()
+    }
+  }, [roomId, anchor])
   const button = (label, onClick, title) => h('button', { type: 'button', className: 'ec-btn', disabled: busy, onClick, title }, label)
   async function run(action, body = {}) {
+    const ticket = ++generation.current
+    const current = () => ticket === generation.current
     setBusy(true)
     notify('')
     try {
       const result = await postJson(base + action, body)
+      if (!current()) return
       if (result.warning) {
         setPrompt('')
         notify(t('webChrome'))
       } else if (action === 'token') {
-        try { await copyText(result.token) } catch { notify(t('webCopyError')); return }
-        notify(t('webCopied'))
+        try { await copyText(result.token) } catch { if (current()) notify(t('webCopyError')); return }
+        if (current()) notify(t('webCopied'))
       } else show('')
     } catch (err) {
+      if (!current()) return
       show(action === 'token' ? 'pair' : 'research')
       const code = String(err.code || '')
       notify(t(code.startsWith('CHROME_') ? 'webChrome'
         : /^(INVALID_ROOM|ROOM_)/.test(code) ? 'webRoomError'
         : code === 'QUEUE_FULL' ? 'webQueueFull' : 'webFailed'))
-    } finally { setBusy(false) }
+    } finally { if (current()) setBusy(false) }
   }
   return h('div', { className: 'ec-web-row' },
     button(h('span', null, h('span', { className: 'ec-web-dot' + (status.running ? ' ec-web-dot--on' : ''), 'aria-hidden': true }, '● '), t('webResearch')), () => {

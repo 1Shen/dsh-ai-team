@@ -9,6 +9,13 @@ import { execFile, spawn } from 'node:child_process'
 const fail = (status, code, message) => Object.assign(new Error(message), { status, code })
 const MAX_PATH_CHARS = 1024
 
+function validateLocalPath(value) {
+  if (/^[\\/]{2}/.test(value)) throw fail(400, 'INVALID_PATH', '不支持 UNC 路径。')
+  if (/[\x00-\x1f]/.test(value) || (process.platform === 'win32' && value.replace(/^[a-z]:[\\/]/i, '').includes(':'))) {
+    throw fail(400, 'INVALID_PATH', '文件路径不合法。')
+  }
+}
+
 export function normalizeRevealPath(rawPath, cwd = '') {
   let p = typeof rawPath === 'string' ? rawPath.trim() : ''
   if (!p) throw fail(400, 'INVALID_PATH', '文件路径不能为空。')
@@ -17,11 +24,13 @@ export function normalizeRevealPath(rawPath, cwd = '') {
   if (p.startsWith('file://')) {
     try { p = fileURLToPath(p.replace(/#L\d+(?:-L?\d+)?$/i, '')) } catch { throw fail(400, 'INVALID_PATH', 'file:// 路径不合法。') }
   }
-  if (/^\\\\/.test(p) || /^\/\//.test(p)) throw fail(400, 'INVALID_PATH', '不支持 UNC 路径。')
+  validateLocalPath(p)
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(p) && !/^[a-zA-Z]:[\\/]/.test(p)) throw fail(400, 'INVALID_PATH', '仅支持本地文件路径。')
   if (!path.isAbsolute(p)) {
     if (!cwd) throw fail(400, 'CWD_UNAVAILABLE', '房间工作目录不可用，无法定位相对路径。')
+    validateLocalPath(cwd)
     p = path.resolve(cwd, p)
+    validateLocalPath(p)
   }
   return p
 }
@@ -66,6 +75,7 @@ export function createFsReveal({ store = null, platform = process.platform, spaw
     const candidate = normalizeRevealPath(body.path, cwd)
     const realTarget = realOrNull(candidate)
     if (!realTarget) throw fail(404, 'FILE_NOT_FOUND', '文件不存在或无法访问。')
+    validateLocalPath(realTarget)
     let isDirectory = false
     try { isDirectory = fs.statSync(realTarget).isDirectory() } catch { throw fail(404, 'FILE_NOT_FOUND', '文件不存在或无法访问。') }
     try {

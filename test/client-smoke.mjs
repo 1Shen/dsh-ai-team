@@ -49,7 +49,7 @@ const exportNames = [
   'groupRouteReasonArray', 'groupStatusKey', 'groupCallModeKey', 'groupRouteErrorKey', 'groupModelMembers',
   'groupRunHasMemberMessage', 'groupRunHasSynthesisMessage', 'groupParseList', 'groupTitleFromMessage',
   'groupContentFromMessage', 'groupMakeRequestId', 'getJsonSameOrigin',
-  'useGroupSnapshot',
+  'useGroupSnapshot', 'useRoomsSnapshot',
   'zhNative',
   'GroupMessageActions', 'WebBridge',
   'groupHandoffTarget', 'groupHandoffInstruction', 'GroupHandoffCard',
@@ -2854,7 +2854,7 @@ gPhHub.unmount()
 
 // --- group snapshot hook: 1s recursive polling, visibility, in-flight, errors -
 function GroupPollProbe(props) {
-  const st = T.useGroupSnapshot(props.active, props.groupId, props.refreshKey)
+  const st = T.useGroupSnapshot(props.active, props.groupId, props.refreshKey, props.anchor)
   return h('div', {
     'data-group': st.group && st.group.id ? st.group.id : '',
     'data-name': st.group && st.group.name ? st.group.name : '',
@@ -2964,6 +2964,52 @@ check2('task9 useGroupSnapshot re-entering group mode: immediate fetch', gpCalls
 gpProbe.unmount()
 await microDrain(8)
 check2('task9 useGroupSnapshot unmount: cleanup clears timer and aborts in-flight', gpActiveTimers().length === 0 && gpCalls[7].init.signal.aborted === true)
+const anchorProbe = mountManual(GroupPollProbe, { active:true, groupId:'g-2', anchor:'old' })
+await microDrain(4)
+gpJson(8, {ok:true,group:{id:'g-2',name:'old'}})
+await microDrain(12)
+anchorProbe.flush()
+check2('same room first anchor rendered', anchorProbe.output.props['data-name'] === 'old')
+anchorProbe.update({active:true,groupId:'g-2',anchor:'new'})
+check2('same room re-bound to another anchor immediately clears the old detail', !anchorProbe.output.props['data-group'])
+await microDrain(4)
+gpJson(9, {ok:true,group:{id:'g-2',name:'new'}})
+await microDrain(12)
+anchorProbe.flush()
+check2('new anchor renders fresh detail', anchorProbe.output.props['data-name'] === 'new')
+anchorProbe.unmount()
+const healthProbe = mountManual(() => T.useRemoteHealth(), {})
+gpJson(10, {ok:true})
+await microDrain(10)
+healthProbe.flush()
+healthProbe.output.recheck()
+healthProbe.flush()
+gpJson(11, {ok:false},503)
+await microDrain(10)
+healthProbe.flush()
+check2('explicit remote recheck retries and reflects the latest health', gpCalls.length === 12 && !healthProbe.output.health.available && healthProbe.output.health.checked)
+healthProbe.unmount()
+// Deliberately ignore abort to model a response already queued for delivery.
+const roomFetches = []
+globalThis.fetch = (url, init) => {
+  const request = Promise.withResolvers()
+  roomFetches.push({ ...request, init })
+  return request.promise
+}
+const listProbe = mountManual(() => T.useRoomsSnapshot(true, 0), {})
+await microDrain(3)
+pollFireVisibility('hidden')
+pollFireVisibility('visible')
+await microDrain(3)
+roomFetches[1].resolve(vmJsonResponse(200,{ok:true,rooms:[{id:'fresh'}]}))
+await microDrain(12)
+roomFetches[0].resolve(vmJsonResponse(200,{ok:true,rooms:[{id:'stale'}]}))
+await microDrain(12)
+listProbe.flush()
+check2('visibility resume rejects a stale room-list response even if fetch ignores abort',
+  roomFetches[0].init.signal.aborted && listProbe.output.rooms[0].id === 'fresh' && gpActiveTimers().length === 1)
+listProbe.unmount()
+check2('room-list unmount clears the polling timer', gpActiveTimers().length === 0)
 globalThis.setTimeout = gpRealSetTimeout
 globalThis.clearTimeout = gpRealClearTimeout
 globalThis.fetch = gpPrevFetch
@@ -3252,6 +3298,24 @@ await (async function () {
   const paneD = findOne(ph.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
   const anchorId = paneD ? paneD.props.selectedId : ''
   check2('v8 legacy room first private use claims one anchor (idempotent request) and stays one room row while entering dm:deepseek', !!anchorCall && anchorCall.method === 'POST' && anchorCall.body.room_id === gGroup.id && !!barD && barD.props.mode === 'dm:deepseek' && barD.props.roomId === gGroup.id && anchorId === 'session-claimed-anchor' && ph.storage.get('ec.last.employee.v1') === 'deepseek')
+  ph.unmount()
+})()
+
+await (async function () {
+  const pending = Promise.withResolvers()
+  const pm = gPageMock({ state:{roomAnchor: () => pending.promise} })
+  const ph = await mountPageHarness({ width:1200, employee:'gemini', workspaces:workspacesState, fetch:pm.fetch })
+  const pane = () => findOne(ph.host.output, el => el.type === T.SessionsPane && el.props.variant === 'inline')
+  await vmDrain(ph.host, 6)
+  pane().props.onSelect('room:' + gGroup.id)
+  await vmDrain(ph.host, 8)
+  gRoomBar(ph).props.onMode('dm:deepseek')
+  await vmDrain(ph.host, 3)
+  pane().props.onSelect('sess-2')
+  await vmDrain(ph.host, 6)
+  pending.resolve(vmJsonResponse(200,{ok:true,anchor_session_id:'session-claimed-anchor'}))
+  await vmDrain(ph.host, 10)
+  check2('late anchor reply never overrides a newer selection', pm.calls.some(c=>c.url.endsWith('/rooms/anchor')) && pane().props.selectedId === 'sess-2')
   ph.unmount()
 })()
 
@@ -3760,6 +3824,11 @@ check2('v18 handoff card: valid enabled target renders suggestion/task/report + 
 const v18DisabledHandoff = Object.assign({}, gGroup, { members: gGroup.members.map(function (m) { return Object.assign({}, m, { enabled: m.id === 'gemini' ? false : m.enabled }) }) })
 const v18BadCap = capture(h(T.GroupMessageItem, { t: t, msg: v18Msg, group: v18DisabledHandoff }))
 check2('v18 handoff card hidden when target member disabled or handoff invalid', T.groupHandoffTarget(v18DisabledHandoff, v18Handoff) === null && T.groupHandoffTarget(gGroup, { to: 'deepseek', task: '' }) === null && v18BadCap.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-handoff-go') !== -1 }).length === 0)
+for (const state of ['queued','running','done','completed','triggered','limit','dispatched','checking_quota','failed','fallback_manual','cancelled']) {
+  const card = capture(h(T.GroupHandoffCard, {t,info:v18Target,card:{state}}))
+  const go = card.hosts.find(el => el.props.className?.includes('ec-group-handoff-go'))
+  check2('handoff availability for ' + state, !!(go && !go.props.disabled) === ['failed','fallback_manual','cancelled'].includes(state))
+}
 let v18GoCalls = 0
 let v18FillCalls = 0
 const v18CardHost = mountManual(T.GroupHandoffCard, {

@@ -1,3 +1,4 @@
+import { cleanupGroupFixture } from './group-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -41,7 +42,6 @@ test('memberTimeoutSec accepts null (unlimited) or 30–1800, rejects invalid, p
 
 test('runner forwards null timeout to DeepSeek local, Gemini relay and intranet adapters; finite rooms still get ms; manual synthesis also unlimited', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: '不限时执行群', anchorSessionId: 'hub-unlim', cwd: dir })
   store.updateGroup(g.id, { memberTimeoutSec: null, synthesisExecutor: 'deepseek' })
@@ -63,7 +63,7 @@ test('runner forwards null timeout to DeepSeek local, Gemini relay and intranet 
       relay: { isAvailable: () => true, async callIntranet(args) { relayCalls.push(args); return { text: '内网回答', channel: 'intranet', requestId: 'ri-1' } }, cancelIntranet() {} },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const r1 = (await runner.enqueueMessage({ groupId: g.id, text: '两位一起', override: { members: ['deepseek', 'gemini'] } })).run
   await runner.waitIdle()
   assert.equal(dsCalls.length, 1)

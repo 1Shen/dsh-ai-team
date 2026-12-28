@@ -1,3 +1,4 @@
+import { groupActiveRunsOf } from './group-helpers.js'
 import React from 'react'
 import { GROUP_CLAIM_CODE_URL, INBOX_HIDDEN_POLL_MS, INBOX_POLL_MS, INBOX_URL, LS_LAST_EMPLOYEE, LS_LAST_SESSION, REMOTE_NOTICE_MS, translate } from './i18n.js'
 import { anyKnownRunning, knownBindings, knownBindingsVersion, selectSelf, useBindingsSummary, useKnownBindings, useLocaleRevision, useNow, useSessionSnapshot, useStd } from './session-hooks.js'
@@ -131,6 +132,9 @@ export function usePageState(props) {
   const [inboxState, setInboxState] = useState({ items: [], loaded: false, loading: true, error: '' })
   const [inboxNotice, setInboxNotice] = useState('')
   const [inboxFocus, setInboxFocus] = useState(null)
+  // A later navigation always wins over a pending anchor/new-room request.
+  const navigationSeq = useRef(0)
+  useEffect(() => () => { navigationSeq.current++ }, [])
   const inboxSeqRef = useRef(0)
   const inboxFocusSeqRef = useRef(0)
   const loadInbox = function () {
@@ -259,26 +263,29 @@ export function usePageState(props) {
   const groupCodesTickPair = useState(0)
   const setGroupCodesTick = groupCodesTickPair[1]
   const reloadGroups = function () { setGroupNonce(function (v) { return v + 1 }) }
-  let groupPendingSig = ''
-  if (groupMode && groupSelectedGroup && groupSelectedGroup.activeRun && typeof groupSelectedGroup.activeRun.id === 'string') {
-    const gRun = groupSelectedGroup.activeRun
-    groupPendingSig = gRun.id + '::' + (Array.isArray(gRun.members) ? gRun.members : []).filter(function (m) { return m && m.status === 'pending_approval' }).map(function (m) { return m.memberId }).join(',')
-  }
+  const activeRuns = groupActiveRunsOf(groupSelectedGroup)
+  const pendingClaims = useRef(new Set())
   const groupRunning = (Array.isArray(groupState.groups) ? groupState.groups : []).some(function (g) { return g && (g.activeRunStatus === 'running' || g.activeRunStatus === 'queued') })
   useEffect(function () {
     // Leaving group mode (to a private thread) also drops one-time codes
     // and claim errors: they belong to the visible approval card only.
-    const g = groupSelectedGroup
-    const run = g && g.activeRun
     const pendingKeys = new Set()
-    if (g && run && Array.isArray(run.members)) run.members.forEach(function (m) { if (m && m.status === 'pending_approval') pendingKeys.add(run.id + '|' + m.memberId) })
+    for (const run of activeRuns) {
+      if (!Array.isArray(run.members)) continue
+      for (const m of run.members) {
+        if (m?.status === 'pending_approval' && m.memberId) pendingKeys.add(run.id + '|' + m.memberId)
+      }
+    }
+    pendingClaims.current = pendingKeys
     let changed = false
     groupCodesRef.current.forEach(function (v, k) { if (!pendingKeys.has(k)) { groupCodesRef.current.delete(k); changed = true } })
     groupClaimErrorsRef.current.forEach(function (v, k) { if (!pendingKeys.has(k)) { groupClaimErrorsRef.current.delete(k); changed = true } })
     if (changed) setGroupCodesTick(function (v) { return v + 1 })
+    return () => { pendingClaims.current = new Set() }
   }, [groupMode, groupSelectedGroup])
   function claimGroupCode(gid, runId, memberId, key) {
     postJsonRemote(GROUP_CLAIM_CODE_URL, { group_id: gid, run_id: runId, member_id: memberId }).then(function (json) {
+      if (!pendingClaims.current.has(key)) return
       if (json && typeof json.code === 'string' && json.code) {
         groupCodesRef.current.set(key, { code: json.code, expiresAt: typeof json.expires_at === 'string' ? json.expires_at : '', createdAt: Date.now() })
       } else {
@@ -287,22 +294,24 @@ export function usePageState(props) {
       setGroupCodesTick(function (v) { return v + 1 })
       reloadGroups()
     }, function (err) {
+      if (!pendingClaims.current.has(key)) return
       groupClaimErrorsRef.current.set(key, remoteErrorText(t, err, 'groupClaimUnavailable'))
       setGroupCodesTick(function (v) { return v + 1 })
     })
   }
   useEffect(function () {
     if (!groupMode || !groupSelectedGroup || !selectedGroupId) return
-    const run = groupSelectedGroup.activeRun
-    if (!run || !run.id || !Array.isArray(run.members)) return
-    run.members.forEach(function (m) {
-      if (!m || m.status !== 'pending_approval' || !m.memberId) return
-      const key = run.id + '|' + m.memberId
-      if (groupClaimAttemptedRef.current.has(key)) return
-      groupClaimAttemptedRef.current.add(key)
-      claimGroupCode(groupSelectedGroup.id, run.id, m.memberId, key)
-    })
-  }, [groupMode, selectedGroupId, groupPendingSig])
+    for (const run of activeRuns) {
+      if (!Array.isArray(run.members)) continue
+      run.members.forEach(function (m) {
+        if (!m || m.status !== 'pending_approval' || !m.memberId) return
+        const key = run.id + '|' + m.memberId
+        if (groupClaimAttemptedRef.current.has(key)) return
+        groupClaimAttemptedRef.current.add(key)
+        claimGroupCode(groupSelectedGroup.id, run.id, m.memberId, key)
+      })
+    }
+  }, [groupMode, groupSelectedGroup, selectedGroupId])
 
   // Measure the panel itself (not the window): the container-query root also
   // carries container-type:inline-size, and JS picks the structural branch.
@@ -553,7 +562,7 @@ export function usePageState(props) {
   const remoteSendingHere = !!selectedId && remoteSendingFor === selectedId
   const remoteConn = remoteData && remoteData.connectivity && typeof remoteData.connectivity === 'object' ? remoteData.connectivity : null
   const remoteComposerErr = remoteComposerError && remoteComposerError.sessionId === selectedId ? remoteComposerError.text : ''
-  const remoteNoticeText = remoteNotice && remoteNotice.text ? remoteNotice.text : ''
+  const remoteNoticeText = remoteNotice && remoteNotice.sessionId === selectedId && remoteNotice.text ? remoteNotice.text : ''
   let remoteDisabledReason = ''
   if (!selectedId) remoteDisabledReason = t('placeholderNoSession')
   else if (!remoteConfigured) remoteDisabledReason = t('remoteUnconfiguredHint')
@@ -689,6 +698,6 @@ export function usePageState(props) {
     collapsed, groupPanelOpen, setGroupPanelOpen, setRepoOpen, groupRunning,
     groupState, groupCodesRef, groupClaimErrorsRef, inboxFocus, mobilePage,
     inboxState, inboxOpen, inboxNotice, repoOpen, rootRef,
-    sessionTitle, props,
+    sessionTitle, props, navigationSeq,
   }
 }

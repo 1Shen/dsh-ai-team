@@ -317,7 +317,7 @@ export function createPrivateActions(state) {
         setRemoteCodesTick(function (v) { return v + 1 })
       }
       if (typeof json.warning === 'string' && json.warning) {
-        setRemoteNotice({ text: json.warning.slice(0, 300), at: Date.now() })
+        setRemoteNotice({ text: json.warning.slice(0, 300), sessionId: sid, at: Date.now() })
       }
       remoteHook.reload()
     }).catch(function (err) {

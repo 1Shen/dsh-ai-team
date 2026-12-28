@@ -2,7 +2,6 @@ import React from 'react'
 import { GROUP_POLL_MS, GROUP_SNAPSHOT_URL, ROOMS_SNAPSHOT_URL } from './i18n.js'
 import { getJsonSameOrigin } from './api.js'
 const useState = React.useState
-const useRef = React.useRef
 const useEffect = React.useEffect
 // v3 G2 group snapshot polling: only while active (group mode), selected
 // group present (or briefly without a group to fetch the list/default),
@@ -17,8 +16,6 @@ export function useGroupSnapshot(active, groupId, refreshKey, sourceSessionId, t
   const pair = useState(function () { return { groups: [], group: null, capabilities: null, loading: false, error: null, errorStatus: 0, initialized: false } })
   const st = pair[0]
   const setSt = pair[1]
-  const gidRef = useRef(gid)
-  gidRef.current = gid
   useEffect(function () {
     if (!activeBool) return undefined
     let disposed = false
@@ -39,19 +36,22 @@ export function useGroupSnapshot(active, groupId, refreshKey, sourceSessionId, t
       inFlight = true
       const seq = ++reqSeq
       controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+      const signal = controller?.signal
       const query = []
       if (gid) query.push('group_id=' + encodeURIComponent(gid))
       if (sourceId) query.push('source_session_id=' + encodeURIComponent(sourceId))
       if (titleText) query.push('title=' + encodeURIComponent(titleText))
       const url = GROUP_SNAPSHOT_URL + (query.length ? '?' + query.join('&') : '')
       Promise.resolve().then(function () {
-        return getJsonSameOrigin(url, controller ? controller.signal : undefined)
+        if (disposed || seq !== reqSeq) return
+        return getJsonSameOrigin(url, signal)
       }).then(function (json) {
         if (disposed || seq !== reqSeq) return
         inFlight = false
         controller = null
         setSt(function (prev) {
           return {
+            sourceId,
             groups: Array.isArray(json.groups) ? json.groups : prev.groups,
             group: json.group && typeof json.group === 'object' ? json.group : prev.group,
             capabilities: json.capabilities && typeof json.capabilities === 'object' ? json.capabilities : prev.capabilities,
@@ -101,6 +101,8 @@ export function useGroupSnapshot(active, groupId, refreshKey, sourceSessionId, t
       if (controller) { try { controller.abort() } catch (e) { /* ignore */ } }
     }
   }, [activeBool, gid, refreshKey, sourceId, titleText])
+  // The page gates different room IDs. A re-bound anchor can reuse the same ID.
+  if (gid && st.group?.id === gid && st.sourceId !== sourceId) return { ...st, group: null }
   return st
 }
 // v8 room metadata + internal hidden-session blacklist. Polls slowly while
@@ -115,6 +117,7 @@ export function useRoomsSnapshot(active, refreshKey) {
     if (!activeBool) return undefined
     let disposed = false
     let timer = null
+    let reqSeq = 0
     let inFlight = false
     let controller = null
     const isHidden = function () { return typeof document !== 'undefined' && document.visibilityState === 'hidden' }
@@ -123,10 +126,15 @@ export function useRoomsSnapshot(active, refreshKey) {
     const tick = function () {
       if (disposed || inFlight || isHidden()) return
       clearTimer()
+      const seq = ++reqSeq
       inFlight = true
       controller = typeof AbortController !== 'undefined' ? new AbortController() : null
-      Promise.resolve().then(function () { return getJsonSameOrigin(ROOMS_SNAPSHOT_URL, controller ? controller.signal : undefined) }).then(function (json) {
-        if (disposed) return
+      const signal = controller?.signal
+      Promise.resolve().then(function () {
+        if (disposed || seq !== reqSeq) return
+        return getJsonSameOrigin(ROOMS_SNAPSHOT_URL, signal)
+      }).then(function (json) {
+        if (disposed || seq !== reqSeq) return
         inFlight = false
         controller = null
         setSt({
@@ -138,7 +146,7 @@ export function useRoomsSnapshot(active, refreshKey) {
         })
         schedule()
       }, function (e) {
-        if (disposed) return
+        if (disposed || seq !== reqSeq) return
         inFlight = false
         controller = null
         if (e && e.name === 'AbortError') return
@@ -148,7 +156,7 @@ export function useRoomsSnapshot(active, refreshKey) {
     }
     const onVisibility = function () {
       if (disposed) return
-      if (isHidden()) { clearTimer(); if (controller) { try { controller.abort() } catch (e) { /* ignore */ } controller = null } inFlight = false; return }
+      if (isHidden()) { reqSeq++; clearTimer(); if (controller) { try { controller.abort() } catch (e) { /* ignore */ } controller = null } inFlight = false; return }
       tick()
     }
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)

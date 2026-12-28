@@ -79,6 +79,8 @@ export function createAutoHandoff({ store, enqueue, error, now = Date.now, clock
     const { msg, chain, target, maxHops } = ctx
     const card = msg.autoHandoff
     if (card?.state === 'dispatched') return { childRunId: card.childRunId, deduplicated: true }
+    // Imported receipts may predate the current 'dispatched' state.
+    if (['queued', 'running', 'done', 'completed', 'triggered', 'limit'].includes(card?.state)) throw conflict()
     const k = key(g, id)
     let job = claims.get(k)
     if (job?.started) {

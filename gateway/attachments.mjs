@@ -101,7 +101,13 @@ export function createAttachments(dataDir) {
     }
     const fileName = randomUUID() + '.' + ext
     const file = path.join(directory(roomKey, true), fileName)
-    fs.writeFileSync(file, buffer, { flag: 'wx', mode: 0o600 })
+    const fd = fs.openSync(file, 'wx', 0o600)
+    try {
+      try { fs.writeFileSync(fd, buffer) } finally { fs.closeSync(fd) }
+    } catch (err) {
+      try { fs.unlinkSync(file) } catch { /* best effort for incomplete writes */ }
+      throw err
+    }
     return { ...describe(roomKey, fileName, name, mime, buffer.length), path: file }
   }
   function locate(roomKey, fileName) {
@@ -142,6 +148,7 @@ export function createAttachments(dataDir) {
         return local
       }
       const { roomKey, fileName, name } = item || {}
+      if (name !== undefined) extension(name)
       const { real, mime, size } = locate(roomKey, fileName)
       if (types.has(mime)) imagePaths.push(real)
       else filePaths.push(real)

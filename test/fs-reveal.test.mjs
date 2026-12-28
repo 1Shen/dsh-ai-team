@@ -31,6 +31,10 @@ function makeEnv(t) {
 }
 
 test('fs-reveal normalizeRevealPath: file:// decoding, anchors, unicode/spaces, relative cwd and unsafe inputs', () => {
+  for (const value of ['file:///C:/work/a%00.txt', 'file:///C:/work/a%0a.txt', '/\\server/share/a']) {
+    assert.throws(() => normalizeRevealPath(value), {code:'INVALID_PATH'})
+  }
+  assert.throws(() => normalizeRevealPath('a.md', '\\\\server\\share'), {code:'INVALID_PATH'})
   const fileUrl = 'file:///C:/work/%E6%8A%A5%E5%91%8A%20a.md#L10-L20'
   assert.equal(normalizeRevealPath(fileUrl), 'C:\\work\\报告 a.md')
   assert.equal(normalizeRevealPath('file:///C:/work/plain.md'), 'C:\\work\\plain.md')

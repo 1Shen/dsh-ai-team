@@ -272,3 +272,18 @@ test('staged MCP card without a text marker is saved and dispatched through the 
   assert.ok(f.calls[1].prompt.includes('复核代码') && f.calls[1].prompt.includes('docs/check.md'))
   assert.equal(f.detail().runs.at(-1).origin, 'auto-handoff')
 })
+
+test('cancelling during quota check wins over a late available verdict', async t => {
+  const pending = Promise.withResolvers()
+  const f = setup(t, { deepseek: () => reply('gemini'), check: () => pending.promise })
+  const id = await f.start()
+  f.clock.advance(5000)
+  await until(() => f.cards()[0].autoHandoff.state === 'checking_quota')
+  assert.equal(f.runner.cancelAutoHandoff(f.id,id).state, 'cancelled')
+  pending.resolve('available')
+  await delay(10)
+  await f.runner.waitIdle()
+  assert.equal(f.timers.size,0)
+  assert.equal(f.calls.length,1)
+  assert.equal(f.cards()[0].autoHandoff.state,'cancelled')
+})

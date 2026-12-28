@@ -1721,7 +1721,7 @@ function useSessionSnapshot(dshSessionId, active, options) {
   const setSt = stPair[1];
   const noncePair = useState(0);
   const nonce = noncePair[0];
-  const setNonce2 = noncePair[1];
+  const setNonce = noncePair[1];
   useEffect(function() {
     setSt(function(prev) {
       if (prev.id === key) return prev;
@@ -1823,7 +1823,7 @@ function useSessionSnapshot(dshSessionId, active, options) {
     error: current.error,
     loading: !!current.loading && !current.data,
     reload: function() {
-      setNonce2(function(n) {
+      setNonce(function(n) {
         return n + 1;
       });
     }
@@ -3930,6 +3930,7 @@ function useRemoteHealth() {
   const setHealth = pair[1];
   const noncePair = useState3(0);
   const nonce = noncePair[0];
+  const setNonce = noncePair[1];
   useEffect3(function() {
     let disposed = false;
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -3978,7 +3979,7 @@ function useRemoteSnapshot(sessionId, employee, available, onSnapshot, onUnavail
   const setSt = stPair[1];
   const noncePair = useState3(0);
   const nonce = noncePair[0];
-  const setNonce2 = noncePair[1];
+  const setNonce = noncePair[1];
   const dataRef = useRef2(null);
   const prevNonceRef = useRef2(nonce);
   const callbacksRef = useRef2({ onSnapshot, onUnavailable });
@@ -3995,6 +3996,7 @@ function useRemoteSnapshot(sessionId, employee, available, onSnapshot, onUnavail
     let disposed = false;
     let timer = null;
     let controller = null;
+    let reqSeq = 0;
     let inFlight = false;
     const currentSid = sid;
     const isHidden = function() {
@@ -4018,6 +4020,7 @@ function useRemoteSnapshot(sessionId, employee, available, onSnapshot, onUnavail
     const tick = function() {
       if (disposed || inFlight || isHidden()) return;
       clearTimer();
+      const seq = ++reqSeq;
       inFlight = true;
       controller = typeof AbortController !== "undefined" ? new AbortController() : null;
       const url = REMOTE_SNAPSHOT_URL + (currentSid ? "?dsh_session_id=" + encodeURIComponent(currentSid) : "");
@@ -4045,7 +4048,7 @@ function useRemoteSnapshot(sessionId, employee, available, onSnapshot, onUnavail
           return json;
         });
       }).then(function(json) {
-        if (disposed) return;
+        if (disposed || seq !== reqSeq) return;
         inFlight = false;
         dataRef.current = json;
         setSt({ key: currentSid, data: json, error: null, loading: false });
@@ -4055,7 +4058,7 @@ function useRemoteSnapshot(sessionId, employee, available, onSnapshot, onUnavail
         }
         schedule();
       }).catch(function(e) {
-        if (disposed) return;
+        if (disposed || seq !== reqSeq) return;
         inFlight = false;
         if (e && e.name === "AbortError") return;
         if (e && e.status === 404) {
@@ -4075,6 +4078,8 @@ function useRemoteSnapshot(sessionId, employee, available, onSnapshot, onUnavail
     const onVisibility = function() {
       if (disposed) return;
       if (isHidden()) {
+        reqSeq++;
+        inFlight = false;
         clearTimer();
         if (controller) {
           try {
@@ -4116,7 +4121,7 @@ function useRemoteSnapshot(sessionId, employee, available, onSnapshot, onUnavail
     error: current.error,
     loading: !!current.loading && !current.data,
     reload: function() {
-      setNonce2(function(n) {
+      setNonce(function(n) {
         return n + 1;
       });
     }
@@ -4126,7 +4131,6 @@ function useRemoteSnapshot(sessionId, employee, available, onSnapshot, onUnavail
 // src/client/room-hooks.js
 var import_react4 = __toESM(require("react"), 1);
 var useState4 = import_react4.default.useState;
-var useRef3 = import_react4.default.useRef;
 var useEffect4 = import_react4.default.useEffect;
 function useGroupSnapshot(active, groupId, refreshKey, sourceSessionId, title) {
   const activeBool = !!active;
@@ -4138,8 +4142,6 @@ function useGroupSnapshot(active, groupId, refreshKey, sourceSessionId, title) {
   });
   const st = pair[0];
   const setSt = pair[1];
-  const gidRef = useRef3(gid);
-  gidRef.current = gid;
   useEffect4(function() {
     if (!activeBool) return void 0;
     let disposed = false;
@@ -4167,19 +4169,22 @@ function useGroupSnapshot(active, groupId, refreshKey, sourceSessionId, title) {
       inFlight = true;
       const seq = ++reqSeq;
       controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const signal = controller?.signal;
       const query = [];
       if (gid) query.push("group_id=" + encodeURIComponent(gid));
       if (sourceId) query.push("source_session_id=" + encodeURIComponent(sourceId));
       if (titleText) query.push("title=" + encodeURIComponent(titleText));
       const url = GROUP_SNAPSHOT_URL + (query.length ? "?" + query.join("&") : "");
       Promise.resolve().then(function() {
-        return getJsonSameOrigin(url, controller ? controller.signal : void 0);
+        if (disposed || seq !== reqSeq) return;
+        return getJsonSameOrigin(url, signal);
       }).then(function(json) {
         if (disposed || seq !== reqSeq) return;
         inFlight = false;
         controller = null;
         setSt(function(prev) {
           return {
+            sourceId,
             groups: Array.isArray(json.groups) ? json.groups : prev.groups,
             group: json.group && typeof json.group === "object" ? json.group : prev.group,
             capabilities: json.capabilities && typeof json.capabilities === "object" ? json.capabilities : prev.capabilities,
@@ -4242,6 +4247,7 @@ function useGroupSnapshot(active, groupId, refreshKey, sourceSessionId, title) {
       }
     };
   }, [activeBool, gid, refreshKey, sourceId, titleText]);
+  if (gid && st.group?.id === gid && st.sourceId !== sourceId) return { ...st, group: null };
   return st;
 }
 function useRoomsSnapshot(active, refreshKey) {
@@ -4253,6 +4259,7 @@ function useRoomsSnapshot(active, refreshKey) {
     if (!activeBool) return void 0;
     let disposed = false;
     let timer = null;
+    let reqSeq = 0;
     let inFlight = false;
     let controller = null;
     const isHidden = function() {
@@ -4273,12 +4280,15 @@ function useRoomsSnapshot(active, refreshKey) {
     const tick = function() {
       if (disposed || inFlight || isHidden()) return;
       clearTimer();
+      const seq = ++reqSeq;
       inFlight = true;
       controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const signal = controller?.signal;
       Promise.resolve().then(function() {
-        return getJsonSameOrigin(ROOMS_SNAPSHOT_URL, controller ? controller.signal : void 0);
+        if (disposed || seq !== reqSeq) return;
+        return getJsonSameOrigin(ROOMS_SNAPSHOT_URL, signal);
       }).then(function(json) {
-        if (disposed) return;
+        if (disposed || seq !== reqSeq) return;
         inFlight = false;
         controller = null;
         setSt({
@@ -4292,7 +4302,7 @@ function useRoomsSnapshot(active, refreshKey) {
         });
         schedule();
       }, function(e) {
-        if (disposed) return;
+        if (disposed || seq !== reqSeq) return;
         inFlight = false;
         controller = null;
         if (e && e.name === "AbortError") return;
@@ -4305,6 +4315,7 @@ function useRoomsSnapshot(active, refreshKey) {
     const onVisibility = function() {
       if (disposed) return;
       if (isHidden()) {
+        reqSeq++;
         clearTimer();
         if (controller) {
           try {
@@ -4565,7 +4576,7 @@ function workspaceBranchIdsForSession(selectedId, workspaces) {
 var import_react5 = __toESM(require("react"), 1);
 var useState5 = import_react5.default.useState;
 var useEffect5 = import_react5.default.useEffect;
-var useRef4 = import_react5.default.useRef;
+var useRef3 = import_react5.default.useRef;
 function normalizeCodexModels(json) {
   const list = json && Array.isArray(json.models) ? json.models : [];
   const out = [];
@@ -4763,7 +4774,7 @@ function useCodexSnapshot(dshSessionId, active) {
   const setSt = stPair[1];
   const noncePair = useState5(0);
   const nonce = noncePair[0];
-  const setNonce2 = noncePair[1];
+  const setNonce = noncePair[1];
   useEffect5(function() {
     setSt(function(prev) {
       if (prev.id === key) return prev;
@@ -4850,7 +4861,7 @@ function useCodexSnapshot(dshSessionId, active) {
     error: current.error,
     loading: !!current.loading && !current.data,
     reload: function() {
-      setNonce2(function(n) {
+      setNonce(function(n) {
         return n + 1;
       });
     }
@@ -4862,8 +4873,8 @@ function useCodexQuota(active) {
   const setSt = stPair[1];
   const noncePair = useState5(0);
   const nonce = noncePair[0];
-  const setNonce2 = noncePair[1];
-  const forceRef = useRef4(false);
+  const setNonce = noncePair[1];
+  const forceRef = useRef3(false);
   useEffect5(function() {
     if (!active) return void 0;
     let disposed = false;
@@ -4950,7 +4961,7 @@ function useCodexQuota(active) {
     loading: st.loading,
     refresh: function(force) {
       forceRef.current = force === true;
-      setNonce2(function(n) {
+      setNonce(function(n) {
         return n + 1;
       });
     }
@@ -5254,14 +5265,14 @@ function MemoryRepoDrawer({ t, onClose }) {
 }
 
 // src/client/page-state.js
-var useRef5 = import_react7.default.useRef;
+var useRef4 = import_react7.default.useRef;
 var useState7 = import_react7.default.useState;
 var useEffect7 = import_react7.default.useEffect;
 var memberPanelKey = "ec.group.members.open.v1";
 function usePageState(props) {
   const t = props && props.t || translate;
   useLocaleRevision(props.locale);
-  const rootRef = useRef5(null);
+  const rootRef = useRef4(null);
   const openSession = props.openSession;
   const fillDeepSeekDraft = props.fillDeepSeekDraft;
   const sessionsState = useStd(props, "useSessions", selectSelf, null);
@@ -5317,33 +5328,33 @@ function usePageState(props) {
   const setSummaryNonce = summaryPair[1];
   const remoteDraftTickPair = useState7(0);
   const setRemoteDraftTick = remoteDraftTickPair[1];
-  const remoteDraftsRef = useRef5(EcDraftStore("dm:ds_intranet"));
+  const remoteDraftsRef = useRef4(EcDraftStore("dm:ds_intranet"));
   const [remoteApprovalIntranet, setRemoteApprovalIntranet] = useState7(false);
   const [remoteSendingFor, setRemoteSendingFor] = useState7("");
   const [remoteComposerError, setRemoteComposerError] = useState7(null);
   const [remoteNotice, setRemoteNotice] = useState7(null);
-  const remoteCodesRef = useRef5(/* @__PURE__ */ new Map());
+  const remoteCodesRef = useRef4(/* @__PURE__ */ new Map());
   const remoteCodesTickPair = useState7(0);
   const setRemoteCodesTick = remoteCodesTickPair[1];
-  const remoteKnownRef = useRef5(/* @__PURE__ */ new Map());
+  const remoteKnownRef = useRef4(/* @__PURE__ */ new Map());
   const remoteHealthHook = useRemoteHealth();
   const remoteHealth = remoteHealthHook.health;
   const healthChecked = remoteHealth.checked === true;
   const healthAvailable = remoteHealth.available === true;
   const remoteConfigured = remoteHealth.configured !== false;
   const effectiveEmployee = employee === "ds_intranet" && !healthAvailable ? "deepseek" : employee;
-  const draftsRef = useRef5(EcDraftStore("dm:gemini"));
-  const lastAutoExpandRef = useRef5("");
-  const codexDraftsRef = useRef5(EcDraftStore("dm:codex"));
+  const draftsRef = useRef4(EcDraftStore("dm:gemini"));
+  const lastAutoExpandRef = useRef4("");
+  const codexDraftsRef = useRef4(EcDraftStore("dm:codex"));
   const [codexSendingFor, setCodexSendingFor] = useState7("");
   const [codexStoppingFor, setCodexStoppingFor] = useState7("");
   const [codexAwaiting, setCodexAwaiting] = useState7(null);
   const [codexComposerError, setCodexComposerError] = useState7(null);
   const [codexActionError, setCodexActionError] = useState7(null);
   const [codexBindingsVersion, setCodexBindingsVersion] = useState7(0);
-  const handoffAbortRef = useRef5(null);
-  const employeeRef = useRef5(employee);
-  const selectedIdRef = useRef5(selectedId);
+  const handoffAbortRef = useRef4(null);
+  const employeeRef = useRef4(employee);
+  const selectedIdRef = useRef4(selectedId);
   employeeRef.current = effectiveEmployee;
   selectedIdRef.current = selectedId;
   const abortHandoff = function() {
@@ -5363,8 +5374,12 @@ function usePageState(props) {
   const [inboxState, setInboxState] = useState7({ items: [], loaded: false, loading: true, error: "" });
   const [inboxNotice, setInboxNotice] = useState7("");
   const [inboxFocus, setInboxFocus] = useState7(null);
-  const inboxSeqRef = useRef5(0);
-  const inboxFocusSeqRef = useRef5(0);
+  const navigationSeq = useRef4(0);
+  useEffect7(() => () => {
+    navigationSeq.current++;
+  }, []);
+  const inboxSeqRef = useRef4(0);
+  const inboxFocusSeqRef = useRef4(0);
   const loadInbox = function() {
     const seq = ++inboxSeqRef.current;
     return Promise.resolve().then(function() {
@@ -5504,9 +5519,9 @@ function usePageState(props) {
     setSelectedGroupId(chosen.id);
     if (chosen.anchorSessionId) setSelectedId(chosen.anchorSessionId);
   }, [groupMode, selectedGroupId, roomsState.loading, roomsState.rooms, selectedId]);
-  const groupCodesRef = useRef5(/* @__PURE__ */ new Map());
-  const groupClaimErrorsRef = useRef5(/* @__PURE__ */ new Map());
-  const groupClaimAttemptedRef = useRef5(/* @__PURE__ */ new Set());
+  const groupCodesRef = useRef4(/* @__PURE__ */ new Map());
+  const groupClaimErrorsRef = useRef4(/* @__PURE__ */ new Map());
+  const groupClaimAttemptedRef = useRef4(/* @__PURE__ */ new Set());
   const groupCodesTickPair = useState7(0);
   const setGroupCodesTick = groupCodesTickPair[1];
   const reloadGroups = function() {
@@ -5514,25 +5529,20 @@ function usePageState(props) {
       return v + 1;
     });
   };
-  let groupPendingSig = "";
-  if (groupMode && groupSelectedGroup && groupSelectedGroup.activeRun && typeof groupSelectedGroup.activeRun.id === "string") {
-    const gRun = groupSelectedGroup.activeRun;
-    groupPendingSig = gRun.id + "::" + (Array.isArray(gRun.members) ? gRun.members : []).filter(function(m) {
-      return m && m.status === "pending_approval";
-    }).map(function(m) {
-      return m.memberId;
-    }).join(",");
-  }
+  const activeRuns = groupActiveRunsOf(groupSelectedGroup);
+  const pendingClaims = useRef4(/* @__PURE__ */ new Set());
   const groupRunning = (Array.isArray(groupState.groups) ? groupState.groups : []).some(function(g) {
     return g && (g.activeRunStatus === "running" || g.activeRunStatus === "queued");
   });
   useEffect7(function() {
-    const g = groupSelectedGroup;
-    const run = g && g.activeRun;
     const pendingKeys = /* @__PURE__ */ new Set();
-    if (g && run && Array.isArray(run.members)) run.members.forEach(function(m) {
-      if (m && m.status === "pending_approval") pendingKeys.add(run.id + "|" + m.memberId);
-    });
+    for (const run of activeRuns) {
+      if (!Array.isArray(run.members)) continue;
+      for (const m of run.members) {
+        if (m?.status === "pending_approval" && m.memberId) pendingKeys.add(run.id + "|" + m.memberId);
+      }
+    }
+    pendingClaims.current = pendingKeys;
     let changed = false;
     groupCodesRef.current.forEach(function(v, k) {
       if (!pendingKeys.has(k)) {
@@ -5549,9 +5559,13 @@ function usePageState(props) {
     if (changed) setGroupCodesTick(function(v) {
       return v + 1;
     });
+    return () => {
+      pendingClaims.current = /* @__PURE__ */ new Set();
+    };
   }, [groupMode, groupSelectedGroup]);
   function claimGroupCode(gid, runId, memberId, key) {
     postJsonRemote(GROUP_CLAIM_CODE_URL, { group_id: gid, run_id: runId, member_id: memberId }).then(function(json) {
+      if (!pendingClaims.current.has(key)) return;
       if (json && typeof json.code === "string" && json.code) {
         groupCodesRef.current.set(key, { code: json.code, expiresAt: typeof json.expires_at === "string" ? json.expires_at : "", createdAt: Date.now() });
       } else {
@@ -5562,6 +5576,7 @@ function usePageState(props) {
       });
       reloadGroups();
     }, function(err) {
+      if (!pendingClaims.current.has(key)) return;
       groupClaimErrorsRef.current.set(key, remoteErrorText(t, err, "groupClaimUnavailable"));
       setGroupCodesTick(function(v) {
         return v + 1;
@@ -5570,16 +5585,17 @@ function usePageState(props) {
   }
   useEffect7(function() {
     if (!groupMode || !groupSelectedGroup || !selectedGroupId) return;
-    const run = groupSelectedGroup.activeRun;
-    if (!run || !run.id || !Array.isArray(run.members)) return;
-    run.members.forEach(function(m) {
-      if (!m || m.status !== "pending_approval" || !m.memberId) return;
-      const key = run.id + "|" + m.memberId;
-      if (groupClaimAttemptedRef.current.has(key)) return;
-      groupClaimAttemptedRef.current.add(key);
-      claimGroupCode(groupSelectedGroup.id, run.id, m.memberId, key);
-    });
-  }, [groupMode, selectedGroupId, groupPendingSig]);
+    for (const run of activeRuns) {
+      if (!Array.isArray(run.members)) continue;
+      run.members.forEach(function(m) {
+        if (!m || m.status !== "pending_approval" || !m.memberId) return;
+        const key = run.id + "|" + m.memberId;
+        if (groupClaimAttemptedRef.current.has(key)) return;
+        groupClaimAttemptedRef.current.add(key);
+        claimGroupCode(groupSelectedGroup.id, run.id, m.memberId, key);
+      });
+    }
+  }, [groupMode, groupSelectedGroup, selectedGroupId]);
   useEffect7(function() {
     const el = rootRef.current;
     if (!el) return void 0;
@@ -5825,7 +5841,7 @@ function usePageState(props) {
   const remoteSendingHere = !!selectedId && remoteSendingFor === selectedId;
   const remoteConn = remoteData && remoteData.connectivity && typeof remoteData.connectivity === "object" ? remoteData.connectivity : null;
   const remoteComposerErr = remoteComposerError && remoteComposerError.sessionId === selectedId ? remoteComposerError.text : "";
-  const remoteNoticeText = remoteNotice && remoteNotice.text ? remoteNotice.text : "";
+  const remoteNoticeText = remoteNotice && remoteNotice.sessionId === selectedId && remoteNotice.text ? remoteNotice.text : "";
   let remoteDisabledReason = "";
   if (!selectedId) remoteDisabledReason = t("placeholderNoSession");
   else if (!remoteConfigured) remoteDisabledReason = t("remoteUnconfiguredHint");
@@ -6081,13 +6097,15 @@ function usePageState(props) {
     repoOpen,
     rootRef,
     sessionTitle,
-    props
+    props,
+    navigationSeq
   };
 }
 
 // src/client/room-navigation.js
 function createRoomNavigation(state) {
   const {
+    navigationSeq,
     setCollapsed,
     selectedGroupId,
     roomMetaById,
@@ -6139,6 +6157,7 @@ function createRoomNavigation(state) {
   const applyRoomMode = function(roomId, mode, anchorId, persist) {
     const normalized = normalizeRoomMode(mode) || "group";
     if (!roomId) return Promise.resolve(false);
+    navigationSeq.current++;
     if (persist) {
       writeRoomMode(roomId, normalized);
       const payload = { room_id: roomId, mode: normalized };
@@ -6221,17 +6240,21 @@ function createRoomNavigation(state) {
       });
     });
   };
+  function openAfterAnchor(rid, mode, persist) {
+    const ticket = ++navigationSeq.current;
+    ensureLegacyAnchorFor(rid).then((anchor) => {
+      if (ticket === navigationSeq.current) return applyRoomMode(rid, mode, anchor, persist);
+    }).catch((e) => {
+      if (ticket === navigationSeq.current) setActionError({ sessionId: selectedId, text: errorTextForRoom(e, "roomAnchorFailed") });
+    });
+  }
   const switchEmployee = function(id) {
     if (id !== "gemini" && id !== "deepseek" && id !== "ds_intranet" && id !== "codex") return;
     if (id === "ds_intranet" && !healthAvailable) return;
     const rid = currentRoomId();
     const meta = rid ? roomMetaById.get(rid) : null;
     if (meta && meta.kind === "legacy-group" && !meta.anchorSessionId) {
-      ensureLegacyAnchorFor(rid).then(function(anchor2) {
-        return applyRoomMode(rid, "dm:" + id, anchor2, true);
-      }).catch(function(e) {
-        setActionError({ sessionId: selectedId, text: errorTextForRoom(e, "roomAnchorFailed") });
-      });
+      openAfterAnchor(rid, "dm:" + id, true);
       return;
     }
     const anchor = selectedId || meta && meta.anchorSessionId || "";
@@ -6274,11 +6297,7 @@ function createRoomNavigation(state) {
         if (anchor) {
           applyRoomMode(rid2, modeWanted2, anchor, false);
         } else {
-          ensureLegacyAnchorFor(rid2).then(function(sid) {
-            return applyRoomMode(rid2, modeWanted2, sid, false);
-          }).catch(function(e) {
-            setActionError({ sessionId: selectedId, text: errorTextForRoom(e, "roomAnchorFailed") });
-          });
+          openAfterAnchor(rid2, modeWanted2, false);
         }
       } else {
         applyRoomMode(rid2, "group", meta && meta.anchorSessionId || "", false);
@@ -6838,7 +6857,7 @@ function createPrivateActions(state) {
         });
       }
       if (typeof json.warning === "string" && json.warning) {
-        setRemoteNotice({ text: json.warning.slice(0, 300), at: Date.now() });
+        setRemoteNotice({ text: json.warning.slice(0, 300), sessionId: sid, at: Date.now() });
       }
       remoteHook.reload();
     }).catch(function(err) {
@@ -6898,7 +6917,8 @@ function createRoomActions(state, navigation) {
     remoteKnownRef,
     occupiedId,
     occupiedVisible,
-    props
+    props,
+    navigationSeq
   } = state;
   const { currentRoomId, applyRoomMode, switchEmployee, errorTextForRoom, selectSession } = navigation;
   const enterGroupMode = function() {
@@ -6973,6 +6993,7 @@ function createRoomActions(state, navigation) {
   };
   const adoptNativeSession = function(id) {
     if (typeof id === "string" && id) {
+      navigationSeq.current++;
       if (id !== selectedId) abortHandoff();
       const byAnchor = roomMetaByAnchor.get(id);
       const rid = byAnchor && byAnchor.id ? byAnchor.id : roomIdForAnchor(id);
@@ -6987,6 +7008,7 @@ function createRoomActions(state, navigation) {
       return w.workspaceId === targetId;
     });
     if (newRoomBusy) return Promise.resolve(null);
+    const ticket = ++navigationSeq.current;
     setNewRoomBusy(true);
     setActionError(null);
     const rid0 = currentRoomId();
@@ -6998,6 +7020,11 @@ function createRoomActions(state, navigation) {
     if (!targetId && meta0 && meta0.kind === "legacy-group" && rid0) payload.room_id = rid0;
     const finishNewRoom = function(sid) {
       if (typeof sid !== "string" || !sid) throw Object.assign(new Error(t("roomNewFailed")), { serverMessage: t("roomNewFailed") });
+      if (ticket !== navigationSeq.current) {
+        reloadRooms();
+        setNewRoomBusy(false);
+        return sid;
+      }
       const newRid = roomIdForAnchor(sid);
       const mode = opts && opts.keepMode === false ? "dm:deepseek" : roomModeFromState(groupMode, effectiveEmployee);
       setPendingNewAnchor(sid);
@@ -7010,7 +7037,7 @@ function createRoomActions(state, navigation) {
     };
     const failNewRoom = function(e) {
       setNewRoomBusy(false);
-      setActionError({ sessionId: selectedId, text: errorTextForRoom(e, "roomNewFailed") });
+      if (ticket === navigationSeq.current) setActionError({ sessionId: selectedId, text: errorTextForRoom(e, "roomNewFailed") });
       return null;
     };
     const cwdHint = selected && selected.cwd || meta0 && meta0.cwd || "";
@@ -7814,17 +7841,37 @@ function WebBridge({ t, roomId, messages, anchor, title }) {
   const [prompt, setPrompt] = useState9("");
   const [busy, setBusy] = useState9(false);
   const base = "/agy-panel/api/gemini-web/";
-  const refresh = () => getJsonSameOrigin(base + "status").then(setStatus, () => setStatus({}));
+  const generation = import_react9.default.useRef(0);
+  const pending = import_react9.default.useRef(null);
+  function refresh() {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    const apply = (data) => {
+      if (!controller.signal.aborted) setStatus(data);
+    };
+    return getJsonSameOrigin(base + "status", controller.signal).then(apply, () => apply({}));
+  }
   useEffect9(() => {
     show("");
+    setPrompt("");
+    notify("");
+    setBusy(false);
     refresh();
-  }, [roomId]);
+    return () => {
+      generation.current++;
+      pending.current?.abort();
+    };
+  }, [roomId, anchor]);
   const button2 = (label, onClick, title2) => h3("button", { type: "button", className: "ec-btn", disabled: busy, onClick, title: title2 }, label);
   async function run(action, body = {}) {
+    const ticket = ++generation.current;
+    const current = () => ticket === generation.current;
     setBusy(true);
     notify("");
     try {
       const result = await postJson(base + action, body);
+      if (!current()) return;
       if (result.warning) {
         setPrompt("");
         notify(t("webChrome"));
@@ -7832,17 +7879,18 @@ function WebBridge({ t, roomId, messages, anchor, title }) {
         try {
           await copyText(result.token);
         } catch {
-          notify(t("webCopyError"));
+          if (current()) notify(t("webCopyError"));
           return;
         }
-        notify(t("webCopied"));
+        if (current()) notify(t("webCopied"));
       } else show("");
     } catch (err) {
+      if (!current()) return;
       show(action === "token" ? "pair" : "research");
       const code = String(err.code || "");
       notify(t(code.startsWith("CHROME_") ? "webChrome" : /^(INVALID_ROOM|ROOM_)/.test(code) ? "webRoomError" : code === "QUEUE_FULL" ? "webQueueFull" : "webFailed"));
     } finally {
-      setBusy(false);
+      if (current()) setBusy(false);
     }
   }
   return h3(
@@ -7946,7 +7994,7 @@ function RoomModeBar(props) {
 var h4 = import_react10.default.createElement;
 var useState10 = import_react10.default.useState;
 var useEffect10 = import_react10.default.useEffect;
-var useRef6 = import_react10.default.useRef;
+var useRef5 = import_react10.default.useRef;
 function matchWorkspace(workspaces, cwd) {
   if (!workspaces || !Array.isArray(workspaces.items) || !cwd) return null;
   const want = normalizePath(cwd);
@@ -8454,7 +8502,7 @@ function DeepSeekNativeConversation(props) {
 function DeepSeekNativeHost(props) {
   const t = props && props.t || translate;
   const sessionId = typeof props.sessionId === "string" ? props.sessionId : "";
-  const heldRef = useRef6(null);
+  const heldRef = useRef5(null);
   const heldPair = useState10(null);
   const held = heldPair[0];
   const setHeld = heldPair[1];
@@ -8638,7 +8686,7 @@ var import_react11 = __toESM(require("react"), 1);
 var h5 = import_react11.default.createElement;
 var useState11 = import_react11.default.useState;
 var useEffect11 = import_react11.default.useEffect;
-var useRef7 = import_react11.default.useRef;
+var useRef6 = import_react11.default.useRef;
 function privateTurns(turns) {
   return (Array.isArray(turns) ? turns : []).filter((turn) => turn && turn.source !== "group" && turn.meta?.source !== "group" && !parseGroupSyncPrompt(turn.user_text));
 }
@@ -8664,8 +8712,8 @@ function SharedTurnBubble(props) {
 }
 function SharedTurnStream(props) {
   const t = props.t;
-  const scrollRef = useRef7(null);
-  const nearRef = useRef7(true);
+  const scrollRef = useRef6(null);
+  const nearRef = useRef6(true);
   const jumpPair = useState11(false);
   const showJump = jumpPair[0];
   const setShowJump = jumpPair[1];
@@ -9315,7 +9363,7 @@ var import_react13 = __toESM(require("react"), 1);
 var h7 = import_react13.default.createElement;
 var useState12 = import_react13.default.useState;
 var useEffect12 = import_react13.default.useEffect;
-var useRef8 = import_react13.default.useRef;
+var useRef7 = import_react13.default.useRef;
 function ecVoiceEncodeWave(samples) {
   const bytes = new Uint8Array(44 + samples.length * 2);
   const view = new DataView(bytes.buffer);
@@ -9520,7 +9568,7 @@ function createEcVoiceCapture() {
   };
 }
 function EcVoiceWaveform(props) {
-  const svgRef = useRef8(null);
+  const svgRef = useRef7(null);
   const capRef = props.capRef;
   useEffect12(function() {
     if (typeof requestAnimationFrame !== "function" || !svgRef.current) return void 0;
@@ -9595,15 +9643,15 @@ function EcVoiceButton(props) {
   const availableAtRender = availableNow();
   const [phase, setPhase] = useState12("idle");
   const [message, setMessage] = useState12("");
-  const phaseRef = useRef8("idle");
+  const phaseRef = useRef7("idle");
   phaseRef.current = phase;
-  const capRef = useRef8(null);
-  const genRef = useRef8(0);
-  const abortRef = useRef8(null);
-  const timerRef = useRef8(null);
-  const onTextRef = useRef8(props.onText);
+  const capRef = useRef7(null);
+  const genRef = useRef7(0);
+  const abortRef = useRef7(null);
+  const timerRef = useRef7(null);
+  const onTextRef = useRef7(props.onText);
   onTextRef.current = props.onText;
-  const onActiveChangeRef = useRef8(props.onActiveChange);
+  const onActiveChangeRef = useRef7(props.onActiveChange);
   onActiveChangeRef.current = props.onActiveChange;
   const expanded = phase !== "idle";
   useEffect12(function() {
@@ -9840,7 +9888,7 @@ function EcVoiceButton(props) {
 // src/client/workspace-remote.js
 var h8 = import_react14.default.createElement;
 var useState13 = import_react14.default.useState;
-var useRef9 = import_react14.default.useRef;
+var useRef8 = import_react14.default.useRef;
 var useEffect13 = import_react14.default.useEffect;
 function remoteConnectivityPill(health, connectivity) {
   if (health && health.configured === false) return { level: "offline", key: "remotePillUnconfigured" };
@@ -10051,8 +10099,8 @@ function RemoteComposer(props) {
   const sending = !!props.sending;
   const disabledReason = props.disabledReason || "";
   const canSend = hasSession && !sending && !disabledReason && !overLimit && draft.trim().length > 0;
-  const taRef = useRef9(null);
-  const composingRef = useRef9(false);
+  const taRef = useRef8(null);
+  const composingRef = useRef8(false);
   const voiceActivePair = useState13(false);
   const voiceActive = voiceActivePair[0];
   const setVoiceActive = voiceActivePair[1];
@@ -10302,7 +10350,7 @@ function RemoteWorkspace(props) {
 // src/client/workspace-codex.js
 var import_react15 = __toESM(require("react"), 1);
 var h9 = import_react15.default.createElement;
-var useRef10 = import_react15.default.useRef;
+var useRef9 = import_react15.default.useRef;
 var useState14 = import_react15.default.useState;
 var useEffect14 = import_react15.default.useEffect;
 function CodexHeader(props) {
@@ -10471,8 +10519,8 @@ function CodexStatsDock(props) {
 function CodexComposer(props) {
   const t = props.t;
   const draft = typeof props.draft === "string" ? props.draft : "";
-  const taRef = useRef10(null);
-  const composingRef = useRef10(false);
+  const taRef = useRef9(null);
+  const composingRef = useRef9(false);
   const voicePair = useState14(false);
   const voiceActive = voicePair[0];
   const setVoiceActive = voicePair[1];
@@ -10860,7 +10908,7 @@ function CodexWorkspace(props) {
 
 // src/client/workspace-gemini.js
 var import_react16 = __toESM(require("react"), 1);
-var useRef11 = import_react16.default.useRef;
+var useRef10 = import_react16.default.useRef;
 var useState15 = import_react16.default.useState;
 var useEffect15 = import_react16.default.useEffect;
 var h10 = import_react16.default.createElement;
@@ -10868,8 +10916,8 @@ var DEEPSEEK_MODEL_SEP = "";
 function ComposerBox(props) {
   const t = props.t;
   const draft = typeof props.draft === "string" ? props.draft : "";
-  const taRef = useRef11(null);
-  const composingRef = useRef11(false);
+  const taRef = useRef10(null);
+  const composingRef = useRef10(false);
   const voiceActivePair = useState15(false);
   const voiceActive = voiceActivePair[0];
   const setVoiceActive = voiceActivePair[1];
@@ -11495,6 +11543,7 @@ function GroupHandoffCard(props) {
   const countdown = card.state === "countdown";
   const checking = card.state === "checking_quota";
   const dispatched = card.state === "dispatched";
+  const locked = ["queued", "running", "done", "completed", "triggered", "limit"].includes(card.state) || card.reason === "limit";
   const canCancel = countdown || checking || props.queued;
   const running = props.running === true && !canCancel && !dispatched;
   const remaining = Math.max(0, Math.ceil((card.dueAt - (props.now || Date.now())) / 1e3));
@@ -11512,7 +11561,7 @@ function GroupHandoffCard(props) {
     target: "groupRelayTarget"
   }[card.reason] || "groupRelayFailed", card) : "";
   const doSend = function() {
-    if (busy || running) return;
+    if (busy || running || locked || checking || dispatched) return;
     setBusy(true);
     setError("");
     Promise.resolve().then(function() {
@@ -11549,7 +11598,7 @@ function GroupHandoffCard(props) {
       checking || dispatched ? null : h11("button", {
         type: "button",
         className: "ec-btn ec-btn--primary ec-group-handoff-go",
-        disabled: busy || running,
+        disabled: busy || running || locked,
         title: running ? t("groupHandoffRunningHint") : void 0,
         onClick: doSend
       }, busy ? t("groupHandoffSending") : countdown ? t("groupRelayNow") : t("groupHandoffGo", { name })),
@@ -11701,7 +11750,7 @@ function GroupMessageItem(props) {
 // src/client/group-composer.js
 var import_react18 = __toESM(require("react"), 1);
 var useState17 = import_react18.default.useState;
-var useRef12 = import_react18.default.useRef;
+var useRef11 = import_react18.default.useRef;
 var useEffect16 = import_react18.default.useEffect;
 var h12 = import_react18.default.createElement;
 function groupMentionAt(text, caret) {
@@ -11764,9 +11813,9 @@ function GroupComposer(props) {
     groupDrafts.set(groupId, value);
     draftPair[1](value);
   };
-  const draftRef = useRef12("");
+  const draftRef = useRef11("");
   draftRef.current = draft;
-  const groupRef = useRef12(groupId);
+  const groupRef = useRef11(groupId);
   groupRef.current = groupId;
   const confirmPair = useState17(null);
   const pendingConfirm = confirmPair[0];
@@ -11780,11 +11829,11 @@ function GroupComposer(props) {
   const voiceActivePair = useState17(false);
   const voiceActive = voiceActivePair[0];
   const setVoiceActive = voiceActivePair[1];
-  const taRef = useRef12(null);
-  const composingRef = useRef12(false);
-  const sendingRef = useRef12(false);
-  const opLockRef = useRef12(false);
-  const seqRef = useRef12(0);
+  const taRef = useRef11(null);
+  const composingRef = useRef11(false);
+  const sendingRef = useRef11(false);
+  const opLockRef = useRef11(false);
+  const seqRef = useRef11(0);
   const mentionPair = useState17(null);
   const mention = mentionPair[0];
   const setMention = mentionPair[1];
@@ -11817,7 +11866,7 @@ function GroupComposer(props) {
   useEffect16(function() {
     resizeNativeTextarea(taRef.current, draft);
   }, [draft]);
-  const fillSeqRef = useRef12(0);
+  const fillSeqRef = useRef11(0);
   useEffect16(function() {
     const fill = props.fillDraft;
     if (!fill || typeof fill !== "object") return;
@@ -12373,7 +12422,7 @@ function GroupMemberPanel(props) {
 
 // src/client/group.js
 var useState18 = import_react20.default.useState;
-var useRef13 = import_react20.default.useRef;
+var useRef12 = import_react20.default.useRef;
 var useEffect17 = import_react20.default.useEffect;
 var h14 = import_react20.default.createElement;
 function GroupWorkspace(props) {
@@ -12407,8 +12456,8 @@ function GroupWorkspace(props) {
   const actionErrPair = useState18("");
   const actionError = actionErrPair[0];
   const setActionError = actionErrPair[1];
-  const streamRef = useRef13(null);
-  const nearBottomRef = useRef13(true);
+  const streamRef = useRef12(null);
+  const nearBottomRef = useRef12(true);
   const anchorPair = useState18(null);
   const anchorHighlight = anchorPair[0];
   const setAnchorHighlight = anchorPair[1];

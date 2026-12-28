@@ -1,3 +1,4 @@
+import { cleanupGroupFixture } from './group-fixture.mjs'
 // Synthetic numeric strings for redaction tests only.
 const sampleDigits1 = String(1).padStart(8, '0')
 import test from 'node:test'
@@ -37,7 +38,6 @@ function makeReq(method, urlPath, { headers = {}, body = null, port = 18080, hos
 
 test('group HTTP routes: snapshot auto-seed, create/update/send/claim-code/cancel/memory/security & legacy compat', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const workDir = path.join(dir, 'ws-default')
   fs.mkdirSync(workDir, { recursive: true })
 
@@ -71,7 +71,7 @@ test('group HTTP routes: snapshot auto-seed, create/update/send/claim-code/cance
       },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
 
   const groupResource = createGroupResource({
     store,
@@ -190,7 +190,6 @@ test('group HTTP routes: snapshot auto-seed, create/update/send/claim-code/cance
 
 test('v18: preflight routes are removed; new rooms omit legacy preflight/habit defaults; legacy request fields are ignored', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(path.join(dir, 'ec'))
   const prompts = []
   const runner = createGroupRunner({
@@ -208,7 +207,7 @@ test('v18: preflight routes are removed; new rooms omit legacy preflight/habit d
       relay: { isAvailable: () => false },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const groupResource = createGroupResource({ store, runner, server: { getPort: () => 18080, getProtocol: () => 'http:' } })
   const postHeaders = { 'content-type': 'application/json', 'x-dsh-employee-center': '1' }
   assert.equal(GROUP_WRITE_PATHS.includes('/agy-panel/api/group/preflight'), false)
@@ -251,7 +250,6 @@ test('v18: preflight routes are removed; new rooms omit legacy preflight/habit d
 
 test('group routes G4: legacy clarifyBeforeStart ignored, send clarification ignored, memory save new kinds & partial confirm', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   let hubSeq = 0
   const dsPrompts = []
   const gemPrompts = []
@@ -281,7 +279,7 @@ test('group routes G4: legacy clarifyBeforeStart ignored, send clarification ign
       relay: { isAvailable: () => false },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const groupResource = createGroupResource({ store, runner, server: { getPort: () => 18080, getProtocol: () => 'http:' } })
   const postHeaders = { 'content-type': 'application/json', 'x-dsh-employee-center': '1' }
 
@@ -360,7 +358,6 @@ test('group routes G4: legacy clarifyBeforeStart ignored, send clarification ign
 
 test('group route POST /api/group/synthesize: on-demand only, CSRF-protected, returns saved synthesis, idempotent, validates', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(path.join(dir, 'ec'))
   const dsCalls = []
   const runner = createGroupRunner({
@@ -379,7 +376,7 @@ test('group route POST /api/group/synthesize: on-demand only, CSRF-protected, re
       relay: { isAvailable: () => false },
     },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const groupResource = createGroupResource({ store, runner, server: { getPort: () => 18080, getProtocol: () => 'http:' } })
   const postHeaders = { 'content-type': 'application/json', 'x-dsh-employee-center': '1' }
   assert.ok(GROUP_WRITE_PATHS.includes('/agy-panel/api/group/synthesize'))
@@ -441,7 +438,6 @@ test('group route update: synthesisExecutor (deepseek/gemini) and memberTimeoutS
 
 test('v22 group routes: codex write paths registered; dm:codex room mode; ephemeral preview includes ChatGPT member and peakCodingRouting', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const workDir = path.join(dir, 'ws-codex')
   fs.mkdirSync(workDir, { recursive: true })
   const store = createGroupStore(path.join(dir, 'ec'), { layout: 'rooms' })
@@ -450,7 +446,7 @@ test('v22 group routes: codex write paths registered; dm:codex room mode; epheme
     store,
     adapters: { deepseek: noAdapter, gemini: noAdapter, relay: noAdapter, codex: noAdapter },
   })
-  t.after(() => runner.stop())
+  cleanupGroupFixture(t, dir, store, runner)
   const groupResource = createGroupResource({
     store,
     runner,
@@ -473,6 +469,7 @@ test('v22 group routes: codex write paths registered; dm:codex room mode; epheme
   assert.equal(previewRes.status, 200)
   const preview = (await previewRes.json()).group
   assert.equal(preview.ephemeral, true)
+  assert.deepEqual(preview.members.map(m => m.id).sort(), ['codex','deepseek','ds_intranet','gemini'])
   const codexMember = preview.members.find((m) => m.id === 'codex')
   assert.ok(codexMember, 'ephemeral preview includes the built-in codex member')
   assert.equal(codexMember.provider, 'codex')

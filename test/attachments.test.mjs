@@ -242,3 +242,18 @@ test('Gemini and Codex accept plain files without text and keep model-only paths
     assert.equal(turn.attachments[0].name,file.name)
   }
 })
+
+test('attachment rejects forged display names and removes partial uploads on write failure', t => {
+  const { attachments, dir } = setup(t)
+  const good = attachments.saveAttachment(input)
+  for (const name of ['../label.txt', 'hidden.exe', 'x\ny']) {
+    assert.throws(() => attachments.resolveAttachments([{...good,name}]), { code:'INVALID_ATTACHMENT' })
+  }
+  const write = fs.writeFileSync
+  t.mock.method(fs,'writeFileSync', fd => {
+    write(fd, Buffer.from('partial'))
+    throw new Error('disk full')
+  })
+  assert.throws(() => attachments.saveAttachment(input), /disk full/)
+  assert.deepEqual(fs.readdirSync(path.join(dir,'attachments',input.roomKey)), [good.fileName])
+})
