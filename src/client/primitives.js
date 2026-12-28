@@ -265,7 +265,7 @@ export function formatCacheHitPercentNative(cacheReadTokens, promptTokens) {
 
 /** Token & activity metrics supported by the Gemini relay usage object (absent fields are never invented). */
 export function geminiComposerMetrics(data) {
-  const turns = [...(data?.turns || []), ...(data?.group_turns || [])]
+  const turns = [data?.turns, data?.group_turns].filter(Array.isArray).flat()
     .filter(Boolean).sort((a,b) => (Date.parse(a.started_at) || 0) - (Date.parse(b.started_at) || 0))
   const ids = new Set()
   let cacheWriteSum = 0
@@ -494,6 +494,7 @@ const LOCAL_FILE_EXT_RE = /\.(?:md|js|mjs|ts|tsx|json|css|html|yml|yaml|py|txt|l
 export function revealPath(path, context) {
   const body = { path: String(path || '') }
   const ctx = context && typeof context === 'object' ? context : {}
+  if (ctx.attachment) body.attachment = ctx.attachment
   if (ctx.groupId) body.group_id = String(ctx.groupId)
   if (ctx.anchorId) body.anchor_session_id = String(ctx.anchorId)
   return postJsonRemote(FS_REVEAL_URL, body)
@@ -675,13 +676,23 @@ export function restingBadge(state) {
 
 export function MessageAttachments({ attachments }) {
   const [selected, select] = useState(null)
+  const [failed, setFailed] = useState(null)
   if (!Array.isArray(attachments)) return null
   const images = attachments.filter(a => /^\/agy-panel\/api\/attachments\/[A-Za-z0-9._-]{1,80}\/[a-z0-9-]{8,64}\.(png|jpg|webp|gif)$/.test(a?.url))
-  if (!images.length) return null
+  const files = attachments.filter(a => (a?.kind === 'local_file' && a.path) || (a?.kind === 'file' && a.roomKey && a.fileName))
+  if (!images.length && !files.length) return null
+  const reveal = file => {
+    setFailed(null)
+    revealPath(file.kind === 'local_file' ? file.path : '', file.kind === 'file' ? { attachment: { roomKey: file.roomKey, fileName: file.fileName } } : {})
+      .catch(() => setFailed(file))
+  }
   return h('div', { className: 'ec-msg-attachments' },
     images.map((image, i) => h('button', {
       key: i, type: 'button', className: 'ec-msg-att-btn', title: '查看大图', onClick: () => select(image),
     }, h('img', { className: 'ec-msg-att-img', loading: 'lazy', src: image.url, alt: image.name || '图片' }))),
+    files.map((file, i) => h('button', { key: 'file-' + i, type: 'button', className: 'ec-file-chip',
+      title: '定位文件 · ' + file.name, onClick: () => reveal(file) }, file.name)),
+    failed ? h('span', { className: 'ec-note', role: 'alert' }, '无法定位文件') : null,
     selected ? h(ImageLightbox, { image: selected, onClose: () => select(null) }) : null)
 }
 

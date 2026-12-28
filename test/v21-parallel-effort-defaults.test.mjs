@@ -159,7 +159,6 @@ test('v21 same-group parallel: disjoint slots run together, overlapping slots qu
 
 test('v21 global concurrency default is 4; explicit maxGlobalConcurrent still honored', async (t) => {
   const dir = makeTempDir()
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
   const gates = []
   let live = 0
@@ -183,7 +182,12 @@ test('v21 global concurrency default is 4; explicit maxGlobalConcurrent still ho
       relay: { isAvailable: () => false },
     },
   })
-  t.after(() => runner.stop())
+  t.after(async () => {
+    runner.stop()
+    await runner.waitIdle()
+    await store.flushAll()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
   const groups = []
   const runs = []
   for (let i = 0; i < 5; i++) {

@@ -54,6 +54,10 @@ const agyClassCount = (css.match(/\.agy-[a-z0-9-]+/g) || []).length
 check('new UI CSS uses .ec-* classes', ecClassCount > 80, 'ec selectors=' + ecClassCount)
 check('no legacy panel or drawer selectors', agyClassCount === 0 && !/\.ec-(proc-|jobs|job-|related-badge)/.test(css))
 check('container query root declared', /container-type:\s*inline-size/.test(css) && /@container ec \(max-width: 879px\)/.test(css) && /@container ec \(max-width: 599px\)/.test(css))
+check('waveE file picker supports paste/drop, closes outside and on Escape, menu above plus',
+  ['ec-plus-btn','ec-plus-menu',"document.addEventListener('pointerdown', outside)", "e.key === 'Escape'", 'onPaste:', 'onDrop:', "kind: 'local_file'"].every(k=>composerShellText.includes(k))
+  && !composerShellText.includes('accept:') && /\.ec-plus-menu\{[^}]*bottom:/.test(css))
+check('waveE file chip and image viewer coexist', ['ec-file-chip','ec-file-draft','ec-msg-att-img','h(ImageLightbox'].every(k=>src.includes(k)))
 const bracesOpen = (css.match(/\{/g) || []).length
 const bracesClose = (css.match(/\}/g) || []).length
 check('CSS braces balanced', bracesOpen === bracesClose, bracesOpen + ' vs ' + bracesClose)

@@ -57,6 +57,11 @@ test('stdio tools/list schema and /mcp controlled business errors reach tools/ca
     const history = list.tools.find(tool => tool.name === 'read_group_history').inputSchema
     assert.deepEqual(history.required, ['room_id'])
     assert.equal(history.properties.limit.maximum, 50)
+    const [missing, invalid] = await stdio(dir, [{room_id:'missing'}, {room_id:'missing',limit:51}].map(args =>
+      ({method:'tools/call',params:{name:'read_group_history',arguments:args}})))
+    assert.ok(missing.isError && invalid.isError)
+    assert.equal(JSON.parse(missing.content[0].text).code, 'ROOM_NOT_FOUND')
+    assert.equal(JSON.parse(invalid.content[0].text).code, 'INVALID_HISTORY_ARGS')
     const schema = list.tools.find(tool => tool.name === params.name).inputSchema
     assert.deepEqual(schema.required, ['to', 'task'])
     assert.deepEqual(schema.properties.to.enum, ['deepseek', 'gemini', 'codex', 'ds_intranet'])

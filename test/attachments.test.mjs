@@ -148,3 +148,97 @@ test('default Gemini stream-json uses full access and a local read_file instruct
     assert.match(args.at(-1), /hello\n\n.*read_file.*\n- a.png\n- b.jpg$/)
   } finally { agy.dispose() }
 })
+
+const fileInput = { roomKey: 'files', name: 'design notes.md', kind: 'file',
+  mime: 'text/markdown', dataBase64: Buffer.from('file contents').toString('base64') }
+
+test('uploaded files, native paths and images share a validated six-item limit', t => {
+  const { attachments:a, dir } = setup(t)
+  const image = a.saveAttachment(input)
+  const file = a.saveAttachment(fileInput)
+  assert.match(file.fileName, /^[\da-f-]{36}\.md$/)
+  for (const suffix of ['js','py','ts','pdf','docx','zip']) {
+    const doc = a.saveAttachment({...fileInput,name:'file.'+suffix})
+    assert.equal(a.readAttachment(doc.roomKey, doc.fileName).mime, 'application/octet-stream')
+  }
+  const local = {kind:'local_file',path:path.join(dir,'my file.txt')}
+  fs.writeFileSync(local.path,'summary')
+  const mixed = [image, file, local, image, file, local]
+  const {publicList,imagePaths,filePaths} = a.resolveAttachments(mixed)
+  assert.deepEqual(publicList.map(x=>x.kind),mixed.map(x=>x.kind))
+  assert.deepEqual(filePaths,[file.path,local.path,file.path,local.path])
+  assert.deepEqual(imagePaths,[image.path,image.path])
+  assert.ok(!publicList[1].url && !publicList[1].path)
+  assert.throws(()=>a.resolveAttachments([...mixed,image]),{code:'INVALID_ATTACHMENT'})
+  fs.linkSync(local.path,path.join(dir,'linked.txt'))
+  fs.linkSync(file.path,path.join(dir,'linked.md'))
+  for(const item of [file,local]) assert.throws(()=>a.resolveAttachments([item]),{code:'INVALID_ATTACHMENT'})
+})
+
+test('file validation blocks traversal, unsafe extensions, executable magic, malformed text and oversize', t => {
+  const {attachments:a,dir} = setup(t)
+  for(const suffix of ['EXE','bat','cmd','ps1','msi','vbs','scr','com','dll','sh','lnk']) {
+    const name = 'file.'+suffix
+    assert.throws(()=>a.saveAttachment({...fileInput,name}),{code:'INVALID_ATTACHMENT'})
+    const p = path.join(dir,name)
+    fs.writeFileSync(p,'test')
+    assert.throws(()=>a.resolveAttachments([{kind:'local_file',path:p}]),{code:'INVALID_ATTACHMENT'})
+  }
+  for(const name of ['../a.md','..\\a.md','drive:a','bad\0name','fake.png','file.exe.','file.exe '])
+    assert.throws(()=>a.saveAttachment({...fileInput,name}),{code:'INVALID_ATTACHMENT'})
+  for(const data of ['MZtest','\x7fELF','a\0b'])
+    assert.throws(()=>a.saveAttachment({...fileInput,dataBase64:Buffer.from(data).toString('base64')}),{code:'INVALID_ATTACHMENT'})
+  assert.throws(()=>a.saveAttachment({...fileInput,dataBase64:Buffer.alloc(MAX_ATTACHMENT_BYTES+1).toString('base64')}),{status:413})
+  const file = a.saveAttachment(fileInput)
+  fs.symlinkSync(path.dirname(file.path),path.join(dir,'alias'),'junction')
+  for(const p of ['relative.txt',dir+'/alias/'+file.fileName,dir+'/x/../'+file.fileName])
+    assert.throws(()=>a.resolveAttachments([{kind:'local_file',path:p}]),{code:'INVALID_ATTACHMENT'})
+})
+
+test('group file-only prompts reach three local adapters but never the intranet adapter', async t => {
+  const { attachments,dir,db } = setup(t)
+  const store = createGroupStore(dir,{db})
+  const {id:groupId} = store.createGroup({name:'files',anchorSessionId:'test-anchor',cwd:dir})
+  const file = attachments.saveAttachment(fileInput)
+  const calls = {}
+  const call = id => async args => {calls[id]=args;return {text:'ok'}}
+  const runner = createGroupRunner({attachments,store,db,autoSeed:false,adapters:{
+    deepseek:{callLocal:call('deepseek')},gemini:{call:call('gemini')},codex:{call:call('codex')},relay:{callIntranet:call('remote')}
+  }})
+  const send = (text,members)=>runner.enqueueMessage({groupId,text,attachments:[file],override:{members}})
+  try {
+    const local = ['deepseek','gemini','codex']
+    await send('',local)
+    await runner.waitIdle()
+    for(const id of local) {
+      assert.ok(calls[id].prompt.includes(file.path))
+      assert.deepEqual(calls[id].images,[])
+    }
+    await assert.rejects(send('',['ds_intranet']),{code:'TEXT_ONLY'})
+    await send('仅文字',['deepseek','ds_intranet'])
+    await runner.waitIdle()
+    assert.ok(calls.remote.prompt.includes('仅文字') && !calls.remote.prompt.includes(file.path))
+    assert.ok(!calls.remote.attachments && !calls.remote.images)
+  } finally { runner.stop(); await runner.waitIdle(); await store.flushAll() }
+})
+
+test('Gemini and Codex accept plain files without text and keep model-only paths out of message text', async t => {
+  const {attachments,dir,db} = setup(t)
+  const file = attachments.saveAttachment(fileInput)
+  const body = {attachments:[file],dsh_session_id:'files-dm'}
+  const calls = []
+  const dm = geminiDm({db,attachments,resolve:async()=>({cwd:dir}),prefix:()=>'',complete:()=>{},
+    agy:{call:async args=>{calls.push(args);return {text:'ok'}}}})
+  assert.equal((await dm.route(req('/agy-panel/api/send',body))).status,200)
+  const host = createCodexPanelHost({db,attachments,bridgeDir:dir,resolveCwdForSession:async()=>dir,
+    startCodexJob:async args=>{calls.push(args);return {job_id:'mock'}},
+    waitCodexJob:async()=>({status:'completed',final_text:'ok'}),cancelCodexJob:async()=>{}})
+  try { await host.send(body) } finally {await host.dispose()}
+  assert.equal(calls.length,2)
+  assert.ok(calls.every(args=>args.prompt.includes(file.path) && !args.images.length))
+  for(const id of ['gemini','codex']) {
+    const turn = meta(db,'dm:'+id).turns['dm:files-dm'][0]
+    assert.equal(turn.user_text,'')
+    assert.equal(turn.attachments[0].name,file.name)
+  }
+})

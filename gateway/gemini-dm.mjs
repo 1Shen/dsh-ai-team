@@ -1,4 +1,4 @@
-import { IMAGE_PROMPT } from './attachments.mjs'
+import { attachmentPrompt, withFiles } from './attachments.mjs'
 import {isQuotaExhaustedError} from './cooldown.mjs'
 import {meta,saveDm} from './db.mjs'
 import {randomUUID} from 'node:crypto'
@@ -156,7 +156,7 @@ export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,as
     turns.push(t)
     state.turns[key]=turns
     persist()
-    void agy.call({callerKey,cwd:info.cwd,model:body.model || binding?.model,images:media.imagePaths,prompt:body.text.trim()?body.text:IMAGE_PROMPT,
+    void agy.call({callerKey,cwd:info.cwd,model:body.model || binding?.model,images:media.imagePaths,prompt:withFiles(body.text.trim()?body.text:attachmentPrompt(media.publicList),media.filePaths),
       reloadPrefix:()=>prefix('gemini'),prefix:binding?.conversation_id?'':prefix('gemini'),onEvent:e=>applyEvent(t,e)}).then(result=>{
         Object.assign(t,{status:'completed',response:result.text,usage:result.usage})
         state.bindings[key]={conversation_id:result.sessionId,last_turn_id:t.turn_id,model:body.model || binding?.model,

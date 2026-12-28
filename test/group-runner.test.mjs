@@ -175,6 +175,7 @@ test('Gemini busy retry + timeout, DeepSeek needs_user recovery, cancel & queue 
   const g2 = store.createGroup({ name: '群2', anchorSessionId: 'hub-g2', cwd: dir })
   const g3 = store.createGroup({ name: '群3', anchorSessionId: 'hub-g3', cwd: dir })
 
+  const approval = Promise.withResolvers()
   // 1) Gemini busy retries twice then succeeds
   let gemAttempt = 0
   let cancelIntranetCalled = 0
@@ -199,7 +200,7 @@ test('Gemini busy retry + timeout, DeepSeek needs_user recovery, cancel & queue 
           try {
             if (sessionId === 'hub-g1') {
               onStatus?.('needs_user', { pendingInput: ['approval'] })
-              await new Promise(r => setTimeout(r, 25))
+              await approval.promise
               onStatus?.('running', {})
               return { text: 'DeepSeek 在用户批准后顺利完成了任务分析与实现说明。' }
             }
@@ -259,6 +260,7 @@ test('Gemini busy retry + timeout, DeepSeek needs_user recovery, cancel & queue 
     await new Promise(r => setTimeout(r, 5))
   }
   assert.equal(store.getRun(g1.id, rNeeds.run.id).members[0].status, 'needs_user')
+  approval.resolve()
   await runner.waitIdle()
   assert.equal(store.getRun(g1.id, rNeeds.run.id).status, 'done')
 

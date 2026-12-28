@@ -51,7 +51,7 @@ const exportNames = [
   'groupContentFromMessage', 'groupMakeRequestId', 'getJsonSameOrigin',
   'useGroupSnapshot',
   'zhNative',
-  'GroupMessageActions',
+  'GroupMessageActions', 'WebBridge',
   'groupHandoffTarget', 'groupHandoffInstruction', 'GroupHandoffCard',
   'Spinner',
   'PendingInboxBar', 'PendingInboxDrawer',
@@ -4645,6 +4645,15 @@ await (async () => {
   check2('waveC two sections, only local enabled synthesis choices and research', !!settings && !!cls(panel,'ec-group-side-members')
     && options(dropdown).join(',') === ',deepseek,gemini' && capture(settings).text.includes('去 Gemini 调研')
     && findEls(settings,x=>x.type==='select').length === 1 && !findOne(settings,x=>x.type==='input'))
+  const bridge = mountManual(T.WebBridge, {t, roomId:group.id, messages:[]})
+  const webButtons = () => findEls(bridge.output, el=>el.type==='button')
+  webButtons()[0].props.onClick(); bridge.flush()
+  check2('waveE research offers both launch options', !!cls(bridge,'ec-web-row') &&
+    ['填入并打开 Gemini','直接打开 Gemini 网页'].every(label=>treeText(bridge.output).includes(label)))
+  webButtons()[1].props.onClick(); bridge.flush()
+  check2('waveE gear opens separate pairing settings', !findOne(bridge.output,el=>el.type==='textarea') &&
+    treeText(bridge.output).includes('配对 Gemini Web'))
+  bridge.unmount()
   const toggles = switches(panel)
   check2('waveC handoff and cleanup switches, no checkboxes', toggles.length===2 && toggles.every(el => el.props.role==='switch' && el.props['aria-checked']==='true'))
   await dropdown.props.onChange({target:{value:''}})
@@ -4770,7 +4779,7 @@ await (async () => {
     }
     check2('waveB upload endpoint and base64 encoding', uploads.length===3 && uploads.every(([url,p]) => url==='/agy-panel/api/attachments/upload' && p.dataBase64==='iVBORw0KGgo='))
     const remote = mountManual(T.RemoteComposer, {...v9ComposerProps,draft:''})
-    check2('waveB intranet intercepts image paste without upload or picker', paste(remote) && treeText(remote.output).includes('出差 DS 仅支持文字') && !cls(remote,'ec-attach-btn'))
+    check2('waveB intranet intercepts image paste without upload or picker', paste(remote) && treeText(remote.output).includes('出差 DS 仅支持文字') && !cls(remote,'ec-plus-btn'))
     cls(remote,'ec-native-card').props.onDrop({preventDefault(){},dataTransfer:{files:[file]}})
     await settle(0); remote.flush()
     check2('waveB intranet blocks image drop', uploads.length === 3 && !cls(remote,'ec-composer-attachments'))
@@ -4783,9 +4792,20 @@ await (async () => {
     ta(host).props.ref.current = {selectionStart:1,selectionEnd:1,focus(){}}
     const drop = files => cls(host,'ec-native-card').props.onDrop({preventDefault(){},dataTransfer:{files}})
     drop([{type:'application/pdf',path:'C:\\my file.pdf'}])
-    check2('waveB native text paste and file path at caret', !intercepted && value==='a\x60C:\\my file.pdf\x60b')
+    host.flush()
+    check2('waveE native text paste stays native and dropped paths become chips', !intercepted && !value && !!cls(host,'ec-file-draft'))
+    findOne(host.output,el=>el.props['aria-label']==='移除文件').props.onClick(); host.flush()
+    const plus = cls(host,'ec-plus-btn')
+    plus.props.onClick(); host.flush()
+    const menu = cls(host,'ec-plus-menu')
+    const picker = findOne(host.output,el=>el.props.type==='file')
+    check2('waveE upward add menu and unrestricted multi-picker', !!menu && treeText(menu).includes('文件') && picker.props.multiple && !picker.props.accept)
+    let picked = false
+    picker.props.ref.current.click = () => { picked = true }
+    findOne(menu,el=>el.props.role==='menuitem').props.onClick(); host.flush()
+    check2('waveE selecting file opens picker and dismisses menu', picked && !cls(host,'ec-plus-menu'))
     drop(Array(7).fill(file)); host.flush()
-    check2('waveB six-image limit', treeText(host.output).includes('6 张'))
+    check2('waveE six attachment limit', treeText(host.output).includes('6 个'))
     drop([{...file,size:10485761}]); host.flush()
     check2('waveB size limit before upload', treeText(host.output).includes('10 MiB') && uploads.length===3)
     drop([file]); await settle(0); host.flush()
@@ -4800,6 +4820,31 @@ await (async () => {
     await settle(0); host.flush()
     check2('waveB session switch discards pending upload', !cls(host,'ec-composer-attachments'))
     host.unmount()
+    globalThis.fetch = async (url,init) => {
+      const payload = JSON.parse(init.body)
+      uploads.push([url,payload])
+      return vmJsonResponse(200,{ok:true,attachment:{kind:'file',roomKey:'room',fileName:'mock.md',name:'notes.md'}})
+    }
+    for (const Component of [T.ComposerBox,T.CodexComposer,T.GroupComposer]) {
+      const sent = []
+      const doc = mountManual(Component,{...v9ComposerProps,draft:'',models:[],group:{...group,id:'wave-e-files'},
+        onSend:async p=>{sent.push(p);return {ok:true}}})
+      ta(doc).props.onPaste({clipboardData:{files:[{type:'text/markdown',size:8,name:'notes.md'}]},preventDefault(){}})
+      await settle(0); doc.flush()
+      const send = cls(doc,'ec-send-btn')
+      check2('waveE file-only upload enables '+Component.name, uploads.at(-1)[1].kind==='file' && !send.props.disabled && !!cls(doc,'ec-file-draft'))
+      send.props.onClick(); doc.flush()
+      if (Component===T.GroupComposer) cls(doc,'ec-group-confirm-all-send').props.onClick()
+      await settle(0); doc.flush()
+      const items = sent[0]?.attachments || sent[0]
+      check2('waveE file-only payload '+Component.name,items?.[0]?.kind==='file' && !cls(doc,'ec-file-draft'))
+      doc.unmount()
+    }
+    const chip = mountManual(T.MessageAttachments,{attachments:[{kind:'file',roomKey:'room',fileName:'mock.md',name:'notes.md'}]})
+    cls(chip,'ec-file-chip').props.onClick()
+    await settle(0)
+    check2('waveE reveal uploaded chip via validated metadata', uploads.at(-1)[0].endsWith('/fs/reveal') && uploads.at(-1)[1].attachment.fileName==='mock.md')
+    chip.unmount()
   } finally { globalThis.fetch=oldFetch; globalThis.FileReader=oldReader }
   const turn = {...turnDone, user_text:'', attachments:[attachment]}
   for (const Component of [T.GroupMessageItem,T.GeminiTurnBlock,T.CodexTurnBlock]) {

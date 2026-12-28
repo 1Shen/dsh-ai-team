@@ -9,7 +9,12 @@ import React from 'react'
 const h = React.createElement
 
 const accepted = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
-function readImage(file) {
+function imageMime(file) {
+  if (accepted.includes(file.type)) return file.type
+  const ext = file.name?.match(/\.(png|jpe?g|webp|gif)$/i)?.[1]?.toLowerCase()
+  return ext ? 'image/' + (ext === 'jpg' ? 'jpeg' : ext) : ''
+}
+function readFile(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onerror = reader.onabort = reject
@@ -18,7 +23,7 @@ function readImage(file) {
   })
 }
 
-// Each scope owns a fresh queue. Late upload completions cannot move an image
+// Each scope owns a fresh queue. Late upload completions cannot move an attachment
 // into another room or restore an item removed while uploading.
 export function useAttachmentDraft(scope) {
   const [state, setState] = React.useState({ scope, items: [], error: '' })
@@ -40,24 +45,30 @@ export function useAttachmentDraft(scope) {
   const warn = error => update({ ...current.current, error })
   async function upload(file, id) {
     try {
-      const preview = await readImage(file)
+      const image = imageMime(file)
+      if (!image && file.path) {
+        patch(id, { attachment: { kind: 'local_file', path: file.path, name: file.name } })
+        return
+      }
+      const preview = await readFile(file)
       if (!current.current.items.some(x => x.id === id)) return
-      patch(id, { preview })
+      if (image) patch(id, { preview })
       const roomKey = scope.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 80).replace(/\.+$/, '-')
       const { attachment } = await postJsonRemote('/agy-panel/api/attachments/upload', {
-        roomKey, name: file.name, mime: file.type, dataBase64: preview.split(',')[1],
+        roomKey, kind: image ? 'image' : 'file', name: file.name, mime: image || file.type, dataBase64: preview.split(',')[1],
       })
-      if (!attachment?.url) throw new Error()
-      patch(id, { preview: attachment.url, attachment })
+      if (!attachment?.fileName || (image && !attachment.url)) throw new Error()
+      patch(id, { preview: image ? attachment.url : null, attachment })
     } catch (err) {
-      remove([id], err?.serverMessage || '图片上传失败，请重新添加。')
+      remove([id], err?.serverMessage || '附件上传失败，请重新添加。')
     }
   }
   function add(files) {
-    if (current.current.items.length + files.length > 6) return warn('每条消息最多附带 6 张图片。')
-    if (files.some(f => !accepted.includes(f.type))) return warn('仅支持 PNG、JPEG、WebP 和 GIF 图片。')
-    if (files.some(f => f.size > 10 * 1024 * 1024)) return warn('单张图片不能超过 10 MiB。')
-    const pending = files.map(f => ({ id: ++serial.current, name: f.name }))
+    if (current.current.items.length + files.length > 6) return warn('每条消息最多附带 6 个附件。')
+    if (files.some(f => /\.(exe|bat|cmd|ps1|msi|vbs|scr|com|dll|sh|lnk|pif|hta|cpl|sys|reg|msp|vbe|wsf|wsh)$/i.test(f.name || f.path)))
+      return warn('不支持此类可执行文件。')
+    if (files.some(f => f.size > 10 * 1024 * 1024)) return warn('单个附件不能超过 10 MiB。')
+    const pending = files.map(f => ({ id: ++serial.current, name: f.name || f.path?.split(/[\\/]/).pop(), image: !!imageMime(f) }))
     update({ scope, items: current.current.items.concat(pending), error: '' })
     files.forEach((file, i) => upload(file, pending[i].id))
   }
@@ -70,34 +81,48 @@ export function useAttachmentDraft(scope) {
 
 export function SharedComposerShell(props) {
   const t = props.t
-  const { media, attachmentsDisabled, insertText } = props
+  const { media, attachmentsDisabled } = props
   const picker = React.useRef(null)
   const [drag, setDrag] = React.useState(false)
+  const menuRef = React.useRef(null)
+  const [showMenu, setShowMenu] = React.useState(false)
+  React.useEffect(() => {
+    if (!showMenu || typeof document === 'undefined') return
+    const outside = e => { if (!menuRef.current?.contains(e.target)) setShowMenu(false) }
+    const escape = e => { if (e.key === 'Escape') setShowMenu(false) }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [showMenu])
   function receive(e, data) {
     const entries = Array.from(data?.items || []).filter(x => x.kind === 'file').map(x => x.getAsFile?.()).filter(Boolean)
     const files = entries.length ? entries : Array.from(data?.files || [])
     if (!files.length) return
-    const isImage = file => (file.type || '').startsWith('image/')
-    const images = files.filter(isImage)
-    const paths = files.filter(file => !isImage(file) && file.path).map(file => '\x60' + file.path + '\x60')
-    if (!images.length && !paths.length) return
     e.preventDefault()
-    if (images.length && attachmentsDisabled) return media.warn('出差 DS 仅支持文字，暂不支持发图。')
-    if (props.textareaProps.disabled) return
-    if (paths.length) insertText(paths.join(' '))
-    if (images.length) media.add(images)
+    if (attachmentsDisabled) return media.warn('出差 DS 仅支持文字，暂不支持附件。')
+    if (!props.textareaProps.disabled) media.add(files)
   }
-  const attach = attachmentsDisabled ? null : h('button', {
-    type: 'button', className: 'ec-attach-btn', title: '添加图片', 'aria-label': '添加图片',
-    disabled: props.textareaProps.disabled, onClick: () => picker.current?.click(),
-  }, h('svg', { viewBox: '0 0 24 24', width: 18, height: 18, fill: 'none', stroke: 'currentColor', strokeWidth: 1.7 },
-    h('rect', { x: 3, y: 4, width: 18, height: 16, rx: 3 }),
-    h('circle', { cx: 9, cy: 10, r: 2 }), h('path', { d: 'M4 18l5-4 3 2 5-6 4 5' })))
+  const attach = attachmentsDisabled ? null : h('div', { className: 'ec-plus-wrap', ref: menuRef },
+    h('button', {
+      type: 'button', className: 'ec-plus-btn', title: '添加文件', 'aria-label': '添加文件',
+      'aria-haspopup': 'menu', 'aria-expanded': showMenu, disabled: props.textareaProps.disabled,
+      onClick: () => setShowMenu(v => !v),
+    }, '+'),
+    showMenu ? h('div', { className: 'ec-plus-menu', role: 'menu', 'aria-label': '添加' },
+      h('span', null, '添加'),
+      h('button', { type: 'button', role: 'menuitem', disabled: props.textareaProps.disabled,
+        onClick: () => { setShowMenu(false); picker.current?.click() } },
+        h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7 },
+          h('path', { d: 'M20 11.5l-8.5 8.4a6 6 0 01-8.5-8.5l9-9a4 4 0 015.7 5.7l-9 9a2 2 0 01-2.8-2.8l8-8' })),
+        '文件', h('small', null, 'file'))) : null)
   const strip = media.items.length ? h('div', { className: 'ec-composer-attachments' },
-    media.items.map(item => h('div', { key: item.id, title: item.name },
-      item.preview ? h('img', { src: item.preview, alt: item.name }) : null,
+    media.items.map(item => h('div', { key: item.id, title: item.name, className: item.image ? undefined : 'ec-file-draft' },
+      !item.image ? h('span', null, item.name) : item.preview ? h('img', { src: item.preview, alt: item.name }) : null,
       !item.attachment ? h(Spinner) : null,
-      h('button', { type: 'button', 'aria-label': '移除图片', onClick: () => media.remove([item.id]) }, '×')))) : null
+      h('button', { type: 'button', 'aria-label': item.image ? '移除图片' : '移除文件', onClick: () => media.remove([item.id]) }, '×')))) : null
   const textarea = Object.assign({
     className: 'ec-textarea ec-native-input',
     rows: 1,
@@ -129,14 +154,14 @@ export function SharedComposerShell(props) {
         receive(e, e.dataTransfer)
       },
     },
-      !attachmentsDisabled ? h('input', { hidden: true, type: 'file', multiple: true, accept: accepted.join(','), ref: picker,
+      !attachmentsDisabled ? h('input', { hidden: true, type: 'file', multiple: true, ref: picker,
         onChange: e => { media.add(Array.from(e.target.files)); e.target.value = '' },
       }) : null,
       strip,
       h('textarea', textarea),
       props.menu || null,
       h('div', { className: 'ec-composer-bottom ec-native-row' + (props.voiceActive ? ' ec-native-row--voice' : '') },
-        props.hint ? h('div', { className: 'ec-composer-tools ec-composer-hint' }, attach, props.hint) : h('div', { className: 'ec-composer-tools' }, attach),
+        h('div', { className: 'ec-composer-tools' }, attach, props.hint ? h('div', { className: 'ec-composer-hint' }, props.hint) : null),
         h('div', { className: 'ec-native-trailing' }, props.trailing))),
     props.dock === undefined
       ? h('div', { className: 'ec-native-composer-dock', 'data-composer-dock': '', 'aria-hidden': 'true' })

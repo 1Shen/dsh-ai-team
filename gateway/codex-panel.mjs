@@ -1,4 +1,4 @@
-import { IMAGE_PROMPT } from './attachments.mjs'
+import { attachmentPrompt, withFiles } from './attachments.mjs'
 import { meta, saveDm } from './db.mjs'
 import { normalize } from './normalize.mjs'
 export * from './codex-state.mjs'
@@ -333,7 +333,7 @@ export function createCodexPanelHost(options = {}) {
     if (disposed) throw httpError(503, 'CODEX_UNAVAILABLE', 'ChatGPT（Codex）通道暂不可用，请稍后重试。')
     if (!isPlainObject(input)) throw httpError(400, 'BAD_REQUEST', '请求格式不正确')
     const anchor = assertAnchor(input.dsh_session_id)
-    const { publicList, imagePaths } = options.attachments?.resolveAttachments(input.attachments) || { publicList: [] }
+    const { publicList, imagePaths, filePaths } = options.attachments?.resolveAttachments(input.attachments) || { publicList: [] }
     const text = input.text === undefined && publicList.length ? '' : input.text
     if (typeof text !== 'string') throw httpError(400, 'BAD_REQUEST', '请求格式不正确')
     if (!text.trim() && !publicList.length) throw httpError(400, 'EMPTY_MESSAGE', '消息不能为空。')
@@ -448,7 +448,7 @@ export function createCodexPanelHost(options = {}) {
         job = await startJob({
           onEvent:event=>{pushTurnEvent(turn,event);options.onEvent?.(key+':codex',event)},
           images: imagePaths,
-          prompt: (prefix ? prefix + '\n\n' : '') + (text.trim() ? text : IMAGE_PROMPT),
+          prompt: (prefix ? prefix + '\n\n' : '') + withFiles(text.trim() ? text : attachmentPrompt(publicList), filePaths),
           cwd,
           sandbox,
           model,

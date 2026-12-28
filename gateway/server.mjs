@@ -107,7 +107,7 @@ export function groupGemini(agy,dm){
   return {...agy,call(data){
     if(dm.peek(data.callerKey).running)throw Object.assign(Error(EMPLOYEE_BUSY_MESSAGES.gemini),{code:'EMPLOYEE_BUSY_IN_DM'})
     const anchor=data.callerKey
-    const gTurnId=dm.beginGroupTurn?.(anchor,{roomId:data.roomId,runId:data.runId||'',attachments:data.attachments,userText:data.prompt,model:data.model})
+    const gTurnId=dm.beginGroupTurn?.(anchor,{roomId:data.roomId,runId:data.runId||'',attachments:data.attachments,userText:data.displayPrompt??data.prompt,model:data.model})
     const prevOnEvent=data.onEvent
     return Promise.resolve(agy.call({...data,callerKey:key(data.roomId),reloadPrefix:undefined,onEvent:e=>{
       if(gTurnId)dm.pushGroupEvent?.(anchor,gTurnId,e)

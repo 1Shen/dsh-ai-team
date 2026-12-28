@@ -143,6 +143,7 @@ export function createGroupResource({ attachments, distiller = null, memberCoold
           if (parts.length !== 5) return fail(404, 'NOT_FOUND', '图片不存在')
           const { buffer, mime } = attachments.readAttachment(parts[3], parts[4])
           return new Response(method === 'HEAD' ? null : buffer, { headers: {
+            ...(mime === 'application/octet-stream' ? { 'content-disposition': 'attachment' } : {}),
             'content-type': mime, 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=86400',
           } })
         } catch { return fail(404, 'NOT_FOUND', '图片不存在') }
@@ -309,7 +310,14 @@ export function createGroupResource({ attachments, distiller = null, memberCoold
         return jsonResponse({ ok: true, attachment })
       }
       if (sub === '/api/fs/reveal') {
-        try { return jsonResponse(await fsRevealApi.reveal(body), 200) }
+        try {
+          if (body.attachment) {
+            const { roomKey, fileName } = body.attachment
+            const [file] = attachments.resolveAttachments([{ roomKey, fileName }]).filePaths
+            return jsonResponse(await fsRevealApi.reveal({ path: file }), 200)
+          }
+          return jsonResponse(await fsRevealApi.reveal(body), 200)
+        }
         catch (err) { return errorToResponse(err, 'REVEAL_FAILED', '无法打开资源管理器定位文件。') }
       }
       if (sub === '/api/memory-repo/revert' && distiller) {

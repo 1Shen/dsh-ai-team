@@ -1,4 +1,4 @@
-import { IMAGE_PROMPT } from './attachments.mjs'
+import { attachmentPrompt } from './attachments.mjs'
 import { normalizeEffortOverride, sanitizeQuotedMessageIds, roomSessionIdOf, memberSlotsOfRun } from './runner-prompt.mjs'
 import { MAX_USER_TEXT_CHARS, makeId, resolveRoute } from './repo-rooms.mjs'
 import { cleanVoiceText } from './text-clean.mjs'
@@ -99,7 +99,7 @@ export function createRunnerQueue({ attachments, lifecycle, store, currentAdapte
     // v17 Phase A：只在发给模型前保守清理；聊天记录 `text` 始终保留原文。
     const cleanupEnabled = group.voiceCleanup !== false && useRawText !== true
     const cleanupResult = cleanVoiceText(text, { enabled: cleanupEnabled })
-    const modelText = text.trim() ? cleanupResult.modelText : IMAGE_PROMPT
+    const modelText = text.trim() ? cleanupResult.modelText : attachmentPrompt(publicList)
     const cleanupMeta = {
       enabled: cleanupEnabled,
       changed: cleanupResult.changed === true,
@@ -119,7 +119,7 @@ export function createRunnerQueue({ attachments, lifecycle, store, currentAdapte
 
     if (publicList.length && !text.trim()) {
       route.called = route.called.filter(id => id !== 'ds_intranet' && route.channels[id] !== 'intranet')
-      if (!route.called.length) throw handoffError(400, 'TEXT_ONLY', '出差 DS 仅支持文字，暂不支持发图。')
+      if (!route.called.length) throw handoffError(400, 'TEXT_ONLY', '出差 DS 仅支持文字，暂不支持附件。')
     }
     if (!roomSessionIdOf(group)) await ensureRoomAnchor(groupId)
 
