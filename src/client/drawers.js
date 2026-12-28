@@ -4,7 +4,7 @@ const useState = React.useState
 const useEffect = React.useEffect
 import { REMOTE_ACTIVE_STATES } from './i18n.js'
 import { baseName, copyText, dsCodeOfStatus, fmtTime, getJsonSameOrigin, groupInboxSummaryOf, groupInboxTypeLabel, groupInboxWhen, groupInboxWhere, pendingKindOf, postJsonRemote, remoteRowBusy, remoteRowSummary, remoteStateKey, remoteTypeKey } from './api.js'
-import { CollapsibleText, EcErrorBoundary, Spinner } from './primitives.js'
+import { CollapsibleText, EcErrorBoundary, Spinner, revealErrorText, revealPath } from './primitives.js'
 
 export function RemoteTaskPill(props) {
   const t = props.t
@@ -289,6 +289,9 @@ export function MemoryRepoDrawer({ t, onClose }) {
           h('button', { type: 'button', className: 'ec-link', onClick: function () {
             copyText(data.repoDir).catch(function () { setError(t('clipboardFailed')) })
           } }, t('memoryRepoCopy')),
+          h('button', { type: 'button', className: 'ec-link ec-file-link', title: t('groupRevealTitle', { path: data.repoDir }), onClick: function () {
+            revealPath(data.repoDir, {}).then(function () {}, function (err) { setError(revealErrorText(t, err)) })
+          } }, t('revealInExplorer')),
           preview('user_core.md', data.files.userCore),
           Object.keys(data.files.bonds).map(id => preview('bonds/' + id + '.md', data.files.bonds[id])),
           preview('journal · 最近月份', data.files.latestJournal),

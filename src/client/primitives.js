@@ -4,7 +4,7 @@ const useState = React.useState
 const useEffect = React.useEffect
 const useRef = React.useRef
 import { EMPLOYEES, REMOTE_FOLD_CHARS, REMOTE_FOLD_LINES, translate } from './i18n.js'
-import { baseName, copyText, employeeById, fmtDuration, fmtNumber, fmtSecs, fmtTime, groupMentionSegments, isSnapshotBusy, modelLabel, remoteFoldPreview, remoteNeedsFold, shortId, statusInfo, toolsElapsedSeconds, totalTokensOf, useLocaleRevision, useNow, useSessionSnapshot } from './api.js'
+import { baseName, copyText, employeeById, fmtDuration, fmtNumber, fmtSecs, fmtTime, groupMentionSegments, isSnapshotBusy, modelLabel, postJsonRemote, remoteFoldPreview, remoteNeedsFold, shortId, statusInfo, toolsElapsedSeconds, totalTokensOf, useLocaleRevision, useNow, useSessionSnapshot } from './api.js'
 
 export let ecErrorReporter = null
 export function setEcErrorReporter(fn) { ecErrorReporter = fn }
@@ -904,6 +904,132 @@ export function NoSessionPlaceholder(props) {
 // =====================================================================
 // v2.1 「出差 DS」 remote workspace components
 // =====================================================================
+export const FS_REVEAL_URL = '/agy-panel/api/fs/reveal'
+const LOCAL_FILE_EXT_RE = /\.(?:md|js|mjs|ts|tsx|json|css|html|yml|yaml|py|txt|log|png|jpg|svg|pdf)(?:#L\d+(?:-L?\d+)?)?$/i
+
+export function revealPath(path, context) {
+  const body = { path: String(path || '') }
+  const ctx = context && typeof context === 'object' ? context : {}
+  if (ctx.groupId) body.group_id = String(ctx.groupId)
+  if (ctx.anchorId) body.anchor_session_id = String(ctx.anchorId)
+  return postJsonRemote(FS_REVEAL_URL, body)
+}
+
+export function revealErrorText(t, err) {
+  const key = ({ PATH_OUT_OF_SCOPE: 'groupRevealOutOfScope', FILE_NOT_FOUND: 'groupRevealNotFound', CWD_UNAVAILABLE: 'groupRevealNoCwd', INVALID_PATH: 'groupRevealInvalid' })[err && err.code] || 'groupRevealFailed'
+  return typeof t === 'function' ? t(key) : key
+}
+
+export function isLocalFilePathText(value) {
+  const s = typeof value === 'string' ? value.trim() : ''
+  if (!s || /\s/.test(s)) return false
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s)) return false
+  if (/^[A-Za-z]:[\\/]/.test(s)) return true
+  if (/^~[\\/]/.test(s)) return true
+  return s.indexOf('/') !== -1 && LOCAL_FILE_EXT_RE.test(s)
+}
+
+function decodeRevealDisplay(raw) {
+  const stripped = String(raw || '').replace(/#L\d+(?:-L?\d+)?$/i, '')
+  let out = stripped.replace(/^file:\/\//i, '')
+  try { out = decodeURIComponent(out) } catch { /* keep raw text */ }
+  if (/^\/[A-Za-z]:\//.test(out)) out = out.slice(1)
+  return out
+}
+
+function appendInlineText(out, text) {
+  if (!text) return
+  const last = out[out.length - 1]
+  if (last && last.type === 'text') last.text += text
+  else out.push({ type: 'text', text: text })
+}
+
+function pushPlainInline(out, chunk, members) {
+  if (!chunk) return
+  if (Array.isArray(members) && members.length) {
+    const segs = groupMentionSegments(chunk, members)
+    for (const seg of segs) {
+      if (seg.type === 'mention') out.push({ type: 'mention', text: seg.text })
+      else appendInlineText(out, seg.text)
+    }
+  } else appendInlineText(out, chunk)
+}
+
+function parseInlineChunk(out, chunk, members) {
+  let i = 0
+  let buf = ''
+  const flush = function () { if (buf) { pushPlainInline(out, buf, members); buf = '' } }
+  while (i < chunk.length) {
+    const rest = chunk.slice(i)
+    const md = /^\[([^\]\n]+)\]\(([^)\s]+)\)/.exec(rest)
+    if (md) {
+      const label = md[1]
+      const target = md[2]
+      if (/^file:\/\//i.test(target)) {
+        flush()
+        out.push({ type: 'file', text: md[0], label: label, rawPath: target, displayPath: decodeRevealDisplay(target) })
+        i += md[0].length
+        continue
+      }
+      if (/^https?:\/\//i.test(target)) {
+        flush()
+        out.push({ type: 'extlink', text: md[0], label: label, href: target })
+        i += md[0].length
+        continue
+      }
+    }
+    if (chunk[i] === '`') {
+      const end = chunk.indexOf('`', i + 1)
+      if (end > i + 1) {
+        const inner = chunk.slice(i + 1, end)
+        if (isLocalFilePathText(inner)) {
+          flush()
+          out.push({ type: 'file', text: chunk.slice(i, end + 1), label: inner, rawPath: inner, displayPath: inner })
+          i = end + 1
+          continue
+        }
+      }
+    }
+    if (chunk[i] === 'h' || chunk[i] === 'H') {
+      const urlMatch = /^https?:\/\/[^\s<>"'`]+/i.exec(rest)
+      if (urlMatch) {
+        let urlText = urlMatch[0]
+        const trail = /[.,;:!?)\]}，。；：！？）】]+$/.exec(urlText)
+        if (trail) urlText = urlText.slice(0, -trail[0].length)
+        if (urlText.length > 8) {
+          flush()
+          out.push({ type: 'extlink', text: urlText, label: urlText, href: urlText })
+          i += urlText.length
+          continue
+        }
+      }
+    }
+    buf += chunk[i]
+    i += 1
+  }
+  flush()
+}
+
+// Zero-dependency inline parser: fenced code blocks stay plain text; markdown
+// file:// links and inline-code local paths become reveal segments, http(s)
+// links become external-link segments, and @mentions stay highlighted.
+export function groupInlineSegments(text, members) {
+  const src = text === null || text === undefined ? '' : String(text)
+  if (!src) return []
+  const out = []
+  const fence = /```[\s\S]*?(?:```|$)/g
+  let last = 0
+  let m
+  while ((m = fence.exec(src))) {
+    if (m.index > last) parseInlineChunk(out, src.slice(last, m.index), members)
+    appendInlineText(out, m[0])
+    last = m.index + m[0].length
+    if (m.index === fence.lastIndex) fence.lastIndex += 1
+  }
+  if (last < src.length) parseInlineChunk(out, src.slice(last), members)
+  return out
+}
+
 export function CollapsibleText(props) {
   const t = props.t
   const text = String(props.text === null || props.text === undefined ? '' : props.text)
@@ -912,21 +1038,40 @@ export function CollapsibleText(props) {
   const pair = useState(false)
   const expanded = pair[0]
   const setExpanded = pair[1]
+  const revealErrPair = useState('')
+  const revealError = revealErrPair[0]
+  const setRevealError = revealErrPair[1]
   const long = remoteNeedsFold(text, maxChars, maxLines)
   const shown = long && !expanded ? remoteFoldPreview(text, maxChars, maxLines) : text
   const Tag = props.as || 'div'
+  const revealContext = props.revealContext && typeof props.revealContext === 'object' ? props.revealContext : null
+  const onRevealPath = typeof props.onRevealPath === 'function' ? props.onRevealPath : null
+  const doReveal = function (rawPath) {
+    setRevealError('')
+    const run = onRevealPath ? onRevealPath(rawPath) : revealPath(rawPath, revealContext)
+    return Promise.resolve(run).catch(function (err) { setRevealError(revealErrorText(t, err)) })
+  }
   let content = shown
-  if (props.mentionMembers !== undefined && props.mentionMembers !== null) {
-    const segs = groupMentionSegments(shown, props.mentionMembers)
-    if (segs.some(function (seg) { return seg.type === 'mention' })) {
+  const enableInline = (props.mentionMembers !== undefined && props.mentionMembers !== null) || !!revealContext || !!onRevealPath || props.inlineLinks === true
+  if (enableInline) {
+    const segs = groupInlineSegments(shown, props.mentionMembers || [])
+    if (segs.some(function (seg) { return seg.type !== 'text' })) {
       content = segs.map(function (seg, i) {
         if (seg.type === 'mention') return h('span', { key: 'mn-' + i, className: 'ec-group-mention' }, seg.text)
+        if (seg.type === 'file') {
+          return h('button', {
+            key: 'fl-' + i, type: 'button', className: 'ec-file-link', title: t('groupRevealTitle', { path: seg.displayPath }),
+            onClick: function (e) { if (e && typeof e.preventDefault === 'function') e.preventDefault(); if (e && typeof e.stopPropagation === 'function') e.stopPropagation(); doReveal(seg.rawPath) },
+          }, seg.label)
+        }
+        if (seg.type === 'extlink') return h('a', { key: 'el-' + i, className: 'ec-ext-link', href: seg.href, target: '_blank', rel: 'noopener noreferrer' }, seg.label)
         return seg.text
       })
     }
   }
   return h(React.Fragment, null,
     h(Tag, { className: props.className || undefined, style: { whiteSpace: 'pre-wrap' } }, content),
+    revealError ? h('div', { className: 'ec-note ec-group-reveal-error', role: 'alert' }, revealError) : null,
     long
       ? h('button', {
         type: 'button',

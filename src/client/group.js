@@ -5,7 +5,7 @@ const useEffect = React.useEffect
 const useRef = React.useRef
 import { CODEX_DEFAULT_SANDBOX, CODEX_SANDBOX_LABEL_KEYS, CODEX_SANDBOX_MODES, EMPLOYEE_LIST_URL, EMPLOYEE_SAVE_URL, GROUP_CITED_MAX, GROUP_DEFAULT_INTRANET_KEYWORDS, GROUP_MAX_TEXT_CHARS, ID, PERSONA_LIST_URL } from './i18n.js'
 import { copyText, formatRemoteCountdown, getJsonSameOrigin, groupActiveBusyMembers, groupActiveRunsOf, groupCallModeKey, groupDrafts, groupMakeRequestId, groupMemberAvatarKind, groupMemberDmEmployee, groupMemberMentionAliases, groupModelMembers, groupNormalizeEffortChoice, groupParseList, groupPreviewRoute, groupProviderAllowedChannels, groupProviderDefaultChannel, groupProviderLabel, groupRouteErrorKey, groupRouteReasonArray, groupRunHasMemberMessage, groupRunHasSynthesisMessage, groupStatusKey, groupSynthesisExecutorOf, groupSynthesisRoleName, groupUpdateCitations, isGroupSynthesisRoleName, postJsonRemote, remoteErrorText, useNow } from './api.js'
-import { Avatar, CollapsibleText, EC_SEND_SVG, EcErrorBoundary, Spinner, resizeNativeTextarea, restingBadge } from './primitives.js'
+import { Avatar, CollapsibleText, EC_SEND_SVG, EcErrorBoundary, Spinner, resizeNativeTextarea, restingBadge, revealErrorText, revealPath } from './primitives.js'
 import { GroupGlyph, WebBridge, WorkspaceShell } from './navigation.js'
 import { EcVoiceButton } from './voice.js'
 import { SharedComposerShell } from './composer-shell.js'
@@ -433,6 +433,10 @@ export function GroupMessageItem(props) {
   const cleanupPair = useState(false)
   const cleanupOpen = cleanupPair[0]
   const setCleanupOpen = cleanupPair[1]
+  const revealErrPair = useState('')
+  const revealError = revealErrPair[0]
+  const setRevealError = revealErrPair[1]
+  const revealContext = { groupId: (props.group && props.group.id) || '', anchorId: props.anchorId || '' }
   if (msg.meta?.kind === 'quota_notice') return h('div', { className:'ec-assistant' },
     h(Avatar, { kind:groupMemberAvatarKind({id:msg.memberId}), size:28 }),
     h('div', { className:'ec-group-msg-card' }, h('strong', null, msg.displayName || msg.memberId),
@@ -442,7 +446,11 @@ export function GroupMessageItem(props) {
     if (report) return h('div', { className: 'ec-web-box' },
       h('small', null, t('webReport')), h('strong', null, report.title),
       h('span', null, text.split('\n').slice(1, -1).join('\n')),
-      h('button', { type: 'button', className: 'ec-link', onClick: () => copyText(report.relPath).catch(() => {}) }, report.relPath))
+      h('button', { type: 'button', className: 'ec-link ec-file-link', title: t('groupRevealTitle', { path: report.relPath }), onClick: function () {
+        revealPath(report.relPath, revealContext).then(function () {}, function (err) { setRevealError(revealErrorText(t, err)) })
+      } }, report.relPath),
+      h('button', { type: 'button', className: 'ec-link', onClick: () => copyText(report.relPath).catch(() => {}) }, t('copy')),
+      revealError ? h('div', { className: 'ec-note ec-group-reveal-error', role: 'alert' }, revealError) : null)
     const rec = msg.handoffRecord
     return h('div', { className: 'ec-group-sys' }, h('span', null, rec ? t(rec.auto ? 'groupRelayRecord' : 'groupRelayConfirm', rec) : text))
   }
@@ -450,7 +458,7 @@ export function GroupMessageItem(props) {
     const cleanup = msg.cleanup && msg.cleanup.changed === true && typeof msg.modelText === 'string' && msg.modelText !== text ? msg.cleanup : null
     return h('div', { className: 'ec-user-row ec-group-user-row' },
       h('div', { className: 'ec-group-user-col' },
-        h('div', { className: 'ec-user-bubble ec-group-user-bubble' }, h(CollapsibleText, { t: t, text: text, className: 'ec-group-msg-text', mentionMembers: (props.group && Array.isArray(props.group.members)) ? props.group.members : [] })),
+        h('div', { className: 'ec-user-bubble ec-group-user-bubble' }, h(CollapsibleText, { t: t, text: text, className: 'ec-group-msg-text', mentionMembers: (props.group && Array.isArray(props.group.members)) ? props.group.members : [], revealContext: revealContext })),
         cleanup ? h('div', { className: 'ec-group-cleanup' },
           h('button', {
             type: 'button', className: 'ec-link ec-group-cleanup-badge', 'aria-expanded': cleanupOpen ? 'true' : 'false',
@@ -481,7 +489,7 @@ export function GroupMessageItem(props) {
         isSynth ? h('span', { className: 'ec-group-tag ec-group-tag--integration' }, roleName || t('groupIntegrationTag')) : null,
         msg.channel === 'intranet' ? h('span', { className: 'ec-group-tag ec-group-tag--intranet' }, t('groupChannelIntranet')) : null,
       ),
-      h('div', { className: 'ec-group-msg-card' }, h(CollapsibleText, { t: t, text: text, className: 'ec-group-msg-text', mentionMembers: (props.group && Array.isArray(props.group.members)) ? props.group.members : [] })),
+      h('div', { className: 'ec-group-msg-card' }, h(CollapsibleText, { t: t, text: text, className: 'ec-group-msg-text', mentionMembers: (props.group && Array.isArray(props.group.members)) ? props.group.members : [], revealContext: revealContext })),
         h(GroupMessageActions, {
           t: t, text: text, onReload: props.onReload,
           cited: props.cited === true,
@@ -1262,6 +1270,9 @@ export function EmployeeManagerDrawerInner(props) {
   ]
   const personasTabUi = [
     h('code', { key: 'dir' }, personaDir[0]),
+    h('button', { key: 'reveal', type: 'button', className: 'ec-link ec-file-link', title: t('groupRevealTitle', { path: personaDir[0] }), onClick: function () {
+      revealPath(personaDir[0], {}).then(function () {}, function (err) { setError(revealErrorText(t, err)) })
+    } }, t('revealInExplorer')),
     h('button', { key: 'copy', type: 'button', onClick: function () {
       copyText(personaDir[0]).then(function () { setNotice('已复制路径') }, function () { setError(t('clipboardFailed')) })
     } }, '复制路径'),
@@ -1538,7 +1549,7 @@ export function GroupWorkspace(props) {
           typeof retry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: retry }, t('retry')) : null)
       },
     }, h(GroupMessageItem, {
-      t: t, msg: msg, group: group, onReload: props.onRetry,
+      t: t, msg: msg, group: group, onReload: props.onRetry, anchorId: props.anchorId || '',
       groupRunning: activeRuns.length > 0,
       busyMemberIds: activeBusyMembers,
       onHandoffSend: sendHandoff, onHandoffCancel: cancelHandoff, now: now,

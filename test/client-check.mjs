@@ -963,7 +963,10 @@ check('v22 group ChatGPT: model providers include codex; provider channel/label/
 check('v22 group ChatGPT UI: @mention highlight (lossless CollapsibleText mentionMembers), mention menu candidates, manual chips/seat via model members, handoff target, member card meta fallback, channel badge; run pill + message header show backend routeReason',
   src.indexOf('function groupMentionSegments(text, members)') >= 0
   && src.indexOf("content = segs.map(function (seg, i) {") >= 0 && src.indexOf("className: 'ec-group-mention'") >= 0
-  && src.indexOf("h(CollapsibleText, { t: t, text: text, className: 'ec-group-msg-text', mentionMembers: (props.group && Array.isArray(props.group.members)) ? props.group.members : [] })") >= 0
+  && src.indexOf("h(CollapsibleText, { t: t, text: text, className: 'ec-group-msg-text', mentionMembers: (props.group && Array.isArray(props.group.members)) ? props.group.members : [], revealContext: revealContext })") >= 0
+  && src.indexOf('function groupInlineSegments(text, members)') >= 0
+  && src.indexOf("className: 'ec-file-link'") >= 0 && src.indexOf("className: 'ec-ext-link'") >= 0
+  && src.indexOf("'/agy-panel/api/fs/reveal'") >= 0
   && src.indexOf("h(GroupRunPill, { t: t, status: run.status || 'queued', reason: routeText || undefined })") >= 0
   && src.indexOf("title: reason || undefined, 'data-route-reason': reason || undefined,") >= 0
   && src.indexOf("if (channel === 'codex') return t('groupChannelCodex')") >= 0

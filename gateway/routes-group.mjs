@@ -1,5 +1,6 @@
 import { checkRequest, MAX_BODY_BYTES, ROUTE_PREFIX } from './routes-dm.mjs'
 import { buildInboxItems } from './inbox.mjs'
+import { createFsReveal } from './fs-reveal.mjs'
 
 export const GROUP_WRITE_PATHS = [
   ROUTE_PREFIX + '/api/memory-repo/revert',
@@ -14,6 +15,7 @@ export const GROUP_WRITE_PATHS = [
   ROUTE_PREFIX + '/api/rooms/delete',
   ROUTE_PREFIX + '/api/employees/save',
   ROUTE_PREFIX + '/api/employees/delete',
+  ROUTE_PREFIX + '/api/fs/reveal',
   ROUTE_PREFIX + '/api/group/create',
   ROUTE_PREFIX + '/api/group/update',
   ROUTE_PREFIX + '/api/group/send',
@@ -56,7 +58,8 @@ function errorToResponse(err, fallbackCode = 'INTERNAL_ERROR', fallbackMessage =
   return fail(500, fallbackCode, fallbackMessage)
 }
 
-export function createGroupResource({ distiller = null, memberCooldown = null, geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex, onCodexSandboxChange = null }) {
+export function createGroupResource({ distiller = null, memberCooldown = null, geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex, onCodexSandboxChange = null, groupDir = '', dataDir = '', fsReveal = null }) {
+  const fsRevealApi = fsReveal || createFsReveal({ store, groupDir, dataDir })
   async function cwdFromSourceSession(sourceId) {
     if (typeof sourceId !== 'string' || !sourceId || typeof resolveCwdForSession !== 'function') return null
     try {
@@ -303,6 +306,10 @@ export function createGroupResource({ distiller = null, memberCooldown = null, g
     if (!isPlainObject(body)) return fail(400, 'BAD_REQUEST', '请求格式不正确')
 
     try {
+      if (sub === '/api/fs/reveal') {
+        try { return jsonResponse(await fsRevealApi.reveal(body), 200) }
+        catch (err) { return errorToResponse(err, 'REVEAL_FAILED', '无法打开资源管理器定位文件。') }
+      }
       if (sub === '/api/memory-repo/revert' && distiller) {
         if (typeof body.hash !== 'string' || !/^[0-9a-f]{7,40}$/.test(body.hash))
           return fail(400, 'INVALID_HASH', '提交编号无效')

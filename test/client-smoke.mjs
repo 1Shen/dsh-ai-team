@@ -36,6 +36,7 @@ const exportNames = [
   'workspaceBranchIdsForSession', 'resetBindingSummaryClock', 'bindingSummaryIsFresh', 'knownBindingListeners',
   'RemoteWorkspace', 'RemotePendingBar', 'RemotePendingItem', 'RemoteTask', 'RemoteApprovalCard', 'RemoteComposer',
   'RemoteRecordsDrawer', 'RemoteRecordsDrawerInner', 'RemoteRecordCard', 'RemoteStatePill', 'RemoteTaskPill', 'CollapsibleText',
+  'groupInlineSegments', 'isLocalFilePathText', 'revealPath', 'revealErrorText',
   'useRemoteHealth', 'useRemoteSnapshot', 'aggregateRemote', 'remotePollDelay', 'remoteConnectivityPill',
   'remoteRowSummary', 'remoteRowBusy', 'remoteRemainingMinutes', 'remoteCodeRemainingMs', 'formatRemoteCountdown',
   'remoteNeedsFold', 'remoteFoldPreview', 'pruneRemoteCodes', 'postJsonRemote', 'remoteErrorText',
@@ -4898,6 +4899,62 @@ await (async function () {
   T.knownCodexBindings.clear()
 })()
 
+
+// --- waveA: T1 defaults, T2 confirm/slim, T3 inline file links + reveal -----
+expect('waveA T1 groupDistributionForm: autoHandoff defaults true, max hops defaults 10, legacy values preserved', (function () {
+  const f = T.groupDistributionForm({})
+  const off = T.groupDistributionForm({ autoHandoff: false, autoHandoffMaxHops: 7 })
+  return f.autoHandoff === true && f.autoHandoffMaxHops === 10 && off.autoHandoff === false && off.autoHandoffMaxHops === 7
+})())
+expect('waveA T3 groupInlineSegments: fenced code stays plain; markdown file link + inline-code path + external link + mentions parsed losslessly', (function () {
+  const text = '看 [报告](file:///C:/proj/docs/%E6%8A%A5%E5%91%8A.md#L10-L20) 和 `C:\\proj\\a.js` 以及 https://example.com/x。\n```\n[C](file:///C:/proj/x.md) `C:\\proj\\y.js`\n```\n@DeepSeek 你好'
+  const segs = T.groupInlineSegments(text, gMembers)
+  const files = segs.filter(function (s) { return s.type === 'file' })
+  const exts = segs.filter(function (s) { return s.type === 'extlink' })
+  const mentions = segs.filter(function (s) { return s.type === 'mention' })
+  return files.length === 2 && files[0].rawPath === 'file:///C:/proj/docs/%E6%8A%A5%E5%91%8A.md#L10-L20' && files[0].label === '报告' && files[0].displayPath === 'C:/proj/docs/报告.md' && files[1].rawPath === 'C:\\proj\\a.js' && exts.length === 1 && exts[0].href === 'https://example.com/x' && exts[0].label === 'https://example.com/x' && mentions.length === 1 && mentions[0].text === '@DeepSeek' && segs.map(function (s) { return s.text }).join('') === text
+})())
+expect('waveA T3 isLocalFilePathText: drive/~/slashed-extension paths only, never whitespace or URLs', T.isLocalFilePathText('docs/reports/a.md') === true && T.isLocalFilePathText('C:\\work\\a.ts') === true && T.isLocalFilePathText('~/notes/x.txt') === true && T.isLocalFilePathText('hello world.md') === false && T.isLocalFilePathText('just text') === false && T.isLocalFilePathText('https://example.com/a.md') === false)
+expect('waveA T3 revealErrorText maps backend codes to controlled locale keys', T.revealErrorText(function (k) { return 'L:' + k }, { code: 'PATH_OUT_OF_SCOPE' }) === 'L:groupRevealOutOfScope' && T.revealErrorText(function (k) { return 'L:' + k }, { code: 'FILE_NOT_FOUND' }) === 'L:groupRevealNotFound' && T.revealErrorText(function (k) { return 'L:' + k }, { code: 'CWD_UNAVAILABLE' }) === 'L:groupRevealNoCwd' && T.revealErrorText(function (k) { return 'L:' + k }, { code: 'WHATEVER' }) === 'L:groupRevealFailed')
+const waveLinkCap = capture(h(T.CollapsibleText, { t: t, text: '见 [报告](file:///C:/proj/docs/a.md) 与 `C:\\proj\\b.js` 和 https://example.com/x', mentionMembers: gMembers, revealContext: { groupId: gGroup.id, anchorId: 'sess-a' } }))
+const waveFileBtns = waveLinkCap.hosts.filter(function (el) { return el.type === 'button' && el.props.className === 'ec-file-link' })
+const waveExtLinks = waveLinkCap.hosts.filter(function (el) { return el.type === 'a' && el.props.className === 'ec-ext-link' })
+check2('waveA T3 CollapsibleText renders .ec-file-link buttons (decoded title) + safe .ec-ext-link anchors, mentions still highlighted', waveFileBtns.length === 2 && textOf(waveFileBtns[0]) === '报告' && waveFileBtns[0].props.title.indexOf('在资源管理器中定位：') === 0 && waveFileBtns[0].props.title.indexOf('a.md') >= 0 && textOf(waveFileBtns[1]) === 'C:\\proj\\b.js' && waveFileBtns[1].props.title.indexOf('C:\\proj\\b.js') >= 0 && waveExtLinks.length === 1 && waveExtLinks[0].props.href === 'https://example.com/x' && waveExtLinks[0].props.target === '_blank' && waveExtLinks[0].props.rel === 'noopener noreferrer' && waveLinkCap.text.indexOf('@') === -1 && capture(h(T.CollapsibleText, { t: t, text: '@DeepSeek 看 `docs/a.md`', mentionMembers: gMembers, revealContext: { groupId: gGroup.id } })).hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-mention') !== -1 }).length === 1)
+await (async function () {
+  const prevFetch = globalThis.fetch
+  const calls = []
+  let fail = false
+  globalThis.fetch = function (url, init) {
+    calls.push({ url: String(url), init: init || {}, body: init && init.body ? JSON.parse(init.body) : null })
+    if (fail) return Promise.resolve(vmJsonResponse(403, { ok: false, code: 'PATH_OUT_OF_SCOPE', message: '该路径不在允许的工作范围内。' }))
+    return Promise.resolve(vmJsonResponse(200, { ok: true, revealed: true, path: 'C:/proj/docs/a.md', isDirectory: false }))
+  }
+  try {
+    const host = mountManual(T.CollapsibleText, { t: t, text: '看 [报告](file:///C:/proj/docs/a.md#L10-L20)', mentionMembers: gMembers, revealContext: { groupId: 'g-abc123', anchorId: 'sess-a' } })
+    host.flush()
+    const btn = findOne(host.output, function (el) { return el.type === 'button' && el.props.className === 'ec-file-link' })
+    btn.props.onClick({ preventDefault: function () {}, stopPropagation: function () {} })
+    await settle(0); host.flush(); await settle(0); host.flush()
+    const call = calls[0] || {}
+    check2('waveA T3 file link click POSTs /agy-panel/api/fs/reveal with raw path + group_id/anchor_session_id (no alert, no navigation)', !!btn && call.url === '/agy-panel/api/fs/reveal' && call.init.method === 'POST' && call.init.credentials === 'same-origin' && call.init.cache === 'no-store' && call.init.headers['x-dsh-employee-center'] === '1' && call.body.path === 'file:///C:/proj/docs/a.md#L10-L20' && call.body.group_id === 'g-abc123' && call.body.anchor_session_id === 'sess-a' && treeText(host.output).indexOf('不在允许的工作范围内') === -1)
+    fail = true
+    btn.props.onClick({ preventDefault: function () {}, stopPropagation: function () {} })
+    await settle(0); host.flush(); await settle(0); host.flush()
+    const errHost = findOne(host.output, function (el) { return el.props && el.props.role === 'alert' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-reveal-error') !== -1 })
+    check2('waveA T3 file link failure shows a light inline error (no alert(), no crash, link still rendered)', calls.length === 2 && !!errHost && textOf(errHost).indexOf('该路径不在允许的工作范围内。') >= 0 && !!findOne(host.output, function (el) { return el.type === 'button' && el.props.className === 'ec-file-link' }))
+    host.unmount()
+  } finally { globalThis.fetch = prevFetch }
+})()
+await (async function () {
+  const host = mountManual(T.GroupDistributionDrawerInner, { t: t, open: true, group: Object.assign({}, gGroup, { autoHandoff: true, autoHandoffMaxHops: 7 }), onClose: function () {}, onSave: function () { return Promise.resolve(gGroup) } })
+  host.flush()
+  const hopSelect = findOne(host.output, function (el) { return el.type === 'select' && el.props['data-handoff-limit'] === '1' })
+  const opts = hopSelect && hopSelect.props.children ? hopSelect.props.children.filter(Boolean).map(function (o) { return String(o.props.value) }) : []
+  const autoBox = findOne(host.output, function (el) { return el.type === 'input' && el.props['data-auto-handoff'] === '1' })
+  const titleText = treeText(host.output)
+  check2('waveA T1/T2 distribution drawer: title 群设置, autoHandoff on by default, legacy 7-hop echoed with [3,5,8,10] options', !!hopSelect && hopSelect.props.value === 7 && opts.join(',') === '7,3,5,8,10' && !!autoBox && autoBox.props.checked === true && titleText.indexOf('群设置') >= 0 && titleText.indexOf('分工') === -1)
+  host.unmount()
+})()
 
 const lines = []
 for (const item of cases) {
