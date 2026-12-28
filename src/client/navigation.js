@@ -431,7 +431,6 @@ export function ChatHeader(props) {
   }
   if (status && status.detail) subExtra.push(h('span', { key: 'detail', className: 'ec-chat-detail', title: String(status.detail) }, String(status.detail)))
   const actions = [
-    h('button', { key: 'process', type: 'button', className: 'ec-btn', onClick: props.onOpenProcess }, t('process')),
     h('button', { key: 'native', type: 'button', className: 'ec-btn', title: t('openOriginalTitle'), onClick: props.onEnterNative }, t('openNativeDetail')),
   ]
   return h(WorkspaceTopBar, {

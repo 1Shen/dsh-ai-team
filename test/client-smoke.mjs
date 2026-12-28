@@ -23,10 +23,9 @@ const exportNames = [
   'visibleDmText', 'MemoryRepoDrawer',
   'EmployeeCenterPage', 'EmployeeRail', 'MobileStrip', 'RoomModeBar', 'roomIdForAnchor', 'normalizeRoomMode', 'SessionsPane', 'ChatHeader', 'BusyBanner',
   'ToolDetail', 'ToolGroup', 'GeminiTurnBlock', 'GeminiEmpty', 'StreamSkeleton', 'MessageStream',
-  'ComposerBox', 'DeepSeekWorkspace', 'ProcessDrawer', 'GeminiWorkspace', 'NoSessionPlaceholder',
-  'ThreadTurn', 'ThreadPanel', 'JobsSection', 'JobCard', 'TimelineItem', 'StatusBar', 'StatusPill',
-  'RightPaneView', 'OpenButton', 'EmployeesGlyph', 'Avatar', 'StatusDot',
-  'deriveKnownBinding', 'aggregateGemini', 'aggregateDeepSeek', 'dsCodeOfStatus', 'relatedJobIdsOf',
+  'ComposerBox', 'DeepSeekWorkspace', 'GeminiWorkspace', 'NoSessionPlaceholder',
+  'EmployeesGlyph', 'Avatar', 'StatusDot',
+  'deriveKnownBinding', 'aggregateGemini', 'aggregateDeepSeek', 'dsCodeOfStatus',
   'buildRows', 'modelDisplay', 'fmtSecs', 'useSessionSnapshot',
   'EmployeeCenterRoot', 'WorkspaceTopBar', 'WorkspaceShell', 'HandoffNotice', 'DeepSeekStatePill',
   'DeepSeekWorkspaceNative', 'DeepSeekNativeHost', 'DeepSeekNativeConversation', 'EcErrorBoundary',
@@ -312,7 +311,7 @@ const t = function (key, vars) {
     gsIdle: '空闲', gsThinking: '思考中', gsTool: '调用工具', gsFailed: '失败', gsBusy: '正在回复',
     today: '今天', yesterday: '昨天', duration: '耗时', tokens: 'tokens {n}', refresh: '刷新', retry: '重试',
     copied: '已复制', copyFailed: '复制失败，请手动选中 ID 复制', copyBinding: '复制绑定 ID', newChat: '新对话',
-    process: '过程', openOriginal: '原会话 ↗', openOriginalTitle: '进入原生 DeepSeek 会话', bindingNone: '未绑定',
+    openOriginal: '原会话 ↗', openOriginalTitle: '进入原生 DeepSeek 会话', bindingNone: '未绑定',
     modelUnset: '模型未定', goView: '去查看', busyOther: 'Gemini 正在回复「{title}」', busyOtherUnknown: 'Gemini 正在回复另一个会话',
     stopBeforeNew: '先停止当前轮次再新开对话。', sourceCommand: '/gemini', retrySend: '重试', cancelledNote: '已停止',
     turnErrorFallback: 'Gemini 调用失败，请稍后重试。', emptyReply: '（Gemini 没有返回文本）', refreshFailed: '刷新失败，显示的是上次数据。',
@@ -321,18 +320,11 @@ const t = function (key, vars) {
     placeholderBusy: 'Gemini 正忙，可以先写草稿…', placeholderNoSession: '请先选择一个会话', geminiComposerPlaceholder: '给 Gemini 发消息…', deepSeekComposerPlaceholder: '给 DeepSeek 发消息…', send: '发送', stop: '停止', stopping: '正在停止…',
     sending: '发送中…', modelLabel: '模型', hintEnter: 'Enter 发送 · Shift+Enter 换行', tooLong: '消息过长（超过 30000 字符），请拆段发送或放到文件里。',
     charCount: '{n} / 30000 字', busySendDisabled: 'Gemini 正忙，等当前一轮结束后再发送。', dismiss: '关闭', close: '关闭', loading: '正在加载…',
-    statusRunning: '运行中', statusCompleted: '已完成', statusFailed: '失败', statusCancelled: '已取消', statusUnknown: '未知',
-    toolLabel: '工具', toolRunning: '运行中', toolDone: '完成', toolError: '错误', argsLabel: '参数', outputLabel: '输出（{n} 字符）', outputEmpty: '（无输出）',
-    jobLink: '查看任务 {id}', truncated: '内容过长，已截断', errorStep: '错误步骤', jobsTitle: 'DSH 任务', jobsCount: '{total} 个任务 · {running} 个运行中',
-    jobsScopeNew: '关联当前会话轮次的任务已置顶，其余任务收在「其他任务」里。', jobsEmpty: '还没有任务。', jobsTruncated: '只显示 {shown} / {total}',
-    relatedTasks: '关联任务', otherTasks: '其他任务（{n}）', userLabel: '用户', agyLabel: 'Gemini', finalBadge: '最终答复', streaming: '生成中…',
-    jobAnswerChars: '最终答复（{n} 字符）', jobSession: 'DSH 会话', jobNoSession: '尚未创建会话', openSession: '打开 DSH 会话', copyId: '复制 ID',
-    jobError: '错误', jobNoAnswer: '（无答复文本）', permission: '权限 {mode}', cwdLabel: '目录 {name}', eventCount: '{n} 条事件',
-    updatedAt: '更新于 {time}', footer: '只读 · 规则', rightTitle: 'Gemini 过程', rightTabTitle: 'Gemini 过程', rightThreadSub: '只读线程',
-    rightNoBinding: '未绑定 Gemini 对话', rightEmptyTitle: '还没有 Gemini 过程', rightEmptyHint: '提示', turnLabelShort: '轮次 {n}',
-    turnLabel: '轮次', latestTurnN: '最新 / 当前轮次（共 {n} 轮）', lookupFailed: '读取面板数据失败：{msg}', noTurn: '还没有 Gemini 对话记录',
-    noTurnHint: '提示', noTimeline: '本轮暂无事件', timelineTruncated: '只显示最近 {n} 条', latestTurn: '最新 / 当前轮次', jobsScope: '全部任务',
-    open: 'Gemini', openTitle: '打开 Gemini 过程面板', guideDesc: '说明', readOnly: '只读', panelLabel: 'AI们', employeesLabel: '成员切换',
+    statusCancelled: '已取消',
+    toolRunning: '运行中', toolDone: '完成', toolError: '错误', argsLabel: '参数', outputLabel: '输出（{n} 字符）', outputEmpty: '（无输出）',
+    truncated: '内容过长，已截断',
+    geminiStreamLabel: 'Gemini 对话',
+    panelLabel: 'AI们', employeesLabel: '成员切换',
     sessionsTitle: '会话', sessionsCollapse: '收起会话列表', sessionsExpand: '展开会话列表', sessionsBack: '← 会话列表', sessionsEmpty: '还没有可显示的会话',
     sessionsEmptyHint: '提示', otherSessions: '其他会话', noGeminiYet: '尚未与 Gemini 对话', boundGemini: '已绑定 Gemini 对话', sessionMenuTitle: '切换会话',
     noSessionSelected: '未选择会话', pickSession: '请先在会话列表中选择一个会话。', newing: '正在新开…', loadingThread: '正在加载 Gemini 对话…',
@@ -342,10 +334,9 @@ const t = function (key, vars) {
     errGeneric: '失败', dsWorkbench: 'DeepSeek 工作台', dsEnterNative: '进入原生 DeepSeek 对话', dsNewChat: '新建对话', dsEmptyTitle: '还没有本地 DeepSeek 会话',
     dsEmptyHint: '提示', dsCwd: '工作目录', dsWorkspace: '工作区', dsModel: '模型', dsLastActive: '最近活跃', dsState: '状态', dsModelNative: '由原生会话设置',
     dsNote: '说明', dsNoCwd: '（未记录）', dsNoWorkspace: '（未匹配到工作区）', dsOpenFailed: '打不开', dsNewFailed: '新建失败', dsPreset: '预设',
-    drawerTitle: '过程与任务', drawerHint: '只读 · 当前会话', processSection: 'Gemini 过程', noProcess: '暂无过程', jobsScope: '全部任务',
     viewTree: '目录树', viewWorkspace: '工作区', viewFlat: '平铺', viewModeLabel: '会话分组方式', ungrouped: '未分组',
     workspaceCollapse: '折叠这个工作区', workspaceExpand: '展开这个工作区', workspaceRunning: '该工作区有会话正在运行',
-    turnCountTotal: '共 {n} 轮', openNativeDetail: '原生详情 / 轨迹 ↗', newBlockedBusy: 'Gemini 正忙，等当前一轮结束后再新开对话。',
+    openNativeDetail: '原生详情 / 轨迹 ↗', newBlockedBusy: 'Gemini 正忙，等当前一轮结束后再新开对话。',
     handoffToDeepSeek: '转交给 DeepSeek（填入草稿）', handoffFilled: '已填入 DeepSeek 草稿（未发送）',
     handoffMerged: '已追加到 DeepSeek 草稿（未发送）', handoffAlready: 'DeepSeek 草稿已包含这段内容（未重复写入，未发送）',
     handoffCopied: '无法直接填入草稿，已复制到剪贴板，请在输入框粘贴', handoffFailedBoth: '无法直接填入草稿，也无法写入剪贴板，请手动复制。',
@@ -354,7 +345,7 @@ const t = function (key, vars) {
     toGeminiSwitchedNoClipboard: '已切到 Gemini；剪贴板为空或未读到内容，请手动粘贴',
     pageErrorTitle: 'AI们出错了', pageErrorHint: '界面组件发生异常，已拦截本次渲染错误，不影响 DSH 的其他功能。',
     reloadPage: '重新加载页面', sessionsError: '会话列表出错了：{msg}', geminiError: 'Gemini 工作区出错了：{msg}',
-    dsWorkspaceError: 'DeepSeek 原生工作区出错了：{msg}', drawerError: '过程抽屉出错了：{msg}', rightPaneError: 'Gemini 过程面板出错了：{msg}',
+    dsWorkspaceError: 'DeepSeek 原生工作区出错了：{msg}',
     componentError: '组件异常：{msg}', clipboardFailed: '无法写入剪贴板，请手动复制。',
     remoteEmployeeName: '出差 DS', remoteEmployeeHint: '出差 DS（内网 DS）',
     remoteStatusPending: '待审批', remoteStatusActive: '运行中', remoteStatusFailed: '失败', remoteStatusOnline: '在线空闲',
@@ -452,7 +443,6 @@ const kb = T.deriveKnownBinding(snapshot)
 expect('deriveKnownBinding bound + excerpt', kb.bound === true && kb.excerpt === '继续')
 expect('deriveKnownBinding prefers response', T.deriveKnownBinding(Object.assign({}, snapshot, { turns: [turnDone] })).excerpt.indexOf('方案整体可行') === 0)
 expect('deriveKnownBinding unbound', T.deriveKnownBinding({ binding: null, turns: [] }).bound === false)
-expect('relatedJobIdsOf', JSON.stringify(T.relatedJobIdsOf(snapshot)) === JSON.stringify(['job-1', 'job-2']))
 expect('dsCodeOfStatus approval', T.dsCodeOfStatus({ pendingInteraction: { kind: 'approval' } }).key === 'dsApproval')
 expect('dsCodeOfStatus question', T.dsCodeOfStatus({ pendingInteraction: { kind: 'question' } }).key === 'dsAnswer')
 expect('dsCodeOfStatus plan-review', T.dsCodeOfStatus({ pendingInteraction: { kind: 'plan-review' } }).key === 'dsAnswer')
@@ -476,13 +466,6 @@ addCase('EmployeesGlyph', h(T.EmployeesGlyph, { size: 18, active: true }))
 addCase('Avatar gemini + dot', h(T.Avatar, { kind: 'gemini', size: 40, dot: { level: 'busy', label: '调用工具' } }))
 addCase('Avatar fallback deepseek', h(T.Avatar, { kind: 'deepseek', size: 64, alt: 'DeepSeek' }))
 addCase('StatusDot warn', h(T.StatusDot, { level: 'warn', label: '待审批', size: 10 }))
-addCase('StatusPill', h(T.StatusPill, Object.assign({ status: 'completed' }, baseProps)))
-addCase('StatusBar', h(T.StatusBar, Object.assign({ meta: { status: 'running', started_at: startedIso, model: 'gemini-4-neon-high', usage: { total_tokens: 123 } }, now: Date.now() }, baseProps)))
-addCase('TimelineItem assistant', h(T.TimelineItem, Object.assign({ item: turnDone.timeline[3] }, baseProps)))
-addCase('TimelineItem tool done', h(T.TimelineItem, Object.assign({ item: turnDone.timeline[1] }, baseProps)))
-addCase('TimelineItem tool error', h(T.TimelineItem, Object.assign({ item: { kind: 'tool', state: 'error', display_name: 'bad', error: '失败', args_text: '{}' } }, baseProps)))
-addCase('TimelineItem error', h(T.TimelineItem, Object.assign({ item: { kind: 'error', text: '错误步骤文本' } }, baseProps)))
-addCase('TimelineItem unknown', h(T.TimelineItem, Object.assign({ item: { kind: 'wat' } }, baseProps)))
 
 const treeWorkspaces = {
   items: [
@@ -513,14 +496,14 @@ addCase('SessionsPane flat mode', h(T.SessionsPane, Object.assign({}, rowProps, 
 addCase('SessionsPane collapsed branch', h(T.SessionsPane, Object.assign({}, rowProps, { variant: 'inline', onCollapse: function () {}, viewMode: 'workspace-tree', tree: T.buildWorkspaceTree('workspace-tree', treeWorkspaces, rows, pinnedIdsFixture, { 'ws-1': true }, t) })))
 addCase('EmployeeRail', h(T.EmployeeRail, { t: t, employee: 'gemini', onChange: function () {}, narrowRail: true, statusFor: function (id) { return id === 'gemini' ? { level: 'busy', label: '调用工具' } : { level: 'warn', label: '待审批' } } }))
 addCase('MobileStrip', h(T.MobileStrip, { t: t, employee: 'deepseek', onChange: function () {}, statusFor: function () { return { level: 'idle', label: '空闲' } } }))
-addCase('ChatHeader busy', h(T.ChatHeader, Object.assign({ data: snapshot, status: snapshot.status, binding: snapshot.binding, session: { displayTitle: '方案评审讨论' }, fallbackModel: 'gemini-4-neon-high', runningHere: true, busyOther: false, newDisabled: true, newing: false, onNew: function () {}, onOpenProcess: function () {}, onEnterNative: function () {} }, baseProps)))
-addCase('ChatHeader no binding', h(T.ChatHeader, Object.assign({ data: { session: { title: '没有绑定' } }, status: { state: 'idle' }, binding: null, session: null, newDisabled: false, onNew: function () {}, onOpenProcess: function () {}, onEnterNative: function () {} }, baseProps)))
+addCase('ChatHeader busy', h(T.ChatHeader, Object.assign({ data: snapshot, status: snapshot.status, binding: snapshot.binding, session: { displayTitle: '方案评审讨论' }, fallbackModel: 'gemini-4-neon-high', runningHere: true, busyOther: false, newDisabled: true, newing: false, onNew: function () {}, onEnterNative: function () {} }, baseProps)))
+addCase('ChatHeader no binding', h(T.ChatHeader, Object.assign({ data: { session: { title: '没有绑定' } }, status: { state: 'idle' }, binding: null, session: null, newDisabled: false, onNew: function () {}, onEnterNative: function () {} }, baseProps)))
 addCase('BusyBanner with title', h(T.BusyBanner, { t: t, title: '修登录超时 bug', canGo: true, onGo: function () {} }))
 addCase('BusyBanner unknown', h(T.BusyBanner, { t: t, title: '', canGo: false, onGo: function () {} }))
-addCase('ToolDetail done', h(T.ToolDetail, Object.assign({ tool: turnDone.timeline[1], onOpenJob: function () {} }, baseProps)))
-addCase('ToolDetail error', h(T.ToolDetail, Object.assign({ tool: { display_name: 'bad', state: 'error', error: '炸了', args_text: '{}', output_truncated: true }, onOpenJob: function () {} }, baseProps)))
-addCase('ToolGroup finished collapsed', h(T.ToolGroup, Object.assign({ tools: [turnDone.timeline[1], turnDone.timeline[2]], turn: turnDone, now: Date.now(), onOpenJob: function () {} }, baseProps)))
-addCase('ToolGroup running', h(T.ToolGroup, Object.assign({ tools: [turnDone.timeline[1], turnRunning.timeline[1]], turn: turnRunning, now: Date.now(), onOpenJob: function () {} }, baseProps)))
+addCase('ToolDetail done', h(T.ToolDetail, Object.assign({ tool: turnDone.timeline[1] }, baseProps)))
+addCase('ToolDetail error', h(T.ToolDetail, Object.assign({ tool: { display_name: 'bad', state: 'error', error: '炸了', args_text: '{}', output_truncated: true } }, baseProps)))
+addCase('ToolGroup finished collapsed', h(T.ToolGroup, Object.assign({ tools: [turnDone.timeline[1], turnDone.timeline[2]], turn: turnDone, now: Date.now() }, baseProps)))
+addCase('ToolGroup running', h(T.ToolGroup, Object.assign({ tools: [turnDone.timeline[1], turnRunning.timeline[1]], turn: turnRunning, now: Date.now() }, baseProps)))
 addCase('ToolGroup error mix', h(T.ToolGroup, Object.assign({ tools: [{ state: 'error', display_name: 'x', error: 'e' }], turn: turnFailed, now: Date.now() }, baseProps)))
 addCase('GeminiTurnBlock completed', h(T.GeminiTurnBlock, Object.assign({ turn: turnDone, now: Date.now() }, baseProps)))
 addCase('GeminiTurnBlock handoff action', h(T.GeminiTurnBlock, Object.assign({ turn: turnDone, now: Date.now(), onHandoffToDeepSeek: function () {} }, baseProps)))
@@ -531,11 +514,11 @@ addCase('GeminiTurnBlock empty completed', h(T.GeminiTurnBlock, Object.assign({ 
 addCase('GeminiTurnBlock thinking', h(T.GeminiTurnBlock, Object.assign({ turn: { status: 'running', user_text: 'x', started_at: nowIso, timeline: [] }, now: Date.now() }, baseProps)))
 addCase('GeminiEmpty', h(T.GeminiEmpty, { t: t, onPickStarter: function () {} }))
 addCase('StreamSkeleton', h(T.StreamSkeleton, { t: t }))
-addCase('MessageStream loading', h(T.MessageStream, { t: t, data: null, turns: [], sessionId: 'sess-1', loading: true, error: null, onReload: function () {}, awaitingHere: false, now: Date.now(), onRetryTurn: function () {}, onOpenJob: function () {}, onPickStarter: function () {}, scrollReset: 0 }))
-addCase('MessageStream load error', h(T.MessageStream, { t: t, data: null, turns: [], sessionId: 'sess-1', loading: false, error: 'HTTP 500', onReload: function () {}, awaitingHere: false, now: Date.now(), onRetryTurn: function () {}, onOpenJob: function () {}, onPickStarter: function () {}, scrollReset: 0 }))
-addCase('MessageStream empty', h(T.MessageStream, { t: t, data: snapshotIdle, turns: [], sessionId: 'sess-1', loading: false, error: null, onReload: function () {}, awaitingHere: false, now: Date.now(), onRetryTurn: function () {}, onOpenJob: function () {}, onPickStarter: function () {}, scrollReset: 0 }))
-addCase('MessageStream turns + refresh error', h(T.MessageStream, { t: t, data: snapshotIdle, turns: snapshotIdle.turns, sessionId: 'sess-1', loading: false, error: 'network down', onReload: function () {}, awaitingHere: false, now: Date.now(), onRetryTurn: function () {}, onOpenJob: function () {}, onPickStarter: function () {}, scrollReset: 0 }))
-addCase('MessageStream awaiting', h(T.MessageStream, { t: t, data: snapshotIdle, turns: [], sessionId: 'sess-1', loading: false, error: null, onReload: function () {}, awaitingHere: true, now: Date.now(), onRetryTurn: function () {}, onOpenJob: function () {}, onPickStarter: function () {}, scrollReset: 0 }))
+addCase('MessageStream loading', h(T.MessageStream, { t: t, data: null, turns: [], sessionId: 'sess-1', loading: true, error: null, onReload: function () {}, awaitingHere: false, now: Date.now(), onRetryTurn: function () {}, onPickStarter: function () {}, scrollReset: 0 }))
+addCase('MessageStream load error', h(T.MessageStream, { t: t, data: null, turns: [], sessionId: 'sess-1', loading: false, error: 'HTTP 500', onReload: function () {}, awaitingHere: false, now: Date.now(), onRetryTurn: function () {}, onPickStarter: function () {}, scrollReset: 0 }))
+addCase('MessageStream empty', h(T.MessageStream, { t: t, data: snapshotIdle, turns: [], sessionId: 'sess-1', loading: false, error: null, onReload: function () {}, awaitingHere: false, now: Date.now(), onRetryTurn: function () {}, onPickStarter: function () {}, scrollReset: 0 }))
+addCase('MessageStream turns + refresh error', h(T.MessageStream, { t: t, data: snapshotIdle, turns: snapshotIdle.turns, sessionId: 'sess-1', loading: false, error: 'network down', onReload: function () {}, awaitingHere: false, now: Date.now(), onRetryTurn: function () {}, onPickStarter: function () {}, scrollReset: 0 }))
+addCase('MessageStream awaiting', h(T.MessageStream, { t: t, data: snapshotIdle, turns: [], sessionId: 'sess-1', loading: false, error: null, onReload: function () {}, awaitingHere: true, now: Date.now(), onRetryTurn: function () {}, onPickStarter: function () {}, scrollReset: 0 }))
 addCase('ComposerBox normal', h(T.ComposerBox, { t: t, sessionId: 'sess-1', draft: '你好', setDraft: function () {}, model: 'gemini-4-neon-high', setModel: function () {}, runningHere: false, busyOther: false, sending: false, awaitingHere: false, stopping: false, error: '', onDismissError: function () {}, onSend: function () {}, onStop: function () {}, focusTick: 0 }))
 addCase('ComposerBox running', h(T.ComposerBox, { t: t, sessionId: 'sess-1', draft: '', setDraft: function () {}, model: 'gemini-4-neon-high', setModel: function () {}, runningHere: true, busyOther: false, sending: false, awaitingHere: false, stopping: false, error: null, onDismissError: function () {}, onSend: function () {}, onStop: function () {}, focusTick: 0 }))
 addCase('ComposerBox busy other + error + over limit', h(T.ComposerBox, { t: t, sessionId: 'sess-1', draft: 'x'.repeat(30001), setDraft: function () {}, model: 'gemini-4-neon-low', setModel: function () {}, runningHere: false, busyOther: true, sending: false, awaitingHere: false, stopping: false, error: '发送失败，请稍后重试。', onDismissError: function () {}, onSend: function () {}, onStop: function () {}, focusTick: 2 }))
@@ -543,43 +526,30 @@ addCase('ComposerBox no session', h(T.ComposerBox, { t: t, sessionId: '', draft:
 addCase('GeminiWorkspace loaded running', h(T.GeminiWorkspace, {
   t: t, sessionId: 'sess-1', session: { id: 'sess-1', displayTitle: '方案评审讨论' }, data: snapshot, snapLoading: false, snapError: null,
   onReload: function () {}, now: Date.now(), busyOther: false, busyTitle: '', occupiedVisible: false, onGoOccupied: function () {},
-  runningHere: true, awaitingHere: false, onRetryTurn: function () {}, onOpenJob: function () {}, draft: '草稿', setDraft: function () {}, model: 'gemini-4-neon-high', setModel: function () {},
+  runningHere: true, awaitingHere: false, onRetryTurn: function () {}, draft: '草稿', setDraft: function () {}, model: 'gemini-4-neon-high', setModel: function () {},
   sendingHere: false, stoppingHere: false, onSend: function () {}, onStop: function () {}, onNew: function () {}, newingHere: false, newDisabled: true,
-  onOpenProcess: function () {}, onEnterNative: function () {}, actionError: '', onPickStarter: function () {}, composerError: '', onDismissError: function () {}, scrollReset: 0, focusTick: 0,
+  onEnterNative: function () {}, actionError: '', onPickStarter: function () {}, composerError: '', onDismissError: function () {}, scrollReset: 0, focusTick: 0,
   notice: '', onHandoffToDeepSeek: function () {},
 }))
 addCase('GeminiWorkspace busy other', h(T.GeminiWorkspace, {
   t: t, sessionId: 'sess-2', session: { id: 'sess-2', displayTitle: '修登录超时 bug' }, data: snapshotOtherBusy, snapLoading: false, snapError: null,
   onReload: function () {}, now: Date.now(), busyOther: true, busyTitle: '方案评审讨论', occupiedVisible: true, onGoOccupied: function () {},
-  runningHere: false, awaitingHere: false, onRetryTurn: function () {}, onOpenJob: function () {}, draft: '保留的草稿', setDraft: function () {}, model: 'gemini-4-neon-high', setModel: function () {},
+  runningHere: false, awaitingHere: false, onRetryTurn: function () {}, draft: '保留的草稿', setDraft: function () {}, model: 'gemini-4-neon-high', setModel: function () {},
   sendingHere: false, stoppingHere: false, onSend: function () {}, onStop: function () {}, onNew: function () {}, newingHere: false, newDisabled: true,
-  onOpenProcess: function () {}, onEnterNative: function () {}, actionError: '新开失败', onPickStarter: function () {}, composerError: '', onDismissError: function () {}, scrollReset: 0, focusTick: 0,
+  onEnterNative: function () {}, actionError: '新开失败', onPickStarter: function () {}, composerError: '', onDismissError: function () {}, scrollReset: 0, focusTick: 0,
   notice: '提示文本', onHandoffToDeepSeek: function () {},
 }))
 addCase('GeminiWorkspace loading', h(T.GeminiWorkspace, {
   t: t, sessionId: 'sess-1', session: null, data: null, snapLoading: true, snapError: null, onReload: function () {}, now: Date.now(),
-  busyOther: false, busyTitle: '', occupiedVisible: false, onGoOccupied: function () {}, runningHere: false, awaitingHere: false, onRetryTurn: function () {}, onOpenJob: function () {},
+  busyOther: false, busyTitle: '', occupiedVisible: false, onGoOccupied: function () {}, runningHere: false, awaitingHere: false, onRetryTurn: function () {},
   draft: '', setDraft: function () {}, model: 'gemini-4-neon-high', setModel: function () {}, sendingHere: false, stoppingHere: false, onSend: function () {}, onStop: function () {}, onNew: function () {},
-  newingHere: false, newDisabled: false, onOpenProcess: function () {}, onEnterNative: function () {}, actionError: '', onPickStarter: function () {}, composerError: '', onDismissError: function () {}, scrollReset: 0, focusTick: 0,
+  newingHere: false, newDisabled: false, onEnterNative: function () {}, actionError: '', onPickStarter: function () {}, composerError: '', onDismissError: function () {}, scrollReset: 0, focusTick: 0,
 }))
 addCase('DeepSeekWorkspace with session', h(T.DeepSeekWorkspace, { t: t, session: { id: 'sess-1', displayTitle: '方案评审讨论', cwd: 'C:\\w\\proj', updatedAt: Date.now(), projectionValues: { agentPreset: 'default' } }, dsStatus: { level: 'busy', key: 'dsWorking' }, workspaces: { items: [{ workspaceId: 'ws-1', path: 'C:\\w\\proj', title: '闲聊工作区' }] }, onEnter: function () {}, onNew: function () {}, error: '' }))
 addCase('DeepSeekWorkspace warn + model', h(T.DeepSeekWorkspace, { t: t, session: { id: 'sess-1', displayTitle: 'x', cwd: '', updatedAt: Date.now(), projectionValues: { model: 'deepseek-chat' } }, dsStatus: { level: 'warn', key: 'dsApproval' }, workspaces: null, onEnter: function () {}, onNew: function () {}, error: '打不开' }))
 addCase('DeepSeekWorkspace empty', h(T.DeepSeekWorkspace, { t: t, session: null, dsStatus: { level: 'idle', key: 'dsIdle' }, workspaces: null, onEnter: function () {}, onNew: function () {}, error: '' }))
 addCase('NoSessionPlaceholder', h(T.NoSessionPlaceholder, { t: t }))
-addCase('ProcessDrawer loaded', h(T.ProcessDrawer, Object.assign({ data: snapshot, loading: false, error: null, onClose: function () {}, onReload: function () {}, now: Date.now(), openSession: function () {}, jumpJobId: 'job-2', sessionTitle: '方案评审讨论' }, baseProps)))
-addCase('ProcessDrawer loading', h(T.ProcessDrawer, Object.assign({ data: null, loading: true, error: null, onClose: function () {}, onReload: function () {}, now: Date.now(), openSession: function () {}, jumpJobId: '', sessionTitle: '' }, baseProps)))
-addCase('ProcessDrawer error', h(T.ProcessDrawer, Object.assign({ data: null, loading: false, error: 'HTTP 500', onClose: function () {}, onReload: function () {}, now: Date.now(), openSession: function () {}, jumpJobId: '', sessionTitle: '' }, baseProps)))
-addCase('ProcessDrawer empty', h(T.ProcessDrawer, Object.assign({ data: Object.assign({}, snapshot, { turns: [], binding: null, jobs: [] }), loading: false, error: null, onClose: function () {}, onReload: function () {}, now: Date.now(), openSession: function () {}, jumpJobId: '', sessionTitle: '' }, baseProps)))
-addCase('JobsSection agy variant', h(T.JobsSection, Object.assign({ jobs: jobs, relatedIds: ['job-1'], total: 2, truncated: false, now: Date.now(), openSession: function () {}, variant: 'agy' }, baseProps)))
-addCase('JobsSection ec variant', h(T.JobsSection, Object.assign({ jobs: jobs, relatedIds: [], total: 2, truncated: true, now: Date.now(), openSession: function () {}, variant: 'ec', idPrefix: 'ec-job-' }, baseProps)))
-addCase('ThreadTurn completed', h(T.ThreadTurn, Object.assign({ turn: turnDone, index: 0, now: Date.now(), onJump: function () {} }, baseProps)))
-addCase('ThreadTurn running', h(T.ThreadTurn, Object.assign({ turn: turnRunning, index: 1, now: Date.now(), onJump: function () {} }, baseProps)))
-addCase('ThreadTurn failed', h(T.ThreadTurn, Object.assign({ turn: turnFailed, index: 2, now: Date.now(), onJump: function () {} }, baseProps)))
-addCase('ThreadPanel loading', h(T.ThreadPanel, Object.assign({ sessionId: 'sess-1', openSession: function () {} }, baseProps)))
-addCase('RightPaneView thread loading', h(T.RightPaneView, Object.assign({ sessionId: 'sess-1', openSession: function () {} }, baseProps)))
-addCase('RightPaneView legacy loading', h(T.RightPaneView, Object.assign({ openSession: function () {} }, baseProps)))
-addCase('OpenButton', h(T.OpenButton, Object.assign({ openPanel: function () {} }, baseProps)))
-addCase('ChatHeader no data', h(T.ChatHeader, Object.assign({ data: null, status: null, binding: null, session: null, newDisabled: false, onNew: function () {}, onOpenProcess: function () {} }, baseProps)))
+addCase('ChatHeader no data', h(T.ChatHeader, Object.assign({ data: null, status: null, binding: null, session: null, newDisabled: false, onNew: function () {} }, baseProps)))
 addCase('WorkspaceShell + DeepSeekStatePill', h(T.WorkspaceShell, {
   t: t, notice: '提示文本',
   topbar: h(T.WorkspaceTopBar, {
@@ -709,8 +679,6 @@ check2('ErrorBoundary fallback Chinese + retry', ebFallbackText.indexOf('兜底�
 const ebDefault = new T.EcErrorBoundary({ children: h('div', null, 'x') })
 ebDefault.state = { error: new Error('bad') }
 check2('ErrorBoundary default fallback', capture(ebDefault.render()).text.indexOf('组件异常') >= 0)
-const pdCap = capture(h(T.ProcessDrawer, Object.assign({ data: snapshot, loading: false, error: null, onClose: function () {}, onReload: function () {}, now: Date.now(), openSession: function () {}, jumpJobId: '', sessionTitle: '方案评审讨论' }, baseProps)))
-check2('ProcessDrawer summary uses 共 N 轮', pdCap.text.indexOf('共 2 轮') >= 0 && pdCap.text.indexOf('轮次 1') >= 0 && pdCap.text.indexOf('轮次 2') >= 0)
 const inlineTreeCap = capture(h(T.SessionsPane, Object.assign({ variant: 'inline', onCollapse: function () {} }, rowProps)))
 check2('SessionsPane tree shows parent/child/ungrouped + mode switch', inlineTreeCap.text.indexOf('闲聊工作区') >= 0 && inlineTreeCap.text.indexOf('子项目') >= 0 && inlineTreeCap.text.indexOf('其他工作区') >= 0 && inlineTreeCap.text.indexOf('未分组') >= 0 && inlineTreeCap.text.indexOf('未分组会话') >= 0 && inlineTreeCap.text.indexOf('目录树') >= 0 && inlineTreeCap.text.indexOf('平铺') >= 0)
 const dropTreeCap = capture(h(T.SessionsPane, Object.assign({ variant: 'drop', onCollapse: function () {} }, rowProps)))
@@ -737,13 +705,13 @@ const responseOnlyTurnCap = capture(h(T.GeminiTurnBlock, Object.assign({
 check2('completed turn with response only (empty timeline) renders response text instead of emptyReply',
   responseOnlyTurnCap.text.indexOf('OK') >= 0 && responseOnlyTurnCap.text.indexOf('（Gemini 没有返回文本）') === -1
   && responseOnlyTurnCap.hosts.some(function (el) { return el.props && el.props.className === 'ec-reply-text' }))
-const busyHeaderCap = capture(h(T.ChatHeader, Object.assign({ data: snapshotIdle, status: snapshotIdle.status, binding: snapshotIdle.binding, session: null, fallbackModel: 'gemini-4-neon-high', runningHere: false, busyOther: true, newDisabled: true, newing: false, onNew: function () {}, onOpenProcess: function () {}, onEnterNative: function () {} }, baseProps)))
+const busyHeaderCap = capture(h(T.ChatHeader, Object.assign({ data: snapshotIdle, status: snapshotIdle.status, binding: snapshotIdle.binding, session: null, fallbackModel: 'gemini-4-neon-high', runningHere: false, busyOther: true, newDisabled: true, newing: false, onNew: function () {}, onEnterNative: function () {} }, baseProps)))
 const newBtn = busyHeaderCap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-btn--new') !== -1 })[0]
 check2('v12 ChatHeader omits topbar new-chat button (single sidebar entry) + keeps unified native action label', !newBtn && busyHeaderCap.text.indexOf('原生详情 / 轨迹 ↗') >= 0)
 check2('ChatHeader shows model/cwd/title', busyHeaderCap.text.indexOf('Neon High') >= 0 && busyHeaderCap.text.indexOf('C:\\w\\proj') >= 0 && busyHeaderCap.text.indexOf('方案评审讨论') >= 0)
-const gemThinkCap = capture(h(T.ChatHeader, Object.assign({ data: Object.assign({}, snapshotIdle, { status: { state: 'thinking' } }), status: { state: 'thinking' }, binding: snapshotIdle.binding, session: null, fallbackModel: 'gemini-4-neon-high', runningHere: true, busyOther: false, newDisabled: false, newing: false, onNew: function () {}, onOpenProcess: function () {}, onEnterNative: function () {} }, baseProps)))
-const gemFailCap = capture(h(T.ChatHeader, Object.assign({ data: Object.assign({}, snapshotIdle, { status: { state: 'failed' } }), status: { state: 'failed' }, binding: snapshotIdle.binding, session: null, fallbackModel: 'gemini-4-neon-high', runningHere: false, busyOther: false, newDisabled: false, newing: false, onNew: function () {}, onOpenProcess: function () {}, onEnterNative: function () {} }, baseProps)))
-const gemIdleCap = capture(h(T.ChatHeader, Object.assign({ data: snapshotIdle, status: snapshotIdle.status, binding: snapshotIdle.binding, session: null, fallbackModel: 'gemini-4-neon-high', runningHere: false, busyOther: false, newDisabled: false, newing: false, onNew: function () {}, onOpenProcess: function () {}, onEnterNative: function () {} }, baseProps)))
+const gemThinkCap = capture(h(T.ChatHeader, Object.assign({ data: Object.assign({}, snapshotIdle, { status: { state: 'thinking' } }), status: { state: 'thinking' }, binding: snapshotIdle.binding, session: null, fallbackModel: 'gemini-4-neon-high', runningHere: true, busyOther: false, newDisabled: false, newing: false, onNew: function () {}, onEnterNative: function () {} }, baseProps)))
+const gemFailCap = capture(h(T.ChatHeader, Object.assign({ data: Object.assign({}, snapshotIdle, { status: { state: 'failed' } }), status: { state: 'failed' }, binding: snapshotIdle.binding, session: null, fallbackModel: 'gemini-4-neon-high', runningHere: false, busyOther: false, newDisabled: false, newing: false, onNew: function () {}, onEnterNative: function () {} }, baseProps)))
+const gemIdleCap = capture(h(T.ChatHeader, Object.assign({ data: snapshotIdle, status: snapshotIdle.status, binding: snapshotIdle.binding, session: null, fallbackModel: 'gemini-4-neon-high', runningHere: false, busyOther: false, newDisabled: false, newing: false, onNew: function () {}, onEnterNative: function () {} }, baseProps)))
 const dotOf = function (cap, level, label) {
   return cap.hosts.some(function (el) {
     return typeof el.props.className === 'string' && el.props.className.indexOf('ec-codex-dot--' + level) !== -1 && el.props.title === label && el.props['aria-label'] === label && el.props['data-panel-status'] === level
@@ -802,19 +770,18 @@ check2('sidebar.panellist employees order 20 label thunk -> 成员', !!navEntry 
 const mainEntry = reg.slots.filter(function (x) { return x[0].name === 'main' })[0]
 const mainInject = mainEntry && typeof mainEntry[0].inject === 'function' ? mainEntry[0].inject() : null
 check2('main key employees registered with EmployeeCenterRoot + inject fillDeepSeekDraft', !!mainEntry && mainEntry[0].key === 'employees' && mainEntry[1] === T.EmployeeCenterRoot && !!mainInject && typeof mainInject.openSession === 'function' && typeof mainInject.startSession === 'function' && typeof mainInject.fillDeepSeekDraft === 'function')
-const tabEntry = reg.slots.filter(function (x) { return x[0].name === 'sidebar.right.pane.tab' })[0]
-check2('right tab + header action kept', !!tabEntry && tabEntry[0].key === '@local/dsh-ai-team' && tabEntry[1] === T.RightPaneView
-  && reg.slots.some(function (x) { return x[0].name === 'conversation.session.header.actions' && x[0].id === 'agy-panel-open' && x[1] === T.OpenButton }))
+check2('Gemini header action and sidebar tab are absent', !reg.slots.some(function (x) {
+  return x[0].name === 'sidebar.right.pane.tab' || x[0].name === 'conversation.session.header.actions' || x[0].id === 'agy-panel-open'
+}))
 const hostFactory = reg.factories.filter(function (x) { return x[0].name === 'employeeCenter.deepseek.host' })[0]
 const hostInject = hostFactory && typeof hostFactory[0].inject === 'function' ? hostFactory[0].inject() : null
 check2('root factory employeeCenter.deepseek.host declared with session child', !!hostFactory && hostFactory[0].scope === 'root' && hostFactory[1] === T.DeepSeekNativeHost
   && !!hostFactory[0].children && !!hostFactory[0].children['employeeCenter.deepseek.conversation'] && hostFactory[0].children['employeeCenter.deepseek.conversation'].scope === 'session'
   && !!hostInject && typeof hostInject.retain === 'function' && typeof hostInject.connectWorkspace === 'function')
 check2('session child slot employeeCenter.deepseek.conversation registered', reg.slots.some(function (x) { return x[0].name === 'employeeCenter.deepseek.conversation' && x[1] === T.DeepSeekNativeConversation }))
-const tabType = reg.tabs[0]
-check2('sidebarRightTabs type keeps id/kind + Gemini 过程 title', !!tabType && tabType.id === '@local/dsh-ai-team' && tabType.kind === 'agy-panel' && typeof tabType.title === 'function' && tabType.title() === 'Gemini 过程')
+check2('no right tab type registered', reg.tabs.length === 0 && !plugin.inject.includes('sidebarRightTabs') && plugin.inject.includes('sidebarRight'))
 const dictEntry = reg.dicts[0]
-check2('locale dictionary registers zh + en with turnCountTotal', !!dictEntry && dictEntry[0] === 'agyPanel' && !!dictEntry[1].zh['turnCountTotal'] && dictEntry[1].en === dictEntry[1].zh)
+check2('locale dictionary registers zh + en with panelLabel', !!dictEntry && dictEntry[0] === 'agyPanel' && !!dictEntry[1].zh['panelLabel'] && dictEntry[1].en === dictEntry[1].zh)
 check2('apply registers a style element effect', /el\.setAttribute\(["']data-dsh-agy-panel["'],\s*["']style["']\)/.test(src))
 
 // ===========================================================================

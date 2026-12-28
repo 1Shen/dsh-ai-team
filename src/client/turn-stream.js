@@ -126,7 +126,7 @@ export function GeminiTurnBlock(props) {
   const cancelled = status === 'cancelled'
   const hasRunningTool = tools.some(function (x) { return x && x.state === 'running' })
   const body = []
-  if (tools.length) body.push(h(ToolGroup, { key: 'tools', tools: tools, turn: turn, now: now, t: t, onOpenJob: props.onOpenJob }))
+  if (tools.length) body.push(h(ToolGroup, { key: 'tools', tools: tools, turn: turn, now: now, t: t }))
   if (typeof turn.thinkingText === 'string' && turn.thinkingText.trim()) {
     body.push(h('details', { key: 'thinking-text', className: 'ec-thinking-fold' },
       h('summary', { className: 'ec-sync-fold-btn' }, t('groupProcessThinking')),
@@ -318,7 +318,7 @@ export function MessageStream(props) {
         }
         inner.push(h(GeminiTurnBlock, {
           key: (turn && turn.turn_id) || ('turn-' + idx),
-          t: t, turn: turn, now: props.now, onRetryTurn: props.onRetryTurn, onOpenJob: props.onOpenJob,
+          t: t, turn: turn, now: props.now, onRetryTurn: props.onRetryTurn,
           onHandoffToDeepSeek: props.onHandoffToDeepSeek,
         }))
       })
@@ -339,7 +339,7 @@ export function MessageStream(props) {
     streamClassName: 'ec-stream',
     innerClassName: 'ec-stream-inner',
     streamRole: 'log',
-    streamAriaLabel: t('rightTitle'),
+    streamAriaLabel: t('geminiStreamLabel'),
     resetDeps: [sessionId, props.scrollReset],
     followDeps: [turns, groupTurns.length, awaitingHere, props.loading, props.error, sessionId, props.now],
     jumpBehavior: 'smooth',

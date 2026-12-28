@@ -983,7 +983,7 @@ export function GeminiWorkspace(props) {
       t: t, data: data, status: data && data.status, binding: data && data.binding, session: props.session,
       cwd: cwd, fallbackModel: props.model, runningHere: props.runningHere, busyOther: props.busyOther,
       onNew: props.onNew, newDisabled: props.newDisabled, newing: props.newing,
-      onOpenProcess: props.onOpenProcess, onEnterNative: props.onEnterNative,
+      onEnterNative: props.onEnterNative,
     }),
   },
     props.busyOther
@@ -996,7 +996,7 @@ export function GeminiWorkspace(props) {
       t: t, data: data, turns: turns, sessionId: props.sessionId,
       loading: props.snapLoading, error: props.snapError, onReload: props.onReload,
       awaitingHere: props.awaitingHere, now: props.now, onRetryTurn: props.onRetryTurn,
-      onOpenJob: props.onOpenJob, onPickStarter: props.onPickStarter, scrollReset: props.scrollReset,
+      onPickStarter: props.onPickStarter, scrollReset: props.scrollReset,
       onHandoffToDeepSeek: props.onHandoffToDeepSeek,
     }),
     h(ComposerBox, {

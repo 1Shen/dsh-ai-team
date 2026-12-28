@@ -3,12 +3,12 @@ const h = React.createElement
 const useState = React.useState
 const useEffect = React.useEffect
 const useRef = React.useRef
-import { CODEX_CANCEL_URL, CODEX_DEFAULT_SANDBOX, CODEX_PREFS_URL, CODEX_RESET_URL, CODEX_SANDBOX_LABEL_KEYS, CODEX_SEND_URL, EMPLOYEES, GROUP_CANCEL_URL, GROUP_CLAIM_CODE_URL, GROUP_CREATE_URL, GROUP_SEND_URL, GROUP_SYNTHESIZE_URL, GROUP_UPDATE_URL, ID, INBOX_HIDDEN_POLL_MS, INBOX_POLL_MS, INBOX_URL, KIND, LS_COLLAPSED, LS_LAST_EMPLOYEE, LS_LAST_SESSION, LS_MODEL, MAX_MESSAGE_CHARS, NS, REMOTE_ACTIVE_STATES, REMOTE_NEW_URL, REMOTE_NOTICE_MS, REMOTE_REFRESH_DEBOUNCE_MS, REMOTE_REFRESH_URL, REMOTE_SEND_URL, ROOM_ANCHOR_URL, ROOM_ARCHIVE_URL, ROOM_MODE_URL, ROOM_NEW_URL, en, setTranslate, translate, zhNative } from './i18n.js'
+import { CODEX_CANCEL_URL, CODEX_DEFAULT_SANDBOX, CODEX_PREFS_URL, CODEX_RESET_URL, CODEX_SANDBOX_LABEL_KEYS, CODEX_SEND_URL, EMPLOYEES, GROUP_CANCEL_URL, GROUP_CLAIM_CODE_URL, GROUP_CREATE_URL, GROUP_SEND_URL, GROUP_SYNTHESIZE_URL, GROUP_UPDATE_URL, INBOX_HIDDEN_POLL_MS, INBOX_POLL_MS, INBOX_URL, LS_COLLAPSED, LS_LAST_EMPLOYEE, LS_LAST_SESSION, LS_MODEL, MAX_MESSAGE_CHARS, NS, REMOTE_ACTIVE_STATES, REMOTE_NEW_URL, REMOTE_NOTICE_MS, REMOTE_REFRESH_DEBOUNCE_MS, REMOTE_REFRESH_URL, REMOTE_SEND_URL, ROOM_ANCHOR_URL, ROOM_ARCHIVE_URL, ROOM_MODE_URL, ROOM_NEW_URL, en, setTranslate, translate, zhNative } from './i18n.js'
 import { EcDraftStore, aggregateDeepSeek, aggregateGemini, aggregateRemote, anyKnownRunning, baseName, buildWorkspaceTree, codexTabStatus, currentMainViewSessionId, dsCodeOfStatus, fillDeepSeekDraftWith, filterVisibleSessions, friendlyError, getJsonSameOrigin, groupActiveRunsOf, handoffTextFromGemini, isRunningTurn, knownBindings, knownBindingsVersion, mergeDraftText, mergeRemoteKnown, nonBlankClipboardText, normalizeGroupBy, normalizePath, normalizeRoomMode, postJson, postJsonRemote, pruneRemoteCodes, readCollapsed, readInitialSessionView, readLocal, readRoomModes, readStoredEmployee, readStoredModel, remoteErrorNeedsRefresh, remoteErrorText, roomIdForAnchor, roomModeFromState, roomModeToEmployee, selectSelf, shortId, useBindingsSummary, useGroupSnapshot, useKnownBindings, useLocaleRevision, useNow, useRemoteHealth, useRemoteSnapshot, useRoomsSnapshot, useSessionSnapshot, useStd, workspaceBranchIdsForSession, writeLocal, writeRoomMode, writeSessionViewPrefs } from './api.js'
-import { Avatar, EcErrorBoundary, EmployeesGlyph, EyeGlyph, NoSessionPlaceholder, RightPaneView } from './primitives.js'
+import { Avatar, EcErrorBoundary, EmployeesGlyph, NoSessionPlaceholder } from './primitives.js'
 import { GroupGlyph, RoomModeBar, SessionsPane, WorkspaceShell, WorkspaceTopBar } from './navigation.js'
 import { CodexWorkspace, GeminiWorkspace, RemoteStatePill, RemoteWorkspace, codexDiagFlags, codexErrorText, knownCodexBindings, rememberCodexBinding, useCodexQuota, useCodexSnapshot, useRoomStatusSummary } from './workspaces.js'
-import { DeepSeekNativeConversation, DeepSeekNativeHost, DeepSeekWorkspace, DeepSeekWorkspaceNative, ProcessDrawer, clearDiagReportTimer, installDiagPanelProbe, pushDiagError, scheduleDiagReport, setDiagLastActive, setDiagPluginNavIntent } from './deepseek-embed.js'
+import { DeepSeekNativeConversation, DeepSeekNativeHost, DeepSeekWorkspace, DeepSeekWorkspaceNative, clearDiagReportTimer, installDiagPanelProbe, pushDiagError, scheduleDiagReport, setDiagLastActive, setDiagPluginNavIntent } from './deepseek-embed.js'
 import { MemoryRepoDrawer, PendingInboxBar, PendingInboxDrawer, buildRows } from './drawers.js'
 import { GroupWorkspace } from './group.js'
 
@@ -38,8 +38,6 @@ export function EmployeeCenterPage(props) {
   const collapsed = collapsedPair[0]
   const setCollapsed = collapsedPair[1]
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [processOpen, setProcessOpen] = useState(false)
-  const [jumpJob, setJumpJob] = useState('')
   const compErrPair = useState(null)
   const composerError = compErrPair[0]
   const setComposerError = compErrPair[1]
@@ -675,7 +673,6 @@ export function EmployeeCenterPage(props) {
     if (employee === 'ds_intranet' && healthChecked && !healthAvailable) {
       setEmployee('deepseek')
       writeLocal(LS_LAST_EMPLOYEE, 'deepseek')
-      setProcessOpen(false)
     }
   }, [employee, healthChecked, healthAvailable])
 
@@ -751,7 +748,6 @@ export function EmployeeCenterPage(props) {
     if (normalized === 'group') {
       abortHandoff()
       setGroupMode(true)
-      setProcessOpen(false)
       setDrawerOpen(false)
       setMobilePage('chat')
       setInboxFocus(null)
@@ -764,7 +760,6 @@ export function EmployeeCenterPage(props) {
     setGroupMode(false)
     setEmployee(emp)
     writeLocal(LS_LAST_EMPLOYEE, emp)
-    if (emp !== 'gemini') setProcessOpen(false)
     setDrawerOpen(false)
     setMobilePage('chat')
     setActionError(null)
@@ -1086,7 +1081,6 @@ export function EmployeeCenterPage(props) {
     setEmployee('deepseek')
     writeLocal(LS_LAST_EMPLOYEE, 'deepseek')
     setActionError(null)
-    setProcessOpen(false)
     setDrawerOpen(false)
     const isCurrent = function () {
       return handoffAbortRef.current === token && !token.aborted && !(signal && signal.aborted)
@@ -1199,8 +1193,6 @@ export function EmployeeCenterPage(props) {
       setAwaiting(function (a) { return a && a.sessionId === sid ? null : a })
       setComposerError(null)
       setScrollReset(function (v) { return v + 1 })
-      setProcessOpen(false)
-      setJumpJob('')
       setNewingFor(function (cur) { return cur === sid ? '' : cur })
       refreshSummary()
       snap.reload()
@@ -1510,9 +1502,6 @@ export function EmployeeCenterPage(props) {
     return createViaHost()
   }
   const newDeepSeek = function () { return newRoom() }
-  const openProcess = function () { setJumpJob(''); setProcessOpen(true) }
-  const openJob = function (jobId) { setJumpJob(jobId || ''); setProcessOpen(true) }
-  const closeProcess = function () { setProcessOpen(false); setJumpJob('') }
   const goOccupied = function () { if (occupiedId && occupiedVisible) selectSession(occupiedId) }
 
   const activity = useRoomStatusSummary(currentRoomId(), selectedId,
@@ -1749,12 +1738,12 @@ export function EmployeeCenterPage(props) {
         key: 'gem', t: t, sessionId: selectedId, session: selected, data: data,
         snapLoading: snap.loading, snapError: snap.error, onReload: snap.reload, now: now,
         busyOther: busyOther, busyTitle: busyTitle, occupiedVisible: occupiedVisible, onGoOccupied: goOccupied,
-        runningHere: runningHere, awaitingHere: awaitingHere, onRetryTurn: fillDraft, onOpenJob: openJob,
+        runningHere: runningHere, awaitingHere: awaitingHere, onRetryTurn: fillDraft,
         draft: draft, setDraft: changeDraft, model: model, setModel: changeModel,
         sendingHere: sendingHere, stoppingHere: stoppingHere, onSend: sendMessage, onStop: stopTurn,
         onNew: startNew, newing: newingHere,
         newDisabled: runningHere || newingHere || sendingHere || stoppingHere || busyOther,
-        onOpenProcess: openProcess, onEnterNative: enterNative, actionError: actionErr,
+        onEnterNative: enterNative, actionError: actionErr,
         onPickStarter: pickStarter, composerError: composerErr,
         onDismissError: function () { setComposerError(null) },
         scrollReset: scrollReset, focusTick: focusTick,
@@ -1909,28 +1898,6 @@ export function EmployeeCenterPage(props) {
               onClick: function () { handleArchiveSession(pendingArchiveConfirm.session, { stopActivity: true }) },
             }, t('archiveConfirmAction')))))))
   }
-  if (processOpen) {
-    const drawerFallback = function (err, retry) {
-      return h('div', { className: 'ec-drawer-layer' },
-        h('div', { className: 'ec-drawer-mask', onClick: closeProcess }),
-        h('aside', { className: 'ec-drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('drawerTitle') },
-          h('div', { className: 'ec-drawer-head' },
-            h('div', { className: 'ec-drawer-headcol' },
-              h('div', { className: 'ec-drawer-title' }, t('drawerTitle')),
-              h('div', { className: 'ec-note' }, t('drawerHint'))),
-            h('button', { type: 'button', className: 'ec-icon-btn', title: t('dismiss'), 'aria-label': t('dismiss'), onClick: closeProcess }, '✕')),
-          h('div', { className: 'ec-drawer-body' },
-            h('div', { className: 'ec-errorbar', role: 'alert' },
-              h('span', null, t('drawerError', { msg: String((err && err.message) || err || '') })),
-              typeof retry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: retry }, t('retry')) : null))))
-    }
-    rootKids.push(h(EcErrorBoundary, { key: 'process-drawer', resetKey: jumpJob + '|' + selectedId, renderFallback: drawerFallback },
-      h(ProcessDrawer, {
-        key: 'drawer', t: t, data: data, loading: snap.loading, error: snap.error,
-        onClose: closeProcess, onReload: snap.reload, now: now, openSession: openSession,
-        locale: props.locale, jumpJobId: jumpJob, sessionTitle: sessionTitle,
-      })))
-  }
   useEffect(function () {
     const codexFlags = codexDiagFlags(codexQuotaState.data, codexSnap.data)
     setDiagLastActive({
@@ -1979,25 +1946,8 @@ export function EmployeeCenterRoot(props) {
   return h(EcErrorBoundary, { renderFallback: fallback }, h(EmployeeCenterPage, props))
 }
 
-// ---------------------------------------------------------------------
-// Conversation header button + plugin apply
-// ---------------------------------------------------------------------
-export function OpenButton(props) {
-  const t = (props && props.t) || translate
-  useLocaleRevision(props.locale)
-  return h('button', {
-    type: 'button',
-    className: 'agy-open-btn',
-    title: t('openTitle'),
-    'aria-label': t('openTitle'),
-    onClick: function () {
-      try { if (props.openPanel) props.openPanel() } catch (e) { console.warn('[agy-panel] openTab failed', e) }
-    },
-  }, h(EyeGlyph, { size: 14 }), h('span', null, t('open')))
-}
-
 export const plugin = {
-  inject: ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'uiWorkspace', 'sessions', 'layout'],
+  inject: ['slots', 'locale', 'sidebarRight', 'uiWorkspace', 'sessions', 'layout'],
   apply: function (ctx) {
     setTranslate(ctx.locale.bind(NS))
     ctx.effect(function () { return ctx.locale.register(NS, { zh: zhNative, en: en }) }, 'agy-panel: dictionaries')
@@ -2033,20 +1983,6 @@ export const plugin = {
         clearDiagReportTimer()
       }
     }, 'agy-panel: client diag error telemetry')
-
-    ctx.effect(function () {
-      return ctx.sidebarRightTabs.register({
-        id: ID,
-        kind: KIND,
-        title: function () { return translate('rightTabTitle') },
-        guide: [{
-          id: 'agy-panel',
-          order: 60,
-          title: function () { return translate('rightTabTitle') },
-          description: function () { return translate('guideDesc') },
-        }],
-      })
-    }, 'agy-panel: tab type')
 
     // UI actions are resolved lazily and guarded. uiWorkspace.openSession and
     // startSession switch the main view back to the conversation themselves
@@ -2340,39 +2276,6 @@ export const plugin = {
         }, EmployeeCenterRoot)
       })
     }, 'agy-panel: employee center page')
-
-    ctx.effect(function () {
-      return ctx.slots.inject('sidebar.right.pane.tab', function () {
-        return ctx.slots.register({
-          name: 'sidebar.right.pane.tab',
-          key: ID,
-          locale: NS,
-          inject: function () {
-            return {
-              locale: ctx.locale,
-              openSession: openSession,
-            }
-          },
-        }, RightPaneView)
-      })
-    }, 'agy-panel: tab body')
-
-    ctx.effect(function () {
-      return ctx.slots.inject('conversation.session.header.actions', function () {
-        return ctx.slots.register({
-          name: 'conversation.session.header.actions',
-          id: 'agy-panel-open',
-          order: 60,
-          locale: NS,
-          inject: function () {
-            return {
-              locale: ctx.locale,
-              openPanel: function () { ctx.sidebarRight.openTab(KIND) },
-            }
-          },
-        }, OpenButton)
-      })
-    }, 'agy-panel: header action')
   },
 }
 

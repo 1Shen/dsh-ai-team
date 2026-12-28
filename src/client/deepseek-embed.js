@@ -4,8 +4,8 @@ const useState = React.useState
 const useEffect = React.useEffect
 const useRef = React.useRef
 import { DIAG_REPORT_URL, translate } from './i18n.js'
-import { fmtDuration, fmtNumber, fmtTime, modelDisplay, modelLabel, normalizePath, shortId, totalTokensOf, useLocaleRevision } from './api.js'
-import { AgySpinner, Avatar, EcErrorBoundary, GeminiStatePill, JobsSection, PanelStatusDot, StatusPill, TimelineItem, relatedJobIdsOf, setEcErrorReporter, visibleDmText } from './primitives.js'
+import { fmtTime, modelDisplay, normalizePath, shortId } from './api.js'
+import { Avatar, EcErrorBoundary, PanelStatusDot, setEcErrorReporter } from './primitives.js'
 import { WorkspaceShell, WorkspaceTopBar } from './navigation.js'
 import { plugin } from './index.js'
 
@@ -560,134 +560,5 @@ export function DeepSeekWorkspaceNative(props) {
     content)
 }
 
-export function ProcessDrawer(props) {
-  const t = props.t
-  const data = props.data
-  const turns = data && Array.isArray(data.turns) ? data.turns : []
-  useLocaleRevision(props.locale)
-  const layerRef = useRef(null)
-  const jumpJobId = props.jumpJobId || ''
-  useEffect(function () {
-    if (!jumpJobId) return undefined
-    const timer = setTimeout(function () {
-      try {
-        const el = document.getElementById('ec-job-' + jumpJobId)
-        if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      } catch (e) { /* ignore scroll failure */ }
-    }, 60)
-    return function () { clearTimeout(timer) }
-  }, [jumpJobId])
-  useEffect(function () {
-    const onKey = function (e) {
-      if (e && e.key === 'Escape') {
-        try { props.onClose() } catch (err) { /* ignore */ }
-      }
-    }
-    if (typeof document !== 'undefined') document.addEventListener('keydown', onKey)
-    return function () { if (typeof document !== 'undefined') document.removeEventListener('keydown', onKey) }
-  }, [props.onClose])
-  const jumpInDrawer = function (jobId) {
-    try {
-      const el = document.getElementById('ec-job-' + jobId)
-      if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    } catch (e) { /* ignore */ }
-  }
-  const bodyKids = []
-  if (data && props.error) {
-    bodyKids.push(h('div', { key: 'refresh-err', className: 'ec-errorbar', role: 'alert' },
-      h('span', null, t('refreshFailed') + ' ' + props.error),
-      h('button', { type: 'button', className: 'ec-link', onClick: props.onReload }, t('retry'))))
-  }
-  const procKids = []
-  if (data) {
-    const status = data.status || {}
-    const binding = data.binding || null
-    const convId = binding && binding.conversation_id ? String(binding.conversation_id) : ''
-    procKids.push(h('div', { key: 'summary', className: 'ec-proc-summary' },
-      h(GeminiStatePill, { state: status.state, t: t }),
-      status.model ? h('span', { className: 'ec-model-chip', title: status.model }, modelDisplay(status.model)) : null,
-      convId ? h('code', { className: 'ec-conv-chip', title: convId }, shortId(convId, 8)) : h('span', { className: 'ec-conv-none' }, t('bindingNone')),
-      h('span', null, t('turnCountTotal', { n: turns.length }))))
-    if (!turns.length) {
-      procKids.push(h('div', { key: 'empty', className: 'agy-empty' }, t('noProcess')))
-    } else {
-      turns.forEach(function (turn, idx) {
-        if (!turn) return
-        const timeline = Array.isArray(turn.timeline) ? turn.timeline : []
-        const hasAssistant = timeline.some(function (it) { return it && it.kind === 'assistant' && (it.text || it.streaming) })
-        const hasRunningTool = timeline.some(function (it) { return it && it.kind === 'tool' && it.state === 'running' })
-        const kids = []
-        const head = [
-          h('span', { key: 'no', className: 'ec-proc-turn-no' }, t('turnLabelShort', { n: idx + 1 })),
-          h(StatusPill, { key: 'st', status: turn.status, t: t }),
-        ]
-        if (turn.model) head.push(h('span', { key: 'model', title: turn.model }, modelLabel(turn.model)))
-        if (turn.source === 'command') head.push(h('span', { key: 'src', className: 'agy-chip' }, '/gemini'))
-        if (turn.started_at) head.push(h('span', { key: 'time' }, fmtTime(turn.started_at)))
-        if (Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) head.push(h('span', { key: 'dur' }, t('duration') + ' ' + fmtDuration(turn.duration_seconds * 1000)))
-        kids.push(h('div', { key: 'head', className: 'ec-proc-turn-head' }, head))
-        if (turn.user_text) {
-          kids.push(h('div', { key: 'user', className: 'agy-msg agy-msg-user' },
-            h('div', { className: 'agy-msg-head' }, h('span', { className: 'agy-who' }, t('userLabel'))),
-            h('div', { className: 'agy-text' }, visibleDmText(turn.user_text))))
-        }
-        timeline.forEach(function (item, i) {
-          kids.push(h(TimelineItem, { key: 'tl-' + i, item: item, t: t, onJump: jumpInDrawer }))
-        })
-        if (turn.status === 'running' && !hasAssistant && !hasRunningTool) {
-          kids.push(h('div', { key: 'pending', className: 'agy-msg agy-msg-assistant' },
-            h('div', { className: 'agy-msg-head' },
-              h('span', { className: 'agy-who agy-who-agy' }, t('agyLabel')),
-              h('span', { className: 'agy-streaming' }, h(AgySpinner), h('span', null, t('streaming'))))))
-        }
-        if (!hasAssistant && turn.response) {
-          kids.push(h('div', { key: 'resp', className: 'agy-msg agy-msg-assistant' },
-            h('div', { className: 'agy-msg-head' },
-              h('span', { className: 'agy-who agy-who-agy' }, t('agyLabel')),
-              h('span', { className: 'agy-mini-badge' }, t('finalBadge'))),
-            h('div', { className: 'agy-text' }, turn.response)))
-        }
-        if ((turn.status === 'failed' || turn.status === 'cancelled') && turn.error) {
-          kids.push(h('div', { key: 'err', className: 'agy-error-item', role: 'alert' }, String(turn.error)))
-        }
-        const toks = totalTokensOf(turn.usage)
-        const foot = []
-        if (turn.finished_at) foot.push(fmtTime(turn.finished_at))
-        if (toks !== null) foot.push(t('tokens', { n: fmtNumber(toks) }))
-        if (foot.length) kids.push(h('div', { key: 'meta', className: 'agy-muted' }, foot.join(' · ')))
-        procKids.push(h('div', { key: turn.turn_id || ('t' + idx), className: 'ec-proc-turn' }, kids))
-      })
-    }
-  } else if (props.loading) {
-    procKids.push(h('div', { key: 'loading', className: 'agy-muted', role: 'status' }, t('loading')))
-  } else if (props.error) {
-    procKids.push(h('div', { key: 'load-err', className: 'ec-errorbar', role: 'alert' },
-      h('span', null, t('loadFailed', { msg: props.error })),
-      h('button', { type: 'button', className: 'ec-link', onClick: props.onReload }, t('retry'))))
-  }
-  bodyKids.push(h('div', { key: 'proc', className: 'ec-drawer-sec' },
-    h('div', { className: 'ec-drawer-sec-head' }, h('span', { className: 'ec-drawer-sec-title' }, t('processSection'))),
-    procKids))
-  const jobs = data && Array.isArray(data.jobs) ? data.jobs : []
-  bodyKids.push(h(JobsSection, {
-    key: 'jobs', t: t, jobs: jobs, relatedIds: data ? relatedJobIdsOf(data) : [],
-    total: data && Number.isFinite(data.jobs_total) ? data.jobs_total : jobs.length,
-    truncated: !!(data && data.jobs_truncated), now: props.now, openSession: props.openSession,
-    locale: props.locale, variant: 'ec', idPrefix: 'ec-job-',
-  }))
-  return h('div', { className: 'ec-drawer-layer', ref: layerRef },
-    h('div', { className: 'ec-drawer-mask', onClick: props.onClose }),
-    h('aside', { className: 'ec-drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('drawerTitle') },
-      h('div', { className: 'ec-drawer-head' },
-        h('div', { className: 'ec-drawer-headcol' },
-          h('div', { className: 'ec-drawer-title' }, t('drawerTitle')),
-          h('div', { className: 'ec-note' }, props.sessionTitle ? props.sessionTitle + ' · ' + t('drawerHint') : t('drawerHint'))),
-        h('button', { type: 'button', className: 'ec-icon-btn', title: t('dismiss'), 'aria-label': t('dismiss'), onClick: props.onClose }, '✕')),
-      h('div', { className: 'ec-drawer-body' }, bodyKids)))
-}
-
-// =====================================================================
-// v22 ChatGPT (Codex) private chat helpers, polling hooks and components
-// =====================================================================
 
 setEcErrorReporter(pushDiagError)

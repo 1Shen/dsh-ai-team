@@ -28,20 +28,13 @@ const css = cssSource
 const jsNoCss = src
 check('CSS template literal extracted to src/client/styles.css (no CSS left in JS sources)', cssSource.length > 80000 && /^\.ec-root\{--ec-gemini-accent:#6d4fd6;/.test(cssSource.trimStart()) && src.indexOf('.ec-root{') === -1, 'css chars=' + cssSource.length)
 
-// --- 1. openTab only in the conversation-header OpenButton path ------------
-const openTabMatches = [...src.matchAll(/sidebarRight\.openTab/g)]
-check('sidebarRight.openTab appears exactly once', openTabMatches.length === 1, 'count=' + openTabMatches.length)
-if (openTabMatches.length === 1) {
-  const idx = openTabMatches[0].index
-  const before = src.slice(0, idx)
-  const fnIdx = before.lastIndexOf('function OpenButton')
-  const applyIdx = before.lastIndexOf('apply: function (ctx)')
-  check('openTab call sits inside the header-action inject (OpenButton opener)',
-    fnIdx >= 0 && applyIdx > fnIdx && idx - applyIdx < src.length * 0.12)
-  const employeeStart = src.indexOf('function EmployeeCenterPage')
-  const employeeEnd = src.indexOf('function OpenButton')
-  check('employee center page code has no openTab call', employeeStart >= 0 && !src.slice(employeeStart, employeeEnd).includes('openTab'))
+// Legacy Gemini surfaces must stay unregistered. Native Timeline still uses sidebarRight.
+for (const name of ['OpenButton', 'RightPaneView', 'ThreadPanel', 'ThreadTurn', 'ProcessDrawer', 'JobsSection',
+  'sidebarRightTabs', 'conversation.session.header.actions', 'sidebar.right.pane.tab', 'agy-panel-open',
+  'onOpenJob', 'onOpenProcess', 'related_job_id']) {
+  check('retired Gemini surface absent: ' + name, !src.includes(name))
 }
+check('only native Timeline uses the sidebar', src.includes('ctx.sidebarRight') && !src.includes('sidebarRight.openTab('))
 
 // --- 2. no external assets / QQ branding ----------------------------------
 // v5 narrows "no external URLs" to exactly ONE user-click-only public page: the Gemini App web entry.
@@ -56,11 +49,10 @@ check('avatars only come from the Host avatar route',
   && !/avatars?\.(?:png|jpg|jpeg|webp|gif)/i.test(src.replace(/\/agy-panel\/avatar\/(?:deepseek|gemini|ds_intranet|codex)\.png/g, '')))
 check('only react is required', [...src.matchAll(/require\('([^']+)'\)/g)].every(m => m[1] === 'react'))
 
-// --- 3. CSS: new classes use .ec- prefix, right-pane keeps .agy- ------------
 const ecClassCount = (css.match(/\.ec-[a-z0-9-]+/g) || []).length
 const agyClassCount = (css.match(/\.agy-[a-z0-9-]+/g) || []).length
 check('new UI CSS uses .ec-* classes', ecClassCount > 80, 'ec selectors=' + ecClassCount)
-check('right-pane CSS kept as .agy-*', agyClassCount > 40, 'agy selectors=' + agyClassCount)
+check('no legacy panel or drawer selectors', agyClassCount === 0 && !/\.ec-(proc-|jobs|job-|related-badge)/.test(css))
 check('container query root declared', /container-type:\s*inline-size/.test(css) && /@container ec \(max-width: 879px\)/.test(css) && /@container ec \(max-width: 599px\)/.test(css))
 const bracesOpen = (css.match(/\{/g) || []).length
 const bracesClose = (css.match(/\}/g) || []).length
@@ -111,6 +103,8 @@ for (const m of src.matchAll(/\b(?:t|translate)\('([A-Za-z][A-Za-z0-9_]*)'/g)) u
 for (const k of ['starter1', 'starter2', 'dsIdle', 'dsWorking', 'dsApproval', 'dsAnswer', 'gsIdle', 'gsThinking', 'gsTool', 'gsFailed', 'gsBusy', 'dsState', 'dsCwd', 'dsWorkspace', 'dsModel', 'dsLastActive']) usedKeys.add(k)
 const missingKeys = [...usedKeys].filter(k => !dictKeys.has(k)).sort()
 check('zh dictionary covers all statically used keys', missingKeys.length === 0, missingKeys.join(', ') || usedKeys.size + ' keys checked')
+check('retired panel and process translations absent',
+  ![...dictKeys].some(k => /^(?:job|right(?:Tab|Pane|Empty|Thread|NoBinding)|drawer(?:Title|Hint|Error)|turnCountTotal|process|openTitle|guideDesc)/.test(k)))
 check('cooldown badges and local notices', src.includes('restingBadge(props.cooldowns?.[m.id])') && src.includes("msg.meta?.kind === 'quota_notice'"))
 check('single zh dictionary and retired components absent', zhStart >= 0 && zhEnd > zhStart && !/function (?:LegacyPanel|GroupListPane|GroupCreateDialog|DeepSeekComposer|CodexStatusDot|GroupDmProgressSection|useGroupDmProgress|groupEffortPreview)\(/.test(src))
 
@@ -132,9 +126,6 @@ const required = [
   ['new endpoint', /\/agy-panel\/api\/gemini\/new/],
   ['sidebar.panellist registration', /name: 'sidebar\.panellist',\s*id: 'employees',\s*order: 20/],
   ['main keyed registration', /name: 'main',\s*key: 'employees'/],
-  ['right tab kept', /name: 'sidebar\.right\.pane\.tab',\s*key: ID/],
-  ['tab kind kept', /sidebarRightTabs\.register\(\{[\s\S]{0,120}id: ID,\s*kind: KIND/],
-  ['ProcessDrawer', /function ProcessDrawer/],
   ['useSessionSnapshot hook', /function useSessionSnapshot/],
   ['openSession/startSession used', /ws\.openSession\(sessionId\)/],
   ['startSession fallback', /startSession\(\)/],
@@ -224,8 +215,6 @@ check('default employee deepseek with ec.last.employee.v1 persistence',
   && /useState\(readStoredEmployee\)/.test(src) && /setEmployee\(emp\)\s*\n\s*writeLocal\(LS_LAST_EMPLOYEE, emp\)/.test(src)
   && /roomModeFromState\(groupMode, effectiveEmployee\)/.test(src))
 check('Gemini new-chat disabled while busyOther', /newDisabled: runningHere \|\| newingHere \|\| sendingHere \|\| stoppingHere \|\| busyOther/.test(src))
-check('ProcessDrawer summary uses 共 N 轮; en has matching key',
-  /t\('turnCountTotal', \{ n: turns\.length \}\)/.test(src) && /turnCountTotal: '共 \{n\} 轮'/.test(src))
 check('awaiting clears on turn count / turn id / running (no 2s window)',
   /const beforeLastTurnId = turns\.length/.test(src) && /beforeLastTurnId: beforeLastTurnId/.test(src)
   && /const lastChanged = !!lastId && lastId !== \(awaiting\.beforeLastTurnId \|\| ''\)/.test(src)
@@ -233,7 +222,7 @@ check('awaiting clears on turn count / turn id / running (no 2s window)',
 check('SessionsPane consumes onCollapse in all passing usages',
   /if \(props\.onCollapse\) \{[\s\S]{0,400}onClick: props\.onCollapse/.test(src)
   && (src.match(/onCollapse:/g) || []).length >= 2)
-check('EcErrorBoundary covers page, right pane, sessions, workspaces, drawer, native host',
+check('EcErrorBoundary covers page, sessions, workspaces, drawer, native host',
   (src.match(/h\(EcErrorBoundary/g) || []).length >= 7
   && /function EmployeeCenterRoot\(props\)/.test(src)
   && /}, EmployeeCenterRoot\)/.test(src)
@@ -658,7 +647,7 @@ check('task8 fix6 connectivity-related send failures + offline/not-configured gu
   const b = src.slice(src.indexOf('const sendRemote = function () {'), src.indexOf('const newRemote = function () {'))
   const cStart = b.indexOf('}).catch(function (err) {')
   const c = cStart >= 0 ? b.slice(cStart) : ''
-  const helper = src.slice(src.indexOf('function remoteErrorNeedsRefresh(err) {'), src.indexOf('function statusInfo('))
+  const helper = src.slice(src.indexOf('function remoteErrorNeedsRefresh(err) {'), src.indexOf('function pendingKindOf('))
   return /if \(remoteConn && remoteConn\.state === 'offline'\) \{[\s\S]{0,420}remoteHook\.reload\(\)\s*return/.test(b)
     && /if \(!remoteConfigured\) \{[\s\S]{0,240}setRemoteComposerError[\s\S]{0,120}remoteHook\.reload\(\)\s*return/.test(b)
     && /if \(remoteErrorNeedsRefresh\(err\)\) remoteHook\.reload\(\)/.test(c)
@@ -685,7 +674,7 @@ check('task9 group API endpoints declared exactly (snapshot/list/create/update/s
   ["GROUP_SEND_URL", '/agy-panel/api/group/send'], ["GROUP_CANCEL_URL", '/agy-panel/api/group/cancel'],
   ["GROUP_CLAIM_CODE_URL", '/agy-panel/api/group/claim-code'],
 ].every(function (pair) { return src.indexOf('const ' + pair[0] + " = '" + pair[1] + "'") >= 0 }), 'all 9 group endpoints')
-const getJsonJs = src.slice(src.indexOf('function getJsonSameOrigin('), src.indexOf('function statusInfo('))
+const getJsonJs = src.slice(src.indexOf('function getJsonSameOrigin('), src.indexOf('function pendingKindOf('))
 check('task9 group GET helper: same-origin/no-store/accept only, no POST/method override; controlled serverMessage/code preserved', getJsonJs.indexOf('credentials: \'same-origin\'') >= 0 && getJsonJs.indexOf('cache: \'no-store\'') >= 0 && getJsonJs.indexOf('headers: { accept: \'application/json\' }') >= 0 && getJsonJs.indexOf('method:') === -1 && getJsonJs.indexOf('err.serverMessage = message ? message.slice(0, 300) : \'\'') >= 0 && getJsonJs.indexOf("err.status = res.status") >= 0)
    check('v8 room/group POST uses existing postJsonRemote (JSON + accept + x-dsh-employee-center + same-origin/no-store); native room sends carry anchor via withRoomAnchor', src.indexOf("headers: { 'content-type': 'application/json', accept: 'application/json', 'x-dsh-employee-center': '1' }") >= 0 && /const createGroup = function[\s\S]{0,420}postJsonRemote\(GROUP_CREATE_URL, payload\)/.test(pageJs) && /const payload = \{ name: name \}[\s\S]{0,140}if \(selectedId\) payload\.source_session_id = selectedId/.test(pageJs) && /const sendGroupMessage = function \(payload\) \{[\s\S]{0,180}postJsonRemote\(GROUP_SEND_URL, withRoomAnchor\(payload\)\)/.test(pageJs) && /const cancelGroupRun = function[\s\S]{0,220}postJsonRemote\(GROUP_CANCEL_URL, body\)/.test(pageJs) && pageJs.indexOf('const withRoomAnchor = function (payload) {') >= 0 && pageJs.indexOf("body.group_id.indexOf('r-') === 0 && !body.anchor_session_id") >= 0)
 check('task9 group route preview mirrors G1: no keyword auto-call; no-@ calls all enabled local members (never add ds_intranet on keyword); override rules intact', src.indexOf("const GROUP_DEFAULT_INTRANET_KEYWORDS = ['内网', '内网库', '内网服务器', '内网数据库', '线上环境', '测试服', '跳板机', '发版', '部署到内网', '远程验证', '出差DS', '出差 DS', '内网DS', '内网 DS']") >= 0 && src.indexOf('function groupPreviewRoute(group, text, override)') >= 0 && src.indexOf("error: 'NO_AVAILABLE_MEMBER'") >= 0 && src.indexOf("error: 'INVALID_OVERRIDE'") >= 0 && src.indexOf('group.autoCall !== false') === -1 && src.indexOf("const called = enabled.filter(function (m) { return m.id !== 'ds_intranet' }).map(function (m) { return m.id })") >= 0 && !src.includes('intranetHits') && src.includes("const leadHit = m.id !== 'ds_intranet'") && src.indexOf("routeReason.push('未指定成员，全员参与')") >= 0 && src.indexOf("callMode: 'all_unmentioned'") >= 0 && src.indexOf('const fallback = defaults.length > 0 ? defaults : [enabled[0].id]') === -1 && src.indexOf("routeReason.push('未点名，由默认成员 '") === -1 && src.indexOf("routeReason: ['用户手动指定本轮成员']") >= 0 && src.indexOf('hasAllMention') >= 0 && src.indexOf('hasIntranetMention') >= 0 && src.indexOf('groupKeywordHits(textLower, m.keywords)') === -1)
@@ -818,7 +807,7 @@ check('v9/v22 blank-anchor keepalive: visible filter keeps known employee-center
 check('v9 voice boundary guard: 120s auto stop, 4 MiB WAV precheck, service availability precheck before microphone, phaseRef, visibility cancel, voiceTooLarge locale', src.indexOf('timerRef.current = setTimeout(function () { void stop() }, 120000)') >= 0 && src.indexOf('bytes.byteLength > 4 * 1024 * 1024') >= 0 && src.indexOf("if (availableNow() === false) { setMessage(t('voiceUnavailable')); setPhase('error'); return }") >= 0 && src.indexOf('const phaseRef = useRef(\'idle\')') >= 0 && src.indexOf('if (document.hidden && phaseRef.current === \'recording\') reset()') >= 0 && src.indexOf('const voiceAvailable = function () {') >= 0 && src.indexOf('voiceAvailable: voiceAvailable') >= 0 && src.indexOf('const voiceAvailable = function () {') >= 0 && src.indexOf('available: props.voiceAvailable, transcribe: props.voiceTranscribe') >= 0 && gZhBlock.indexOf('  voiceTooLarge: \'') >= 0 && gZhBlock.indexOf('  voiceTooLarge: \'') >= 0)
 check('v12 DeepSeek private chat restores full DSH native InputBar (not CSS-hidden); embedded conversation.content owns InputBar, approval/question cards, hero, attachments, slash commands and stats dock', src.indexOf("h('div', { className: 'ec-native-surface' },") >= 0 && src.indexOf('variant: \'embedded\', phase: phase, hero: hero, onWorkspaceSelected: onPick') >= 0 && src.indexOf('.ec-native-surface [data-slot="conversation.composer.bar"]{display:none!important}') === -1 && src.indexOf('[data-conversation-region="composer"]{visibility:hidden') === -1 && src.indexOf('.ec-native-wrap>.ec-deepseek-composer{position:absolute') === -1)
 check('v12 Gemini/group/intranet custom composers share 1:1 native InputBar styling tokens (stroke color, blue caret, caption placeholder, scrollbar-gutter alignment) and expanded full-width voice bar', css.indexOf('--dsw-elevation-stroke-color:var(--dsw-alias-border-l2)') >= 0 && css.indexOf('caret-color:var(--dsw-alias-state-business-primary)') >= 0 && css.indexOf('.ec-native-composer .ec-native-input::placeholder{color:var(--dsw-alias-label-caption)}') >= 0 && css.indexOf('padding:0 calc(8px + var(--dsh-scrollbar-width,8px) + 2px) 4px 8px') >= 0 && css.indexOf('.ec-native-composer .ec-native-row--voice .ec-native-trailing{flex:1 1 auto;margin-left:0;width:100%}') >= 0 && src.indexOf("dataNative: 'intranet'") >= 0)
-check('v12 private workspaces (DeepSeek/Gemini/intranet) remove redundant topbar new-chat buttons so left sidebar + New conversation is the single room creation entry', src.slice(src.indexOf('function ChatHeader('), src.indexOf('function BusyBanner(')).indexOf("ec-btn--new") === -1 && src.slice(src.indexOf('function DeepSeekWorkspaceNative('), src.indexOf('function ProcessDrawer(')).indexOf("key: 'new'") === -1 && src.slice(src.indexOf('function RemoteWorkspace('), src.indexOf('function GroupRunPill(')).indexOf("key: 'new'") === -1 && src.indexOf("key: 'new-room'") >= 0)
+check('v12 private workspaces (DeepSeek/Gemini/intranet) remove redundant topbar new-chat buttons so left sidebar + New conversation is the single room creation entry', src.slice(src.indexOf('function ChatHeader('), src.indexOf('function BusyBanner(')).indexOf("ec-btn--new") === -1 && src.slice(src.indexOf('function DeepSeekWorkspaceNative('), src.indexOf('\n}', src.indexOf('function DeepSeekWorkspaceNative('))).indexOf("key: 'new'") === -1 && src.slice(src.indexOf('function RemoteWorkspace('), src.indexOf('function GroupRunPill(')).indexOf("key: 'new'") === -1 && src.indexOf("key: 'new-room'") >= 0)
 check('v12 composer focus cleanup: no big focus outline on textarea or card focus-within, while preserving keyboard :focus-visible on model select', css.indexOf('.ec-native-composer .ec-native-input:focus,.ec-native-composer .ec-native-input:focus-visible{outline:0!important;box-shadow:none!important}') >= 0 && css.indexOf('.ec-native-composer .ec-native-model-select:focus:not(:focus-visible){outline:0!important;box-shadow:none!important}') >= 0 && css.indexOf('.ec-native-composer .ec-composer:focus-within{outline:0!important;border-color:transparent!important;box-shadow:var(--dsw-elevation-soft,none)!important}') >= 0)
 check('v12 voice recording waveform: AnalyserNode RMS + AudioContext resume + track.ended + Escape/blur cancel; rAF SVG EcVoiceWaveform updates line geometry without React interval churn; onActiveChange expands full row', src.indexOf('levelSource = context.createMediaStreamSource(stream)') >= 0 && src.indexOf('analyser.getByteTimeDomainData(levelData)') >= 0 && src.indexOf('context.resume()') >= 0 && src.indexOf("tr.addEventListener('ended'") >= 0 && src.indexOf('function EcVoiceWaveform(props)') >= 0 && src.indexOf("className: 'ec-voice-wave-svg'") >= 0 && src.indexOf('requestAnimationFrame(draw)') >= 0 && src.indexOf("onActiveChangeRef.current(expanded)") >= 0 && src.indexOf("e.key === 'Escape'") >= 0 && src.indexOf("window.addEventListener('blur', onBlur)") >= 0)
 check('v12 (B1) native Timeline task dock jump: bubble-phase onClick lets TaskDock update its own tab state first, then openNativeTimeline navigates and subscribes to sidebarRight.mounted + retry so openTabIn succeeds after store adoption; adoptNativeSession syncs selectedGroupId', src.indexOf('function isTimelineJumpClick(target) {') >= 0 && src.indexOf("if (target.closest('.timeline-dock-remove')) return false") >= 0 && src.indexOf("return !!target.closest('.timeline-dock')") >= 0 && src.indexOf("'data-native-session': sessionId, onClick: onNativeClick") >= 0 && src.indexOf('const openNativeTimeline = function (sessionId) {') >= 0 && src.indexOf('try { openSession(sessionId) }') >= 0 && src.indexOf("sb.openTabIn(sessionId, 'timeline')") >= 0 && src.indexOf('sb.mounted.subscribe') >= 0 && src.indexOf('if (rid) setSelectedGroupId(rid)') >= 0)

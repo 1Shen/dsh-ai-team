@@ -1516,16 +1516,6 @@ export function getJsonSameOrigin(url, signal) {
   })
 }
 
-export function statusInfo(status, t) {
-  switch (status) {
-    case 'running': return { cls: 'running', label: t('statusRunning') }
-    case 'completed': return { cls: 'completed', label: t('statusCompleted') }
-    case 'failed': return { cls: 'failed', label: t('statusFailed') }
-    case 'cancelled': return { cls: 'cancelled', label: t('statusCancelled') }
-    default: return { cls: 'idle', label: t('statusUnknown') }
-  }
-}
-
 // DeepSeek session status (useSessionStatus -> Map<SessionId, SessionStatus>).
 export function pendingKindOf(st) {
   const k = st && st.pendingInteraction && st.pendingInteraction.kind
@@ -2316,7 +2306,7 @@ export function snapshotUrl(sessionId, legacy, turnId) {
   return '/agy-panel/api/snapshot?dsh_session_id=' + encodeURIComponent(sessionId)
 }
 
-// Single snapshot polling hook (both the employee center and the right pane).
+// Session snapshot polling for the employee center.
 // Visible pages only; running -> 1s, idle -> 2.5s; AbortController + cleanup;
 // errors keep the previous data and surface an error string.
 export function useSessionSnapshot(dshSessionId, active, options) {
