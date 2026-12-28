@@ -814,6 +814,16 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-codex-quota-val{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
 .ec-codex-quota-pill--empty .ec-codex-quota-val{color:var(--dsw-alias-state-warn-primary)}
 .ec-codex-reset-btn{white-space:nowrap}
+.ec-codex-sandbox-badge{font-size:11px;color:var(--dsw-alias-label-secondary)}
+.ec-thinking-fold{display:flex;flex-direction:column;gap:4px}
+.ec-group-process-panel{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
+.ec-group-process-panel--running{border-color:var(--dsw-alias-state-business-primary)}
+.ec-group-process-toggle{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;border:none;background:transparent;color:var(--dsw-alias-label-primary);font-size:12.5px;font-weight:600;padding:0;cursor:pointer}
+.ec-group-process-caret{color:var(--dsw-alias-label-tertiary);font-size:11px}
+.ec-group-process-list{display:flex;flex-direction:column;gap:8px}
+.ec-group-process-card{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base)}
+.ec-group-process-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.ec-group-process-text{font-size:12.5px}
 .ec-group-mention{color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);border-radius:4px;padding:0 2px;font-weight:600}
 .ec-group-run-pill-reason{font-weight:400;color:var(--dsw-alias-label-tertiary);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ec-group-msg-route{display:inline-block;max-width:100%;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}

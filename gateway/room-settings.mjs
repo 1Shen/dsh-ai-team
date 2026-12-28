@@ -33,6 +33,10 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       g.codexSessionId = null
       changed = true
     }
+    if (!['read-only', 'workspace-write', 'danger-full-access'].includes(g.codexSandbox)) {
+      g.codexSandbox = 'workspace-write'
+      changed = true
+    }
     if (typeof g.autoHandoff !== 'boolean') { g.autoHandoff = false; changed = true }
     if (!Number.isSafeInteger(g.autoHandoffEpoch)) { g.autoHandoffEpoch = 0; changed = true }
     if (typeof g.voiceCleanup !== 'boolean') { g.voiceCleanup = true; changed = true }
@@ -233,6 +237,7 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       autoHandoff: false, autoHandoffMaxHops: 5, autoHandoffEpoch: 0,
       voiceCleanup: true,
       codexSessionId: null,
+      codexSandbox: 'workspace-write',
       intranetMemberSeeded: true, codexMemberSeeded: true,
       approval: 'local',
       memberTimeoutSec: DEFAULT_MEMBER_TIMEOUT_SEC,
@@ -330,6 +335,7 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       autoHandoff: false, autoHandoffMaxHops: 5, autoHandoffEpoch: 0,
       voiceCleanup: true,
       codexSessionId: null,
+      codexSandbox: 'workspace-write',
       intranetMemberSeeded: true, codexMemberSeeded: true,
       approval: 'local',
       memberTimeoutSec: DEFAULT_MEMBER_TIMEOUT_SEC,
@@ -356,6 +362,9 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
     if (patch.voiceCleanup !== undefined && typeof patch.voiceCleanup !== 'boolean') {
       throw Object.assign(new Error('语音清理开关只能是 true 或 false。'), { status: 400, code: 'INVALID_VOICE_CLEANUP' })
     }
+    if (patch.codexSandbox !== undefined && !['read-only', 'workspace-write', 'danger-full-access'].includes(patch.codexSandbox)) {
+      throw Object.assign(new Error('ChatGPT 沙箱权限不合法。'), { status: 400, code: 'INVALID_SANDBOX' })
+    }
     const idx = findGroupIndex(groupId)
     if (idx < 0) throw Object.assign(new Error('找不到该群聊。'), { status: 404, code: 'GROUP_NOT_FOUND' })
     const g = indexFile.get().groups[idx]
@@ -371,6 +380,7 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       g.autoHandoff = false
       g.autoHandoffMaxHops = 5
       g.voiceCleanup = true
+      g.codexSandbox = 'workspace-write'
     }
     if (patch.name !== undefined) {
       const trimmed = typeof patch.name === 'string' ? patch.name.replace(/\s+/g, ' ').trim() : ''
@@ -422,6 +432,10 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
     if (patch.autoHandoff !== undefined) g.autoHandoff = patch.autoHandoff
     if (patch.autoHandoffMaxHops !== undefined) g.autoHandoffMaxHops = Math.max(2, Math.min(6, patch.autoHandoffMaxHops))
     if (patch.voiceCleanup !== undefined) g.voiceCleanup = patch.voiceCleanup
+    if (patch.codexSandbox !== undefined && g.codexSandbox !== patch.codexSandbox) {
+      g.codexSandbox = patch.codexSandbox
+      g.codexSessionId = null
+    }
     if (wasAutoHandoff && !g.autoHandoff) g.autoHandoffEpoch = (g.autoHandoffEpoch || 0) + 1
     g.updatedAt = nowFn()
     indexFile.touch()

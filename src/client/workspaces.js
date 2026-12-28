@@ -5,9 +5,9 @@ const useEffect = React.useEffect
 const useRef = React.useRef
 import { CODEX_DEFAULT_MODEL, CODEX_DEFAULT_MODEL_LABEL, CODEX_DEFAULT_SANDBOX, CODEX_EFFORT_FALLBACK, CODEX_EFFORT_LABEL_KEYS, CODEX_EFFORT_VALUES, CODEX_MODELS_URL, CODEX_POLL_RUNNING_MS, CODEX_QUOTA_POLL_MS, CODEX_QUOTA_URL, CODEX_SANDBOX_LABEL_KEYS, CODEX_SANDBOX_MODES, CODEX_SNAPSHOT_URL, MAX_MESSAGE_CHARS, MODEL_OPTIONS, REMOTE_ACTIVE_STATES, STARTERS } from './i18n.js'
 import { asDate, baseName, copyText, dayKeyOf, dayLabelOf, fmtClock, fmtNumber, fmtSecs, fmtTime, formatRemoteCountdown, getJsonSameOrigin, modelLabel, remoteCodeRemainingMs, remoteLastTask, remoteRemainingMinutes, remoteSnippet, remoteStateKey, remoteTypeKey, shortId, totalTokensOf, useNow } from './api.js'
-import { Avatar, CollapsibleText, EC_SEND_SVG, EC_STOP_SVG, EcErrorBoundary, GeminiStatsDock, MemberStatsDock, PanelStatusDot, Spinner, formatCompactTokens, geminiComposerMetrics, resizeNativeTextarea } from './primitives.js'
+import { Avatar, CollapsibleText, EC_SEND_SVG, EC_STOP_SVG, EcErrorBoundary, GeminiStatsDock, MemberStatsDock, PanelStatusDot, Spinner, ToolGroup, formatCompactTokens, geminiComposerMetrics, resizeNativeTextarea } from './primitives.js'
 import { BusyBanner, ChatHeader, WorkspaceShell, WorkspaceTopBar } from './navigation.js'
-import { MessageStream, SharedTurnBubble, SharedTurnStream, privateTurns } from './turn-stream.js'
+import { GroupProcessPanel, MessageStream, SharedTurnBubble, SharedTurnStream, privateTurns } from './turn-stream.js'
 import { SharedComposerShell } from './composer-shell.js'
 import { EcVoiceButton } from './voice.js'
 import { RemoteRecordsDrawer } from './drawers.js'
@@ -297,8 +297,11 @@ export function codexErrorText(t, err, fallbackKey) {
 export function codexIsRunningSnapshot(data) {
   if (!data || typeof data !== 'object') return false
   if (data.running === true) return true
+  if (data.active_group_turn && data.active_group_turn.status === 'running') return true
   const turns = Array.isArray(data.turns) ? data.turns : []
   for (let i = 0; i < turns.length; i++) if (turns[i] && turns[i].status === 'running') return true
+  const gturns = Array.isArray(data.group_turns) ? data.group_turns : []
+  for (let i = 0; i < gturns.length; i++) if (gturns[i] && gturns[i].status === 'running') return true
   return false
 }
 
@@ -503,9 +506,14 @@ export function CodexHeader(props) {
   const resetting = props.resetting === true
   const resetDisabled = running || resetting || !props.sessionId
   const modelText = props.modelLabel || t('codexModelDefault')
+  const sandboxKey = props.sandbox && CODEX_SANDBOX_LABEL_KEYS[props.sandbox] ? CODEX_SANDBOX_LABEL_KEYS[props.sandbox] : ''
+  const nameExtra = [h('span', { key: 'codex-model', className: 'ec-model-chip', title: modelText }, modelText)]
+  if (sandboxKey) {
+    nameExtra.push(h('span', { key: 'codex-sandbox', className: 'ec-model-chip ec-codex-sandbox-badge', title: t('codexSandboxLabel') + '：' + t(sandboxKey) }, t(sandboxKey)))
+  }
   return h(WorkspaceTopBar, {
     t: t, employee: 'codex', title: props.title || '', cwd: props.cwd || '',
-    nameExtra: [h('span', { key: 'codex-model', className: 'ec-model-chip', title: modelText }, modelText)],
+    nameExtra: nameExtra,
     statusPill: h(PanelStatusDot, { t: t, level: running ? 'busy' : props.status?.level || 'idle', labelKey: running ? 'codexRunning' : props.status?.key || 'codexIdle' }),
     actions: [
       h('button', {
@@ -528,8 +536,15 @@ export function CodexTurnBlock(props) {
   const userText = String(turn.user_text === null || turn.user_text === undefined ? '' : turn.user_text)
   const replyText = String(turn.reply_text === null || turn.reply_text === undefined ? '' : turn.reply_text)
   const body = []
+  const tools = Array.isArray(turn.timeline) ? turn.timeline.filter(function (x) { return x && x.kind === 'tool' }) : []
+  if (tools.length) body.push(h(ToolGroup, { key: 'tools', tools: tools, turn: { status: status, started_at: turn.created_at, finished_at: turn.finished_at }, now: props.now, t: t }))
+  if (typeof turn.thinkingText === 'string' && turn.thinkingText.trim()) {
+    body.push(h('details', { key: 'thinking-text', className: 'ec-thinking-fold' },
+      h('summary', { className: 'ec-sync-fold-btn' }, t('groupProcessThinking')),
+      h('pre', { className: 'ec-sync-fold-body' }, turn.thinkingText.trim())))
+  }
   if (replyText) body.push(h('div', { key: 'text', className: 'ec-reply-text' }, replyText))
-  if (running && !replyText) body.push(h('div', { key: 'thinking', className: 'ec-thinking' }, h(Spinner), h('span', null, t('codexThinking'))))
+  if (running && !replyText && !tools.length) body.push(h('div', { key: 'thinking', className: 'ec-thinking' }, h(Spinner), h('span', null, t('codexThinking'))))
   if (failed || cancelled) {
     const msg = sanitizeCodexErrorText(turn.error) || (failed ? t('codexTurnErrorFallback') : t('cancelledNote'))
     body.push(h('div', { key: 'turnerr', className: 'ec-error-item', role: 'alert' },
@@ -781,6 +796,9 @@ export function CodexStream(props) {
   const t = props.t
   const data = props.data
   const turns = privateTurns(props.turns)
+  const groupTurns = data && Array.isArray(data.group_turns)
+    ? data.group_turns
+    : (Array.isArray(props.turns) ? props.turns.filter(function (x) { return x && x.source === 'group' }) : [])
   const awaiting = props.awaiting || null
   const inner = []
   if (data && props.error) {
@@ -813,8 +831,11 @@ export function CodexStream(props) {
           key: (turn && turn.id) || ('cturn-' + idx), t: t, turn: turn, now: props.now, onRetry: props.onRetry,
         }))
       })
-    } else if (!awaiting) {
+    } else if (!awaiting && !groupTurns.length) {
       inner.push(h(CodexEmpty, { key: 'empty', t: t, onPickStarter: props.onPickStarter }))
+    }
+    if (groupTurns.length) {
+      inner.push(h(GroupProcessPanel, { key: 'group-process', kind: 'codex', t: t, turns: groupTurns, now: props.now }))
     }
     if (awaiting) {
       inner.push(h(React.Fragment, { key: 'awaiting' },
@@ -830,7 +851,7 @@ export function CodexStream(props) {
     innerClassName: 'ec-stream-inner',
     streamRole: 'log',
     streamAriaLabel: t('codexStreamLabel'),
-    followDeps: [props.sessionId, turns.length, awaiting && awaiting.text, props.loading, props.scrollReset],
+    followDeps: [props.sessionId, turns.length, groupTurns.length, awaiting && awaiting.text, props.loading, props.scrollReset],
     children: inner,
   })
 }
@@ -897,7 +918,11 @@ export function CodexWorkspace(props) {
     setEffortTouched(false); setEffortChoice('')
   }
   const onEffortChange = function (v) { setEffortTouched(true); setEffortChoice(String(v || '')) }
-  const onSandboxChange = function (v) { setSandboxChoice(String(v || '')) }
+  const onSandboxChange = function (v) {
+    const next = String(v || '')
+    setSandboxChoice(next)
+    if (next && typeof props.onSaveSandbox === 'function') props.onSaveSandbox(next)
+  }
   const metrics = codexTurnMetrics(turns)
   const quota = normalizeCodexQuota(props.quota)
   const session = props.session || null
@@ -910,7 +935,7 @@ export function CodexWorkspace(props) {
     notice: props.notice,
     topbar: h(CodexHeader, {
       status: props.status,
-      t: t, sessionId: props.sessionId, title: title, cwd: cwd, modelLabel: modelLabel,
+      t: t, sessionId: props.sessionId, title: title, cwd: cwd, modelLabel: modelLabel, sandbox: selectedSandbox,
       runningHere: runningHere, resetting: props.resettingHere === true, onReset: props.onReset,
     }),
   },

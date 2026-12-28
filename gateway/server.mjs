@@ -63,7 +63,19 @@ export function groupGemini(agy,dm){
   const key=id=>'group:'+id+':gemini'
   return {...agy,call(data){
     if(dm.peek(data.callerKey).running)throw Object.assign(Error(EMPLOYEE_BUSY_MESSAGES.gemini),{code:'EMPLOYEE_BUSY_IN_DM'})
-    return agy.call({...data,callerKey:key(data.roomId),reloadPrefix:undefined})
+    const anchor=data.callerKey
+    const gTurnId=dm.beginGroupTurn?.(anchor,{roomId:data.roomId,userText:data.prompt,model:data.model})
+    const prevOnEvent=data.onEvent
+    return Promise.resolve(agy.call({...data,callerKey:key(data.roomId),reloadPrefix:undefined,onEvent:e=>{
+      if(gTurnId)dm.pushGroupEvent?.(anchor,gTurnId,e)
+      prevOnEvent?.(e)
+    }})).then(res=>{
+      if(gTurnId)dm.finishGroupTurn?.(anchor,gTurnId,{status:'completed',text:res?.text||'',usage:res?.usage||null})
+      return res
+    },err=>{
+      if(gTurnId)dm.finishGroupTurn?.(anchor,gTurnId,{status:err?.name==='AbortError'?'cancelled':'failed',error:err?.message||'Gemini 调用未完成'})
+      throw err
+    })
   },cancel(anchor,opts){
     return agy.cancel(key(opts.groupId),opts)
   }}
@@ -132,7 +144,8 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
     resolveDefaultCwd:async()=>(await host('/session/default-cwd',{})).cwd})
   const web=createGeminiWebBridge({store,dir:groupDir,pluginVersion:'0.26.0'})
   const group=createGroupResource({server,store,runner,distiller,memberCooldown:cooldown,geminiWebBridge:web,
-    resolveCwdForSession:async id=>(await resolve(id))?.cwd,peekGemini:dm.peek,peekCodex:id=>panel.peekActivity(id),getRelayBridge:()=>relay})
+    resolveCwdForSession:async id=>(await resolve(id))?.cwd,peekGemini:dm.peek,peekCodex:id=>panel.peekActivity(id),getRelayBridge:()=>relay,
+    onCodexSandboxChange:(anchor,sandbox)=>panel.updatePrefs({dsh_session_id:anchor,sandbox})})
   const invoke=createMcp(db,()=>store.listEmployees().filter(e=>e.builtin).map(e=>({...e,...cooldown.getState(e.id)})),
     async(id,args)=>{
       if(cooldown.isResting(id))throw Error('resting')

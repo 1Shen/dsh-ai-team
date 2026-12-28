@@ -3,7 +3,7 @@ const h = React.createElement
 const useState = React.useState
 const useEffect = React.useEffect
 const useRef = React.useRef
-import { CODEX_CANCEL_URL, CODEX_DEFAULT_SANDBOX, CODEX_RESET_URL, CODEX_SEND_URL, EMPLOYEES, GROUP_CANCEL_URL, GROUP_CLAIM_CODE_URL, GROUP_CREATE_URL, GROUP_SEND_URL, GROUP_SYNTHESIZE_URL, GROUP_UPDATE_URL, ID, INBOX_HIDDEN_POLL_MS, INBOX_POLL_MS, INBOX_URL, KIND, LS_COLLAPSED, LS_LAST_EMPLOYEE, LS_LAST_SESSION, LS_MODEL, MAX_MESSAGE_CHARS, NS, REMOTE_ACTIVE_STATES, REMOTE_NEW_URL, REMOTE_NOTICE_MS, REMOTE_REFRESH_DEBOUNCE_MS, REMOTE_REFRESH_URL, REMOTE_SEND_URL, ROOM_ANCHOR_URL, ROOM_ARCHIVE_URL, ROOM_MODE_URL, ROOM_NEW_URL, en, setTranslate, translate, zhNative } from './i18n.js'
+import { CODEX_CANCEL_URL, CODEX_DEFAULT_SANDBOX, CODEX_PREFS_URL, CODEX_RESET_URL, CODEX_SANDBOX_LABEL_KEYS, CODEX_SEND_URL, EMPLOYEES, GROUP_CANCEL_URL, GROUP_CLAIM_CODE_URL, GROUP_CREATE_URL, GROUP_SEND_URL, GROUP_SYNTHESIZE_URL, GROUP_UPDATE_URL, ID, INBOX_HIDDEN_POLL_MS, INBOX_POLL_MS, INBOX_URL, KIND, LS_COLLAPSED, LS_LAST_EMPLOYEE, LS_LAST_SESSION, LS_MODEL, MAX_MESSAGE_CHARS, NS, REMOTE_ACTIVE_STATES, REMOTE_NEW_URL, REMOTE_NOTICE_MS, REMOTE_REFRESH_DEBOUNCE_MS, REMOTE_REFRESH_URL, REMOTE_SEND_URL, ROOM_ANCHOR_URL, ROOM_ARCHIVE_URL, ROOM_MODE_URL, ROOM_NEW_URL, en, setTranslate, translate, zhNative } from './i18n.js'
 import { EcDraftStore, aggregateDeepSeek, aggregateGemini, aggregateRemote, anyKnownRunning, baseName, buildWorkspaceTree, codexTabStatus, currentMainViewSessionId, dsCodeOfStatus, fillDeepSeekDraftWith, filterVisibleSessions, friendlyError, getJsonSameOrigin, groupActiveRunsOf, handoffTextFromGemini, isRunningTurn, knownBindings, knownBindingsVersion, mergeDraftText, mergeRemoteKnown, nonBlankClipboardText, normalizeGroupBy, normalizePath, normalizeRoomMode, postJson, postJsonRemote, pruneRemoteCodes, readCollapsed, readInitialSessionView, readLocal, readRoomModes, readStoredEmployee, readStoredModel, remoteErrorNeedsRefresh, remoteErrorText, roomIdForAnchor, roomModeFromState, roomModeToEmployee, selectSelf, shortId, useBindingsSummary, useGroupSnapshot, useKnownBindings, useLocaleRevision, useNow, useRemoteHealth, useRemoteSnapshot, useRoomsSnapshot, useSessionSnapshot, useStd, workspaceBranchIdsForSession, writeLocal, writeRoomMode, writeSessionViewPrefs } from './api.js'
 import { Avatar, EcErrorBoundary, EmployeesGlyph, EyeGlyph, NoSessionPlaceholder, RightPaneView } from './primitives.js'
 import { GroupGlyph, RoomModeBar, SessionsPane, WorkspaceShell, WorkspaceTopBar } from './navigation.js'
@@ -990,6 +990,24 @@ export function EmployeeCenterPage(props) {
       return null
     })
   }
+  const saveCodexSandbox = function (nextSandbox) {
+    const sid = selectedId
+    if (!sid || !nextSandbox) return Promise.resolve(null)
+    setCodexActionError(null)
+    return postJson(CODEX_PREFS_URL, { dsh_session_id: sid, sandbox: nextSandbox }).then(function (json) {
+      const labelKey = CODEX_SANDBOX_LABEL_KEYS[nextSandbox] || 'codexSandboxWorkspaceWrite'
+      setHandoffNotice({
+        text: t(json && json.reset_session ? 'codexSandboxSavedReset' : 'codexSandboxSaved', { mode: t(labelKey) }),
+        at: Date.now(),
+      })
+      codexSnap.reload()
+      reloadGroups()
+      return json
+    }, function (err) {
+      setCodexActionError({ sessionId: sid, text: codexErrorText(t, err, 'codexSandboxSaveFailed') })
+      return null
+    })
+  }
   const resetCodex = function () {
     const sid = selectedId
     if (!sid || codexResettingFor === sid) return Promise.resolve(null)
@@ -1698,7 +1716,7 @@ export function EmployeeCenterPage(props) {
           awaitingText: codexAwaiting && codexAwaiting.sessionId === selectedId ? codexAwaiting.text : '',
           onRetryTurn: fillCodexDraft, draft: codexDraft, setDraft: changeCodexDraft,
           sendingHere: codexSendingHere, stoppingHere: codexStoppingHere, resettingHere: codexResettingHere,
-          onSend: sendCodex, onStop: stopCodex, onReset: resetCodex,
+          onSend: sendCodex, onStop: stopCodex, onReset: resetCodex, onSaveSandbox: saveCodexSandbox,
           composerError: codexComposerErr, onDismissError: function () { setCodexComposerError(null) },
           actionError: codexActionErr, onPickStarter: pickCodexStarter,
           quota: codexQuotaState.data, voiceTranscribe: props.voiceTranscribe, voiceAvailable: props.voiceAvailable,

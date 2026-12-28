@@ -3,7 +3,7 @@ const h = React.createElement
 const useState = React.useState
 const useEffect = React.useEffect
 const useRef = React.useRef
-import { EMPLOYEE_LIST_URL, EMPLOYEE_SAVE_URL, GROUP_ASSIGNMENT_GENERATE_URL, GROUP_CITED_MAX, GROUP_DEFAULT_INTRANET_KEYWORDS, GROUP_MAX_TEXT_CHARS, ID, PERSONA_LIST_URL } from './i18n.js'
+import { CODEX_DEFAULT_SANDBOX, CODEX_SANDBOX_LABEL_KEYS, CODEX_SANDBOX_MODES, EMPLOYEE_LIST_URL, EMPLOYEE_SAVE_URL, GROUP_ASSIGNMENT_GENERATE_URL, GROUP_CITED_MAX, GROUP_DEFAULT_INTRANET_KEYWORDS, GROUP_MAX_TEXT_CHARS, ID, PERSONA_LIST_URL } from './i18n.js'
 import { copyText, formatRemoteCountdown, getJsonSameOrigin, groupActiveBusyMembers, groupActiveRunsOf, groupCallModeKey, groupDrafts, groupMakeRequestId, groupMemberAvatarKind, groupMemberDmEmployee, groupMemberMentionAliases, groupModelMembers, groupNormalizeEffortChoice, groupParseList, groupPreviewRoute, groupProviderAllowedChannels, groupProviderDefaultChannel, groupProviderLabel, groupRouteErrorKey, groupRouteReasonArray, groupRunHasMemberMessage, groupRunHasSynthesisMessage, groupStatusKey, groupSynthesisExecutorOf, groupSynthesisRoleName, groupUpdateCitations, isGroupSynthesisRoleName, postJsonRemote, remoteErrorText, useNow } from './api.js'
 import { Avatar, CollapsibleText, EC_SEND_SVG, EcErrorBoundary, Spinner, resizeNativeTextarea, restingBadge } from './primitives.js'
 import { GroupGlyph, WebBridge, WorkspaceShell } from './navigation.js'
@@ -976,6 +976,7 @@ export function groupDistributionForm(group) {
     autoHandoff: g.autoHandoff === true,
     autoHandoffMaxHops: g.autoHandoffMaxHops || 5,
     voiceCleanup: g.voiceCleanup !== false,
+    codexSandbox: typeof g.codexSandbox === 'string' && CODEX_SANDBOX_MODES.indexOf(g.codexSandbox) !== -1 ? g.codexSandbox : CODEX_DEFAULT_SANDBOX,
 approval: g.approval === 'intranet' ? 'intranet' : 'local',
     memberTimeoutSec: String(g.memberTimeoutSec !== null && g.memberTimeoutSec !== undefined && Number.isFinite(Number(g.memberTimeoutSec)) ? Number(g.memberTimeoutSec) : 600),
     memberTimeoutUnlimited: g.memberTimeoutSec === null || g.memberTimeoutSec === undefined,
@@ -1096,6 +1097,7 @@ export function GroupDistributionDrawerInner(props) {
       autoHandoff: src.autoHandoff === true,
       autoHandoffMaxHops: src.autoHandoffMaxHops || 5,
       voiceCleanup: src.voiceCleanup !== false,
+      codexSandbox: CODEX_SANDBOX_MODES.indexOf(src.codexSandbox) !== -1 ? src.codexSandbox : CODEX_DEFAULT_SANDBOX,
     } }
   }
   const save = function () {
@@ -1117,7 +1119,7 @@ export function GroupDistributionDrawerInner(props) {
     Promise.resolve().then(function () { return props.onSave({ group_id: group.id, resetDefaults: true }) }).then(function (updated) {
       setBusy(false)
       setForm(groupDistributionForm(updated && Array.isArray(updated.members) ? updated : Object.assign({}, group, {
-        autoCall: true, synthesis: false, synthesisExecutor: 'gemini', autoHandoff: false, autoHandoffMaxHops: 5, voiceCleanup: true, approval: 'local', memberTimeoutSec: null, memberTimeoutUnlimited: true,
+        autoCall: true, synthesis: false, synthesisExecutor: 'gemini', autoHandoff: false, autoHandoffMaxHops: 5, voiceCleanup: true, codexSandbox: CODEX_DEFAULT_SANDBOX, approval: 'local', memberTimeoutSec: null, memberTimeoutUnlimited: true,
         intranetKeywords: GROUP_DEFAULT_INTRANET_KEYWORDS.slice(),
       })))
       setNotice(t('groupDistResetDone'))
@@ -1245,6 +1247,10 @@ export function GroupDistributionDrawerInner(props) {
               [2, 3, 5].map(function (n) { return h('option', { value: n, key: n }, String(n)) }))) : null,
           h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: form.voiceCleanup !== false, disabled: busy, onChange: function (e) { patchForm({ voiceCleanup: !!(e && e.target && e.target.checked) }) } }), h('span', null, t('groupDistVoiceCleanup'))),
           h('div', { className: 'ec-note' }, t('groupDistVoiceCleanupHint')),
+          h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistCodexSandbox')),
+            h('select', { className: 'ec-group-select', 'data-codex-sandbox': '1', value: form.codexSandbox || CODEX_DEFAULT_SANDBOX, disabled: busy, onChange: function (e) { patchForm({ codexSandbox: e && e.target ? e.target.value : CODEX_DEFAULT_SANDBOX }) } },
+              CODEX_SANDBOX_MODES.map(function (sb) { return h('option', { key: sb, value: sb }, t(CODEX_SANDBOX_LABEL_KEYS[sb] || 'codexSandboxWorkspaceWrite')) }))),
+          h('div', { className: 'ec-note' }, t('groupDistCodexSandboxHint')),
           h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistApproval')),
             h('select', { className: 'ec-group-select', value: form.approval, disabled: busy, onChange: function (e) { patchForm({ approval: e && e.target && e.target.value === 'intranet' ? 'intranet' : 'local' }) } },
               h('option', { value: 'local' }, t('groupDistApprovalLocal')),

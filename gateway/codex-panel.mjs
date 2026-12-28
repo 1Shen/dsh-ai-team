@@ -1,4 +1,5 @@
 import { meta, saveDm } from './db.mjs'
+import { normalize } from './normalize.mjs'
 export * from './codex-state.mjs'
 import { CODEX_PANEL_STATE_VERSION, CODEX_PANEL_MAX_TURNS, CODEX_MODEL_ID_RE, CODEX_DEFAULT_MODEL, CODEX_DEFAULT_SANDBOX, CODEX_DEFAULT_POLL_SLICE_MS, CODEX_DEFAULT_TIMEOUT_MS, CODEX_ERROR_MESSAGES, EFFORT_SET, SANDBOX_SET, TERMINAL_JOB_STATUSES, DM_KEY_RE, STATUS_CACHE_TTL_MS, DIAG_QUOTA_FRESH_MS, DEFAULT_STATUS_WAIT_MS, defaultCodexBridgeDir, expandHome, isPlainObject, httpError, dmKey, nowIso, normalizeCodexUsage, sanitizeCodexError, sanitizeTurn, cloneTurn, normalizeState, sanitizeModels, sanitizeQuota, normalizeCodexStatus, atomicWriteText } from './codex-state.mjs'
 import crypto from 'node:crypto'
@@ -124,13 +125,48 @@ export function createCodexPanelHost(options = {}) {
     return turns.find((t) => t.id === turnId) || null
   }
 
-  function setBinding(key, sessionId) {
+  function setBinding(key, sessionId, sandbox = null) {
     if (typeof sessionId !== 'string' || !sessionId.trim()) return false
+    const effectiveSandbox = sandbox && SANDBOX_SET.has(sandbox)
+      ? sandbox
+      : (state.prefs[key]?.sandbox || state.bindings[key]?.sandbox || CODEX_DEFAULT_SANDBOX)
     state.bindings[key] = {
       codex_session_id: sessionId.trim(),
+      sandbox: effectiveSandbox,
       updated_at: nowIso(now()),
     }
     return true
+  }
+
+  function applyNormalizedEvent(turn, evt) {
+    if (!turn || !evt || typeof evt !== 'object') return
+    if (evt.type === 'text_delta' && typeof evt.text === 'string' && evt.text) {
+      turn.reply_text = evt.text
+      return
+    }
+    if (evt.type === 'thought_delta' && typeof evt.text === 'string' && evt.text) {
+      turn.thinkingText = ((turn.thinkingText || '') + (turn.thinkingText ? '\n' : '') + evt.text).slice(-8000)
+      return
+    }
+    if (evt.type !== 'tool_call' && evt.type !== 'tool_result') return
+    if (!Array.isArray(turn.timeline)) turn.timeline = []
+    const callId = typeof evt.callId === 'string' && evt.callId ? evt.callId : ''
+    let item = callId ? turn.timeline.find((x) => x && x.callId === callId) : null
+    if (!item) {
+      item = { kind: 'tool', callId: callId || ('tool-' + turn.timeline.length), name: evt.name || 'tool', display_name: evt.name || 'tool', state: 'running', summary: '' }
+      turn.timeline.push(item)
+      if (turn.timeline.length > 60) turn.timeline = turn.timeline.slice(-60)
+    }
+    if (evt.name) { item.name = evt.name; item.display_name = evt.name }
+    if (evt.type === 'tool_result') {
+      item.state = evt.ok === false ? 'error' : 'done'
+      if (evt.summary) item.summary = String(evt.summary).slice(0, 512)
+    }
+  }
+
+  function pushTurnEvent(turn, rawEvt) {
+    if (!turn || !rawEvt || typeof rawEvt !== 'object') return
+    for (const evt of normalize(rawEvt, 'codex')) applyNormalizedEvent(turn, evt)
   }
 
   function setPrefs(key, turn) {
@@ -193,14 +229,20 @@ export function createCodexPanelHost(options = {}) {
     const prefs = state.prefs[key] || null
     const entry = activeEntryOf(anchor)
     const status = await readStatus({ waitMs: statusWaitMs })
+    const allTurns = (state.turns[key] || []).map(cloneTurn)
+    const groupTurns = allTurns.filter((t) => t && t.source === 'group')
+    const activeGroupTurn = groupTurns.find((t) => t.status === 'running') || null
     return {
       ok: true,
       dsh_session_id: anchor,
       bound: Boolean(binding && binding.codex_session_id),
       session_id: binding && binding.codex_session_id ? binding.codex_session_id : null,
+      binding_sandbox: binding && typeof binding.sandbox === 'string' ? binding.sandbox : null,
       running: Boolean(entry),
       active_turn_id: entry ? entry.turnId : null,
-      turns: (state.turns[key] || []).map(cloneTurn),
+      turns: allTurns,
+      group_turns: groupTurns,
+      active_group_turn: activeGroupTurn,
       model: prefs && typeof prefs.model === 'string' && prefs.model ? prefs.model : CODEX_DEFAULT_MODEL,
       effort: prefs && typeof prefs.effort === 'string' && prefs.effort ? prefs.effort : null,
       sandbox: prefs && typeof prefs.sandbox === 'string' && SANDBOX_SET.has(prefs.sandbox) ? prefs.sandbox : CODEX_DEFAULT_SANDBOX,
@@ -394,15 +436,20 @@ export function createCodexPanelHost(options = {}) {
 
       let job = null
       try {
-        const prefix = !state.bindings[key]?.codex_session_id && options.buildDmPrefix?.('codex')
+        const bound = state.bindings[key] || null
+        const boundSandbox = bound?.sandbox || prefs?.sandbox || null
+        const reuseSessionId = bound?.codex_session_id && (!boundSandbox || boundSandbox === sandbox)
+          ? bound.codex_session_id
+          : null
+        const prefix = !reuseSessionId && options.buildDmPrefix?.('codex')
         job = await startJob({
-          onEvent:event=>options.onEvent?.(key+':codex',event),
+          onEvent:event=>{pushTurnEvent(turn,event);options.onEvent?.(key+':codex',event)},
           prompt: prefix ? prefix + '\n\n' + text : text,
           cwd,
           sandbox,
           model,
           effort,
-          session_id: state.bindings[key] ? state.bindings[key].codex_session_id : null,
+          session_id: reuseSessionId,
           timeout_seconds: Math.max(1, Math.round(timeoutMs / 1000)),
           wait_seconds: 0,
         })
@@ -478,7 +525,7 @@ export function createCodexPanelHost(options = {}) {
           turn.reply_text = finalText
           turn.error = null
           turn.finished_at = finishedIso
-          setBinding(key, result.session_id)
+          setBinding(key, result.session_id, turn.sandbox)
           setPrefs(key, turn)
           void Promise.resolve().then(() => options.onDmTurnCompleted?.({
             memberId: 'codex', sourceKey: 'dm:codex:' + anchor, turnId: turn.id,
@@ -621,6 +668,13 @@ export function createCodexPanelHost(options = {}) {
     try { persistState() } catch { /* retry on finish */ }
   }
 
+  function pushGroupEvent(anchor, id, rawEvt) {
+    const entry = activeEntryOf(anchor)
+    if (!entry?.group || entry.turnId !== id) return
+    const turn = findTurn(dmKey(anchor), id)
+    if (turn) pushTurnEvent(turn, rawEvt)
+  }
+
   function finishGroupTurn(anchor, id, result) {
     const entry = activeEntryOf(anchor)
     if (!entry?.group || entry.turnId !== id) return
@@ -629,16 +683,54 @@ export function createCodexPanelHost(options = {}) {
     const turn = findTurn(key, id)
     turn.status = result.status
     turn.finished_at = nowIso(now())
-    turn.reply_text = result.text || ''
+    turn.reply_text = result.text || turn.reply_text || ''
     turn.job_id = result.jobId || turn.job_id
     turn.usage = normalizeCodexUsage(result.usage)
     if (turn.status === 'failed') turn.error = CODEX_ERROR_MESSAGES.FAILED
-    if (turn.status === 'completed') setBinding(key, result.sessionId)
+    if (turn.status === 'completed') setBinding(key, result.sessionId, result.sandbox || turn.sandbox)
     try { persistState() } catch { /* keep completed reply in memory */ }
   }
 
+  async function updatePrefs(input = {}) {
+    if (!isPlainObject(input)) throw httpError(400, 'BAD_REQUEST', '请求格式不正确')
+    const anchor = assertAnchor(input.dsh_session_id)
+    const key = dmKey(anchor)
+    const prev = state.prefs[key] || { model: null, effort: null, sandbox: CODEX_DEFAULT_SANDBOX }
+    let sandbox = prev.sandbox && SANDBOX_SET.has(prev.sandbox) ? prev.sandbox : CODEX_DEFAULT_SANDBOX
+    if (input.sandbox !== undefined && input.sandbox !== null && input.sandbox !== '') {
+      if (typeof input.sandbox !== 'string' || !SANDBOX_SET.has(input.sandbox)) {
+        throw httpError(400, 'INVALID_SANDBOX', '沙箱模式不合法')
+      }
+      sandbox = input.sandbox
+    }
+    const nextPrefs = {
+      model: typeof input.model === 'string' && input.model && CODEX_MODEL_ID_RE.test(input.model) ? input.model : prev.model,
+      effort: typeof input.effort === 'string' && EFFORT_SET.has(input.effort) ? input.effort : prev.effort,
+      sandbox,
+    }
+    state.prefs[key] = nextPrefs
+    let resetSession = false
+    if (input.reset_on_sandbox_change !== false && state.bindings[key] && !activeEntryOf(anchor) && !pendingAnchors.has(anchor)) {
+      const boundSandbox = state.bindings[key].sandbox || prev.sandbox || null
+      if (boundSandbox !== sandbox) {
+        delete state.bindings[key]
+        resetSession = true
+      }
+    }
+    persistState()
+    return { ok: true, sandbox, reset_session: resetSession, prefs: { ...nextPrefs } }
+  }
+
   return {
-    beginGroupTurn, updateGroupJob, finishGroupTurn,
+    beginGroupTurn, updateGroupJob, pushGroupEvent, finishGroupTurn, updatePrefs,
+    getPrefs: anchor => {
+      const p = state.prefs[dmKey(assertAnchor(anchor))]
+      return p ? { ...p } : { model: null, effort: null, sandbox: CODEX_DEFAULT_SANDBOX }
+    },
+    getBindingInfo: anchor => {
+      const b = state.bindings[dmKey(assertAnchor(anchor))]
+      return b ? { ...b } : null
+    },
     getBinding: anchor => state.bindings[dmKey(assertAnchor(anchor))]?.codex_session_id || null,
     peekActivity(anchor) {
       const last = anchor && state.turns[dmKey(anchor)]?.at(-1)

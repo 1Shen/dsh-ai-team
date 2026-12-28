@@ -6,8 +6,54 @@ import {SESSION_ID_RE,MODEL_ID_RE} from './http.mjs'
 export function geminiDm({db,agy,resolve,prefix,cooldown,complete,assets}) {
   const state=meta(db,'dm:gemini') || {bindings:{},turns:{}}
   const active=new Map()
+  const groupTurns=new Map()
+  const groupActive=new Map()
   const persist=()=>saveDm(db,'gemini',state)
   const fail=(status,code,error)=>Response.json({ok:false,code,error},{status})
+  function applyEvent(t,e){
+    if(!t||!e||typeof e!=='object')return
+    if(e.type==='text_delta'&&typeof e.text==='string'){t.response+=e.text;return}
+    if(e.type==='thought_delta'&&typeof e.text==='string'){t.thinkingText=((t.thinkingText||'')+e.text).slice(-8000);return}
+    if(e.type!=='tool_call'&&e.type!=='tool_result')return
+    if(!Array.isArray(t.timeline))t.timeline=[]
+    const cid=typeof e.callId==='string'&&e.callId?e.callId:''
+    let item=cid?t.timeline.find(x=>x&&x.callId===cid):null
+    if(!item){
+      item={kind:'tool',callId:cid||('tool-'+t.timeline.length),name:e.name||'tool',display_name:e.name||'tool',state:'running',summary:''}
+      t.timeline.push(item)
+      if(t.timeline.length>60)t.timeline=t.timeline.slice(-60)
+    }
+    if(e.name){item.name=e.name;item.display_name=e.name}
+    if(e.type==='tool_result'){item.state=e.ok===false?'error':'done';if(e.summary)item.summary=String(e.summary).slice(0,512)}
+  }
+  function beginGroupTurn(anchor,{roomId='',userText='',model=''}={}){
+    if(!anchor||!SESSION_ID_RE.test(anchor))return null
+    const key='dm:'+anchor
+    const turn={turn_id:'gt-'+randomUUID(),source:'group',group_id:roomId,user_text:String(userText||'').slice(0,1200),
+      response:'',thinkingText:'',timeline:[],status:'running',model:model||null,started_at:new Date().toISOString()}
+    const list=(groupTurns.get(key)||[]).concat(turn).slice(-10)
+    groupTurns.set(key,list)
+    groupActive.set(key,turn)
+    return turn.turn_id
+  }
+  function pushGroupEvent(anchor,turnId,e){
+    if(!anchor||!turnId)return
+    const key='dm:'+anchor
+    const turn=(groupTurns.get(key)||[]).find(x=>x.turn_id===turnId)
+    if(turn)applyEvent(turn,e)
+  }
+  function finishGroupTurn(anchor,turnId,{status='completed',text='',usage=null,error=null}={}){
+    if(!anchor||!turnId)return
+    const key='dm:'+anchor
+    const turn=(groupTurns.get(key)||[]).find(x=>x.turn_id===turnId)
+    if(!turn)return
+    turn.status=status
+    if(text)turn.response=text
+    if(usage)turn.usage=usage
+    if(error)turn.error=error
+    turn.finished_at=new Date().toISOString()
+    if(groupActive.get(key)?.turn_id===turnId)groupActive.delete(key)
+  }
   async function route(req) {
     const url=new URL(req.url)
     if(url.pathname.includes('/avatar/') || url.pathname.endsWith('/health'))return assets(req)
@@ -15,7 +61,7 @@ export function geminiDm({db,agy,resolve,prefix,cooldown,complete,assets}) {
       const bindings={}
       for(const [key,b] of Object.entries(state.bindings)){
         const last=state.turns[key]?.at(-1)
-        bindings[key.slice(3)]={...b,bound:true,excerpt:last?.user_text?.slice(0,120),running:active.has(key)}
+        bindings[key.slice(3)]={...b,bound:true,excerpt:last?.user_text?.slice(0,120),running:active.has(key)||groupActive.has(key)}
       }
       return Response.json({ok:true,bindings,generated_at:new Date().toISOString(),active_session_id:active.keys().next().value?.slice(3)||null})
     }
@@ -30,10 +76,14 @@ export function geminiDm({db,agy,resolve,prefix,cooldown,complete,assets}) {
     if(!post && url.pathname.endsWith('/snapshot')){
       const info=await resolve(sid)
       const running=active.get(key)
+      const gRunning=groupActive.get(key)||null
+      const gList=groupTurns.get(key)||[]
       const failed=turns.at(-1)?.status==='failed'
+      const busy=Boolean(running||gRunning)
       return Response.json({ok:true,version:1,generated_at:new Date().toISOString(),session:{...info,id:sid},binding,
-        status:{state:running?'thinking':failed?'failed':'idle',label:running?'思考中':failed?'失败':'空闲',model:binding?.model},
-        active_turn:running || null,turns,jobs:[],jobs_total:0,jobs_truncated:false,turn_error:null})
+        status:{state:busy?'thinking':failed?'failed':'idle',label:running?'思考中':gRunning?'群聊执行中':failed?'失败':'空闲',model:binding?.model},
+        active_turn:running || null,active_group_turn:gRunning,group_running:Boolean(gRunning),group_turns:gList,
+        turns,jobs:[],jobs_total:0,jobs_truncated:false,turn_error:null})
     }
     if(!post)return fail(404,'NOT_FOUND','接口不存在')
     if(url.pathname.endsWith('/cancel')){
@@ -55,17 +105,13 @@ export function geminiDm({db,agy,resolve,prefix,cooldown,complete,assets}) {
     const info=await resolve(sid)
     if(!info?.cwd)return fail(400,'SESSION_UNAVAILABLE','工作目录不可用')
     if(active.has(key))return fail(409,'RELAY_BUSY','Gemini 正忙')
-    const t={turn_id:randomUUID(),user_text:body.text,response:'',timeline:[],status:'running',started_at:new Date().toISOString(),source:'employee-center'}
+    const t={turn_id:randomUUID(),user_text:body.text,response:'',thinkingText:'',timeline:[],status:'running',started_at:new Date().toISOString(),source:'employee-center'}
     active.set(key,t)
     turns.push(t)
     state.turns[key]=turns
     persist()
     void agy.call({callerKey,cwd:info.cwd,model:body.model || binding?.model,prompt:body.text,
-      reloadPrefix:()=>prefix('gemini'),prefix:binding?.conversation_id?'':prefix('gemini'),onEvent:e=>{
-        if(e.type==='text_delta')t.response+=e.text
-        else if(e.type==='thought_delta')t.thinkingText=(t.thinkingText||'')+e.text
-        else t.timeline.push({...e,kind:'tool'})
-      }}).then(result=>{
+      reloadPrefix:()=>prefix('gemini'),prefix:binding?.conversation_id?'':prefix('gemini'),onEvent:e=>applyEvent(t,e)}).then(result=>{
         Object.assign(t,{status:'completed',response:result.text,usage:result.usage})
         state.bindings[key]={conversation_id:result.sessionId,last_turn_id:t.turn_id,model:body.model || binding?.model,
           turn_ids:turns.map(x=>x.turn_id),updated_at:new Date().toISOString()}
@@ -76,5 +122,5 @@ export function geminiDm({db,agy,resolve,prefix,cooldown,complete,assets}) {
         .finally(()=>{active.delete(key);t.finished_at=new Date().toISOString();persist()})
     return Response.json({ok:true,accepted:true})
   }
-  return {route,peek:anchor=>({running:active.has('dm:'+anchor)})}
+  return {route,peek:anchor=>({running:active.has('dm:'+anchor)}),beginGroupTurn,pushGroupEvent,finishGroupTurn}
 }

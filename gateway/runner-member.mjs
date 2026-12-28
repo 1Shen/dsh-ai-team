@@ -63,11 +63,22 @@ export function createRunnerMember({ lifecycle, store, adapters, currentAdapters
     } else {
       threadId = sessionId || null
     }
-    const sandbox = (fresh && typeof fresh.codexSandbox === 'string' && fresh.codexSandbox)
-      || (group && typeof group.codexSandbox === 'string' && group.codexSandbox)
-      || 'workspace-write'
     const anchor = persistSession && codexPanel && (fresh.anchorSessionId || group.anchorSessionId)
-    if (anchor) threadId = codexPanel.getBinding(anchor) || threadId
+    const panelPrefs = anchor && typeof codexPanel.getPrefs === 'function' ? codexPanel.getPrefs(anchor) : null
+    const panelSandbox = panelPrefs && typeof panelPrefs.sandbox === 'string' && panelPrefs.sandbox ? panelPrefs.sandbox : null
+    const groupSandbox = (fresh && typeof fresh.codexSandbox === 'string' && fresh.codexSandbox)
+      || (group && typeof group.codexSandbox === 'string' && group.codexSandbox)
+      || null
+    const sandbox = (groupSandbox && groupSandbox !== 'workspace-write' ? groupSandbox : null)
+      || panelSandbox
+      || groupSandbox
+      || 'workspace-write'
+    if (anchor) {
+      const bindingInfo = typeof codexPanel.getBindingInfo === 'function' ? codexPanel.getBindingInfo(anchor) : null
+      const boundId = bindingInfo ? bindingInfo.codex_session_id : codexPanel.getBinding(anchor)
+      const boundSandbox = bindingInfo?.sandbox || null
+      threadId = (!boundSandbox || boundSandbox === sandbox) ? (boundId || threadId) : null
+    }
     const turnId = anchor && codexPanel.beginGroupTurn(anchor, {
       group_id: group.id, run_id: runId, user_text: prompt, model, effort, sandbox,
     })
@@ -77,10 +88,13 @@ export function createRunnerMember({ lifecycle, store, adapters, currentAdapters
         callerKey: callerKey || `group:${group.id}:codex`,
         cwd: fresh.cwd || group.cwd, prompt, model, effort, sandbox,
         sessionId: threadId, signal, timeoutMs,
-        ...(turnId ? { onJobId: id => codexPanel.updateGroupJob(anchor, turnId, id) } : {}),
+        ...(turnId ? {
+          onJobId: id => codexPanel.updateGroupJob(anchor, turnId, id),
+          onEvent: evt => codexPanel.pushGroupEvent?.(anchor, turnId, evt),
+        } : {}),
       })
       out = { ...res, ...(turnId ? { turnId } : {}) }
-      if (turnId) codexPanel.finishGroupTurn(anchor, turnId, { ...out, status: signal?.aborted ? 'cancelled' : 'completed' })
+      if (turnId) codexPanel.finishGroupTurn(anchor, turnId, { ...out, sandbox, status: signal?.aborted ? 'cancelled' : 'completed' })
     } catch (err) {
       const cancelled = signal?.aborted || err.name === 'AbortError' || err.code === 'CANCELLED'
       if (turnId) codexPanel.finishGroupTurn(anchor, turnId, { status: cancelled ? 'cancelled' : 'failed' })

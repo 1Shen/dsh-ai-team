@@ -26,6 +26,7 @@ export const GROUP_WRITE_PATHS = [
   ROUTE_PREFIX + '/api/codex/send',
   ROUTE_PREFIX + '/api/codex/cancel',
   ROUTE_PREFIX + '/api/codex/reset',
+  ROUTE_PREFIX + '/api/codex/prefs',
 ]
 
 function isPlainObject(v) {
@@ -56,7 +57,7 @@ function errorToResponse(err, fallbackCode = 'INTERNAL_ERROR', fallbackMessage =
   return fail(500, fallbackCode, fallbackMessage)
 }
 
-export function createGroupResource({ distiller = null, memberCooldown = null, geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex }) {
+export function createGroupResource({ distiller = null, memberCooldown = null, geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex, onCodexSandboxChange = null }) {
   async function cwdFromSourceSession(sourceId) {
     if (typeof sourceId !== 'string' || !sourceId || typeof resolveCwdForSession !== 'function') return null
     try {
@@ -115,6 +116,7 @@ export function createGroupResource({ distiller = null, memberCooldown = null, g
       synthesisExecutor: 'gemini',
       autoHandoff: false, autoHandoffMaxHops: 5, autoHandoffEpoch: 0,
       voiceCleanup: true,
+      codexSandbox: 'workspace-write',
       memberTimeoutSec: null,
       messages: [],
       runs: [],
@@ -446,12 +448,16 @@ export function createGroupResource({ distiller = null, memberCooldown = null, g
           autoHandoff: body.autoHandoff,
           autoHandoffMaxHops: body.autoHandoffMaxHops,
           voiceCleanup: body.voiceCleanup,
+          codexSandbox: body.codexSandbox,
           approval: body.approval,
           memberTimeoutSec: body.memberTimeoutSec,
           members: body.members,
           intranetKeywords: body.intranetKeywords,
           resetDefaults: body.resetDefaults,
         })
+        if (body.codexSandbox !== undefined && updated?.anchorSessionId && typeof onCodexSandboxChange === 'function') {
+          try { await onCodexSandboxChange(updated.anchorSessionId, updated.codexSandbox) } catch { /* best effort */ }
+        }
         await store.flushAll().catch(() => {})
         return jsonResponse({ ok: true, group: updated }, 200)
       }

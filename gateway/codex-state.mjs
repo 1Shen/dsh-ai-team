@@ -142,7 +142,12 @@ export function sanitizeTurn(raw) {
 }
 
 export function cloneTurn(turn) {
-  return { ...turn, usage: turn.usage ? { ...turn.usage } : null }
+  return {
+    ...turn,
+    usage: turn.usage ? { ...turn.usage } : null,
+    ...(Array.isArray(turn.timeline) ? { timeline: turn.timeline.map((item) => (item && typeof item === 'object' ? { ...item } : item)) } : {}),
+    ...(typeof turn.thinkingText === 'string' && turn.thinkingText ? { thinkingText: turn.thinkingText } : {}),
+  }
 }
 
 export function emptyState() {
@@ -162,6 +167,7 @@ export function normalizeState(raw) {
       state.bindings[key] = {
         codex_session_id: sessionId,
         updated_at: typeof value.updated_at === 'string' ? value.updated_at : null,
+        ...(typeof value.sandbox === 'string' && SANDBOX_SET.has(value.sandbox) ? { sandbox: value.sandbox } : {}),
       }
     }
   }

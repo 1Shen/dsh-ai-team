@@ -61,6 +61,7 @@ export const CODEX_QUOTA_URL = '/agy-panel/api/codex/quota'
 export const CODEX_SEND_URL = '/agy-panel/api/codex/send'
 export const CODEX_CANCEL_URL = '/agy-panel/api/codex/cancel'
 export const CODEX_RESET_URL = '/agy-panel/api/codex/reset'
+export const CODEX_PREFS_URL = '/agy-panel/api/codex/prefs'
 export const CODEX_POLL_RUNNING_MS = 2000
 export const CODEX_QUOTA_POLL_MS = 30000
 export const CODEX_DEFAULT_MODEL = 'gpt-6.3-astra'
@@ -845,6 +846,15 @@ export const zhNative = {
   codexErrSessionUnavailable: '当前本地会话不可用，无法发送给 ChatGPT。',
   codexErrUnavailable: 'ChatGPT 通道暂不可用，请稍后重试。',
   codexErrFailed: 'ChatGPT 调用失败，请稍后重试。',
+  codexSandboxSaved: 'ChatGPT 权限已切换为：{mode}',
+  codexSandboxSavedReset: 'ChatGPT 权限已切换为：{mode}（已重置旧会话，下一轮生效）',
+  codexSandboxSaveFailed: '保存 ChatGPT 权限失败，请稍后重试。',
+  groupDistCodexSandbox: 'ChatGPT（Codex）执行权限',
+  groupDistCodexSandboxHint: '控制 ChatGPT 在本房间的读写权限；Windows 下若工作区可写仍被策略拦截，可切换为「完全访问」。切换后下一轮自动新开会话生效。',
+  groupProcessTitle: '群聊执行过程',
+  groupProcessRunning: '群聊执行中',
+  groupProcessToggle: '群聊执行过程（最近 {n} 轮）',
+  groupProcessThinking: '推理过程',
   groupChannelCodex: 'Codex',
 }
 

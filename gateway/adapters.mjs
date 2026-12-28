@@ -93,6 +93,7 @@ export function createCodexAdapter(options = {}) {
   async function call({
     callerKey,
     onJobId,
+    onEvent,
     cwd,
     prompt,
     model = null,
@@ -122,7 +123,7 @@ export function createCodexAdapter(options = {}) {
       const effectiveTimeoutMs = unlimited ? CODEX_UNLIMITED_JOB_SECONDS * 1000 : (Number(timeoutMs) || 600_000)
       const timeoutSeconds = Math.max(1, Math.ceil((timeoutMs === null ? CODEX_UNLIMITED_JOB_SECONDS * 1000 : Number(timeoutMs) || 600_000) / 1000))
       const started = await startJob({
-        onEvent:event=>options.onEvent?.(callerKey,event),
+        onEvent:event=>{options.onEvent?.(callerKey,event);onEvent?.(event)},
         prompt: String(prompt ?? ''),
         cwd,
         session_id: sessionId || null,

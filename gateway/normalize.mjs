@@ -4,9 +4,12 @@ export function normalize(raw,memberId) {
     const item=raw.item
     if(item.type==='agent_message')return raw.type==='item.completed'?[{type:'text_delta',memberId,text:item.text}]:[]
     if(item.type==='reasoning')return [{type:'thought_delta',memberId,text:item.text}]
-    if(item.type==='command_execution'||item.type==='mcp_tool_call')return [raw.type==='item.started'
-      ? {type:'tool_call',memberId,callId:item.id,name:item.tool || item.type}
-      : {type:'tool_result',memberId,callId:item.id,ok:item.status==='completed',summary:item.aggregated_output?.slice(0,512)}]
+    if(item.type==='command_execution'||item.type==='mcp_tool_call'||item.type==='file_change'){
+      const label = item.command || item.tool || item.file_path || item.path || item.type
+      return [raw.type==='item.started'
+        ? {type:'tool_call',memberId,callId:item.id,name:label}
+        : {type:'tool_result',memberId,callId:item.id,name:label,ok:item.status==='completed',summary:(item.aggregated_output || item.output || '')?.slice(0,512)}]
+    }
   }
   const u = raw.params?.update || raw.update || raw
   const type = u.sessionUpdate || u.type

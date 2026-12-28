@@ -19,7 +19,7 @@ export function createCodexPanelResource({ host, server } = {}) {
     throw new Error('createCodexPanelResource requires a codex panel host')
   }
   const GET_PATHS = new Set(['/api/codex/snapshot', '/api/codex/models', '/api/codex/quota'])
-  const POST_PATHS = new Set(['/api/codex/send', '/api/codex/cancel', '/api/codex/reset'])
+  const POST_PATHS = new Set(['/api/codex/send', '/api/codex/cancel', '/api/codex/reset', '/api/codex/prefs'])
 
   async function handleGet(sub, url) {
     if (sub === '/api/codex/snapshot') {
@@ -97,6 +97,16 @@ export function createCodexPanelResource({ host, server } = {}) {
       }
       if (sub === '/api/codex/reset') {
         return jsonResponse(await host.reset({ dsh_session_id: body.dsh_session_id }), 200)
+      }
+      if (sub === '/api/codex/prefs') {
+        if (typeof host.updatePrefs !== 'function') return fail(503, 'CODEX_UNAVAILABLE', '服务暂不可用')
+        return jsonResponse(await host.updatePrefs({
+          dsh_session_id: body.dsh_session_id,
+          sandbox: body.sandbox,
+          model: body.model,
+          effort: body.effort,
+          reset_on_sandbox_change: body.reset_on_sandbox_change,
+        }), 200)
       }
     } catch (err) {
       return errorToResponse(err)
