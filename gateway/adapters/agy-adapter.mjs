@@ -17,7 +17,8 @@ function killProcessTree(proc) {
   try { execFile('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true }, () => {}) } catch { /* ignore */ }
 }
 
-export function createGeminiAdapter({ db, spawn = start, bin = agyProbeOptions().bin, transport = process.env.TEAM_GATEWAY_AGY_TRANSPORT, emit = () => {}, handshakeMs = 15000 } = {}) {
+export function createGeminiAdapter({ db, spawn = start, fullAccess = true, bin = agyProbeOptions().bin, transport = process.env.TEAM_GATEWAY_AGY_TRANSPORT, emit = () => {}, handshakeMs = 15000 } = {}) {
+  const permissionArgs = fullAccess ? ['--dangerously-skip-permissions'] : []
   const pool = new Map(), active = new Map()
   // Default to the battle-tested agy stream-json CLI; ACP is opt-in only.
   let fallback = transport !== 'acp'
@@ -27,7 +28,7 @@ export function createGeminiAdapter({ db, spawn = start, bin = agyProbeOptions()
     return child
   }
   function connect(key, cwd) {
-    const proc = launch(['acp', '--stdio', '--dangerously-skip-permissions'], cwd)
+    const proc = launch(['acp', '--stdio', ...permissionArgs], cwd)
     const pending = new Map()
     let seq = 0
     const send = obj => proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...obj }) + '\n')
@@ -61,7 +62,7 @@ export function createGeminiAdapter({ db, spawn = start, bin = agyProbeOptions()
     })
     return client
   }
-  async function call({ callerKey, cwd, prompt, model, effort, signal, timeoutMs, prefix = '', reloadPrefix, onEvent, roomId }) {
+  async function call({ images, callerKey, cwd, prompt, model, effort, signal, timeoutMs, prefix = '', reloadPrefix, onEvent, roomId }) {
     if (active.has(callerKey)) throw Object.assign(Error('Gemini busy'), { code: 'GEMINI_BUSY' })
     const key = cwd + '\0' + callerKey
     const row = db?.prepare('SELECT * FROM sessions WHERE key=?').get(callerKey)
@@ -75,6 +76,7 @@ export function createGeminiAdapter({ db, spawn = start, bin = agyProbeOptions()
     const cancel = () => abort.abort()
     signal?.addEventListener('abort', cancel)
     const timer = timeoutMs > 0 && setTimeout(cancel, timeoutMs)
+    if (images?.length) prompt += '\n\n[附带本地图片，请直接用 read_file 读取并结合内容回答]\n- ' + images.join('\n- ')
     const input = () => !injected && prefix ? prefix + '\n\n' + prompt : prompt
     const update = raw => {
       id = raw.init?.conversation_id || raw.result?.conversation_id || raw.conversation_id || raw.conversationId || id
@@ -155,7 +157,7 @@ export function createGeminiAdapter({ db, spawn = start, bin = agyProbeOptions()
       }
       if (fallback && !text) {
         abort.signal.throwIfAborted()
-        const args = ['--output-format', 'stream-json', '--dangerously-skip-permissions']
+        const args = ['--output-format', 'stream-json', ...permissionArgs]
         const useModel = model || DEFAULT_MODEL
         if (useModel) args.push('--model', useModel)
         if (id) args.push('--conversation', id)

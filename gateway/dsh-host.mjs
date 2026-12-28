@@ -143,7 +143,7 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
 
   async function callLocal({
     sessionId,
-    prompt,
+    prompt, images,
     signal,
     timeoutMs = 600_000,
     onStatus,
@@ -178,6 +178,7 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
     }
 
     try {
+      if (images?.length) prompt += images.map(file => '\n[附带本地图片，请直接读取查看：' + file + ']').join('')
       const promptRes = await sc.prompt({
         requestId: reqId,
         sessionId: targetId,

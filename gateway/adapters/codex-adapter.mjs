@@ -217,6 +217,7 @@ export function buildExecArgs(opts, lastMessageFile) {
     }
     if (effort) args.push('-c', `model_reasoning_effort=${effort}`)
     if (opts.ephemeral) args.push('--ephemeral')
+    for (const image of opts.images || []) args.push('-i', image)
     args.push(opts.session_id, '-')
     return args
   }
@@ -233,6 +234,7 @@ export function buildExecArgs(opts, lastMessageFile) {
   }
   if (effort) args.push('-c', `model_reasoning_effort=${effort}`)
   if (opts.ephemeral) args.push('--ephemeral')
+  for (const image of opts.images || []) args.push('-i', image)
   args.push('-') // read prompt from stdin to avoid Windows command-line length/escaping issues
   return args
 }
@@ -379,6 +381,7 @@ export async function startCodexJob(opts = {}) {
 
   const entry = resolveCodexEntry()
   const execArgs = buildExecArgs({
+    images: opts.images,
     session_id: opts.session_id || null,
     cwd,
     model: opts.model || null,

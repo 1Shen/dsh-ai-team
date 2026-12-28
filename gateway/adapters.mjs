@@ -95,7 +95,7 @@ export function createCodexAdapter(options = {}) {
     onJobId,
     onEvent,
     cwd,
-    prompt,
+    prompt, images,
     model = null,
     effort = null,
     sandbox = 'danger-full-access',
@@ -124,7 +124,7 @@ export function createCodexAdapter(options = {}) {
       const timeoutSeconds = Math.max(1, Math.ceil((timeoutMs === null ? CODEX_UNLIMITED_JOB_SECONDS * 1000 : Number(timeoutMs) || 600_000) / 1000))
       const started = await startJob({
         onEvent:event=>{options.onEvent?.(callerKey,event);onEvent?.(event)},
-        prompt: String(prompt ?? ''),
+        images, prompt: String(prompt ?? ''),
         cwd,
         session_id: sessionId || null,
         model: model || null,

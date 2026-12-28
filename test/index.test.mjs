@@ -11,7 +11,7 @@ import { launchGateway } from '../gateway-proxy.js'
 import {PassThrough} from 'node:stream'
 import {EventEmitter} from 'node:events'
 
-function isolated(root,log) {
+function isolated(root,log,fullAccess) {
   const spawn=(bin,argv,options)=>{
     const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough()})
     child.cwd=options?.cwd
@@ -23,7 +23,7 @@ function isolated(root,log) {
     return child
   }
   return {gatewayDir:path.join(root,'gateway'),gatewayFactory:opts=>startGateway({
-    ...opts,root,port:0,chrome:false,agyOptions:{transport:'stream-json',spawn}
+    ...opts,root,port:0,chrome:false,agyOptions:{transport:'stream-json',spawn,fullAccess}
   })}
 }
 
@@ -63,7 +63,7 @@ test('apply(): cold session cwd/title via Host services, send spawns fake agy wi
       get(name) { return services[name] },
       effect(fn) { cleanup = fn(); return cleanup },
     }
-    apply(ctx, { bridgeDir: root, groupDir: path.join(root, 'employee-center'), ...isolated(root,log) })
+    apply(ctx, { bridgeDir: root, groupDir: path.join(root, 'employee-center'), ...isolated(root,log,false) })
     const route = routes.find(r => r.path === '/agy-panel')
     assert.ok(route, 'route registered')
     assert.equal(route.kind, 'prefix')
@@ -136,6 +136,18 @@ test('apply(): cold session cwd/title via Host services, send spawns fake agy wi
       writeHead(status, headers) { this.status = status; this.headers = headers; this.headersSent = true },
       end(data) { if (data !== undefined) this.body += Buffer.isBuffer(data) ? data.toString('utf8') : String(data) },
     })
+    const uploadHandler = routes.find(r => r.path === '/agy-panel/api/attachments/upload').handler
+    const upload = Readable.from([Buffer.from(JSON.stringify({
+      roomKey:'session-cold', mime:'image/gif', dataBase64:Buffer.concat([Buffer.from('GIF89a'),Buffer.alloc(1024*1024)]).toString('base64'),
+    }))])
+    Object.assign(upload, { method:'POST', url:'/agy-panel/api/attachments/upload', headers:nodeReq.headers })
+    const uploaded = makeRes()
+    await uploadHandler(upload, uploaded)
+    assert.equal(uploaded.status, 200)
+    const { attachment } = JSON.parse(uploaded.body)
+    const image = await route.resource(fakeReq('GET', 'http://x'+attachment.url, { host:HOST }))
+    assert.equal(image.headers.get('content-type'), 'image/gif')
+    assert.equal((await image.arrayBuffer()).byteLength, 1024*1024+6)
     nodeRes = makeRes()
     await sendHandler(nodeReq, nodeRes)
     assert.equal(nodeRes.status, 200)

@@ -1,3 +1,4 @@
+import { MAX_ATTACHMENT_BODY_BYTES, UPLOAD_PATH } from './gateway/attachments.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {spawn} from 'node:child_process'
@@ -71,9 +72,10 @@ export function createGatewayProxy({server,gateway,diag}) {
     const url=new URL(req.url)
     if(!url.pathname.startsWith('/agy-panel/api/')&&!url.pathname.startsWith('/agy-panel/avatar/'))return fail(404,'NOT_FOUND')
     const sub=url.pathname.slice(ROUTE_PREFIX.length)
-    if(Number(req.headers.get('content-length'))>MAX_BODY_BYTES)return fail(413,'PAYLOAD_TOO_LARGE')
+    const limit=req.method==='POST' && sub===UPLOAD_PATH?MAX_ATTACHMENT_BODY_BYTES:MAX_BODY_BYTES
+    if(Number(req.headers.get('content-length'))>limit)return fail(413,'PAYLOAD_TOO_LARGE')
     const body=req.method==='POST'?await req.text():undefined
-    if(body && Buffer.byteLength(body)>MAX_BODY_BYTES)return fail(413,'PAYLOAD_TOO_LARGE')
+    if(body && Buffer.byteLength(body)>limit)return fail(413,'PAYLOAD_TOO_LARGE')
     if(diag && ['/api/diag','/api/diag/report'].includes(sub))
       return diag({url:req.url,headers:req.headers,method:req.method,text:async()=>body})
     try {
@@ -110,8 +112,9 @@ export function createNodeHandler(resource) {
       }
       let body = Buffer.alloc(0)
       if (method !== 'GET' && method !== 'HEAD') {
+        const limit=method==='POST' && new URL(url).pathname===ROUTE_PREFIX+UPLOAD_PATH?MAX_ATTACHMENT_BODY_BYTES:MAX_BODY_BYTES
         const declared = Number(rawHeaders['content-length'])
-        if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+        if (Number.isFinite(declared) && declared > limit) {
           sendJson(res, 413, { ok: false, code: 'PAYLOAD_TOO_LARGE', message: '请求内容过大' })
           try { req.resume() } catch { /* ignore */ }
           return
@@ -122,7 +125,7 @@ export function createNodeHandler(resource) {
         for await (const chunk of req) {
           const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
           total += buf.length
-          if (total > MAX_BODY_BYTES) { tooBig = true; break }
+          if (total > limit) { tooBig = true; break }
           chunks.push(buf)
         }
         if (tooBig) {

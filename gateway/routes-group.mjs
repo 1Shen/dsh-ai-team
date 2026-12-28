@@ -1,8 +1,10 @@
+import { MAX_ATTACHMENT_BODY_BYTES, UPLOAD_PATH } from './attachments.mjs'
 import { checkRequest, MAX_BODY_BYTES, ROUTE_PREFIX } from './routes-dm.mjs'
 import { buildInboxItems } from './inbox.mjs'
 import { createFsReveal } from './fs-reveal.mjs'
 
 export const GROUP_WRITE_PATHS = [
+  ROUTE_PREFIX + UPLOAD_PATH,
   ROUTE_PREFIX + '/api/memory-repo/revert',
   ROUTE_PREFIX + '/api/gemini-web/active',
   ROUTE_PREFIX + '/api/gemini-web/token',
@@ -58,7 +60,7 @@ function errorToResponse(err, fallbackCode = 'INTERNAL_ERROR', fallbackMessage =
   return fail(500, fallbackCode, fallbackMessage)
 }
 
-export function createGroupResource({ distiller = null, memberCooldown = null, geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex, onCodexSandboxChange = null, groupDir = '', dataDir = '', fsReveal = null }) {
+export function createGroupResource({ attachments, distiller = null, memberCooldown = null, geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex, onCodexSandboxChange = null, groupDir = '', dataDir = '', fsReveal = null }) {
   const fsRevealApi = fsReveal || createFsReveal({ store, groupDir, dataDir })
   async function cwdFromSourceSession(sourceId) {
     if (typeof sourceId !== 'string' || !sourceId || typeof resolveCwdForSession !== 'function') return null
@@ -148,7 +150,18 @@ export function createGroupResource({ distiller = null, memberCooldown = null, g
     try { url = new URL(request.url) } catch { return fail(400, 'BAD_REQUEST', '请求格式不正确') }
     const sub = url.pathname.startsWith(ROUTE_PREFIX) ? url.pathname.slice(ROUTE_PREFIX.length) : url.pathname
 
+    const limit = sub === UPLOAD_PATH ? MAX_ATTACHMENT_BODY_BYTES : MAX_BODY_BYTES
     if (method === 'GET' || method === 'HEAD') {
+      if (sub.startsWith('/api/attachments/')) {
+        const parts = sub.split('/')
+        try {
+          if (parts.length !== 5) return fail(404, 'NOT_FOUND', '图片不存在')
+          const { buffer, mime } = attachments.readAttachment(parts[3], parts[4])
+          return new Response(method === 'HEAD' ? null : buffer, { headers: {
+            'content-type': mime, 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=86400',
+          } })
+        } catch { return fail(404, 'NOT_FOUND', '图片不存在') }
+      }
       if (sub === '/api/memory-repo/summary' && distiller) {
         try { return jsonResponse({ ok: true, ...await distiller.getSummary({ limitCommits: 10 }) }, 200) }
         catch { return fail(503, 'MEMORY_UNAVAILABLE', '记忆库暂不可用') }
@@ -296,16 +309,20 @@ export function createGroupResource({ distiller = null, memberCooldown = null, g
     const contentLength = request.headers.get('content-length')
     if (contentLength !== null) {
       const n = Number(contentLength)
-      if (Number.isFinite(n) && n > MAX_BODY_BYTES) return fail(413, 'PAYLOAD_TOO_LARGE', '请求内容过大')
+      if (Number.isFinite(n) && n > limit) return fail(413, 'PAYLOAD_TOO_LARGE', '请求内容过大')
     }
     let raw = ''
     try { raw = await request.text() } catch { return fail(400, 'BAD_REQUEST', '请求格式不正确') }
-    if (Buffer.byteLength(raw, 'utf8') > MAX_BODY_BYTES) return fail(413, 'PAYLOAD_TOO_LARGE', '请求内容过大')
+    if (Buffer.byteLength(raw, 'utf8') > limit) return fail(413, 'PAYLOAD_TOO_LARGE', '请求内容过大')
     let body = null
     try { body = raw.trim() ? JSON.parse(raw) : {} } catch { return fail(400, 'BAD_REQUEST', '请求格式不正确') }
     if (!isPlainObject(body)) return fail(400, 'BAD_REQUEST', '请求格式不正确')
 
     try {
+      if (sub === UPLOAD_PATH) {
+        const { path, ...attachment } = attachments.saveAttachment(body)
+        return jsonResponse({ ok: true, attachment })
+      }
       if (sub === '/api/fs/reveal') {
         try { return jsonResponse(await fsRevealApi.reveal(body), 200) }
         catch (err) { return errorToResponse(err, 'REVEAL_FAILED', '无法打开资源管理器定位文件。') }
@@ -473,6 +490,7 @@ export function createGroupResource({ distiller = null, memberCooldown = null, g
         const res = await runner.enqueueMessage({
           groupId,
           text: body.text,
+          attachments: body.attachments,
           requestId: body.request_id,
           override: body.override,
           quotedMessageIds: body.quotedMessageIds,

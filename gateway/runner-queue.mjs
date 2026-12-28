@@ -1,7 +1,8 @@
+import { IMAGE_PROMPT } from './attachments.mjs'
 import { normalizeEffortOverride, sanitizeQuotedMessageIds, roomSessionIdOf, memberSlotsOfRun } from './runner-prompt.mjs'
 import { MAX_USER_TEXT_CHARS, makeId, resolveRoute } from './repo-rooms.mjs'
 import { cleanVoiceText } from './text-clean.mjs'
-export function createRunnerQueue({ lifecycle, store, currentAdapters, now, maxGlobalConcurrent, pendingInputs, handoffs, activeContexts, enqueueChainByGroup, runCtxKey, synthCtxKey, activeIdsOfQueue, activeCtxsOfGroup, busySlotsOfGroup, refreshGroupStatus, clearRunCodes, ensureRoomAnchor, executeRun, handoffError }) {
+export function createRunnerQueue({ attachments, lifecycle, store, currentAdapters, now, maxGlobalConcurrent, pendingInputs, handoffs, activeContexts, enqueueChainByGroup, runCtxKey, synthCtxKey, activeIdsOfQueue, activeCtxsOfGroup, busySlotsOfGroup, refreshGroupStatus, clearRunCodes, ensureRoomAnchor, executeRun, handoffError }) {
   function pumpQueues() {
     if (lifecycle.stopped) return
     const summaries = store.listGroupSummaries()
@@ -54,7 +55,7 @@ export function createRunnerQueue({ lifecycle, store, currentAdapters, now, maxG
       const id = typeof params.requestId === 'string' ? params.requestId.trim().slice(0, 120) : ''
       if (/^(auto|manual):/.test(id)) throw handoffError(400, 'INVALID_REQUEST_ID', '消息标识使用了保留前缀。')
       const key = id && JSON.stringify([groupId, id])
-      if (group && typeof params.text === 'string' && params.text.trim() && params.text.length <= MAX_USER_TEXT_CHARS &&
+      if (group && typeof params.text === 'string' && (params.text.trim() || params.attachments?.length) && params.text.length <= MAX_USER_TEXT_CHARS &&
           (!id || (!pendingInputs.has(key) && !store.findRunByRequestId(groupId, id))) &&
           !resolveRoute(group, params.text, params.override).error) {
         if (key) { pendingInputs.add(key); pendingKey = key }
@@ -75,10 +76,12 @@ export function createRunnerQueue({ lifecycle, store, currentAdapters, now, maxG
     }
   }
 
-  async function enqueueMessageSerialized({ groupId, text, handoffJob: job, originEpoch, requestId = null, override = null, quotedMessageIds = [], useRawText = false }) {
+  async function enqueueMessageSerialized({ groupId, text = '', attachments: rawList, handoffJob: job, originEpoch, requestId = null, override = null, quotedMessageIds = [], useRawText = false }) {
     const group = store.getGroupMeta(groupId)
     if (!group) throw Object.assign(new Error('找不到该群聊。'), { status: 404, code: 'GROUP_NOT_FOUND' })
-    if (typeof text !== 'string' || !text.trim()) {
+    const publicList = rawList === undefined ? [] : attachments.resolveAttachments(rawList).publicList
+    const media = publicList.length ? { attachments: publicList } : {}
+    if (typeof text !== 'string' || (!text.trim() && !publicList.length)) {
       throw Object.assign(new Error('消息不能为空。'), { status: 400, code: 'EMPTY_MESSAGE' })
     }
     if (text.length > MAX_USER_TEXT_CHARS) {
@@ -96,7 +99,7 @@ export function createRunnerQueue({ lifecycle, store, currentAdapters, now, maxG
     // v17 Phase A：只在发给模型前保守清理；聊天记录 `text` 始终保留原文。
     const cleanupEnabled = group.voiceCleanup !== false && useRawText !== true
     const cleanupResult = cleanVoiceText(text, { enabled: cleanupEnabled })
-    const modelText = cleanupResult.modelText
+    const modelText = text.trim() ? cleanupResult.modelText : IMAGE_PROMPT
     const cleanupMeta = {
       enabled: cleanupEnabled,
       changed: cleanupResult.changed === true,
@@ -114,6 +117,10 @@ export function createRunnerQueue({ lifecycle, store, currentAdapters, now, maxG
       throw Object.assign(new Error(msg), { status: 400, code: route.error })
     }
 
+    if (publicList.length && !text.trim()) {
+      route.called = route.called.filter(id => id !== 'ds_intranet' && route.channels[id] !== 'intranet')
+      if (!route.called.length) throw handoffError(400, 'TEXT_ONLY', '出差 DS 仅支持文字，暂不支持发图。')
+    }
     if (!roomSessionIdOf(group)) await ensureRoomAnchor(groupId)
 
     if (cleanReqId) {
@@ -130,6 +137,8 @@ export function createRunnerQueue({ lifecycle, store, currentAdapters, now, maxG
     const nowTs = now()
     const runId = makeId('r')
     const inputMsg = store.appendMessage(groupId, { channelId: 'group',
+      ...media,
+      ...(publicList.length ? { runId } : {}),
       role: job ? 'system' : 'user',
       ...(job ? { runId, handoffRecord: {
         from: job.msg.displayName || job.msg.memberId, to: job.target.displayName || job.target.id,
@@ -151,6 +160,7 @@ export function createRunnerQueue({ lifecycle, store, currentAdapters, now, maxG
     }
 
     const run = {
+      ...media,
       id: runId,
       origin: job ? (job.auto ? 'auto-handoff' : 'manual-handoff') : 'user',
       handoffChain: job?.next || {

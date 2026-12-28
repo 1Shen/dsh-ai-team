@@ -225,7 +225,7 @@ function message(db,id,room,m) {
   upsert(db,'messages',{id:m.id,channel_id:id,room_id:room,run_id:m.runId || '',role:m.role || 'member',
     member_id:m.memberId || '',display_name:m.displayName || '',text:m.text || '',thinking_text:m.thinkingText || '',
     tool_events_json:json(m.toolEvents || m.timeline || []),handoff_json:json(m.handoff || null),
-    meta_json:json(m.meta || {}),created_at:String(m.createdAt || now())})
+    meta_json:json(m.attachments?.length ? {...m.meta,attachments:m.attachments} : m.meta || {}),created_at:String(m.createdAt || now())})
 }
 export function saveDm(db,member,data) {
   transaction(db,()=>{
@@ -250,7 +250,7 @@ export function saveDm(db,member,data) {
       for (const t of Array.isArray(dataTurns[k]) ? dataTurns[k] : []) {
         if (!t || typeof t !== 'object') continue
         const key = id+':'+(t.id || t.turn_id)
-        message(db,id,'',{id:key+':user',text:t.user_text,role:'user',createdAt:t.created_at})
+        message(db,id,'',{id:key+':user',text:t.user_text,attachments:t.attachments,role:'user',createdAt:t.created_at})
         message(db,id,'',{id:key,text:t.reply_text || t.response,memberId:member,timeline:t.timeline,createdAt:t.finished_at})
       }
     }

@@ -86,6 +86,7 @@ export function createCodexPanelResource({ host, server } = {}) {
         const res = await host.send({
           dsh_session_id: body.dsh_session_id,
           text: body.text,
+          attachments: body.attachments,
           model: body.model,
           effort: body.effort,
           sandbox: body.sandbox,

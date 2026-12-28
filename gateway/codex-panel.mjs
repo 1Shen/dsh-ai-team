@@ -1,3 +1,4 @@
+import { IMAGE_PROMPT } from './attachments.mjs'
 import { meta, saveDm } from './db.mjs'
 import { normalize } from './normalize.mjs'
 export * from './codex-state.mjs'
@@ -332,9 +333,10 @@ export function createCodexPanelHost(options = {}) {
     if (disposed) throw httpError(503, 'CODEX_UNAVAILABLE', 'ChatGPT（Codex）通道暂不可用，请稍后重试。')
     if (!isPlainObject(input)) throw httpError(400, 'BAD_REQUEST', '请求格式不正确')
     const anchor = assertAnchor(input.dsh_session_id)
-    const text = input.text
+    const { publicList, imagePaths } = options.attachments?.resolveAttachments(input.attachments) || { publicList: [] }
+    const text = input.text === undefined && publicList.length ? '' : input.text
     if (typeof text !== 'string') throw httpError(400, 'BAD_REQUEST', '请求格式不正确')
-    if (!text.trim()) throw httpError(400, 'EMPTY_MESSAGE', '消息不能为空。')
+    if (!text.trim() && !publicList.length) throw httpError(400, 'EMPTY_MESSAGE', '消息不能为空。')
     if (text.length > MAX_MESSAGE_CHARS) {
       throw httpError(413, 'MESSAGE_TOO_LONG', '消息过长（超过 30000 字符），请拆段发送或放到文件里。')
     }
@@ -397,6 +399,7 @@ export function createCodexPanelHost(options = {}) {
       const turnId = `ct-${now().toString(36)}-${crypto.randomBytes(4).toString('hex')}`
       const turn = {
         id: turnId,
+        ...(publicList.length ? { attachments: publicList } : {}),
         user_text: text,
         reply_text: '',
         status: 'running',
@@ -444,7 +447,8 @@ export function createCodexPanelHost(options = {}) {
         const prefix = !reuseSessionId && options.buildDmPrefix?.('codex')
         job = await startJob({
           onEvent:event=>{pushTurnEvent(turn,event);options.onEvent?.(key+':codex',event)},
-          prompt: prefix ? prefix + '\n\n' + text : text,
+          images: imagePaths,
+          prompt: (prefix ? prefix + '\n\n' : '') + (text.trim() ? text : IMAGE_PROMPT),
           cwd,
           sandbox,
           model,

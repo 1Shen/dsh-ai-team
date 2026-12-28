@@ -1,3 +1,4 @@
+import { createAttachments, MAX_ATTACHMENT_BODY_BYTES, UPLOAD_PATH } from './attachments.mjs'
 import {normalize} from './normalize.mjs'
 import http from 'node:http'
 import fs from 'node:fs'
@@ -64,7 +65,7 @@ export function groupGemini(agy,dm){
   return {...agy,call(data){
     if(dm.peek(data.callerKey).running)throw Object.assign(Error(EMPLOYEE_BUSY_MESSAGES.gemini),{code:'EMPLOYEE_BUSY_IN_DM'})
     const anchor=data.callerKey
-    const gTurnId=dm.beginGroupTurn?.(anchor,{roomId:data.roomId,runId:data.runId||'',userText:data.prompt,model:data.model})
+    const gTurnId=dm.beginGroupTurn?.(anchor,{roomId:data.roomId,runId:data.runId||'',attachments:data.attachments,userText:data.prompt,model:data.model})
     const prevOnEvent=data.onEvent
     return Promise.resolve(agy.call({...data,callerKey:key(data.roomId),reloadPrefix:undefined,onEvent:e=>{
       if(gTurnId)dm.pushGroupEvent?.(anchor,gTurnId,e)
@@ -123,7 +124,8 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
     const roomId=channelId.startsWith('group:')?channelId.split(':')[1]:undefined
     for(const event of normalize(raw,'codex'))emit({...event,channelId,roomId})
   }
-  const panel=createCodexPanelHost({db,onEvent,bridgeDir:path.join(root,'codex-bridge'),quotaProbe:quota,
+  const attachments=createAttachments(dir)
+  const panel=createCodexPanelHost({attachments,db,onEvent,bridgeDir:path.join(root,'codex-bridge'),quotaProbe:quota,
     buildDmPrefix:prefix,onDmTurnCompleted:distiller.recordTurn,resolveCwdForSession:async id=>(await resolve(id))?.cwd})
   const codexRoutes=createCodexPanelResource({host:panel,server})
   const agy=createGeminiAdapter({db,emit,...agyOptions})
@@ -143,23 +145,23 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
     const msgs=Array.isArray(page?.messages)?page.messages:[]
     const userByRun=new Map()
     for(const m of msgs){
-      if(m && m.role==='user' && m.runId)userByRun.set(m.runId,String(m.text||''))
+      if(m && m.role==='user' && m.runId)userByRun.set(m.runId,m)
     }
     return msgs.filter(m=>m && m.role==='member' && m.memberId==='gemini' && m.meta?.kind!=='quota_notice').slice(-10).map(m=>({
       turn_id:'gh-'+m.id,source:'group',group_id:room.id,run_id:m.runId||'',
-      user_text:userByRun.get(m.runId)||'',response:m.text||'',thinkingText:m.thinkingText||'',
+      attachments:userByRun.get(m.runId)?.attachments,user_text:userByRun.get(m.runId)?.text||'',response:m.text||'',thinkingText:m.thinkingText||'',
       timeline:Array.isArray(m.toolEvents)?m.toolEvents:[],status:'completed',
       started_at:m.createdAt||null,finished_at:m.createdAt||null,
     }))
   }
-  const dm=geminiDm({db,agy,resolve,prefix,cooldown,complete:distiller.recordTurn,loadGroupHistory:loadGeminiGroupHistory,
+  const dm=geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete:distiller.recordTurn,loadGroupHistory:loadGeminiGroupHistory,
     assets:createResource(createBridgeStore(path.join(root,'agy-bridge')),server,{assetsDir:fileURLToPath(new URL('../assets',import.meta.url))})})
-  const runner=createGroupRunner({store,distiller,db,cooldown,codexPanel:panel,autoSeed:false,
+  const runner=createGroupRunner({attachments,store,distiller,db,cooldown,codexPanel:panel,autoSeed:false,
     adapters:{deepseek,relay,codex,gemini:groupGemini(agy,dm)},
     createHub:async cwd=>host('/session/create',{cwd:cwd?.cwd || cwd}),
     resolveDefaultCwd:async()=>(await host('/session/default-cwd',{})).cwd})
   const web=createGeminiWebBridge({store,dir:groupDir,pluginVersion:'0.26.0'})
-  const group=createGroupResource({server,store,runner,distiller,memberCooldown:cooldown,geminiWebBridge:web,
+  const group=createGroupResource({attachments,server,store,runner,distiller,memberCooldown:cooldown,geminiWebBridge:web,
     resolveCwdForSession:async id=>(await resolve(id))?.cwd,peekGemini:dm.peek,peekCodex:id=>panel.peekActivity(id),getRelayBridge:()=>relay,
     onCodexSandboxChange:(anchor,sandbox)=>panel.updatePrefs({dsh_session_id:anchor,sandbox}),groupDir,dataDir:dir})
   const invoke=createMcp(db,()=>store.listEmployees().filter(e=>e.builtin).map(e=>({...e,...cooldown.getState(e.id)})),
@@ -183,9 +185,10 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
       const url=new URL(req.url,'http://127.0.0.1:'+port)
       if(url.pathname==='/health')return reply(200,{ok:true,rooms_count:store.listGroupSummaries().length,...panel.getDiagFlags({probe:false})})
       if(url.pathname==='/api/events/stream')return subscribe(res,url.searchParams)
-      let body=''
+      const limit=req.method==='POST' && url.pathname===UPLOAD_PATH?MAX_ATTACHMENT_BODY_BYTES:1048576
+      let body='',size=0
       req.setEncoding('utf8')
-      for await(const chunk of req){body+=chunk;if(Buffer.byteLength(body)>1048576)return reply(413,{error:'size'})}
+      for await(const chunk of req){size+=Buffer.byteLength(chunk);if(size>limit)return reply(413,{error:'size'});body+=chunk}
       if(url.pathname==='/mcp'){
         const {name,arguments:args}=JSON.parse(body)
         return reply(200,await invoke(name,args))
@@ -203,7 +206,7 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
       const request=new Request('http://127.0.0.1:'+port+'/agy-panel'+url.pathname+url.search,{method:req.method,
         headers:{host:'127.0.0.1:'+port,'x-dsh-employee-center':'1','content-type':'application/json'},body:body || undefined})
       const route=url.pathname.startsWith('/api/codex/')?codexRoutes:
-        /^\/api\/(group|rooms|employees|personas|memory-repo|gemini-web|inbox)(\/|$)/.test(url.pathname)?group:dm.route
+        /^\/api\/(attachments|group|rooms|employees|personas|memory-repo|gemini-web|inbox)(\/|$)/.test(url.pathname)?group:dm.route
       const result=await route(request)
       res.writeHead(result.status,Object.fromEntries(result.headers))
       res.end(Buffer.from(await result.arrayBuffer()))

@@ -23,6 +23,7 @@ export function createRepoMessages({ indexFile, nowFn, getGroupDataFile, normali
       ...(msg.channel ? { channel: String(msg.channel) } : {}),
       ...(msg.thinkingText ? {thinkingText:msg.thinkingText} : {}),
       ...(msg.toolEvents?.length ? {toolEvents:msg.toolEvents} : {}),
+      ...(msg.attachments?.length ? { attachments: deepClone(msg.attachments) } : {}),
       text: String(msg.text ?? '').slice(0, MAX_USER_TEXT_CHARS),
       ...(typeof msg.modelText === 'string' ? { modelText: msg.modelText.slice(0, MAX_USER_TEXT_CHARS) } : {}),
       ...(normalizeCleanupMeta(msg.cleanup) ? { cleanup: normalizeCleanupMeta(msg.cleanup) } : {}),

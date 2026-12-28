@@ -1,9 +1,10 @@
+import { IMAGE_PROMPT } from './attachments.mjs'
 import {isQuotaExhaustedError} from './cooldown.mjs'
 import {meta,saveDm} from './db.mjs'
 import {randomUUID} from 'node:crypto'
 import {SESSION_ID_RE,MODEL_ID_RE} from './http.mjs'
 
-export function geminiDm({db,agy,resolve,prefix,cooldown,complete,assets,loadGroupHistory=null}) {
+export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,assets,loadGroupHistory=null}) {
   const loaded=meta(db,'dm:gemini')
   const state={
     bindings:loaded?.bindings && typeof loaded.bindings==='object' ? loaded.bindings : {},
@@ -40,10 +41,10 @@ export function geminiDm({db,agy,resolve,prefix,cooldown,complete,assets,loadGro
     if(e.name){item.name=e.name;item.display_name=e.name}
     if(e.type==='tool_result'){item.state=e.ok===false?'error':'done';if(e.summary)item.summary=String(e.summary).slice(0,512)}
   }
-  function beginGroupTurn(anchor,{roomId='',runId='',userText='',model=''}={}){
+  function beginGroupTurn(anchor,{roomId='',runId='',attachments:media,userText='',model=''}={}){
     if(!anchor||!SESSION_ID_RE.test(anchor))return null
     const key='dm:'+anchor
-    const turn={turn_id:'gt-'+randomUUID(),source:'group',group_id:roomId,run_id:runId||'',user_text:String(userText||'').slice(0,1200),
+    const turn={attachments:media,turn_id:'gt-'+randomUUID(),source:'group',group_id:roomId,run_id:runId||'',user_text:String(userText||'').slice(0,1200),
       response:'',thinkingText:'',timeline:[],status:'running',model:model||null,started_at:new Date().toISOString()}
     const prev=Array.isArray(state.groupTurns[key])?state.groupTurns[key]:[]
     state.groupTurns[key]=prev.concat(turn).slice(-10)
@@ -133,18 +134,22 @@ export function geminiDm({db,agy,resolve,prefix,cooldown,complete,assets,loadGro
       return Response.json({ok:true,reset:true})
     }
     if(!url.pathname.endsWith('/send'))return fail(404,'NOT_FOUND','接口不存在')
-    if(typeof body.text!=='string'||!body.text.trim())return fail(400,'EMPTY_MESSAGE','消息不能为空')
+    let media
+    try { media=attachments?.resolveAttachments(body.attachments) || {publicList:[]} }
+    catch(err){ return fail(err.status || 400,err.code,err.message) }
+    if(body.text===undefined && media.publicList.length)body.text=''
+    if(typeof body.text!=='string'||(!body.text.trim()&&!media.publicList.length))return fail(400,'EMPTY_MESSAGE','消息不能为空')
     if(body.text.length>30000)return fail(413,'MESSAGE_TOO_LONG','消息过长')
     if(body.model && !MODEL_ID_RE.test(body.model))return fail(400,'INVALID_MODEL','模型无效')
     const info=await resolve(sid)
     if(!info?.cwd)return fail(400,'SESSION_UNAVAILABLE','工作目录不可用')
     if(active.has(key))return fail(409,'RELAY_BUSY','Gemini 正忙')
-    const t={turn_id:randomUUID(),user_text:body.text,response:'',thinkingText:'',timeline:[],status:'running',started_at:new Date().toISOString(),source:'employee-center'}
+    const t={...(media.publicList.length?{attachments:media.publicList}:{}),turn_id:randomUUID(),user_text:body.text,response:'',thinkingText:'',timeline:[],status:'running',started_at:new Date().toISOString(),source:'employee-center'}
     active.set(key,t)
     turns.push(t)
     state.turns[key]=turns
     persist()
-    void agy.call({callerKey,cwd:info.cwd,model:body.model || binding?.model,prompt:body.text,
+    void agy.call({callerKey,cwd:info.cwd,model:body.model || binding?.model,images:media.imagePaths,prompt:body.text.trim()?body.text:IMAGE_PROMPT,
       reloadPrefix:()=>prefix('gemini'),prefix:binding?.conversation_id?'':prefix('gemini'),onEvent:e=>applyEvent(t,e)}).then(result=>{
         Object.assign(t,{status:'completed',response:result.text,usage:result.usage})
         state.bindings[key]={conversation_id:result.sessionId,last_turn_id:t.turn_id,model:body.model || binding?.model,

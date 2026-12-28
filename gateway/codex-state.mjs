@@ -126,6 +126,7 @@ export function sanitizeTurn(raw) {
   if (!status) return null
   return {
     id,
+    ...(raw.attachments?.length ? { attachments: raw.attachments } : {}),
     user_text: typeof raw.user_text === 'string' ? raw.user_text : '',
     reply_text: typeof raw.reply_text === 'string' ? raw.reply_text : '',
     status,
