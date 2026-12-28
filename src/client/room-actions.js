@@ -1,5 +1,5 @@
 import { postJsonRemote } from './api.js'
-import { GROUP_CANCEL_URL, GROUP_SEND_URL, GROUP_SYNTHESIZE_URL, GROUP_UPDATE_URL, ROOM_NEW_URL } from './i18n.js'
+import { GROUP_CANCEL_URL, GROUP_CREATE_URL, GROUP_SEND_URL, GROUP_SYNTHESIZE_URL, GROUP_UPDATE_URL, ROOM_ARCHIVE_URL, ROOM_NEW_URL } from './i18n.js'
 import { roomIdForAnchor, roomModeFromState, writeRoomMode } from './session-store.js'
 import { normalizePath } from './format.js'
 import { knownBindings } from './session-hooks.js'
@@ -10,9 +10,9 @@ export function createRoomActions(state, navigation) {
     setActionError, t, abortHandoff, roomMetaByAnchor, setSelectedId,
     setSelectedGroupId, workspaces, newRoomBusy, setNewRoomBusy, groupMode,
     effectiveEmployee, setPendingNewAnchor, selected, remoteKnownRef, occupiedId,
-    occupiedVisible, props, navigationSeq,
+    occupiedVisible, props, navigationSeq, setDirectDmEmployee, setHandoffNotice,
   } = state
-  const { currentRoomId, applyRoomMode, switchEmployee, errorTextForRoom, selectSession } = navigation
+  const { currentRoomId, applyRoomMode, switchEmployee, errorTextForRoom, selectSession, enterGroupRoom } = navigation
 
   // ---- v3 G2 group handlers (promises reject with controlled API errors) ----
   const enterGroupMode = function () {
@@ -65,6 +65,27 @@ export function createRoomActions(state, navigation) {
       reloadGroups()
       reloadRooms()
       return json && json.group ? json.group : json
+    })
+  }
+  const createGroup = function (payload) {
+    const body = payload && typeof payload === 'object' ? payload : {}
+    return postJsonRemote(GROUP_CREATE_URL, { name: body.name, cwd: body.cwd }).then(function (json) {
+      const group = json && json.group
+      if (!group || !group.id) throw Object.assign(new Error(t('groupCreateFailed')), { serverMessage: t('groupCreateFailed') })
+      reloadRooms()
+      reloadGroups()
+      enterGroupRoom(group)
+      return group
+    })
+  }
+  const archiveRoom = function (payload) {
+    const body = payload && typeof payload === 'object' ? payload : {}
+    const archived = body.archived === true
+    return postJsonRemote(ROOM_ARCHIVE_URL, { room_id: body.roomId, archived: archived }).then(function (json) {
+      reloadRooms()
+      reloadGroups()
+      setHandoffNotice({ text: t(archived ? 'archiveSuccess' : 'groupUnarchiveSuccess'), at: Date.now() })
+      return json
     })
   }
   const openGroupHub = function (hubId) {
@@ -172,6 +193,6 @@ export function createRoomActions(state, navigation) {
   return {
     newRoom, enterNative, newDeepSeek, adoptNativeSession, goOccupied,
     enterGroupMode, openGroupHub, openGroupMemberDm, sendGroupMessage, cancelGroupRun,
-    synthesizeGroupRun, updateGroupSettings,
+    synthesizeGroupRun, updateGroupSettings, createGroup, archiveRoom,
   }
 }

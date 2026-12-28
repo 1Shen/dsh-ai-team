@@ -2,23 +2,19 @@ import React from 'react'
 import { useRoomStatusSummary } from './codex-model.js'
 import { aggregateDeepSeek, codexTabStatus } from './session-status.js'
 import { aggregateRemote } from './remote-status.js'
-import { REMOTE_ACTIVE_STATES, ROOM_ARCHIVE_URL } from './i18n.js'
-import { postJson, postJsonRemote } from './api.js'
-import { shortId } from './format.js'
-import { roomIdForAnchor } from './session-store.js'
+import { REMOTE_ACTIVE_STATES } from './i18n.js'
+import { postJson } from './api.js'
 const useEffect = React.useEffect
-const useState = React.useState
 export function useRoomStatus(state, navigation, rooms) {
   const {
     selectedId, groupNonce, roomsNonce, summaryNonce, sendingHere,
     remoteSendingHere, codexSendingHere, codexStoppingHere, t, statuses,
     codexQuotaState, gemAgg, remoteData, remoteHealth, scheme,
     roomMetaById, roomMetaByAnchor, workspaces, selectedGroupId, setGroupMode,
-    setSelectedGroupId, setSelectedId, reloadRooms, setHandoffNotice, setActionError,
-    roomRows, props,
+    setSelectedGroupId, setSelectedId, setDirectDmEmployee,
   } = state
   const { currentRoomId } = navigation
-  const { newRoom } = rooms
+  void rooms
 
   const activity = useRoomStatusSummary(currentRoomId(), selectedId,
     [groupNonce, roomsNonce, summaryNonce, sendingHere, remoteSendingHere, codexSendingHere, codexStoppingHere].join(':'))
@@ -56,9 +52,6 @@ export function useRoomStatus(state, navigation, rooms) {
     postJson('/agy-panel/api/gemini-web/active', { roomId: activeRoomId }).catch(() => {})
   }, [activeRoomId])
   const activeRoomMeta = activeRoomId ? (roomMetaById.get(activeRoomId) || (selectedId ? roomMetaByAnchor.get(selectedId) : null) || null) : null
-  const paneSelectedId = (!selectedId && activeRoomId && activeRoomMeta && activeRoomMeta.kind === 'legacy-group') ? ('room:' + activeRoomId) : selectedId
-  const [archivingSessionId, setArchivingSessionId] = useState('')
-  const [pendingArchiveConfirm, setPendingArchiveConfirm] = useState(null)
 
   // If the active native session or its room anchor gets archived (e.g. via
   // DSH's native right-click context menu), immediately exit groupMode and
@@ -73,70 +66,11 @@ export function useRoomStatus(state, navigation, rooms) {
       setGroupMode(false)
       setSelectedGroupId('')
       setSelectedId('')
+      setDirectDmEmployee('')
     }
-  }, [workspaces, selectedId, selectedGroupId, roomMetaById])
-
-  const handleArchiveSession = function (sessionObj, opts) {
-    if (!sessionObj || !sessionObj.id) return
-    const sid = sessionObj.id
-    const title = sessionObj.displayTitle || sessionObj.title || shortId(sid, 18)
-    setArchivingSessionId(sid)
-    if (sessionObj.legacyRoom && sessionObj.roomId) {
-      postJsonRemote(ROOM_ARCHIVE_URL, { room_id: sessionObj.roomId, archived: true }).then(function () {
-        setArchivingSessionId('')
-        if (selectedGroupId === sessionObj.roomId) {
-          setGroupMode(false)
-          setSelectedGroupId('')
-          setSelectedId('')
-        }
-        reloadRooms()
-        setHandoffNotice({ text: t('archiveSuccess'), at: Date.now() })
-      }, function (err) {
-        setArchivingSessionId('')
-        setActionError({ sessionId: selectedId, text: (err && err.message) || t('archiveFailed') })
-      })
-      return
-    }
-    if (typeof props.archiveSession !== 'function') {
-      setArchivingSessionId('')
-      setActionError({ sessionId: selectedId, text: t('archiveFailed') })
-      return
-    }
-    const owner = workspaces && (workspaces.items || []).find(function (w) { return (w.sessionIds || []).includes(sid) })
-    const replaceLast = owner && owner.workspaceId && !roomRows.some(function (row) {
-      return row.session.id !== sid && owner.sessionIds.includes(row.session.id)
-    })
-    Promise.resolve().then(function () {
-      return props.archiveSession(sid, opts)
-    }).then(function () {
-      setArchivingSessionId('')
-      setPendingArchiveConfirm(null)
-      const rid = roomIdForAnchor(sid)
-      if (replaceLast) {
-        return newRoom({ workspaceId: owner.workspaceId })
-      }
-      if (selectedId === sid || selectedGroupId === rid) {
-        setGroupMode(false)
-        setSelectedGroupId('')
-        setSelectedId('')
-      }
-      reloadRooms()
-      setHandoffNotice({ text: t('archiveSuccess'), at: Date.now() })
-    }, function (err) {
-      setArchivingSessionId('')
-      const rpcCode = err && err.rpcError && typeof err.rpcError.code === 'string' ? err.rpcError.code : ''
-      const msg = err && err.message ? String(err.message) : ''
-      if (!(opts && opts.stopActivity) && (rpcCode === 'workspace/session-active' || /session-active/i.test(msg))) {
-        setPendingArchiveConfirm({ session: sessionObj, title: title })
-        return
-      }
-      setPendingArchiveConfirm(null)
-      setActionError({ sessionId: selectedId, text: t('archiveFailed') })
-    })
-  }
+  }, [workspaces, selectedId, selectedGroupId, roomMetaById, setDirectDmEmployee, setGroupMode, setSelectedGroupId, setSelectedId])
 
   return {
-    paneSelectedId, handleArchiveSession, archivingSessionId, statusFor, activeRoomMeta,
-    activeRoomId, activity, pendingArchiveConfirm, setPendingArchiveConfirm, schemeClass,
+    statusFor, activeRoomMeta, activeRoomId, activity, schemeClass,
   }
 }

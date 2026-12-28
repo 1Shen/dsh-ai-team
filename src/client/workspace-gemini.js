@@ -104,7 +104,7 @@ export function GeminiWorkspace(props) {
     t: t,
     className: 'ec-gem',
     notice: props.notice,
-    topbar: h(ChatHeader, {
+    topbar: props.hideTopbar ? null : h(ChatHeader, {
       t: t, data: data, status: data && data.status, binding: data && data.binding, session: props.session,
       cwd,
     }),

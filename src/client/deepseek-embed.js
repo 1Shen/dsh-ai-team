@@ -546,7 +546,7 @@ export function DeepSeekWorkspaceNative(props) {
         onSelectedSession: props.onSelectedSession,
       }))
   }
-  return h(WorkspaceShell, { t: t, className: 'ec-dsv2', topbar: topbar, notice: props.notice },
+  return h(WorkspaceShell, { t: t, className: 'ec-dsv2', topbar: props.hideTopbar ? null : topbar, notice: props.notice },
     props.error ? h('div', { className: 'ec-errorbar', style: { margin: '8px 16px 0' }, role: 'alert' }, h('span', null, props.error)) : null,
     content)
 }

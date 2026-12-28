@@ -102,22 +102,6 @@ export const plugin = {
         else ws.startSession()
       } finally { setDiagPluginNavIntent(null) }
     }
-    const archiveNativeSession = function (sessionId, opts) {
-      let ctrl = null
-      try { ctrl = ctx.workspaces || (typeof ctx.get === 'function' ? ctx.get('workspaces') : null) } catch (e) { ctrl = null }
-      if (ctrl && typeof ctrl.archiveSession === 'function') return ctrl.archiveSession(sessionId, opts)
-      const ws = resolveWorkspace()
-      if (ws && typeof ws.archiveSession === 'function') return ws.archiveSession(sessionId, opts)
-      return Promise.reject(new Error('archiveSession unavailable'))
-    }
-    const openSessionContextMenu = function (sessionId, displayTitle, point) {
-      if (!sessionId || !point) return false
-      let cm = null
-      try { cm = ctx.contextMenus || (typeof ctx.get === 'function' ? ctx.get('contextMenus') : null) } catch (e) { cm = null }
-      if (!cm || typeof cm.open !== 'function') return false
-      cm.open({ kind: 'session', value: { sessionId: sessionId, displayTitle: displayTitle || sessionId } }, point)
-      return true
-    }
     // v11/v12 (B1): the native Timeline dock inside the embedded DeepSeek
     // transcript cannot show its task-tree sidebar while the employee center
     // occupies main. Navigate to the native conversation, then wait for
@@ -362,7 +346,6 @@ export const plugin = {
           inject: function () {
             return {
               locale: ctx.locale, openSession: openSession, startSession: startSession,
-              archiveSession: archiveNativeSession, openSessionMenu: openSessionContextMenu,
               fillDeepSeekDraft: fillDeepSeekDraft, voiceTranscribe: transcribeSpeech, voiceAvailable: voiceAvailable, createSession: createEmbeddedSession,
             }
           },
@@ -399,3 +382,7 @@ export * from './group-messages.js'
 export * from './group-composer.js'
 export * from './group.js'
 export * from './member-panel.js'
+export * from './direct-dm.js'
+export * from './sidebar.js'
+export * from './create-group-modal.js'
+export * from './topbars.js'

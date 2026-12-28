@@ -1,13 +1,15 @@
-import { normalizeGroupBy, normalizeRoomMode, readRoomModes, roomIdForAnchor, roomModeFromState, roomModeToEmployee, writeLocal, writeRoomMode, writeSessionViewPrefs } from './session-store.js'
-import { LS_COLLAPSED, LS_LAST_EMPLOYEE, ROOM_ANCHOR_URL, ROOM_MODE_URL } from './i18n.js'
-import { postJsonRemote } from './api.js'
+import { normalizeRoomMode, readRoomModes, roomIdForAnchor, roomModeFromState, roomModeToEmployee, writeLocal, writeRoomMode } from './session-store.js'
+import { CODEX_RESET_URL, LS_COLLAPSED, LS_LAST_EMPLOYEE, ROOM_ANCHOR_URL, ROOM_MODE_URL } from './i18n.js'
+import { postJson, postJsonRemote } from './api.js'
+import { DIRECT_DM_EMPLOYEES } from './direct-dm.js'
 export function createRoomNavigation(state) {
   const {
     navigationSeq, setCollapsed, selectedGroupId, roomMetaById, selectedId, roomMetaByAnchor,
     t, reloadRooms, roomTitleHint, setSelectedGroupId, setSelectedId,
     abortHandoff, setGroupMode, setDrawerOpen, setMobilePage, setInboxFocus,
     healthAvailable, setEmployee, setActionError, setInboxOpen, loadInbox,
-    setInboxNotice, inboxFocusSeqRef, setViewPrefs, groupMode, effectiveEmployee,
+    setInboxNotice, inboxFocusSeqRef, groupMode, effectiveEmployee,
+    directDm, directDmEmployee, setDirectDmEmployee, snap, codexSnap,
   } = state
 
   const updateCollapsed = function (v) {
@@ -38,6 +40,7 @@ export function createRoomNavigation(state) {
     const normalized = normalizeRoomMode(mode) || 'group'
     if (!roomId) return Promise.resolve(false)
     navigationSeq.current++
+    setDirectDmEmployee('')
     if (persist) {
       writeRoomMode(roomId, normalized)
       const payload = { room_id: roomId, mode: normalized }
@@ -83,14 +86,10 @@ export function createRoomNavigation(state) {
     if (!item || typeof item !== 'object') return
     const gid = typeof item.groupId === 'string' ? item.groupId : ''
     const token = (inboxFocusSeqRef.current += 1)
-    // Private out-of-office DS pending: switch that room to dm:ds_intranet and
-    // keep the same local anchor session so its task card is located.
+    // Private out-of-office DS pending: always enter the dedicated 出差 DS
+    // direct-DM view (virtual anchor) instead of a room-scoped private thread.
     if (item.type === 'remote_approval' && item.source === 'remote' && !gid) {
-      const sid = typeof item.callerSessionId === 'string' ? item.callerSessionId : ''
-      if (!sid) { setInboxNotice(t('groupInboxRemoteNoSession')); return }
-      if (!healthAvailable) { setInboxNotice(t('groupInboxRemoteOffline')); return }
-      const rid = roomIdForAnchor(sid)
-      applyRoomMode(rid, 'dm:ds_intranet', sid, false)
+      openDirectDm('ds_intranet')
       return
     }
     if (!gid) { setInboxNotice(t('groupInboxJumpMissing')); return }
@@ -126,26 +125,79 @@ export function createRoomNavigation(state) {
     const anchor = selectedId || (meta && meta.anchorSessionId) || ''
     applyRoomMode(rid, 'dm:' + id, anchor, true)
   }
-  const setViewMode = function (nextMode) {
-    const normalized = normalizeGroupBy(nextMode)
-    if (!normalized) return
-    setViewPrefs(function (prev) {
-      if (prev.groupBy === normalized) return prev
-      const next = { groupBy: normalized, collapsed: prev.collapsed }
-      writeSessionViewPrefs(next)
-      return next
+  const openDirectDm = function (employeeId) {
+    if (!DIRECT_DM_EMPLOYEES.includes(employeeId)) return Promise.resolve(false)
+    const ticket = ++navigationSeq.current
+    if (employeeId !== (directDmEmployee || '')) abortHandoff()
+    setDrawerOpen(false)
+    setActionError(null)
+    setInboxFocus(null)
+    return Promise.resolve().then(function () { return directDm.ensure(employeeId) }).then(function (info) {
+      if (ticket !== navigationSeq.current) return false
+      const anchor = info && typeof info.anchor_session_id === 'string' ? info.anchor_session_id : ''
+      if (!anchor) throw new Error(t('directDmOpenFailed'))
+      setDirectDmEmployee(employeeId)
+      setGroupMode(false)
+      setSelectedGroupId('')
+      setSelectedId(anchor)
+      setEmployee(employeeId)
+      writeLocal(LS_LAST_EMPLOYEE, employeeId)
+      setMobilePage('chat')
+      return true
+    }).catch(function (err) {
+      if (ticket === navigationSeq.current) setActionError({ sessionId: selectedId, text: errorTextForRoom(err, 'directDmOpenFailed') })
+      return false
     })
   }
-  const toggleWorkspace = function (workspaceId) {
-    if (!workspaceId) return
-    setViewPrefs(function (prev) {
-      const nextCollapsed = Object.assign({}, prev.collapsed)
-      if (nextCollapsed[workspaceId]) delete nextCollapsed[workspaceId]
-      else nextCollapsed[workspaceId] = true
-      const next = { groupBy: prev.groupBy, collapsed: nextCollapsed }
-      writeSessionViewPrefs(next)
-      return next
-    })
+  const newDirectChat = function () {
+    const emp = directDmEmployee || ''
+    if (!emp) return Promise.resolve(null)
+    if (emp === 'deepseek') {
+      const ticket = ++navigationSeq.current
+      setActionError(null)
+      return Promise.resolve().then(function () { return directDm.ensure('deepseek', { reset: true }) }).then(function (info) {
+        if (ticket !== navigationSeq.current) return null
+        const anchor = info && typeof info.anchor_session_id === 'string' ? info.anchor_session_id : ''
+        if (anchor) setSelectedId(anchor)
+        setSelectedGroupId('')
+        return info
+      }).catch(function (err) {
+        if (ticket === navigationSeq.current) setActionError({ sessionId: selectedId, text: errorTextForRoom(err, 'directDmNewFailed') })
+        return null
+      })
+    }
+    if (emp === 'gemini') {
+      return postJson('/agy-panel/api/gemini/new', { dsh_session_id: selectedId }).then(function (json) {
+        if (typeof snap?.reload === 'function') snap.reload()
+        return json
+      }, function (err) {
+        setActionError({ sessionId: selectedId, text: errorTextForRoom(err, 'directDmNewFailed') })
+        return null
+      })
+    }
+    if (emp === 'codex') {
+      return postJsonRemote(CODEX_RESET_URL, { dsh_session_id: selectedId }).then(function (json) {
+        if (typeof codexSnap?.reload === 'function') codexSnap.reload()
+        return json
+      }, function (err) {
+        setActionError({ sessionId: selectedId, text: errorTextForRoom(err, 'directDmNewFailed') })
+        return null
+      })
+    }
+    return Promise.resolve(null)
+  }
+  const enterGroupRoom = function (room) {
+    if (!room || !room.id) return
+    navigationSeq.current++
+    setDirectDmEmployee('')
+    abortHandoff()
+    setGroupMode(true)
+    setSelectedGroupId(room.id)
+    setSelectedId(typeof room.anchorSessionId === 'string' ? room.anchorSessionId : '')
+    setDrawerOpen(false)
+    setMobilePage('chat')
+    setInboxFocus(null)
+    setActionError(null)
   }
   const selectSession = function (id) {
     if (!id) return
@@ -187,7 +239,7 @@ export function createRoomNavigation(state) {
 
   return {
     currentRoomId, applyRoomMode, switchEmployee, errorTextForRoom, selectSession,
-    setViewMode, toggleWorkspace, updateCollapsed, openInbox, closeInbox,
-    jumpFromInbox,
+    updateCollapsed, openInbox, closeInbox, jumpFromInbox,
+    openDirectDm, newDirectChat, enterGroupRoom,
   }
 }

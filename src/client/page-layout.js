@@ -6,27 +6,33 @@ import { createRoomActions } from './room-actions.js'
 import { useRoomStatus } from './room-status.js'
 import { DeepSeekWorkspace, DeepSeekWorkspaceNative, scheduleDiagReport, setDiagLastActive } from './deepseek-embed.js'
 import { EcErrorBoundary, NoSessionPlaceholder } from './primitives.js'
-import { baseName } from './format.js'
-import { GroupGlyph, RoomModeBar, SessionsPane, WorkspaceShell, WorkspaceTopBar } from './navigation.js'
+import { WorkspaceShell } from './navigation.js'
 import { RemoteStatePill, RemoteWorkspace } from './workspace-remote.js'
 import { CodexWorkspace } from './workspace-codex.js'
 import { GeminiWorkspace } from './workspace-gemini.js'
-import { roomModeFromState, roomModeToEmployee, writeLocal } from './session-store.js'
+import { roomModeFromState, writeLocal } from './session-store.js'
 import { GroupWorkspace } from './group.js'
+import { GroupGlyph } from './navigation.js'
 import { postJsonRemote } from './api.js'
 import { MemoryRepoDrawer, PendingInboxBar, PendingInboxDrawer } from './drawers.js'
 import { codexDiagFlags } from './codex-model.js'
+import { QqSidebar } from './sidebar.js'
+import { CreateGroupModal } from './create-group-modal.js'
+import { GroupTopBar, PrivateTopBar } from './topbars.js'
+import { baseName, employeeById } from './format.js'
 const h = React.createElement
 const useEffect = React.useEffect
+const useState = React.useState
 export function EmployeeCenterPage(props) {
   const state = usePageState(props)
   const navigation = createRoomNavigation(state)
   const privateActions = createPrivateActions(state)
   const rooms = createRoomActions(state, navigation)
   const status = useRoomStatus(state, navigation, rooms)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [newChatBusy, setNewChatBusy] = useState(false)
   const {
-    t, viewPrefs, sessionTree, newRoomBusy, selected,
-    effectiveEmployee, dsStatus, workspaces, selectedId, actionErr,
+    t, selected, effectiveEmployee, dsStatus, workspaces, selectedId, actionErr,
     noticeText, remoteHealth, remoteConn, remoteData, remoteLoading,
     remoteError, remoteHook, remoteCodes, remoteDraft, remoteApprovalIntranet,
     setRemoteApprovalIntranet, remoteSendingHere, remoteDisabledReason, remotePlaceholder, remoteComposerErr,
@@ -41,11 +47,11 @@ export function EmployeeCenterPage(props) {
     selectedGroupId, groupState, reloadGroups, groupCodesRef, groupClaimErrorsRef,
     reloadRooms, inboxFocus, mobilePage, inboxState, inboxOpen,
     inboxNotice, repoOpen, loadInbox, scheme, rootRef,
-    sessionTitle,
+    sessionTitle, roomMetas, directDm, directDmEmployee, directItem,
   } = state
   const {
-    setViewMode, selectSession, toggleWorkspace, updateCollapsed, switchEmployee,
-    openInbox, closeInbox, jumpFromInbox,
+    selectSession, updateCollapsed, openInbox, closeInbox, jumpFromInbox,
+    openDirectDm, newDirectChat, enterGroupRoom,
   } = navigation
   const {
     setRemoteDraft, dismissRemoteComposerError, sendRemote, fillCodexDraft, changeCodexDraft,
@@ -56,28 +62,15 @@ export function EmployeeCenterPage(props) {
   const {
     newRoom, enterNative, newDeepSeek, adoptNativeSession, goOccupied,
     enterGroupMode, openGroupHub, openGroupMemberDm, sendGroupMessage, cancelGroupRun,
-    synthesizeGroupRun, updateGroupSettings,
+    synthesizeGroupRun, updateGroupSettings, createGroup, archiveRoom,
   } = rooms
-  const {
-    paneSelectedId, handleArchiveSession, archivingSessionId, statusFor, activeRoomMeta,
-    activeRoomId, activity, pendingArchiveConfirm, setPendingArchiveConfirm, schemeClass,
-  } = status
+  void selectSession
+  const { statusFor, activeRoomMeta, activeRoomId, activity, schemeClass } = status
+  void newRoom
+  void enterGroupMode
+  void activeRoomId
 
-  const paneProps = {
-    t: t,
-    viewMode: viewPrefs.groupBy,
-    onViewModeChange: setViewMode,
-    tree: sessionTree,
-    selectedId: paneSelectedId,
-    onSelect: selectSession,
-    onToggleWorkspace: toggleWorkspace,
-    onNewRoom: newRoom,
-    newRoomBusy: newRoomBusy,
-    onArchiveSession: handleArchiveSession,
-    onOpenSessionMenu: props.openSessionMenu,
-    archivingSessionId: archivingSessionId,
-  }
-
+  const viewKind = groupMode ? 'group' : (directDmEmployee ? 'direct' : 'member')
   const wsKids = []
   if (effectiveEmployee === 'deepseek') {
     const dsFallback = function (err, retry) {
@@ -93,7 +86,7 @@ export function EmployeeCenterPage(props) {
     wsKids.push(h(EcErrorBoundary, { key: 'ds-workspace', resetKey: selectedId, renderFallback: dsFallback },
       h(DeepSeekWorkspaceNative, {
         key: 'ds', t: t, session: selected, dsStatus: dsStatus, workspaces: workspaces,
-        onEnter: enterNative, onNew: newDeepSeek, error: actionErr,
+        onEnter: enterNative, onNew: newDeepSeek, error: actionErr, hideTopbar: true,
         renderFactorySlot: props.renderFactorySlot, onSelectedSession: adoptNativeSession,
         notice: noticeText,
       })))
@@ -101,20 +94,15 @@ export function EmployeeCenterPage(props) {
     if (selectedId) {
       const rfTitle = (selected && selected.cwd ? baseName(selected.cwd) : '') || sessionTitle || t('remoteWorkspaceFallbackTitle')
       const remoteFallback = function (err, retry) {
-        return h(WorkspaceShell, {
-          t: t, className: 'ec-remote',
-          topbar: h(WorkspaceTopBar, {
-            t: t, employee: 'ds_intranet', title: rfTitle, cwd: selected && selected.cwd ? selected.cwd : '',
-            statusPill: h(RemoteStatePill, { t: t, health: remoteHealth, connectivity: remoteConn }),
-          }),
-        },
+        return h(WorkspaceShell, { t: t, className: 'ec-remote' },
           h('div', { className: 'ec-errorbar', style: { margin: '12px 16px 0' }, role: 'alert' },
             h('span', null, t('remoteWorkspaceError', { msg: String((err && err.message) || err || '') })),
             typeof retry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: retry }, t('retry')) : null))
       }
+      void rfTitle
       wsKids.push(h(EcErrorBoundary, { key: 'remote-workspace', resetKey: selectedId, renderFallback: remoteFallback },
         h(RemoteWorkspace, {
-          key: 'remote', t: t, sessionId: selectedId, session: selected,
+          key: 'remote', t: t, sessionId: selectedId, session: selected, hideTopbar: true,
           data: remoteData, loading: remoteLoading, error: remoteError, onReload: remoteHook.reload,
           health: remoteHealth, codes: remoteCodes,
           draft: remoteDraft, onDraftChange: setRemoteDraft,
@@ -132,13 +120,7 @@ export function EmployeeCenterPage(props) {
   } else if (effectiveEmployee === 'codex') {
     if (selectedId) {
       const codexFallback = function (err, retry) {
-        return h(WorkspaceShell, {
-          t: t, className: 'ec-codex', notice: noticeText,
-          topbar: h(WorkspaceTopBar, {
-            t: t, employee: 'codex', title: sessionTitle,
-            cwd: selected && selected.cwd ? selected.cwd : '',
-          }),
-        },
+        return h(WorkspaceShell, { t: t, className: 'ec-codex', notice: noticeText },
           h('div', { className: 'ec-errorbar', style: { margin: '12px 16px 0' }, role: 'alert' },
             h('span', null, t('codexWorkspaceError', { msg: String((err && err.message) || err || '') })),
             typeof retry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: retry }, t('retry')) : null))
@@ -146,7 +128,7 @@ export function EmployeeCenterPage(props) {
       wsKids.push(h(EcErrorBoundary, { key: 'codex-workspace', resetKey: selectedId, renderFallback: codexFallback },
         h(CodexWorkspace, {
           status: statusFor('codex'),
-          key: 'codex-' + selectedId, t: t, sessionId: selectedId, session: selected,
+          key: 'codex-' + selectedId, t: t, sessionId: selectedId, session: selected, hideTopbar: true,
           data: codexSnap.data, snapLoading: codexSnap.loading, snapError: codexSnap.error, onReload: codexSnap.reload,
           now: now, runningHere: codexRunningHere, awaitingHere: codexAwaitingHere,
           awaitingText: codexAwaiting && codexAwaiting.sessionId === selectedId ? codexAwaiting.text : '',
@@ -163,20 +145,14 @@ export function EmployeeCenterPage(props) {
     }
   } else if (selectedId) {
     const gemFallback = function (err, retry) {
-      return h(WorkspaceShell, {
-        t: t, className: 'ec-gem', notice: noticeText,
-        topbar: h(WorkspaceTopBar, {
-          t: t, employee: 'gemini', title: sessionTitle,
-          cwd: selected && selected.cwd ? selected.cwd : '',
-        }),
-      },
+      return h(WorkspaceShell, { t: t, className: 'ec-gem', notice: noticeText },
         h('div', { className: 'ec-errorbar', style: { margin: '12px 16px 0' }, role: 'alert' },
           h('span', null, t('geminiError', { msg: String((err && err.message) || err || '') })),
           typeof retry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: retry }, t('retry')) : null))
     }
     wsKids.push(h(EcErrorBoundary, { key: 'gem-workspace', resetKey: selectedId, renderFallback: gemFallback },
       h(GeminiWorkspace, {
-        key: 'gem', t: t, sessionId: selectedId, session: selected, data: data,
+        key: 'gem', t: t, sessionId: selectedId, session: selected, data: data, hideTopbar: true,
         snapLoading: snap.loading, snapError: snap.error, onReload: snap.reload, now: now,
         busyOther: busyOther, busyTitle: busyTitle, occupiedVisible: occupiedVisible, onGoOccupied: goOccupied,
         runningHere: runningHere, awaitingHere: awaitingHere, onRetryTurn: fillDraft,
@@ -193,50 +169,61 @@ export function EmployeeCenterPage(props) {
     wsKids.push(h(NoSessionPlaceholder, { key: 'none', t: t, kind: 'gemini' }))
   }
 
-  const groupTitle = groupSelectedGroup ? (groupSelectedGroup.name || t('groupUnnamed')) : t('groupEntry')
-  const roomDisplayTitle = (activeRoomMeta && (activeRoomMeta.title || activeRoomMeta.name)) || sessionTitle || (groupSelectedGroup && (groupSelectedGroup.name || t('groupUnnamed'))) || groupTitle || t('noSessionSelected')
-  // Keep room navigation accessible at every width without a second group header.
-  let sessionControl = null
+  const activeGroupName = (groupSelectedGroup && groupSelectedGroup.name) || (activeRoomMeta && (activeRoomMeta.name || activeRoomMeta.title)) || t('groupUnnamed')
+  const activeGroupCwd = (groupSelectedGroup && groupSelectedGroup.cwd) || (activeRoomMeta && activeRoomMeta.cwd) || ''
+  let sidebarControl = null
   if (mode === 'narrow') {
-    sessionControl = h('button', { type: 'button', className: 'ec-back-btn', title: t('sessionsBack'),
-      onClick: () => { setMobilePage('list'); setDrawerOpen(false) } }, groupMode ? '←' : t('sessionsBack'))
+    sidebarControl = h('button', { type: 'button', className: 'ec-back-btn ec-sidebar-control', title: t('sessionsBack'),
+      onClick: function () { setMobilePage('list'); setDrawerOpen(false) } }, '←')
   } else if (mode === 'mid') {
-    sessionControl = h('button', {
-      type: 'button', className: 'ec-ws-title-btn', 'aria-haspopup': 'true', 'aria-expanded': !!drawerOpen,
-      title: t('sessionMenuTitle'), onClick: () => setDrawerOpen(v => !v),
-    }, h('span', { className: 'ec-ws-title-text' }, roomDisplayTitle),
+    const midTitle = groupMode ? activeGroupName : ((employeeById(effectiveEmployee) || {}).name || '')
+    sidebarControl = h('button', {
+      type: 'button', className: 'ec-ws-title-btn ec-sidebar-control', 'aria-haspopup': 'true', 'aria-expanded': !!drawerOpen,
+      title: t('sessionMenuTitle'), onClick: function () { setDrawerOpen(function (v) { return !v }) },
+    }, h('span', { className: 'ec-ws-title-text' }, midTitle),
     h('span', { className: 'ec-ws-caret', 'aria-hidden': true }, '▾'))
   } else if (mode === 'wide' && collapsed) {
-    sessionControl = h('button', { type: 'button', className: 'ec-back-btn', title: t('sessionsExpand'),
-      onClick: () => updateCollapsed(false) }, t('sessionsExpand'))
+    sidebarControl = h('button', { type: 'button', className: 'ec-back-btn ec-sidebar-control', title: t('sessionsExpand'),
+      onClick: function () { updateCollapsed(false) } }, t('sessionsExpand'))
   }
-  const inlineNavigation = groupMode && !!(selectedId || activeRoomId)
-  const topbar = sessionControl && !inlineNavigation ? h('div', { className: 'ec-ws-topbar' },
-    sessionControl, mode !== 'mid' ? h('span', { className: 'ec-ws-topbar-title' }, roomDisplayTitle) : null) : null
-  const roomModeBar = (selectedId || activeRoomId) ? h(RoomModeBar, {
-    sessionControl: inlineNavigation ? sessionControl : null, roomDisplayTitle,
-    groupPanelOpen, onToggleGroupPanel: () => {
-      const open = !groupPanelOpen
-      setGroupPanelOpen(open)
-      writeLocal(memberPanelKey, open)
-    },
-    onMemoryRepo: function () { setRepoOpen(true) },
-    cooldowns: activity?.cooldowns,
-    t: t,
-    mode: roomModeFromState(groupMode, effectiveEmployee),
-    roomId: activeRoomId,
-    healthAvailable: healthAvailable,
-    codexQuota: codexQuotaState.error ? null : codexQuotaState.data,
-    codexSnapshot: codexSnap.data,
-    codexStatus: statusFor('codex'), intranetStatus: statusFor('ds_intranet'),
-    deepseekStatus: statusFor('deepseek'),
-    geminiStatus: statusFor('gemini'),
-    groupRunning: !!(activity?.group?.running || activity?.group?.queued || activity?.group?.pendingAutoHandoff) || groupRunning || !!(activeRoomMeta && (activeRoomMeta.activeRunStatus === 'running' || activeRoomMeta.activeRunStatus === 'queued')),
-    onMode: function (nextMode) {
-      if (nextMode === 'group') enterGroupMode()
-      else switchEmployee(roomModeToEmployee(nextMode))
-    },
-  }) : null
+  const toggleGroupPanel = function () {
+    const open = !groupPanelOpen
+    setGroupPanelOpen(open)
+    writeLocal(memberPanelKey, open)
+  }
+  const groupTopbar = groupMode
+    ? h(GroupTopBar, {
+      t: t, sidebarControl: sidebarControl, groupId: selectedGroupId, name: activeGroupName,
+      cwd: activeGroupCwd, groupPanelOpen: groupPanelOpen, onToggleGroupPanel: toggleGroupPanel,
+    })
+    : null
+  const privateCwd = viewKind === 'direct'
+    ? ((directItem && directItem.cwd) || '')
+    : ((selected && selected.cwd) || (activeRoomMeta && activeRoomMeta.cwd) || '')
+  const sessionChipId = viewKind === 'direct'
+    ? (selectedId || (directItem && directItem.anchor_session_id) || '')
+    : (selectedId || (activeRoomMeta && activeRoomMeta.anchorSessionId) || '')
+  const directRunning = effectiveEmployee === 'deepseek' ? dsStatus.level === 'busy' : (effectiveEmployee === 'codex' ? codexRunningHere : runningHere)
+  const newDirect = function () {
+    if (newChatBusy) return
+    setNewChatBusy(true)
+    Promise.resolve().then(function () { return newDirectChat() }).then(function () { setNewChatBusy(false) }, function () { setNewChatBusy(false) })
+  }
+  const privateTopbar = !groupMode
+    ? h(PrivateTopBar, {
+      t: t, sidebarControl: sidebarControl, viewKind: viewKind, employee: effectiveEmployee,
+      cwd: privateCwd, anchorId: sessionChipId, sessionChipId: sessionChipId,
+      groupId: selectedGroupId, groupName: activeGroupName, status: statusFor(effectiveEmployee),
+      runningHere: directRunning, newChatBusy: newChatBusy, onNewChat: newDirect,
+      onBack: function () {
+        enterGroupRoom({
+          id: (activeRoomMeta && activeRoomMeta.id) || selectedGroupId,
+          anchorSessionId: (activeRoomMeta && activeRoomMeta.anchorSessionId) || selectedId || '',
+        })
+      },
+    })
+    : null
+
   let groupRoom = null
   if (groupMode && selectedGroupId) {
     const groupFallback = function (err, retry) {
@@ -264,18 +251,26 @@ export function EmployeeCenterPage(props) {
         voiceTranscribe: props.voiceTranscribe, voiceAvailable: props.voiceAvailable,
       }))
   }
-
+  const roomsList = Array.isArray(roomMetas) && roomMetas.length ? roomMetas : (Array.isArray(groupState.groups) ? groupState.groups : [])
+  const sidebarProps = {
+    t: t,
+    directItems: directDm.items,
+    statusFor: statusFor,
+    rooms: roomsList,
+    activeDirect: viewKind === 'direct' ? directDmEmployee : '',
+    activeGroupId: (groupMode || viewKind === 'member') ? selectedGroupId : '',
+    onSelectDirect: openDirectDm,
+    onSelectGroup: enterGroupRoom,
+    onArchiveRoom: archiveRoom,
+    onOpenMemory: function () { setRepoOpen(true) },
+    onCreateGroup: function () { setCreateOpen(true) },
+  }
   let drop = null
   if (mode === 'mid' && drawerOpen) {
     drop = [
       h('div', { key: 'mask', className: 'ec-drop-mask', onClick: function () { setDrawerOpen(false) } }),
       h('div', { key: 'drop', className: 'ec-session-drop', role: 'dialog', 'aria-label': t('sessionMenuTitle') },
-        h(SessionsPane, Object.assign({
-          variant: 'drop',
-          // Mid-width dropdown: the small collapse button only closes the
-          // dropdown; it must not touch ec.panel.collapsed / wide collapse.
-          onCollapse: function () { setDrawerOpen(false) },
-        }, paneProps))),
+        h(QqSidebar, Object.assign({}, sidebarProps, { variant: 'drop', onCollapse: function () { setDrawerOpen(false) } }))),
     ]
   }
   const activeWsKids = groupMode
@@ -284,23 +279,21 @@ export function EmployeeCenterPage(props) {
       h('div', { className: 'ec-empty-title' }, t('groupEmptyRoomTitle')),
       h('div', { className: 'ec-empty-hint' }, t('groupEmptyRoomHint')))])
     : wsKids
-  const workspaceNode = h('div', { key: 'ws', className: 'ec-ws' + (groupMode ? ' ec-ws--group' : '') + ' ec-ws--room' }, topbar, roomModeBar, activeWsKids, drop)
+  const workspaceNode = h('div', { key: 'ws', className: 'ec-ws' + (groupMode ? ' ec-ws--group' : '') + ' ec-ws--room' },
+    groupMode ? groupTopbar : privateTopbar, activeWsKids, drop)
 
   let body
   if (mode === 'narrow') {
     if (mobilePage === 'list') {
-      body = h('div', { key: 'body', className: 'ec-body' },
-        h(SessionsPane, Object.assign({ variant: 'full' }, paneProps)))
+      body = h('div', { key: 'body', className: 'ec-body ec-body--sidebar' },
+        h(QqSidebar, Object.assign({}, sidebarProps, { variant: 'full' })))
     } else {
       body = h('div', { key: 'body', className: 'ec-body' }, workspaceNode)
     }
   } else {
     const inline = mode === 'wide' && !collapsed
     body = h('div', { key: 'body', className: 'ec-body' },
-      inline ? h(SessionsPane, Object.assign({
-        variant: 'inline',
-        onCollapse: function () { updateCollapsed(true) },
-      }, paneProps)) : null,
+      inline ? h(QqSidebar, Object.assign({}, sidebarProps, { variant: 'inline', onCollapse: function () { updateCollapsed(true) } })) : null,
       workspaceNode)
   }
 
@@ -312,6 +305,10 @@ export function EmployeeCenterPage(props) {
     onOpen: openInbox,
   }))
   rootKids.push(body)
+  if (createOpen) rootKids.push(h(CreateGroupModal, {
+    key: 'create-group', t: t, open: true, workspaces: workspaces,
+    onClose: function () { setCreateOpen(false) }, onSubmit: createGroup,
+  }))
   if (repoOpen) rootKids.push(h(MemoryRepoDrawer, { key: 'repo', t, onClose: function () { setRepoOpen(false) } }))
   if (inboxOpen) {
     rootKids.push(h(PendingInboxDrawer, {
@@ -319,23 +316,6 @@ export function EmployeeCenterPage(props) {
       error: inboxState.error, now: Date.now(), onClose: closeInbox, onJump: jumpFromInbox,
       onRetry: function () { loadInbox() },
     }))
-  }
-  if (pendingArchiveConfirm) {
-    const busyArc = !!archivingSessionId
-    rootKids.push(h('div', { key: 'archive-confirm', className: 'ec-drawer-layer ec-group-modal-layer' },
-      h('div', { className: 'ec-drawer-mask', onClick: function () { if (!busyArc) setPendingArchiveConfirm(null) } }),
-      h('div', { className: 'ec-group-modal ec-archive-confirm-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('archiveConfirmTitle') },
-        h('div', { className: 'ec-drawer-head' },
-          h('div', { className: 'ec-drawer-title' }, t('archiveConfirmTitle')),
-          h('button', { type: 'button', className: 'ec-icon-btn', title: t('dismiss'), 'aria-label': t('dismiss'), disabled: busyArc, onClick: function () { setPendingArchiveConfirm(null) } }, '✕')),
-        h('div', { className: 'ec-group-modal-body' },
-          h('div', { className: 'ec-archive-confirm-desc' }, t('archiveConfirmDesc', { title: pendingArchiveConfirm.title })),
-          h('div', { className: 'ec-group-modal-actions' },
-            h('button', { type: 'button', className: 'ec-btn', disabled: busyArc, onClick: function () { setPendingArchiveConfirm(null) } }, t('cancel')),
-            h('button', {
-              type: 'button', className: 'ec-btn ec-btn--primary', disabled: busyArc,
-              onClick: function () { handleArchiveSession(pendingArchiveConfirm.session, { stopActivity: true }) },
-            }, t('archiveConfirmAction')))))))
   }
   useEffect(function () {
     const codexFlags = codexDiagFlags(codexQuotaState.data, codexSnap.data)

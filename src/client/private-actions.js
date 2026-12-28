@@ -16,6 +16,8 @@ export function createPrivateActions(state) {
     remoteDraftsRef, setRemoteDraftTick, setRemoteComposerError, remoteSendingFor, remoteConfigured,
     remoteHook, remoteConn, remoteApprovalIntranet, setRemoteSendingFor, remoteCodesRef,
     setRemoteCodesTick, setRemoteNotice,
+    directDm, setDirectDmEmployee, setSelectedId, setSelectedGroupId, setGroupMode,
+    handoffTargetRef,
   } = state
 
   const changeDraft = function (text) {
@@ -161,30 +163,50 @@ export function createPrivateActions(state) {
     const token = { controller: controller, aborted: false }
     handoffAbortRef.current = token
     const signal = controller ? controller.signal : undefined
-    setEmployee('deepseek')
-    writeLocal(LS_LAST_EMPLOYEE, 'deepseek')
     setActionError(null)
     setDrawerOpen(false)
     const isCurrent = function () {
       return handoffAbortRef.current === token && !token.aborted && !(signal && signal.aborted)
     }
-    const stillSameTarget = function () {
-      return employeeRef.current === 'deepseek' && selectedIdRef.current === sid
-    }
     const release = function () {
       if (handoffAbortRef.current === token) handoffAbortRef.current = null
     }
-    let fillPromise
-    try {
-      fillPromise = typeof fillDeepSeekDraft === 'function'
-        ? fillDeepSeekDraft(sid, payload, signal)
-        : { status: 'timeout', reason: 'unavailable' }
-    } catch (e) {
-      fillPromise = { status: 'timeout', reason: 'threw' }
-    }
-    Promise.resolve(fillPromise).catch(function () {
-      return { status: 'timeout', reason: 'rejected' }
-    }).then(function (result) {
+    const run = async function () {
+      let info = null
+      try {
+        info = (directDm && typeof directDm.ensure === 'function') ? await directDm.ensure('deepseek') : null
+      } catch (e) { info = null }
+      if (!isCurrent()) return
+      const anchor = info && typeof info.anchor_session_id === 'string' ? info.anchor_session_id : ''
+      if (!anchor) {
+        setHandoffNotice({ text: t('handoffFailedBoth'), at: Date.now() })
+        release()
+        return
+      }
+      // The handoff target is the employee's dedicated direct-DM workspace.
+      if (handoffTargetRef && anchor !== selectedIdRef.current) {
+        handoffTargetRef.current = anchor
+        setSelectedId(anchor)
+      }
+      setDirectDmEmployee('deepseek')
+      setGroupMode(false)
+      setSelectedGroupId('')
+      setEmployee('deepseek')
+      writeLocal(LS_LAST_EMPLOYEE, 'deepseek')
+      const stillSameTarget = function () {
+        return employeeRef.current === 'deepseek' && selectedIdRef.current === anchor
+      }
+      let fillPromise
+      try {
+        fillPromise = typeof fillDeepSeekDraft === 'function'
+          ? fillDeepSeekDraft(anchor, payload, signal)
+          : { status: 'timeout', reason: 'unavailable' }
+      } catch (e) {
+        fillPromise = { status: 'timeout', reason: 'threw' }
+      }
+      const result = await Promise.resolve(fillPromise).catch(function () {
+        return { status: 'timeout', reason: 'rejected' }
+      })
       if (!isCurrent()) return
       if (result && (result.status === 'filled' || result.status === 'merged')) {
         if (!stillSameTarget()) { release(); return }
@@ -214,7 +236,8 @@ export function createPrivateActions(state) {
         }
       } catch (e) { canCopy = false }
       if (!canCopy) fallbackNotice(t('handoffFailedBoth'))
-    })
+    }
+    void run()
   }
   const sendMessage = function (attachments) {
     const sid = selectedId

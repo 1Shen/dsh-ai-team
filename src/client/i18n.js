@@ -81,7 +81,7 @@ export const INBOX_POLL_MS = 4000
 export const INBOX_HIDDEN_POLL_MS = 30000
 export const GROUP_POLL_MS = 1000
 export const GROUP_MAX_TEXT_CHARS = 20000
-export const GROUP_NAME_MAX = 40
+export const GROUP_NAME_MAX = 80
 export const GROUP_DEFAULT_INTRANET_KEYWORDS = ['内网', '内网库', '内网服务器', '内网数据库', '线上环境', '测试服', '跳板机', '发版', '部署到内网', '远程验证', '出差DS', '出差 DS', '内网DS', '内网 DS']
 export const GROUP_ACTIVE_MODEL_PROVIDERS = ['deepseek', 'gemini', 'codex']
 export const DEFAULT_MODEL = 'gemini-4-neon-high'
@@ -335,6 +335,32 @@ export const zhNative = {
   groupRunning: '运行中',
   groupNoPreview: '还没有消息',
   groupUnnamed: '未命名群聊',
+  directDmTitle: '私聊',
+  directDmBadge: '私聊',
+  directDmNewChat: '新对话',
+  directDmNewBusy: '新建中…',
+  directDmOpenFailed: '打开私聊失败，请稍后重试。',
+  directDmNewFailed: '新建对话失败，请稍后重试。',
+  groupNewBtn: '建群',
+  groupNoRooms: '还没有群聊，点击 + 建群 开始',
+  groupSidebarLabel: '私聊与群聊列表',
+  groupArchived: '已归档',
+  groupArchive: '归档',
+  groupUnarchive: '取消归档',
+  groupUnarchiveSuccess: '已取消归档。',
+  groupShowArchived: '显示已归档',
+  groupMemoryRepo: '记忆库',
+  groupPanelOpen: '群面板',
+  groupPanelClose: '收起群面板',
+  groupBackToGroup: '← 返回群聊',
+  groupContextBadge: '本群 · {name}',
+  createGroupTitle: '新建群聊',
+  createGroupSubmit: '创建并进入',
+  createGroupCwdRequired: '请填写或选择工作区目录。',
+  createGroupFailed: '创建群聊失败，请稍后重试。',
+  groupWorkspaceLabel: '工作区目录',
+  groupWorkspacePlaceholder: '输入或粘贴本机绝对路径',
+  groupWorkspaceExisting: '已有工作区',
   groupListTitle: '群聊',
   groupListLoading: '正在加载群聊…',
   groupListError: '群聊列表出错了：{msg}',
@@ -385,9 +411,6 @@ export const zhNative = {
   sessionMoreActions: '更多操作',
   archiveSuccess: '已归档会话。',
   archiveFailed: '归档会话失败，请稍后重试。',
-  archiveConfirmTitle: '停止任务并归档？',
-  archiveConfirmDesc: '会话「{title}」还有任务在运行，确认停止并归档吗？',
-  archiveConfirmAction: '停止并归档',
   composerModelLoading: '加载模型…',
   composerModelEmpty: '选择模型',
   composerModelSelectFailed: '切换模型失败，请稍后重试。',

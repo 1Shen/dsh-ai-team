@@ -2,16 +2,16 @@ import { groupActiveRunsOf } from './group-helpers.js'
 import React from 'react'
 import { GROUP_CLAIM_CODE_URL, INBOX_HIDDEN_POLL_MS, INBOX_POLL_MS, INBOX_URL, LS_LAST_EMPLOYEE, LS_LAST_SESSION, REMOTE_NOTICE_MS, translate } from './i18n.js'
 import { anyKnownRunning, knownBindings, knownBindingsVersion, selectSelf, useBindingsSummary, useKnownBindings, useLocaleRevision, useNow, useSessionSnapshot, useStd } from './session-hooks.js'
-import { EcDraftStore, readCollapsed, readInitialSessionView, readLocal, readStoredEmployee, readStoredModel, roomIdForAnchor, writeLocal, writeSessionViewPrefs } from './session-store.js'
+import { EcDraftStore, readCollapsed, readLocal, readStoredEmployee, readStoredModel, roomIdForAnchor, writeLocal } from './session-store.js'
 import { useRemoteHealth, useRemoteSnapshot } from './remote-hooks.js'
 import { getJsonSameOrigin, postJsonRemote, remoteErrorText } from './api.js'
 import { mergeRemoteKnown, pruneRemoteCodes } from './remote-status.js'
 import { useGroupSnapshot, useRoomsSnapshot } from './room-hooks.js'
-import { buildWorkspaceTree, currentMainViewSessionId, filterVisibleSessions, workspaceBranchIdsForSession } from './workspace-tree.js'
+import { currentMainViewSessionId, filterVisibleSessions } from './workspace-tree.js'
 import { knownCodexBindings, rememberCodexBinding, useCodexQuota, useCodexSnapshot } from './codex-model.js'
 import { aggregateGemini, dsCodeOfStatus, isRunningTurn } from './session-status.js'
 import { shortId } from './format.js'
-import { buildRows } from './drawers.js'
+import { useDirectDm } from './direct-dm.js'
 const useRef = React.useRef
 const useState = React.useState
 const useEffect = React.useEffect
@@ -33,6 +33,7 @@ export function usePageState(props) {
 
   const [width, setWidth] = useState(0)
   const [employee, setEmployee] = useState(readStoredEmployee)
+  const [directDmEmployee, setDirectDmEmployee] = useState('')
   const [selectedId, setSelectedId] = useState('')
   const [mobilePage, setMobilePage] = useState('list')
   const collapsedPair = useState(readCollapsed)
@@ -65,9 +66,6 @@ export function usePageState(props) {
   const scrollPair = useState(0)
   const scrollReset = scrollPair[0]
   const setScrollReset = scrollPair[1]
-  const viewPrefsPair = useState(readInitialSessionView)
-  const viewPrefs = viewPrefsPair[0]
-  const setViewPrefs = viewPrefsPair[1]
   const noticePair = useState(null)
   const handoffNotice = noticePair[0]
   const setHandoffNotice = noticePair[1]
@@ -91,11 +89,11 @@ export function usePageState(props) {
   const healthChecked = remoteHealth.checked === true
   const healthAvailable = remoteHealth.available === true
   const remoteConfigured = remoteHealth.configured !== false
+  const directDm = useDirectDm(true)
   // Never leave the panel without an employee: while health is unknown or
   // failed, an explicitly stored 'ds_intranet' renders the default employee.
-  const effectiveEmployee = (employee === 'ds_intranet' && !healthAvailable) ? 'deepseek' : employee
+  const effectiveEmployee = (employee === 'ds_intranet' && !healthAvailable && !directDmEmployee) ? 'deepseek' : employee
   const draftsRef = useRef(EcDraftStore('dm:gemini'))
-  const lastAutoExpandRef = useRef('')
   // --- v22 ChatGPT (Codex) private chat state (scoped by session id) ---
   const codexDraftsRef = useRef(EcDraftStore('dm:codex'))
   const [codexSendingFor, setCodexSendingFor] = useState('')
@@ -108,6 +106,10 @@ export function usePageState(props) {
   // AbortController; leaving DeepSeek / changing session / unmounting /
   // starting another handoff aborts it (no setDraft, no clipboard, no notice).
   const handoffAbortRef = useRef(null)
+  // Set right before a Gemini -> DeepSeek transfer switches selectedId to the
+  // DeepSeek direct-DM anchor, so that controlled switch does not abort the
+  // handoff it belongs to.
+  const handoffTargetRef = useRef('')
   const employeeRef = useRef(employee)
   const selectedIdRef = useRef(selectedId)
   employeeRef.current = effectiveEmployee
@@ -232,21 +234,26 @@ export function usePageState(props) {
   const groupState = useGroupSnapshot(groupMode, selectedGroupId, groupNonce, selectedId, roomTitleHint)
   const groupSelectedGroup = groupMode && selectedGroupId && groupState.group && groupState.group.id === selectedGroupId ? groupState.group : null
   useEffect(function () {
-    if (!selectedId) return
+    if (!selectedId || directDmEmployee) return
     const byAnchor = roomMetaByAnchor.get(selectedId)
     const rid = byAnchor && byAnchor.id ? byAnchor.id : roomIdForAnchor(selectedId)
-    if (rid && selectedGroupId !== rid) setSelectedGroupId(rid)
-  }, [selectedId, roomsState.rooms])
+    if (!rid || selectedGroupId === rid) return
+    // Default group view waits for the plugin room list instead of inventing a
+    // synthetic r-<hash> room; the picker effect below selects a real room.
+    if (groupMode && !byAnchor) return
+    setSelectedGroupId(rid)
+  }, [selectedId, roomsState.rooms, directDmEmployee, groupMode])
   // v16 initial room selection for the default group view: once room
   // metadata is available, pick the room matching the current/remembered
   // native session, else the first non-archived room. Never leaves the
   // default view in DeepSeek private chat just because that was the last
   // mode used.
   useEffect(function () {
-    if (!groupMode || selectedGroupId) return
+    if (!groupMode) return
     if (roomsState.loading) return
     const rooms = (Array.isArray(roomsState.rooms) ? roomsState.rooms : []).filter(function (r) { return r && r.id && r.archived !== true })
     if (!rooms.length) return
+    if (selectedGroupId) return
     const bySel = selectedId ? roomMetaByAnchor.get(selectedId) : null
     let chosen = bySel || null
     if (!chosen) {
@@ -372,6 +379,10 @@ export function usePageState(props) {
   // the panel (retainedBy.mainView > 0), else the last remembered selection,
   // else the most recently active known Gemini-bound session, else the first.
   useEffect(function () {
+    if (directDmEmployee) return
+    // Group mode selects its anchor from the plugin room record; never let the
+    // private-session default picker override the room's anchor.
+    if (groupMode) return
     // v8: a migrated legacy room can be open in group mode with no native
     // anchor yet (selectedId ''). The unified default picker must not jump
     // to a unrelated native room in that case.
@@ -416,7 +427,7 @@ export function usePageState(props) {
     }
     if (!pick) pick = visible[0]
     setSelectedId(pick.id)
-  }, [visible, selectedId, pendingNewAnchor])
+  }, [visible, selectedId, pendingNewAnchor, directDmEmployee, groupMode])
 
   useEffect(function () {
     if (!pendingNewAnchor) return
@@ -426,30 +437,6 @@ export function usePageState(props) {
   useEffect(function () {
     if (selectedId) writeLocal(LS_LAST_SESSION, selectedId)
   }, [selectedId])
-
-  // When the selection changes, expand every workspace on the selected
-  // branch (direct owner + ancestors) so the selected row is visible. A
-  // manual collapse of the already-selected branch is not undone.
-  useEffect(function () {
-    if (!selectedId) return
-    if (lastAutoExpandRef.current === selectedId) return
-    // Do not mark the selection as handled until its direct workspace is
-    // actually found: workspaces may load after the sessions/selection.
-    const branchIds = workspaceBranchIdsForSession(selectedId, workspaces)
-    if (!branchIds || !branchIds.length) return
-    lastAutoExpandRef.current = selectedId
-    setViewPrefs(function (prev) {
-      let changed = false
-      const nextCollapsed = Object.assign({}, prev.collapsed)
-      for (let i = 0; i < branchIds.length; i++) {
-        if (nextCollapsed[branchIds[i]]) { delete nextCollapsed[branchIds[i]]; changed = true }
-      }
-      if (!changed) return prev
-      const next = { groupBy: prev.groupBy, collapsed: nextCollapsed }
-      writeSessionViewPrefs(next)
-      return next
-    })
-  }, [selectedId, workspaces])
 
   const snap = useSessionSnapshot(selectedId, !!selectedId && !groupMode, { fast: !!awaiting && !groupMode })
   const data = snap.data
@@ -468,73 +455,18 @@ export function usePageState(props) {
   const occupiedSession = occupiedId && sessionsState && sessionsState.byId ? sessionsState.byId[occupiedId] : null
   const busyTitle = occupiedSession ? (occupiedSession.displayTitle || occupiedSession.title || occupiedId) : (occupiedId ? shortId(occupiedId, 16) : '')
   const occupiedVisible = !!occupiedId && visible.some(function (s) { return s.id === occupiedId })
-  const selected = selectedId && sessionsState && sessionsState.byId ? sessionsState.byId[selectedId] : null
+  const directItem = directDmEmployee
+    ? ((Array.isArray(directDm.items) ? directDm.items : []).find(function (x) { return x && x.employee_id === directDmEmployee }) || null)
+    : null
+  const selectedBase = selectedId && sessionsState && sessionsState.byId ? sessionsState.byId[selectedId] : null
+  const selected = selectedBase || (directItem && selectedId && directItem.anchor_session_id === selectedId
+    ? { id: selectedId, displayTitle: directItem.display_name || directDmEmployee, title: directItem.display_name || directDmEmployee, cwd: directItem.cwd || '', direct: true }
+    : null)
   const selectedStatus = selected && statuses && typeof statuses.get === 'function' ? statuses.get(selected.id) : null
   const dsStatus = dsCodeOfStatus(selectedStatus)
   const summaryBusy = anyKnownRunning()
   const gemAgg = aggregateGemini(data, activeTurn, summaryBusy)
 
-  // v8 unified conversation list: every native session is a room; enrich
-  // rows with Host room metadata (title/preview/status) and append migrated
-  // legacy rooms that have no visible native anchor yet.
-  const baseRoomRows = buildRows(visible, known, statuses, 'deepseek', t, activeSessionId, remoteKnownRef.current)
-  const roomRows = baseRoomRows.map(function (row) {
-    const s = row.session
-    const derivedId = roomIdForAnchor(s.id)
-    const meta = roomMetaById.get(derivedId) || roomMetaByAnchor.get(s.id) || null
-    const rid = meta && meta.id ? meta.id : derivedId
-    const title = (meta && (meta.title || meta.name)) || s.displayTitle || s.title || shortId(s.id, 18)
-    const metaUpdated = Math.max(Number(meta && meta.updatedAt) || 0, Number(meta && meta.lastMessageAt) || 0)
-    const updatedAt = Math.max(Number(s.updatedAt) || 0, metaUpdated)
-    const groupRunning = !!(meta && (meta.activeRunStatus === 'running' || meta.activeRunStatus === 'queued'))
-    const session = Object.assign({}, s, { title: title, displayTitle: title, updatedAt: updatedAt, roomId: rid, roomKind: 'native' })
-    const summary = (meta && meta.lastMessagePreview) ? ('群聊 · ' + String(meta.lastMessagePreview).slice(0, 80)) : row.summary
-    return Object.assign({}, row, {
-      session: session,
-      roomId: rid,
-      summary: summary,
-      running: !!(row.running || groupRunning),
-      employeeRunning: !!(row.employeeRunning || groupRunning),
-      groupRunning: groupRunning,
-    })
-  })
-  const archivedSessionSet = new Set(workspaces && Array.isArray(workspaces.archivedSessionIds) ? workspaces.archivedSessionIds : [])
-  const extraRoomRows = []
-  for (let i = 0; i < roomMetas.length; i++) {
-    const meta = roomMetas[i]
-    if (!meta || meta.kind !== 'legacy-group') continue
-    if (meta.archived === true) continue
-    if (meta.anchorSessionId && archivedSessionSet.has(meta.anchorSessionId)) continue
-    if (meta.anchorSessionId && visible.some(function (s) { return s.id === meta.anchorSessionId })) continue
-    const rid = meta.id
-    const title = meta.title || meta.name || rid
-    const updatedAt = Math.max(Number(meta.updatedAt) || 0, Number(meta.lastMessageAt) || 0)
-    const groupRunning = meta.activeRunStatus === 'running' || meta.activeRunStatus === 'queued'
-    const synthetic = {
-      id: 'room:' + rid,
-      title: title,
-      displayTitle: title,
-      cwd: meta.cwd || '',
-      updatedAt: updatedAt,
-      roomId: rid,
-      roomKind: 'legacy-group',
-      legacyRoom: true,
-      blank: false,
-      origin: '',
-    }
-    extraRoomRows.push({
-      session: synthetic,
-      bound: false,
-      showBind: false,
-      summary: meta.lastMessagePreview ? ('群聊 · ' + String(meta.lastMessagePreview).slice(0, 80)) : '',
-      running: groupRunning,
-      employeeRunning: groupRunning,
-      groupRunning: groupRunning,
-      roomId: rid,
-    })
-  }
-  const pinnedIds = workspaces && Array.isArray(workspaces.pinnedSessionIds) ? workspaces.pinnedSessionIds : []
-  const sessionTree = buildWorkspaceTree(viewPrefs.groupBy, workspaces, roomRows, pinnedIds, viewPrefs.collapsed, t, extraRoomRows)
   const awaitingHere = !!(awaiting && awaiting.sessionId === selectedId)
   const composerErr = composerError && composerError.sessionId === selectedId ? composerError.text : ''
   const actionErr = actionError && actionError.sessionId === selectedId ? actionError.text : ''
@@ -635,6 +567,11 @@ export function usePageState(props) {
   // A pending Gemini -> DeepSeek draft handoff is tied to one session and
   // to the DeepSeek workspace; changing session or unmounting aborts it.
   useEffect(function () {
+    if (handoffTargetRef.current && handoffTargetRef.current === selectedId) {
+      handoffTargetRef.current = ''
+      return
+    }
+    handoffTargetRef.current = ''
     abortHandoff()
   }, [selectedId])
   useEffect(function () {
@@ -645,11 +582,12 @@ export function usePageState(props) {
   // DeepSeek once the probe has actually completed (never before: a slow
   // probe must not overwrite a valid stored choice).
   useEffect(function () {
+    if (directDmEmployee) return
     if (employee === 'ds_intranet' && healthChecked && !healthAvailable) {
       setEmployee('deepseek')
       writeLocal(LS_LAST_EMPLOYEE, 'deepseek')
     }
-  }, [employee, healthChecked, healthAvailable])
+  }, [employee, healthChecked, healthAvailable, directDmEmployee])
 
   useEffect(function () {
     if (!remoteNotice) return undefined
@@ -674,11 +612,11 @@ export function usePageState(props) {
     t, reloadRooms, roomTitleHint, setSelectedGroupId, setSelectedId,
     abortHandoff, setGroupMode, setDrawerOpen, setMobilePage, setInboxFocus,
     healthAvailable, setEmployee, setActionError, setInboxOpen, loadInbox,
-    setInboxNotice, inboxFocusSeqRef, setViewPrefs, groupMode, effectiveEmployee,
+    setInboxNotice, inboxFocusSeqRef, groupMode, effectiveEmployee,
     draftsRef, setDraftTick, setFocusTick, setComposerError, setModel,
     codexDraftsRef, setCodexComposerError, codexSendingFor, codexStoppingFor, codexRunningHere,
     codexSnap, setCodexSendingFor, setCodexActionError, setCodexAwaiting, setScrollReset,
-    setCodexStoppingFor, setHandoffNotice, reloadGroups, setSummaryNonce, handoffAbortRef,
+    setCodexStoppingFor, setHandoffNotice, reloadGroups, setSummaryNonce, handoffAbortRef, handoffTargetRef,
     employeeRef, selectedIdRef, fillDeepSeekDraft, sendingFor, awaiting,
     stoppingFor, busyOther, runningHere, turns, setSendingFor,
     model, setAwaiting, snap, setStoppingFor, remoteDraftsRef,
@@ -688,8 +626,9 @@ export function usePageState(props) {
     setNewRoomBusy, setPendingNewAnchor, selected, remoteKnownRef, occupiedId,
     occupiedVisible, groupNonce, roomsNonce, summaryNonce, sendingHere,
     remoteSendingHere, codexSendingHere, codexStoppingHere, statuses, codexQuotaState,
-    gemAgg, remoteData, remoteHealth, scheme, roomRows,
-    viewPrefs, sessionTree, dsStatus, actionErr, noticeText,
+    gemAgg, remoteData, remoteHealth, scheme,
+    dsStatus, actionErr, noticeText,
+    roomMetas, directDm, directDmEmployee, setDirectDmEmployee, directItem,
     remoteLoading, remoteError, remoteCodes, remoteDraft, setRemoteApprovalIntranet,
     remoteDisabledReason, remotePlaceholder, remoteComposerErr, remoteNoticeText, now,
     codexAwaitingHere, codexAwaiting, codexDraft, codexComposerErr, codexActionErr,

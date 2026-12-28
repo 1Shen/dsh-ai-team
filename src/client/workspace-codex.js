@@ -425,7 +425,7 @@ export function CodexWorkspace(props) {
     t: t,
     className: 'ec-codex',
     notice: props.notice,
-    topbar: h(CodexHeader, {
+    topbar: props.hideTopbar ? null : h(CodexHeader, {
       status: props.status,
       t, title, cwd, runningHere, codexSessionId: data && data.session_id,
     }),

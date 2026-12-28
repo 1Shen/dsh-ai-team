@@ -387,7 +387,7 @@ export function RemoteWorkspace(props) {
   return h(WorkspaceShell, {
     t: t,
     className: 'ec-remote',
-    topbar: topbar,
+    topbar: props.hideTopbar ? null : topbar,
     notice: props.notice,
   }, body)
 }
