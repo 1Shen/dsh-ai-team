@@ -841,3 +841,22 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 
 /* wave2: behavior-only class hooks (styled via combined ec-btn/ec-link or parent rules). No declarations: zero visual change. */
 .ec-group-cite-action,.ec-group-handoff-go,.ec-group-handoff-fill,.ec-group-assign-gen,.ec-group-assign-gen-actions,.ec-group-assign-gen-btn,.ec-group-assign-gen-regenerate,.ec-group-assign-gen-apply{}
+
+.ec-group-main-layout{display:flex;flex:1;min-height:0;position:relative}
+.ec-group-chat-col{display:flex;flex:1;min-width:0;flex-direction:column}
+.ec-group-members-toggle[aria-expanded=true]{color:var(--dsw-alias-brand-primary)}
+.ec-qq-member-panel{flex:none;width:224px;box-sizing:border-box;padding:8px;overflow:auto;border-left:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.ec-qq-member-panel h4{font-size:12px;color:var(--dsw-alias-label-secondary);margin:12px 6px 5px}
+.ec-qq-member-row,.ec-qq-member-row>button{display:flex;align-items:center;height:42px;gap:6px}
+.ec-qq-member-row>button{flex:1;min-width:0;cursor:pointer;border:0;background:transparent;font:inherit;color:inherit}
+.ec-qq-member-row:hover,.ec-qq-member-row:focus-within{background:var(--dsw-alias-bg-layer-2);border-radius:8px}
+.ec-qq-member-name{overflow:hidden;text-overflow:ellipsis}
+.ec-qq-member-row[title="已停用"]>button{opacity:.55}
+.ec-qq-member-panel .ec-statusdot--idle{background:var(--dsw-alias-state-idle-primary)}
+.ec-qq-member-panel .ec-statusdot--busy{background:var(--ec-gemini-accent);animation:ec-member-pulse 1s ease-in-out infinite alternate}
+@keyframes ec-member-pulse{to{opacity:.4}}
+.ec-qq-member-quick{display:flex;width:0;overflow:hidden}
+.ec-qq-member-quick .ec-btn{padding:3px 5px;white-space:nowrap}
+.ec-qq-member-row:is(:hover,:focus-within) .ec-qq-member-quick{width:auto}
+.ec-qq-member-card{position:absolute;right:12px;top:12px;width:200px;max-height:90%;overflow:auto;box-sizing:border-box;z-index:4;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;overflow-wrap:anywhere;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:14px;padding:14px}
+@container ec (max-width:840px){.ec-qq-member-panel{position:absolute;inset:0 0 0 auto;z-index:5}}

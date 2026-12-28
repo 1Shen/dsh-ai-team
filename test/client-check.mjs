@@ -11,7 +11,7 @@ const clientDir = path.resolve(here, '..', 'src', 'client')
 // Normalize CRLF -> LF for the static string assertions below. The source file
 // itself keeps its original line endings (no whole-file rewrite).
 const distSrc = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')
-const moduleOrder = ['i18n', 'api', 'primitives', 'navigation', 'turn-stream', 'voice', 'deepseek-embed', 'workspaces', 'group', 'drawers', 'index', 'composer-shell']
+const moduleOrder = ['i18n', 'api', 'primitives', 'navigation', 'turn-stream', 'voice', 'deepseek-embed', 'workspaces', 'group', 'drawers', 'index', 'composer-shell', 'member-panel']
 const src = moduleOrder.map(name => fs.readFileSync(path.join(clientDir, name + '.js'), 'utf8').replace(/\r\n/g, '\n')).join('\n')
 const workspacesText = fs.readFileSync(path.join(clientDir, 'workspaces.js'), 'utf8').replace(/\r\n/g, '\n')
 const composerShellText = fs.readFileSync(path.join(clientDir, 'composer-shell.js'), 'utf8').replace(/\r\n/g, '\n')

@@ -1,3 +1,6 @@
+import { GroupMemberPanel } from './member-panel.js'
+import { readLocal, writeLocal } from './api.js'
+const memberPanelKey = 'ec.group.members.open.v1'
 import React from 'react'
 const h = React.createElement
 const useState = React.useState
@@ -5,7 +8,7 @@ const useEffect = React.useEffect
 const useRef = React.useRef
 import { CODEX_DEFAULT_SANDBOX, CODEX_SANDBOX_LABEL_KEYS, CODEX_SANDBOX_MODES, EMPLOYEE_LIST_URL, EMPLOYEE_SAVE_URL, GROUP_CITED_MAX, GROUP_DEFAULT_INTRANET_KEYWORDS, GROUP_MAX_TEXT_CHARS, ID, PERSONA_LIST_URL } from './i18n.js'
 import { copyText, formatRemoteCountdown, getJsonSameOrigin, groupActiveBusyMembers, groupActiveRunsOf, groupCallModeKey, groupDrafts, groupMakeRequestId, groupMemberAvatarKind, groupMemberDmEmployee, groupMemberMentionAliases, groupModelMembers, groupNormalizeEffortChoice, groupParseList, groupPreviewRoute, groupProviderAllowedChannels, groupProviderDefaultChannel, groupProviderLabel, groupRouteErrorKey, groupRouteReasonArray, groupRunHasMemberMessage, groupRunHasSynthesisMessage, groupStatusKey, groupSynthesisExecutorOf, groupSynthesisRoleName, groupUpdateCitations, isGroupSynthesisRoleName, postJsonRemote, remoteErrorText, useNow } from './api.js'
-import { Avatar, CollapsibleText, EC_SEND_SVG, EcErrorBoundary, Spinner, resizeNativeTextarea, restingBadge, revealErrorText, revealPath } from './primitives.js'
+import { Avatar, CollapsibleText, EC_SEND_SVG, EcErrorBoundary, Spinner, resizeNativeTextarea, revealErrorText, revealPath } from './primitives.js'
 import { GroupGlyph, WebBridge, WorkspaceShell } from './navigation.js'
 import { EcVoiceButton } from './voice.js'
 import { SharedComposerShell } from './composer-shell.js'
@@ -543,6 +546,7 @@ export function groupMentionCandidates(enabledMembers, query, t) {
     const insert = String(m.displayName || m.id || '')
     if (!insert) continue
     list.push({
+      member: m,
       key: 'member-' + String(m.id || insert),
       insert: insert,
       label: insert,
@@ -643,13 +647,17 @@ export function GroupComposer(props) {
     const seq = typeof fill.seq === 'number' ? fill.seq : 0
     if (!seq || seq === fillSeqRef.current) return
     fillSeqRef.current = seq
-    const text = typeof fill.text === 'string' ? fill.text : ''
+    const prev = fill.mode === 'append' ? draftRef.current : ''
+    const text = prev + (prev && !/\s$/.test(prev) ? ' ' : '') + (typeof fill.text === 'string' ? fill.text : '')
     draftRef.current = text
     setDraftState(text)
     setMention(null)
     setPendingConfirm(null)
     setError('')
-    try { if (taRef.current) taRef.current.focus() } catch (e) { /* ignore */ }
+    try {
+      taRef.current?.focus()
+      requestAnimationFrame(() => taRef.current?.setSelectionRange?.(text.length, text.length))
+    } catch (e) { /* ignore */ }
   }, [props.fillDraft && props.fillDraft.seq])
 
   const allModelMembers = groupModelMembers(group)
@@ -870,6 +878,7 @@ export function GroupComposer(props) {
     },
     menu: mention && mentionItems.length ? h('div', { id: 'ec-group-mention-menu', className: 'ec-group-mention-menu', role: 'listbox', 'aria-label': t('groupMentionMenuLabel') },
       mentionItems.map(function (item, ii) {
+        const m = item.member
         const active = ii === mentionActive
         return h('button', {
           key: item.key, id: 'ec-group-mention-opt-' + ii, type: 'button', role: 'option',
@@ -878,7 +887,7 @@ export function GroupComposer(props) {
           onMouseDown: function (e) { if (e && typeof e.preventDefault === 'function') e.preventDefault() },
           onMouseEnter: function () { if (mention) setMention(Object.assign({}, mention, { index: ii })) },
           onClick: function () { selectMention(item) },
-        }, h('span', { className: 'ec-group-mention-name' }, '@' + item.insert), item.hint ? h('span', { className: 'ec-group-mention-hint' }, item.hint) : null)
+        }, m ? h(Avatar, { kind: groupMemberAvatarKind(m), size: 20, alt: m.displayName || m.id }) : null, h('span', { className: 'ec-group-mention-name' }, '@' + item.insert), item.hint ? h('span', { className: 'ec-group-mention-hint' }, item.hint) : null)
       })) : null,
     hint: hint,
     voiceActive: voiceActive,
@@ -1339,6 +1348,7 @@ export function GroupWorkspace(props) {
   const needsTick = !!activeRun || groupCodes.size > 0 || messages.some(function (m) { return m && m.autoHandoff && m.autoHandoff.state === 'countdown' })
   const tickNow = useNow(!!needsTick)
   const now = needsTick ? tickNow : Date.now()
+  const [membersOpen, setMembersOpen] = useState(() => readLocal(memberPanelKey) !== 'false')
   const distPair = useState(false)
   const distOpen = distPair[0]
   const setDistOpen = distPair[1]
@@ -1519,16 +1529,13 @@ export function GroupWorkspace(props) {
             : terminalRun ? h(GroupRunPill, { t: t, status: terminalRun.status || 'failed', reason: groupRouteReasonArray(terminalRun.routeReason).join('；') || undefined })
               : h('span', { className: 'ec-pill ec-pill--idle' }, h('span', { className: 'ec-pill-dot', style: { background: 'var(--dsw-alias-state-success-primary)' } }), h('span', null, t('groupIdle')))),
         h('div', { className: 'ec-chat-sub' },
-          modelMembers.map(function (m) {
-            const dis = m.enabled === false
-            return h('span', { key: 'hm-' + m.id, className: 'ec-group-head-member' + (dis ? ' ec-group-head-member--off' : ''), title: (m.displayName || m.id) + (dis ? ' · ' + t('groupMemberDisabled') : '') },
-              h(Avatar, { kind: groupMemberAvatarKind(m), size: 20, alt: m.displayName || m.id }),
-              h('span', { className: 'ec-group-head-member-name' }, m.displayName || m.id),
-              restingBadge(props.cooldowns?.[m.id]),
-              m.id === 'ds_intranet' ? h('span', { className: 'ec-group-head-channel' }, '内网') : null)
-          }),
+          t('groupOnlineSummary', { online: modelMembers.filter(m => m.enabled !== false && props.cooldowns?.[m.id]?.status !== 'resting').length, total: modelMembers.length }),
           h('span', { className: 'ec-group-queue' }, t('groupQueueCount', { n: Math.max(0, Number(group.pendingQueueCount) || 0) }))))),
     h('div', { className: 'ec-chat-actions' },
+      h('button', { type: 'button', className: 'ec-btn ec-group-members-toggle', 'aria-expanded': membersOpen, onClick: () => {
+        setMembersOpen(!membersOpen)
+        writeLocal(memberPanelKey, !membersOpen)
+      } }, t('groupMembersToggle', { n: modelMembers.length })),
       h('button', { key: 'dist', type: 'button', className: 'ec-btn ec-group-dist-btn', onClick: function () { setDistOpen(true) } }, t('groupDistributionBtn')),
       h('button', { key: 'employees', type: 'button', className: 'ec-btn ec-group-emp-btn', onClick: function () { setEmpOpen(true) } }, t('groupEmployeesBtn')),
         h('button', { key: 'cancel', type: 'button', className: 'ec-btn ec-group-cancel-btn', disabled: (!activeRuns.length && !(terminalRun && terminalRun.synthesis && terminalRun.synthesis.status === 'running')) || canceling, onClick: function () { doCancel() } }, canceling ? t('groupCancelling') : t('groupCancelBtn'))))
@@ -1631,7 +1638,17 @@ export function GroupWorkspace(props) {
       onChanged: function () { if (typeof props.onRetry === 'function') props.onRetry() },
     }))
   }
-  return h(WorkspaceShell, { t: t, className: 'ec-group', topbar: topbar }, body)
+  return h(WorkspaceShell, { t: t, className: 'ec-group', topbar: topbar },
+    h('div', { className: 'ec-group-main-layout' },
+      h('div', { className: 'ec-group-chat-col' }, body),
+      membersOpen ? h(GroupMemberPanel, {
+        key: groupId, t, members: modelMembers, busy: activeBusyMembers, cooldowns: props.cooldowns,
+        onMention: name => setComposerFill({ seq: Date.now() + Math.random(), mode: 'append', text: '@' + name + ' ' }),
+        onOpenMemberDm: props.onOpenMemberDm,
+        onToggleMemberEnabled: (id, enabled) => saveDistribution({
+          group_id: groupId, members: group.members.map(m => m.id === id ? { ...m, enabled } : m),
+        }),
+      }) : null))
 }
 
 // v7 P0 unified "等你决定" inbox: a thin always-visible top strip (employee
