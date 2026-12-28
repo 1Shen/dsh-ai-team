@@ -527,12 +527,16 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-group{--ec-gemini-accent:var(--dsw-alias-brand-primary)}
 .ec-ws--group{min-width:0}
 .ec-ws--room{min-width:0}
-.ec-room-bar{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:38px;box-sizing:border-box;padding:6px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.ec-room-bar{flex:none;display:flex;align-items:center;gap:8px;white-space:nowrap;min-height:38px;box-sizing:border-box;padding:6px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
 .ec-web-box{padding:14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base);white-space:pre-wrap;overflow-wrap:anywhere;display:grid;gap:9px;min-width:0}
 .ec-web-modal{position:fixed;inset:0;z-index:1000;background:var(--dsw-alias-bg-layer-2);display:grid;place-items:center}
 .ec-web-modal .ec-web-box{width:min(410px,85vw);max-height:80vh;overflow:auto}
 .ec-web-box textarea{resize:vertical;min-height:130px;font:inherit;color:inherit;background:transparent}
-.ec-room-modes{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.ec-room-modes{display:flex;align-items:center;gap:6px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:thin}
+.ec-room-bar>button,.ec-room-modes>*{flex:none}
+.ec-room-modes>span{display:flex;gap:4px}
+.ec-room-bar>.ec-ws-title-btn{max-width:22%}
+@container ec (max-width:840px){.ec-ws--group .ec-room-modes>span{order:1}.ec-ws--group .ec-room-bar{gap:5px;padding-inline:6px}}
 .ec-room-mode{appearance:none;display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1.2;cursor:pointer;white-space:nowrap}
 .ec-room-mode:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}
 .ec-room-mode--active{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 38%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent);font-weight:600}
@@ -636,27 +640,15 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-group-restore-auto{font-size:11px;margin-left:auto}
 .ec-group-route-error{width:100%;max-width:min(calc(100% - 16px),912px);margin:2px auto 0;font-size:11px;line-height:1.45;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}
 .ec-group-route-line{width:100%;max-width:min(calc(100% - 16px),912px);margin:2px auto 0;font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
-.ec-group-dist-member{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base)}
-.ec-group-dist-member-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}
-.ec-group-dist-member-name{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}
 .ec-group-check{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none;min-width:0}
 .ec-group-check input{margin:0;accent-color:var(--dsw-alias-brand-primary);flex:none}
 .ec-group-field{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary)}
-.ec-group-dist-prompt{min-height:72px;resize:vertical;font-size:12.5px}
 .ec-group-drawer{width:min(520px,100%)}
-.ec-group-distribution-drawer{width:min(560px,100%)}
 .ec-group-drawer-close{flex:none;margin-left:auto}
-.ec-group-dist-section{display:flex;flex-direction:column;gap:7px;min-width:0}
-.ec-group-dist-section-title{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}
 .ec-group-drawer-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding-top:4px}
 .ec-group-danger-link{color:var(--dsw-alias-state-error-primary)}
-.ec-group-bar{min-width:0}
-.ec-group-head-member{display:inline-flex;align-items:center;gap:4px;min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:1px 6px 1px 3px;background:var(--dsw-alias-bg-layer-1);font-size:11px;color:var(--dsw-alias-label-primary)}
-.ec-group-head-member--off{opacity:.55}
 .ec-group-head-member-name{white-space:nowrap}
 .ec-group-head-channel{font-size:10px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}
-.ec-group-queue{font-size:10.5px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}
-.ec-group-dist-btn,.ec-group-cancel-btn{white-space:nowrap}
 .ec-group-empty{min-height:240px}
 .ec-group-msg-error,.ec-group-run-card .ec-group-msg-error{font-size:11.5px;color:var(--dsw-alias-label-secondary)}
 .ec-group-stream{min-width:0}
@@ -756,31 +748,9 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-group-citations-clear{align-self:center}
 /* v17 Phase B: employee manager and dynamic member pool */
 .ec-employees-drawer{width:min(560px,96vw);max-width:96vw}
-.ec-employee-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
-.ec-employee-card{padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;display:flex;flex-direction:column;gap:5px}
-.ec-employee-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.ec-employee-meta{display:flex;flex-direction:column;gap:2px}
-.ec-employee-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px}
-.ec-employee-form{margin-top:8px;padding:10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;display:flex;flex-direction:column;gap:6px}
-.ec-employee-save,.ec-employee-cancel{align-self:flex-start}
-.ec-employee-edit{font-size:12px}
-.ec-group-emp-btn{white-space:nowrap}
-.ec-group-dist-pool{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
 .ec-group-member-add{font-size:12px}
 /* v17 Phase C: persona library, assignment templates/generation, habit feedback */
-.ec-employee-tabs{display:flex;gap:6px;margin-bottom:8px}
-.ec-employee-tab{padding:4px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer}
-.ec-employee-tab--active{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l1)}
-.ec-group-dist-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid var(--dsw-alias-border-l2);white-space:nowrap}
-.ec-group-dist-badge--inherited{color:var(--dsw-alias-label-secondary)}
-.ec-group-dist-badge--custom{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
 .ec-group-restore-default{font-size:11.5px;align-self:flex-start}
-.ec-group-assign-gen-draft{border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px}
-.ec-group-assign-gen-summary{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
-.ec-group-assign-gen-row{border-top:1px dashed var(--dsw-alias-border-l2);padding-top:6px;display:flex;flex-direction:column;gap:4px}
-.ec-group-assign-gen-check{display:flex;align-items:center;gap:5px;font-size:12px}
-.ec-group-assign-gen-match{font-size:11.5px;color:var(--dsw-alias-label-tertiary)}
-.ec-group-assign-gen-note{margin:0}
 .ec-group-handoff-card{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);min-width:0}
 .ec-group-handoff-head{display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap;min-width:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary)}
 .ec-group-handoff-badge{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;font-size:10.5px;font-weight:700;color:var(--dsw-alias-brand-primary);border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 9%,transparent);white-space:nowrap}
@@ -834,9 +804,6 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-group-mention{color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);border-radius:4px;padding:0 2px;font-weight:600}
 .ec-group-run-pill-reason{font-weight:400;color:var(--dsw-alias-label-tertiary);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ec-group-msg-route{display:inline-block;max-width:100%;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
-.ec-group-assign-gen-prompt{width:100%;min-height:72px;resize:vertical}
-.ec-group-assign-gen-role{width:100%}
-.ec-group-assign-gen-body{width:100%;min-height:64px;resize:vertical}
 @container ec (max-width: 599px){.ec-codex-composer .ec-native-trailing{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}.ec-codex-composer .ec-codex-seat{flex:1 1 100%;justify-content:flex-end}.ec-codex-model-select{max-width:160px}.ec-codex-sandbox-select{max-width:160px}}
 
 /* wave2: behavior-only class hooks (styled via combined ec-btn/ec-link or parent rules). No declarations: zero visual change. */

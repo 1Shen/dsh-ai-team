@@ -69,7 +69,11 @@ export function MemberConfigCard({ entry, group, anchor, t, onUpdateGroup, onClo
     try {
       const employee = { id: m.id, displayName: clean, modelId, defaultEffort: remote ? m.defaultEffort || 'auto' : selected }
       await postJsonRemote(EMPLOYEE_SAVE_URL, { group_id: group.id, employee })
-      const members = group.members.map(item => item.id === m.id ? { ...item, ...employee, enabled } : item)
+      const members = group.members.map(item => {
+        const { id, provider, displayName, modelId, defaultEffort, defaultChannel, supportedChannels, roleName, prompt, keywords } = item
+        const member = { id, provider, displayName, modelId, defaultEffort, defaultChannel, supportedChannels, roleName, prompt, keywords, enabled: item.enabled !== false }
+        return id === m.id ? { ...member, ...employee, enabled } : member
+      })
       const patch = { group_id: group.id, members }
       if (!enabled && group.synthesis && group.synthesisExecutor === m.id) patch.synthesis = false
       if (codex) {
@@ -86,7 +90,7 @@ export function MemberConfigCard({ entry, group, anchor, t, onUpdateGroup, onClo
       h('div', null, h('strong', null, name), h('small', null, provider + ' · ' + label)),
       button('×', onClose, saving)),
     notice(error),
-    h(ToggleSwitch, { label: '本群启用', checked: enabled, disabled: saving, onChange: enable }),
+    h(ToggleSwitch, { label: t('groupEnableHere'), checked: enabled, disabled: saving, onChange: enable }),
     h('small', null, '显示名、模型和思考强度同步到所有群。'),
     field('显示名', h('input', { className: 'ec-group-input', value: displayName, maxLength: 40, disabled: saving,
       onChange: e => rename(e.target.value) })),
@@ -95,10 +99,11 @@ export function MemberConfigCard({ entry, group, anchor, t, onUpdateGroup, onClo
       : h('span', null, modelId || (remote ? '内网远端配置' : '跟随本机 DSH'))),
     field('思考强度', h('select', { className: 'ec-group-select', value: remote ? '' : selected, disabled: saving || remote,
       onChange: e => chooseEffort(e.target.value) }, remote ? option('', '由内网远端控制') : levels.map(v => option(v, effortLabel(v))))),
+    gemini ? h('small', null, '选择「跟随默认」时按思考强度匹配 Neon 档位。指定模型时优先使用所选模型。') : null,
     codex ? field('执行权限', h('select', { className: 'ec-group-select', 'data-codex-sandbox': '1', value: sandbox,
       disabled: saving, onChange: e => chooseSandbox(e.target.value) }, CODEX_SANDBOX_MODES.map(v => option(v, sandboxNames[v])))) : null,
-    button('打开人设文件位置', locate, saving),
-    h('button', { type: 'button', className: 'ec-btn ec-btn--primary', onClick: save, disabled: saving }, saving ? '保存中…' : '保存配置'),
+    button(t('groupShowPersona'), locate, saving),
+    h('button', { type: 'button', className: 'ec-btn ec-btn--primary', onClick: save, disabled: saving }, saving ? '保存中…' : t('groupSaveMember')),
     h('div', { className: 'ec-member-actions' }, button('@TA 发言', mention, saving), button('进入私聊', dm, saving)))
 }
 
@@ -159,14 +164,14 @@ export function GroupMemberPanel(props) {
   }
   return h('aside', { className: 'ec-qq-member-panel' },
     h('section', { className: 'ec-group-side-settings' },
-      h('h4', null, '群设置'), notice(error),
-      field('整合模型', h('select', { className: 'ec-group-select ec-group-side-select', 'data-synthesis-select': '1',
+      h('h4', null, t('groupDistributionTitle')), notice(error),
+      field(t('groupModelLabel'), h('select', { className: 'ec-group-select ec-group-side-select', 'data-synthesis-select': '1',
         disabled: saving, value: group.synthesis ? group.synthesisExecutor : '',
         onChange: e => update(e.target.value ? { synthesis: true, synthesisExecutor: e.target.value } : { synthesis: false }),
-      }, option('', '不整合'), local.map(m => option(m.id, m.displayName || m.id)))),
-      h(ToggleSwitch, { label: '自动交接', checked: group.autoHandoff !== false, disabled: saving,
+      }, option('', t('groupSynthesisOff')), local.map(m => option(m.id, m.displayName || m.id)))),
+      h(ToggleSwitch, { label: t('groupAutoRelay'), checked: group.autoHandoff !== false, disabled: saving,
         onChange: autoHandoff => update({ autoHandoff, autoHandoffMaxHops: 10 }) }),
-      h(ToggleSwitch, { label: '语音清理', checked: group.voiceCleanup !== false, disabled: saving,
+      h(ToggleSwitch, { label: t('groupCleanVoice'), checked: group.voiceCleanup !== false, disabled: saving,
         onChange: voiceCleanup => update({ voiceCleanup }) }),
       h(WebBridge, { t, roomId: group.id, messages: group.messages || [], anchor, title: props.sessionTitle || group.name })),
     h('section', { className: 'ec-group-side-members' },

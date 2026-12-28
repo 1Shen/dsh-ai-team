@@ -2,6 +2,12 @@ import { resolveAdapterEffort, HANDOFF_SKIP_ERROR, isPlainObject, TEXT_PROVIDER_
 import { buildPersonalMemoryPrefix } from './memory-distiller.mjs'
 import { redactSensitiveText } from './repo-rooms.mjs'
 export function createRunnerRound({ lifecycle, store, currentAdapters, now, cooldown, db, handoffs, activeContexts, runCtxKey, activeIdsOfQueue, refreshGroupStatus, clearRunCodes, getActiveCodes, runGeminiWithBusyRetry, callCodexAdapter, executeSingleMember, resolveMemberTimeoutMs, pumpQueues, markQueuedRunCancelled }) {
+// Configured Neon Low is a real model tier. Manual handoff overrides
+// retain the established adapter mapping.
+function configuredEffort(member, override) {
+  if (!override && member.provider === 'gemini' && member.defaultEffort === 'low') return 'low'
+  return resolveAdapterEffort(member.provider, override || member.defaultEffort)
+}
 function resolveSynthesisExecutor(group) {
   const members = Array.isArray(group && group.members) ? group.members : []
   const usable = members.filter(m => m && isTextCapableMember(m))
@@ -151,9 +157,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
           r.contextTraces[memberMeta.id] = trace
           return r
         })
-        const memberEffort = channel === 'intranet' ? null
-          : memberMeta.provider === 'gemini' && !run.explicitEffortOverride && memberMeta.defaultEffort === 'low'
-            ? 'low' : resolveAdapterEffort(memberMeta.provider, run.explicitEffortOverride || memberMeta.defaultEffort)
+        const memberEffort = channel === 'intranet' ? null : configuredEffort(memberMeta, run.explicitEffortOverride)
         if (controller.signal.aborted || lifecycle.stopped) {
           controller.abort()
           if (run.origin === 'auto-handoff') markQueuedRunCancelled(groupId, runId)
@@ -221,7 +225,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
    * `finalAnswerText` on the run.
    */
   function synthesisEffort(groupId, executor, policy) {
-    return resolveAdapterEffort(executor.provider, executor.member?.defaultEffort)
+    return executor.member ? configuredEffort(executor.member) : null
   }
 
   async function finishRun({ group, groupId, runId, run, controller, ctxRun, taskText,  calledMembers, results, timeoutMs, allowSkipSynthesis = false }) {

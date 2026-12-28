@@ -14,6 +14,7 @@ import { GroupWorkspace } from './group.js'
 
 import cssText from './styles.css'
 const CSS = cssText
+const memberPanelKey = 'ec.group.members.open.v1'
 export function EmployeeCenterPage(props) {
   const t = (props && props.t) || translate
   useLocaleRevision(props.locale)
@@ -216,6 +217,7 @@ export function EmployeeCenterPage(props) {
   const [selectedGroupId, setSelectedGroupId] = useState('')
   const [groupNonce, setGroupNonce] = useState(0)
   const [groupCreateOpen, setGroupCreateOpen] = useState(false)
+  const [groupPanelOpen, setGroupPanelOpen] = useState(() => readLocal(memberPanelKey) !== 'false')
   const [repoOpen, setRepoOpen] = useState(false)
   const [roomsNonce, setRoomsNonce] = useState(0)
   const roomsState = useRoomsSnapshot(true, roomsNonce)
@@ -1765,7 +1767,31 @@ export function EmployeeCenterPage(props) {
 
   const groupTitle = groupSelectedGroup ? (groupSelectedGroup.name || t('groupUnnamed')) : t('groupEntry')
   const roomDisplayTitle = (activeRoomMeta && (activeRoomMeta.title || activeRoomMeta.name)) || sessionTitle || (groupSelectedGroup && (groupSelectedGroup.name || t('groupUnnamed'))) || groupTitle || t('noSessionSelected')
+  // Keep room navigation accessible at every width without a second group header.
+  let sessionControl = null
+  if (mode === 'narrow') {
+    sessionControl = h('button', { type: 'button', className: 'ec-back-btn', title: t('sessionsBack'),
+      onClick: () => { setMobilePage('list'); setDrawerOpen(false) } }, groupMode ? '←' : t('sessionsBack'))
+  } else if (mode === 'mid') {
+    sessionControl = h('button', {
+      type: 'button', className: 'ec-ws-title-btn', 'aria-haspopup': 'true', 'aria-expanded': !!drawerOpen,
+      title: t('sessionMenuTitle'), onClick: () => setDrawerOpen(v => !v),
+    }, h('span', { className: 'ec-ws-title-text' }, roomDisplayTitle),
+    h('span', { className: 'ec-ws-caret', 'aria-hidden': true }, '▾'))
+  } else if (mode === 'wide' && collapsed) {
+    sessionControl = h('button', { type: 'button', className: 'ec-back-btn', title: t('sessionsExpand'),
+      onClick: () => updateCollapsed(false) }, t('sessionsExpand'))
+  }
+  const inlineNavigation = groupMode && !!(selectedId || activeRoomId)
+  const topbar = sessionControl && !inlineNavigation ? h('div', { className: 'ec-ws-topbar' },
+    sessionControl, mode !== 'mid' ? h('span', { className: 'ec-ws-topbar-title' }, roomDisplayTitle) : null) : null
   const roomModeBar = (selectedId || activeRoomId) ? h(RoomModeBar, {
+    sessionControl: inlineNavigation ? sessionControl : null, roomDisplayTitle,
+    groupPanelOpen, onToggleGroupPanel: () => {
+      const open = !groupPanelOpen
+      setGroupPanelOpen(open)
+      writeLocal(memberPanelKey, open)
+    },
     onMemoryRepo: function () { setRepoOpen(true) },
     cooldowns: activity?.cooldowns,
     t: t,
@@ -1794,7 +1820,7 @@ export function EmployeeCenterPage(props) {
     groupRoom = h(EcErrorBoundary, { key: 'group-workspace', resetKey: selectedGroupId, renderFallback: groupFallback },
       h(GroupWorkspace, {
         cooldowns: activity?.cooldowns,
-        key: 'group-room', t: t, groupId: selectedGroupId, group: groupSelectedGroup,
+        key: 'group-room', groupPanelOpen, t: t, groupId: selectedGroupId, group: groupSelectedGroup,
         anchorId: selectedId, sessionTitle: sessionTitle,
         groups: groupState.groups, capabilities: groupState.capabilities,
         loading: groupState.loading, error: groupState.error, onRetry: reloadGroups,
@@ -1809,26 +1835,6 @@ export function EmployeeCenterPage(props) {
         focusTarget: inboxFocus && inboxFocus.groupId === selectedGroupId ? inboxFocus : null,
         voiceTranscribe: props.voiceTranscribe, voiceAvailable: props.voiceAvailable,
       }))
-  }
-
-  let topbar = null
-  if (mode === 'narrow') {
-    topbar = h('div', { className: 'ec-ws-topbar' },
-      h('button', { type: 'button', className: 'ec-back-btn', onClick: function () { setMobilePage('list'); setDrawerOpen(false) } }, t('sessionsBack')),
-      h('span', { className: 'ec-ws-topbar-title' }, roomDisplayTitle))
-  } else if (mode === 'mid') {
-    topbar = h('div', { className: 'ec-ws-topbar' },
-      h('button', {
-        type: 'button', className: 'ec-ws-title-btn', 'aria-haspopup': 'true', 'aria-expanded': !!drawerOpen,
-        title: t('sessionMenuTitle'),
-        onClick: function () { setDrawerOpen(function (v) { return !v }) },
-      },
-        h('span', { className: 'ec-ws-title-text' }, roomDisplayTitle),
-        h('span', { className: 'ec-ws-caret', 'aria-hidden': true }, '▾')))
-  } else if (mode === 'wide' && collapsed) {
-    topbar = h('div', { className: 'ec-ws-topbar' },
-      h('button', { type: 'button', className: 'ec-back-btn', title: t('sessionsExpand'), onClick: function () { updateCollapsed(false) } }, t('sessionsExpand')),
-      h('span', { className: 'ec-ws-topbar-title' }, roomDisplayTitle))
   }
 
   let drop = null

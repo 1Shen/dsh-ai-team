@@ -158,8 +158,8 @@ export function createGeminiAdapter({ db, spawn = start, fullAccess = true, bin 
       if (fallback && !text) {
         abort.signal.throwIfAborted()
         const args = ['--output-format', 'stream-json', ...permissionArgs]
-        const useModel = model || (['low','medium','high'].includes(effort) ? 'gemini-4-neon-' + effort : DEFAULT_MODEL)
-        if (useModel) args.push('--model', useModel)
+        model ||= ['low','medium','high'].includes(effort) ? 'gemini-4-neon-' + effort : DEFAULT_MODEL
+        args.push('--model', model)
         if (id) args.push('--conversation', id)
         args.push('--print=' + promptText)
         proc = launch(args, cwd, { stdin: 'ignore' })

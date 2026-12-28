@@ -1,14 +1,12 @@
 import { GroupMemberPanel } from './member-panel.js'
-import { readLocal, writeLocal } from './api.js'
-const memberPanelKey = 'ec.group.members.open.v1'
 import React from 'react'
 const h = React.createElement
 const useState = React.useState
 const useEffect = React.useEffect
 const useRef = React.useRef
-import { CODEX_DEFAULT_SANDBOX, CODEX_SANDBOX_LABEL_KEYS, CODEX_SANDBOX_MODES, EMPLOYEE_LIST_URL, EMPLOYEE_SAVE_URL, GROUP_CITED_MAX, GROUP_DEFAULT_INTRANET_KEYWORDS, GROUP_MAX_TEXT_CHARS, ID, PERSONA_LIST_URL } from './i18n.js'
-import { copyText, formatRemoteCountdown, getJsonSameOrigin, groupActiveBusyMembers, groupActiveRunsOf, groupCallModeKey, groupDrafts, groupMakeRequestId, groupMemberAvatarKind, groupMemberDmEmployee, groupMemberMentionAliases, groupModelMembers, groupNormalizeEffortChoice, groupParseList, groupPreviewRoute, groupProviderAllowedChannels, groupProviderDefaultChannel, groupProviderLabel, groupRouteErrorKey, groupRouteReasonArray, groupRunHasMemberMessage, groupRunHasSynthesisMessage, groupStatusKey, groupSynthesisExecutorOf, groupSynthesisRoleName, groupUpdateCitations, isGroupSynthesisRoleName, postJsonRemote, remoteErrorText, useNow } from './api.js'
-import { Avatar, MessageAttachments, CollapsibleText, EC_SEND_SVG, EcErrorBoundary, Spinner, resizeNativeTextarea, revealErrorText, revealPath } from './primitives.js'
+import { GROUP_CITED_MAX, GROUP_MAX_TEXT_CHARS } from './i18n.js'
+import { copyText, formatRemoteCountdown, groupActiveBusyMembers, groupActiveRunsOf, groupCallModeKey, groupDrafts, groupMakeRequestId, groupMemberAvatarKind, groupMemberDmEmployee, groupMemberMentionAliases, groupModelMembers, groupNormalizeEffortChoice, groupPreviewRoute, groupRouteErrorKey, groupRouteReasonArray, groupRunHasMemberMessage, groupRunHasSynthesisMessage, groupStatusKey, groupSynthesisExecutorOf, groupSynthesisRoleName, groupUpdateCitations, isGroupSynthesisRoleName, remoteErrorText, useNow } from './api.js'
+import { Avatar, MessageAttachments, CollapsibleText, EC_SEND_SVG, EC_STOP_SVG, EcErrorBoundary, Spinner, resizeNativeTextarea, revealErrorText, revealPath } from './primitives.js'
 import { GroupGlyph, WorkspaceShell } from './navigation.js'
 import { EcVoiceButton } from './voice.js'
 import { SharedComposerShell, useAttachmentDraft } from './composer-shell.js'
@@ -668,8 +666,10 @@ export function GroupComposer(props) {
   const overLimit = draft.length > GROUP_MAX_TEXT_CHARS
   let routeErrorText = ''
   if (autoRoute.error) routeErrorText = t(groupRouteErrorKey(autoRoute.error))
-  const canSend = !!groupId && !sending && !overLimit && draft.trim().length > 0 && !routeErrorText && calledIds.length > 0
-    || !!groupId && !sending && !overLimit && media.list.length > 0 && !routeErrorText && calledIds.length > 0
+  const runningHere = props.runningHere === true
+  const canSend = !!groupId && !runningHere && !props.stopping && !sending && !overLimit && !media.pending
+    && (draft.trim().length > 0 || media.list.length > 0) && !routeErrorText && calledIds.length > 0
+  useEffect(() => { if (runningHere) setPendingConfirm(null) }, [runningHere])
   const mentionItems = mention ? groupMentionCandidates(enabledMembers, mention.query, t) : []
   const mentionActive = mention && mentionItems.length ? Math.min(Math.max(0, mention.index | 0), mentionItems.length - 1) : -1
   const groupVoiceDisabled = !groupId || sending
@@ -732,7 +732,6 @@ export function GroupComposer(props) {
     doSend(buildSendPayload(text, gid), text, gid, seq)
   }
   const submit = function () {
-    if (media.pending) return
     if (!canSend) return
     if (opLockRef.current || sendingRef.current) return
     // Unmentioned messages call every enabled local member: confirm before sending.
@@ -743,7 +742,7 @@ export function GroupComposer(props) {
     doSubmit()
   }
   const confirmAllSend = function () {
-    if (media.pending || !canSend) return
+    if (!canSend) return
     if (!pendingConfirm || opLockRef.current || sendingRef.current) return
     setPendingConfirm(null)
     doSubmit()
@@ -777,6 +776,10 @@ export function GroupComposer(props) {
     if (!e) return
     const native = e.nativeEvent || {}
     const composing = native.isComposing || e.keyCode === 229 || composingRef.current
+    if (runningHere && e.key === 'Enter' && !e.shiftKey && !composing) {
+      e.preventDefault?.()
+      return
+    }
     if (e.key === 'Escape' && pendingConfirm) {
       if (typeof e.preventDefault === 'function') e.preventDefault()
       cancelConfirmAll()
@@ -824,7 +827,7 @@ export function GroupComposer(props) {
     top: [
       pendingConfirm ? h('div', { className: 'ec-group-confirm-all', role: 'alertdialog', 'aria-label': t('groupConfirmAllLabel') },
         h('span', { className: 'ec-group-confirm-all-text' }, t('groupConfirmAllText', { names: pendingConfirm.calledNames.join('、') })),
-        h('button', { type: 'button', className: 'ec-btn ec-btn--primary ec-group-confirm-all-send', disabled: !canSend || media.pending, onClick: confirmAllSend }, t('groupConfirmAllSend')),
+        h('button', { type: 'button', className: 'ec-btn ec-btn--primary ec-group-confirm-all-send', disabled: !canSend, onClick: confirmAllSend }, t('groupConfirmAllSend')),
         h('button', { type: 'button', className: 'ec-btn ec-group-confirm-all-cancel', disabled: sending, onClick: cancelConfirmAll }, t('groupConfirmAllCancel'))) : null,
       citedMessages.length ? h('div', { className: 'ec-group-citations' },
         h('span', { className: 'ec-note ec-group-citations-label' }, t('groupCitationHint')),
@@ -845,7 +848,7 @@ export function GroupComposer(props) {
     draft: draft,
     textareaProps: {
       ref: taRef, value: draft,
-      placeholder: t('groupComposerPlaceholder'), 'aria-label': t('groupComposerPlaceholder'),
+      placeholder: runningHere ? t('groupRunningPlaceholder') : t('groupComposerPlaceholder'), 'aria-label': t('groupComposerPlaceholder'),
       'aria-autocomplete': mention && mentionItems.length ? 'list' : 'none',
       'aria-expanded': mention && mentionItems.length ? 'true' : 'false',
       'aria-controls': mention && mentionItems.length ? 'ec-group-mention-menu' : undefined,
@@ -904,432 +907,14 @@ export function GroupComposer(props) {
           onChange: function (e) { setUseRawText(!!(e && e.target && e.target.checked)) },
         }), h('span', null, t('groupVoiceRawToggle'))),
       h(EcVoiceButton, { t: t, sessionId: groupId, disabled: groupVoiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertGroupVoiceText, onActiveChange: setVoiceActive }),
-      h('button', { type: 'button', className: 'ec-send-btn ec-native-primary', title: sendTitle, 'aria-label': sendTitle, 'aria-busy': sending ? 'true' : undefined, disabled: !canSend || media.pending, onClick: submit }, EC_SEND_SVG),
+      runningHere ? h('button', {
+        type: 'button', className: 'ec-stop-btn ec-native-primary', disabled: !!props.stopping,
+        'aria-label': t('stop'), title: t(props.stopping ? 'stopping' : 'stop'), onClick: () => props.onStop(),
+      }, EC_STOP_SVG) : h('button', { type: 'button', className: 'ec-send-btn ec-native-primary', title: sendTitle, 'aria-label': sendTitle, 'aria-busy': sending ? 'true' : undefined, disabled: !canSend, onClick: submit }, EC_SEND_SVG),
     ],
   })
 }
 
-export function groupDistributionForm(group) {
-  const g = group || {}
-  const knownMembers = groupModelMembers(g)
-  const executorValue = function (value, fallback) {
-    if (typeof value !== 'string' || !value) return fallback
-    if (knownMembers.length) return knownMembers.some(function (m) { return m && m.id === value }) ? value : fallback
-    return (value === 'deepseek' || value === 'gemini') ? value : fallback
-  }
-  return {
-    autoCall: g.autoCall !== false,
-    synthesis: g.synthesis === true,
-    synthesisExecutor: executorValue(g.synthesisExecutor, 'gemini'),
-    autoHandoff: g.autoHandoff !== false,
-    autoHandoffMaxHops: g.autoHandoffMaxHops || 10,
-    voiceCleanup: g.voiceCleanup !== false,
-    codexSandbox: typeof g.codexSandbox === 'string' && CODEX_SANDBOX_MODES.indexOf(g.codexSandbox) !== -1 ? g.codexSandbox : CODEX_DEFAULT_SANDBOX,
-approval: g.approval === 'intranet' ? 'intranet' : 'local',
-    memberTimeoutSec: String(g.memberTimeoutSec !== null && g.memberTimeoutSec !== undefined && Number.isFinite(Number(g.memberTimeoutSec)) ? Number(g.memberTimeoutSec) : 600),
-    memberTimeoutUnlimited: g.memberTimeoutSec === null || g.memberTimeoutSec === undefined,
-    intranetKeywordsText: (Array.isArray(g.intranetKeywords) ? g.intranetKeywords : GROUP_DEFAULT_INTRANET_KEYWORDS).join(', '),
-    members: groupModelMembers(g).map(function (m) {
-      return {
-        id: m.id, provider: m.provider, displayName: m.displayName || m.id,
-        modelId: typeof m.modelId === 'string' ? m.modelId : '',
-      defaultChannel: m.defaultChannel || groupProviderDefaultChannel(m.provider),
-      supportedChannels: Array.isArray(m.supportedChannels) ? m.supportedChannels.slice() : groupProviderAllowedChannels(m.provider),
-      enabled: m.enabled !== false,
-      keywordsText: (Array.isArray(m.keywords) ? m.keywords : []).join(', '),
-      }
-    }),
-  }
-}
-
-export function GroupDistributionDrawerInner(props) {
-  const t = props.t
-  const group = props.group || {}
-  const formPair = useState(function () { return groupDistributionForm(group) })
-  const form = formPair[0]
-  const setForm = formPair[1]
-  const busyPair = useState(false)
-  const busy = busyPair[0]
-  const setBusy = busyPair[1]
-  const errPair = useState('')
-  const error = errPair[0]
-  const setError = errPair[1]
-  const noticePair = useState('')
-  const notice = noticePair[0]
-  const setNotice = noticePair[1]
-  const poolPair = useState([])
-  const employeePool = poolPair[0]
-  const setEmployeePool = poolPair[1]
-  // v22: live DeepSeek peak/valley + ChatGPT quota suggestion for the
-  // lead-coding switch. Read-only, neutral on failure, never blocks save.
-  useEffect(function () {
-    let alive = true
-    try {
-      Promise.resolve(getJsonSameOrigin(EMPLOYEE_LIST_URL)).then(function (json) {
-        if (alive) setEmployeePool(Array.isArray(json && json.employees) ? json.employees : [])
-      }, function () { /* pool is optional; errors are non-blocking */ })
-    } catch (e) { /* ignore */ }
-    return function () { alive = false }
-  }, [group.id])
-  const openRef = useRef(false)
-  const loadedRef = useRef('')
-  useEffect(function () {
-    const gid = group.id || ''
-    if (props.open && gid && (!openRef.current || loadedRef.current !== gid)) {
-      loadedRef.current = gid
-      setForm(groupDistributionForm(group))
-      setError(''); setNotice('')
-    }
-    openRef.current = !!props.open
-  }, [props.open, group.id])
-  useEffect(function () {
-    const onKey = function (e) { if (e && e.key === 'Escape' && !busy) { try { props.onClose() } catch (e2) { /* ignore */ } } }
-    if (typeof document !== 'undefined') document.addEventListener('keydown', onKey)
-    return function () { if (typeof document !== 'undefined') document.removeEventListener('keydown', onKey) }
-  }, [busy, props.onClose])
-  const patchForm = function (patch) { setForm(function (prev) { return Object.assign({}, prev, patch) }) }
-  const patchMember = function (idx, patch) {
-    setForm(function (prev) {
-      const members = prev.members.map(function (m, i) { return i === idx ? Object.assign({}, m, patch) : m })
-      return Object.assign({}, prev, { members: members })
-    })
-  }
-  const validateAndBuild = function (overrideForm) {
-    const src = overrideForm || form
-    const timeoutUnlimited = src.memberTimeoutUnlimited === true
-    const timeout = Number(src.memberTimeoutSec)
-    if (!timeoutUnlimited && (!Number.isFinite(timeout) || timeout < 30 || timeout > 1800)) return { error: t('groupDistTimeoutInvalid') }
-    const intranetKeywords = groupParseList(src.intranetKeywordsText)
-    if (intranetKeywords.length > 30) return { error: t('groupDistKeywordsTooMany', { max: 30 }) }
-    if (intranetKeywords.some(function (k) { return k.length > 40 })) return { error: t('groupDistKeywordTooLong', { max: 40 }) }
-    const members = []
-    for (let i = 0; i < src.members.length; i++) {
-      const m = src.members[i]
-      if (!m || !m.id) continue
-      const kws = groupParseList(m.keywordsText)
-      if (kws.length > 30) return { error: t('groupDistKeywordsTooMany', { max: 30 }) }
-      if (kws.some(function (k) { return k.length > 40 })) return { error: t('groupDistKeywordTooLong', { max: 40 }) }
-      const member = {
-        id: m.id, provider: m.provider, displayName: m.displayName,
-        roleName: m.roleName || '', prompt: m.prompt || '', keywords: kws,
-        enabled: m.enabled !== false,
-        defaultChannel: m.defaultChannel, supportedChannels: m.supportedChannels,
-      }
-      if (typeof m.modelId === 'string' && m.modelId) member.modelId = m.modelId
-      members.push(member)
-    }
-    return { payload: {
-      group_id: group.id, autoCall: !!src.autoCall, synthesis: !!src.synthesis, synthesisExecutor: src.synthesisExecutor || 'gemini',
-      approval: src.approval === 'intranet' ? 'intranet' : 'local', memberTimeoutSec: timeoutUnlimited ? null : Math.round(timeout),
-      intranetKeywords: intranetKeywords, members: members,
-      autoHandoff: src.autoHandoff !== false,
-      autoHandoffMaxHops: src.autoHandoffMaxHops || 10,
-      voiceCleanup: src.voiceCleanup !== false,
-      codexSandbox: CODEX_SANDBOX_MODES.indexOf(src.codexSandbox) !== -1 ? src.codexSandbox : CODEX_DEFAULT_SANDBOX,
-    } }
-  }
-  const save = function () {
-    if (busy) return
-    const built = validateAndBuild()
-    if (built.error) { setError(built.error); setNotice(''); return }
-    setBusy(true); setError(''); setNotice('')
-    Promise.resolve().then(function () { return props.onSave(built.payload) }).then(function (updated) {
-      setBusy(false)
-      if (updated && Array.isArray(updated.members)) setForm(groupDistributionForm(updated))
-      setNotice(t('groupDistSaved'))
-    }, function (err) {
-      setBusy(false); setNotice(''); setError(remoteErrorText(t, err, 'groupDistSaveFailed'))
-    })
-  }
-  const resetDefaults = function () {
-    if (busy) return
-    setBusy(true); setError(''); setNotice('')
-    Promise.resolve().then(function () { return props.onSave({ group_id: group.id, resetDefaults: true }) }).then(function (updated) {
-      setBusy(false)
-      setForm(groupDistributionForm(updated && Array.isArray(updated.members) ? updated : Object.assign({}, group, {
-        autoCall: true, synthesis: false, synthesisExecutor: 'gemini', autoHandoff: true, autoHandoffMaxHops: 10, voiceCleanup: true, codexSandbox: CODEX_DEFAULT_SANDBOX, approval: 'local', memberTimeoutSec: null, memberTimeoutUnlimited: true,
-        intranetKeywords: GROUP_DEFAULT_INTRANET_KEYWORDS.slice(),
-      })))
-      setNotice(t('groupDistResetDone'))
-    }, function (err) {
-      setBusy(false); setError(remoteErrorText(t, err, 'groupDistResetFailed'))
-    })
-  }
-  const memberRows = form.members.map(function (m, idx) {
-    const isDs = m.provider === 'deepseek'
-    return h('div', { key: m.id, className: 'ec-group-dist-member' },
-      h('div', { className: 'ec-group-dist-member-head' },
-        h(Avatar, { kind: groupMemberAvatarKind(m), size: 24, alt: m.displayName }),
-        h('span', { className: 'ec-group-dist-member-name' }, m.displayName),
-        h('span', { className: 'ec-group-tag' }, groupProviderLabel(m.provider)),
-        h('label', { className: 'ec-group-check' },
-          h('input', { type: 'checkbox', checked: m.enabled, disabled: busy, 'aria-label': t('groupDistEnableAria', { name: m.displayName }), onChange: function (e) { patchMember(idx, { enabled: !!(e && e.target && e.target.checked) }) } }),
-          h('span', null, t('groupDistEnabled'))),
-        isDs ? h('div', { className: 'ec-note' }, t('groupDistDeepSeekChannelNote')) : null))
-  })
-  const availableEmployees = (Array.isArray(employeePool) ? employeePool : []).filter(function (emp) {
-    return emp && emp.enabled !== false && !form.members.some(function (m) { return m && m.id === emp.id })
-  })
-  const selectableMembers = groupModelMembers({ members: form.members }).filter(function (m) { return m && m.enabled !== false })
-  const synthExecutorOptions = selectableMembers.map(function (m) { return h('option', { key: 'sx-' + m.id, value: m.id }, m.displayName || m.id) })
-  if (form.synthesisExecutor && !selectableMembers.some(function (m) { return m.id === form.synthesisExecutor })) {
-    synthExecutorOptions.push(h('option', { key: 'sx-fallback', value: form.synthesisExecutor }, form.synthesisExecutor))
-  }
-  const addEmployeeToForm = function (emp) {
-    if (!emp || !emp.id || busy) return
-    const m = {
-      id: emp.id, provider: emp.provider, displayName: emp.displayName || emp.id,
-      roleName: '', prompt: '', keywords: [],
-      enabled: true,
-      defaultChannel: emp.defaultChannel || groupProviderDefaultChannel(emp.provider),
-      supportedChannels: Array.isArray(emp.supportedChannels) ? emp.supportedChannels.slice() : groupProviderAllowedChannels(emp.provider),
-      ...(emp.modelId ? { modelId: emp.modelId } : {}),
-    }
-    setForm(function (prev) {
-      if (prev.members.some(function (x) { return x && x.id === m.id })) return prev
-      return Object.assign({}, prev, { members: prev.members.concat([m]) })
-    })
-    setNotice('')
-    setError('')
-  }
-  return h('div', { className: 'ec-drawer-layer' },
-    h('div', { className: 'ec-drawer-mask', onClick: function () { if (!busy) props.onClose() } }),
-    h('aside', { className: 'ec-drawer ec-group-drawer ec-group-distribution-drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('groupDistributionTitle') },
-      h('div', { className: 'ec-drawer-head' },
-        h('div', { className: 'ec-drawer-headcol' },
-          h('div', { className: 'ec-drawer-title' }, t('groupDistributionTitle')),
-          h('div', { className: 'ec-note' }, t('groupDistHint'))),
-        h('button', { type: 'button', className: 'ec-icon-btn ec-group-drawer-close', title: t('dismiss'), 'aria-label': t('dismiss'), disabled: busy, onClick: function () { if (!busy) props.onClose() } }, '✕')),
-      h('div', { className: 'ec-drawer-body' },
-        h('div', { className: 'ec-group-dist-section' },
-          h('div', { className: 'ec-group-dist-section-title' }, t('groupDistGroupSettings')),
-          h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: form.synthesis, disabled: busy, onChange: function (e) { patchForm({ synthesis: !!(e && e.target && e.target.checked) }) } }), h('span', null, t('groupDistSynthesis'))),
-          h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistSynthesisExecutor')),
-            h('select', { className: 'ec-group-select', value: form.synthesisExecutor, disabled: busy, onChange: function (e) { patchForm({ synthesisExecutor: e && e.target ? e.target.value : 'deepseek' }) } }, synthExecutorOptions)),
-          h('div', { className: 'ec-note' }, t('groupDistSynthesisExecutorHint')),
-          h('label', { className: 'ec-group-check' },
-            h('input', { type: 'checkbox', checked: form.autoHandoff, 'data-auto-handoff': '1', disabled: busy, onChange: function (e) { patchForm({ autoHandoff: !!(e && e.target && e.target.checked) }) } }),
-            h('span', null, t('groupRelayAuto'))),
-          form.autoHandoff ? h('label', { className: 'ec-group-field' }, h('span', null, t('groupRelayHops')),
-            h('select', { className: 'ec-group-select', 'data-handoff-limit': '1', value: form.autoHandoffMaxHops, disabled: busy, onChange: function (e) { patchForm({ autoHandoffMaxHops: Number(e && e.target ? e.target.value : 10) || 10 }) } },
-              ([3, 5, 8, 10].indexOf(Number(form.autoHandoffMaxHops)) === -1 ? [Number(form.autoHandoffMaxHops) || 10, 3, 5, 8, 10] : [3, 5, 8, 10]).map(function (n) { return h('option', { value: n, key: n }, String(n)) }))) : null,
-          h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: form.voiceCleanup !== false, disabled: busy, onChange: function (e) { patchForm({ voiceCleanup: !!(e && e.target && e.target.checked) }) } }), h('span', null, t('groupDistVoiceCleanup'))),
-          h('div', { className: 'ec-note' }, t('groupDistVoiceCleanupHint')),
-          h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistCodexSandbox')),
-            h('select', { className: 'ec-group-select', 'data-codex-sandbox': '1', value: form.codexSandbox || CODEX_DEFAULT_SANDBOX, disabled: busy, onChange: function (e) { patchForm({ codexSandbox: e && e.target ? e.target.value : CODEX_DEFAULT_SANDBOX }) } },
-              CODEX_SANDBOX_MODES.map(function (sb) { return h('option', { key: sb, value: sb }, t(CODEX_SANDBOX_LABEL_KEYS[sb] || 'codexSandboxWorkspaceWrite')) }))),
-          h('div', { className: 'ec-note' }, t('groupDistCodexSandboxHint')),
-          h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistApproval')),
-            h('select', { className: 'ec-group-select', value: form.approval, disabled: busy, onChange: function (e) { patchForm({ approval: e && e.target && e.target.value === 'intranet' ? 'intranet' : 'local' }) } },
-              h('option', { value: 'local' }, t('groupDistApprovalLocal')),
-              h('option', { value: 'intranet' }, t('groupDistApprovalIntranet')))),
-          h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistTimeoutLabel')),
-            h('input', { type: 'number', className: 'ec-group-input', min: 30, max: 1800, value: form.memberTimeoutUnlimited === true ? '' : form.memberTimeoutSec, placeholder: form.memberTimeoutUnlimited === true ? t('groupDistTimeoutUnlimitedShort') : undefined, disabled: busy || form.memberTimeoutUnlimited === true, onChange: function (e) { patchForm({ memberTimeoutSec: e && e.target ? e.target.value : '' }) } })),
-          h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: form.memberTimeoutUnlimited === true, disabled: busy, onChange: function (e) { patchForm({ memberTimeoutUnlimited: !!(e && e.target && e.target.checked) }) } }), h('span', null, t('groupDistTimeoutUnlimited'))),
-          h('div', { className: 'ec-note' }, t('groupDistTimeoutUnlimitedHint')),
-          h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistIntranetKeywords')),
-            h('input', { type: 'text', className: 'ec-group-input', value: form.intranetKeywordsText, disabled: busy, onChange: function (e) { patchForm({ intranetKeywordsText: e && e.target ? e.target.value : '' }) } }))),
-        h('div', { className: 'ec-group-dist-section' },
-          h('div', { className: 'ec-group-dist-section-title' }, t('groupDistMembersTitle')),
-          h('div', { className: 'ec-note' }, t('groupDistMembersHint')),
-          memberRows.length ? memberRows : h('div', { className: 'ec-note' }, t('groupDistNoMembers'))),
-        availableEmployees.length ? h('div', { className: 'ec-group-dist-pool' },
-          h('div', { className: 'ec-note' }, t('groupDistAvailableMembers')),
-          availableEmployees.map(function (emp) {
-            return h('button', {
-              key: 'add-emp-' + emp.id, type: 'button', className: 'ec-btn ec-group-member-add', disabled: busy,
-              onClick: function () { addEmployeeToForm(emp) },
-            }, '+ ' + t('groupDistAddMember') + ' · ' + (emp.displayName || emp.id))
-          })) : null,
-        notice ? h('div', { className: 'ec-handoff-note', role: 'status' }, h('span', null, notice)) : null,
-        error ? h('div', { className: 'ec-errorbar', role: 'alert' }, h('span', null, error)) : null,
-        h('div', { className: 'ec-group-drawer-actions' },
-          h('button', { type: 'button', className: 'ec-btn', disabled: busy, onClick: function () { if (!busy) props.onClose() } }, t('cancel')),
-          h('button', { type: 'button', className: 'ec-btn', disabled: busy, onClick: resetDefaults }, t('groupDistResetDefaults')),
-          h('button', { type: 'button', className: 'ec-btn ec-btn--primary', disabled: busy, onClick: save }, busy ? t('groupDistSaving') : t('groupDistSaveBtn'))))))
-}
-
-export function GroupDistributionDrawer(props) {
-  const t = props.t
-  if (!props.open) return null
-  const fallback = function (err, retry) {
-    return h('div', { className: 'ec-drawer-layer' },
-      h('div', { className: 'ec-drawer-mask', onClick: props.onClose }),
-      h('aside', { className: 'ec-drawer ec-group-drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('groupDistributionTitle') },
-        h('div', { className: 'ec-drawer-head' },
-          h('div', { className: 'ec-drawer-title' }, t('groupDistributionTitle')),
-          h('button', { type: 'button', className: 'ec-icon-btn ec-group-drawer-close', title: t('dismiss'), 'aria-label': t('dismiss'), onClick: props.onClose }, '✕')),
-        h('div', { className: 'ec-drawer-body' },
-          h('div', { className: 'ec-errorbar', role: 'alert' }, h('span', null, t('groupDistError', { msg: String((err && err.message) || err || '') })), typeof retry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: retry }, t('retry')) : null))))
-  }
-return h(EcErrorBoundary, { renderFallback: fallback }, h(GroupDistributionDrawerInner, props))
-  }
-
-// Global employee manager (built-in DeepSeek/Gemini + persona cards).
-export function EmployeeManagerDrawerInner(props) {
-  const t = props.t
-  const open = !!props.open
-  const listPair = useState([])
-  const list = listPair[0]
-  const setList = listPair[1]
-  const loadPair = useState(false)
-  const loading = loadPair[0]
-  const setLoading = loadPair[1]
-  const errPair = useState('')
-  const error = errPair[0]
-  const setError = errPair[1]
-  const noticePair = useState('')
-  const notice = noticePair[0]
-  const setNotice = noticePair[1]
-  const busyPair = useState(false)
-  const busy = busyPair[0]
-  const setBusy = busyPair[1]
-  const draftPair = useState(null)
-  const draft = draftPair[0]
-  const setDraft = draftPair[1]
-  const tabPair = useState('employees')
-  const managerTab = tabPair[0]
-  const setManagerTab = tabPair[1]
-  const personaPair = useState([])
-  const personaList = personaPair[0]
-  const setPersonaList = personaPair[1]
-  const personaDir = useState('')
-  const loadPersonas = function () {
-    return Promise.resolve(getJsonSameOrigin(PERSONA_LIST_URL)).then(function (json) {
-      personaDir[1](json.dir || '')
-      setPersonaList(Array.isArray(json && json.personas) ? json.personas : [])
-    }, function () { /* persona list optional for employee tab; persona tab shows empty */ })
-  }
-  const load = function () {
-    setLoading(true)
-    Promise.resolve(getJsonSameOrigin(EMPLOYEE_LIST_URL)).then(function (json) {
-      setList(Array.isArray(json && json.employees) ? json.employees : [])
-      setLoading(false)
-    }, function () { setError(t('groupEmployeesLoadFailed')); setLoading(false) })
-    loadPersonas()
-  }
-  useEffect(function () {
-    if (!open) return
-    setError(''); setNotice(''); setDraft(null); setManagerTab('employees')
-    load()
-  }, [open])
-  if (!open) return null
-  const startDraft = function (emp) {
-    if (!emp) return
-    const empProvider = emp.provider || 'deepseek'
-    setDraft({
-      editing: true, id: emp.id, displayName: emp.displayName || '', provider: empProvider,
-      builtin: emp.builtin === true, modelId: emp.modelId || '',
-      enabled: emp.enabled !== false,
-    })
-    setError(''); setNotice('')
-  }
-  const patchDraft = function (patch) {
-    setDraft(function (prev) { return prev ? Object.assign({}, prev, patch) : prev })
-  }
-  const draftPayload = function (d) {
-    return {
-      id: d.id, displayName: d.displayName, provider: d.provider, modelId: d.modelId,
-      enabled: d.enabled !== false,
-    }
-  }
-  const saveDraft = function () {
-    if (!draft || busy) return
-    setBusy(true); setError(''); setNotice('')
-    const payload = draftPayload(draft)
-    Promise.resolve().then(function () { return postJsonRemote(EMPLOYEE_SAVE_URL, { employee: payload }) }).then(function (json) {
-      setBusy(false)
-      setDraft(null)
-      setNotice(t('groupEmployeesSaved'))
-      if (json && json.employee) setList(function (prev) {
-        const exists = prev.some(function (e) { return e && e.id === json.employee.id })
-        return exists ? prev.map(function (e) { return e && e.id === json.employee.id ? json.employee : e }) : prev.concat([json.employee])
-      })
-      load()
-      if (typeof props.onChanged === 'function') props.onChanged()
-    }, function (err) { setBusy(false); setError(remoteErrorText(t, err, 'groupEmployeesSaveFailed')) })
-  }
-  const rows = list.map(function (emp) {
-    const provider = emp.provider || 'deepseek'
-    return h('div', { key: 'emp-' + emp.id, className: 'ec-employee-card' },
-      h('div', { className: 'ec-employee-head' },
-        h(Avatar, { kind: groupMemberAvatarKind(emp), size: 24, alt: emp.displayName || emp.id }),
-        h('span', { className: 'ec-group-dist-member-name' }, emp.displayName || emp.id),
-        h('span', { className: 'ec-group-tag' }, groupProviderLabel(provider)),
-        emp.builtin ? h('span', { className: 'ec-group-tag' }, '内置') : null,
-        h('span', { className: 'ec-note' }, emp.enabled === false ? t('groupMemberDisabled') : t('groupDistEnabled'))),
-        h('div', { className: 'ec-employee-meta' },
-          h('div', { className: 'ec-note' }, 'ID：' + emp.id + (emp.modelId ? ' · 模型：' + emp.modelId : '')),
-        h('div', { className: 'ec-note' }, t('groupEmployeesReadonly'))),
-      h('div', { className: 'ec-employee-actions' },
-        h('button', { type: 'button', className: 'ec-btn ec-employee-edit', disabled: busy, onClick: function () { startDraft(emp) } }, t('groupEmployeesEdit'))))
-  })
-  const draftForm = draft ? h('div', { className: 'ec-employee-form' },
-    h('div', { className: 'ec-group-dist-section-title' }, t('groupEmployeesEdit')),
-    h('label', { className: 'ec-group-field' }, h('span', null, t('groupEmployeesId')),
-      h('input', { type: 'text', className: 'ec-group-input', value: draft.id, disabled: true })),
-    h('div', { className: 'ec-note' }, t('groupEmployeesIdHint')),
-    h('label', { className: 'ec-group-field' }, h('span', null, t('groupEmployeesName')),
-      h('input', { type: 'text', className: 'ec-group-input', value: draft.displayName, disabled: busy, maxLength: 40, onChange: function (e) { patchDraft({ displayName: e && e.target ? e.target.value : '' }) } })),
-    h('div', { className: 'ec-note' }, t('groupEmployeesProvider') + '：' + groupProviderLabel(draft.provider) + (draft.builtin ? ' · ' + t('groupEmployeesReadonly') : '')),
-    h('label', { className: 'ec-group-field' }, h('span', null, t('groupEmployeesModel')),
-      h('input', { type: 'text', className: 'ec-group-input', value: draft.modelId, disabled: busy, maxLength: 80, onChange: function (e) { patchDraft({ modelId: e && e.target ? e.target.value : '' }) } })),
-    h('div', { className: 'ec-note' }, t('groupEmployeesModelBuiltinHint')),
-    h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: draft.enabled !== false, disabled: busy, onChange: function (e) { patchDraft({ enabled: !!(e && e.target && e.target.checked) }) } }), h('span', null, t('groupEmployeesEnabled'))),
-    h('div', { className: 'ec-employee-actions' },
-      h('button', { type: 'button', className: 'ec-btn ec-employee-cancel', disabled: busy, onClick: function () { setDraft(null); setError(''); setNotice('') } }, t('groupEmployeesCancel')),
-      h('button', { type: 'button', className: 'ec-btn ec-btn--primary ec-employee-save', disabled: busy, onClick: saveDraft }, busy ? t('groupDistSaving') : t('groupEmployeesSave')))) : null
-  const employeesTabUi = [
-    rows.length ? h('div', { className: 'ec-employee-list' }, rows) : (!loading ? h('div', { className: 'ec-note' }, t('groupEmployeesEmpty')) : null),
-    draftForm,
-  ]
-  const personasTabUi = [
-    h('code', { key: 'dir' }, personaDir[0]),
-    h('button', { key: 'reveal', type: 'button', className: 'ec-link ec-file-link', title: t('groupRevealTitle', { path: personaDir[0] }), onClick: function () {
-      revealPath(personaDir[0], {}).then(function () {}, function (err) { setError(revealErrorText(t, err)) })
-    } }, t('revealInExplorer')),
-    h('button', { key: 'copy', type: 'button', onClick: function () {
-      copyText(personaDir[0]).then(function () { setNotice('已复制路径') }, function () { setError(t('clipboardFailed')) })
-    } }, '复制路径'),
-    h('button', { key: 'refresh', type: 'button', onClick: loadPersonas }, '刷新'),
-    personaList.map(function (p) {
-      return h('details', { key: p.file }, h('summary', null, p.file),
-        h('pre', { style: { whiteSpace: 'pre-wrap' } }, p.content))
-    }),
-  ]
-  return h('div', { className: 'ec-drawer-layer' },
-    h('div', { className: 'ec-drawer-mask', onClick: function () { if (!busy) props.onClose() } }),
-    h('aside', { className: 'ec-drawer ec-employees-drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('groupEmployeesTitle') },
-      h('div', { className: 'ec-drawer-head' },
-        h('div', { className: 'ec-drawer-headcol' },
-          h('div', { className: 'ec-drawer-title' }, t('groupEmployeesTitle')),
-          h('div', { className: 'ec-note' }, t('groupEmployeesHint'))),
-        h('button', { type: 'button', className: 'ec-icon-btn ec-group-drawer-close', title: t('dismiss'), 'aria-label': t('dismiss'), disabled: busy, onClick: function () { if (!busy) props.onClose() } }, '✕')),
-    h('div', { className: 'ec-drawer-body' },
-      loading ? h('div', { className: 'ec-note' }, t('loading')) : null,
-      error ? h('div', { className: 'ec-errorbar', role: 'alert' }, h('span', null, error)) : null,
-      notice ? h('div', { className: 'ec-handoff-note', role: 'status' }, h('span', null, notice)) : null,
-      h('div', { className: 'ec-employee-tabs', role: 'tablist' },
-        h('button', { type: 'button', role: 'tab', 'aria-selected': managerTab === 'employees', className: 'ec-employee-tab' + (managerTab === 'employees' ? ' ec-employee-tab--active' : ''), onClick: function () { setManagerTab('employees'); setError(''); setNotice('') } }, t('groupEmployeesTabEmployees')),
-        h('button', { type: 'button', role: 'tab', 'aria-selected': managerTab === 'personas', className: 'ec-employee-tab' + (managerTab === 'personas' ? ' ec-employee-tab--active' : ''), onClick: function () { setManagerTab('personas'); setError(''); setNotice(''); setDraft(null); loadPersonas() } }, t('groupEmployeesTabPersonas'))),
-      managerTab === 'employees' ? employeesTabUi : personasTabUi)))
-}
-
-export function EmployeeManagerDrawer(props) {
-  const fallback = function (err, retry) {
-    return h('div', { className: 'ec-drawer-layer' },
-      h('div', { className: 'ec-drawer-mask', onClick: props.onClose }),
-      h('aside', { className: 'ec-drawer ec-employees-drawer', role: 'dialog', 'aria-modal': 'true' },
-        h('div', { className: 'ec-drawer-head' }, h('div', { className: 'ec-drawer-title' }, (props.t && props.t('groupEmployeesTitle')) || '成员管理')),
-        h('div', { className: 'ec-errorbar', role: 'alert' }, h('span', null, String((err && err.message) || err || ''))),
-        typeof retry === 'function' ? h('button', { type: 'button', className: 'ec-btn', onClick: retry }, props.t && props.t('retry')) : null))
-  }
-  return h(EcErrorBoundary, { renderFallback: fallback }, h(EmployeeManagerDrawerInner, props))
-}
-
-
-// v20 Phase 2: collapsible per-employee DM progress card shown in the group
-// stream between historical messages and activeRun/terminalRun.
 export function GroupWorkspace(props) {
   const t = props.t
   const group = props.group && typeof props.group === 'object' ? props.group : null
@@ -1354,13 +939,6 @@ export function GroupWorkspace(props) {
   const needsTick = !!activeRun || groupCodes.size > 0 || messages.some(function (m) { return m && m.autoHandoff && m.autoHandoff.state === 'countdown' })
   const tickNow = useNow(!!needsTick)
   const now = needsTick ? tickNow : Date.now()
-  const [membersOpen, setMembersOpen] = useState(() => readLocal(memberPanelKey) !== 'false')
-  const distPair = useState(false)
-  const distOpen = distPair[0]
-  const setDistOpen = distPair[1]
-  const empOpenPair = useState(false)
-  const empOpen = empOpenPair[0]
-  const setEmpOpen = empOpenPair[1]
   const composerFillPair = useState(null)
   const composerFill = composerFillPair[0]
   const setComposerFill = composerFillPair[1]
@@ -1434,7 +1012,7 @@ export function GroupWorkspace(props) {
     nearBottomRef.current = true
     setShowJump(false)
     scrollGroupToBottom()
-    setDistOpen(false); setComposerFill(null); setCanceling(false); setActionError('')
+    setComposerFill(null); setCanceling(false); setActionError('')
     setAnchorHighlight(null)
   }, [groupId])
   useEffect(function () {
@@ -1484,9 +1062,10 @@ export function GroupWorkspace(props) {
       clearTimeout(clearTimer)
     }
   }, [groupId, props.focusTarget && props.focusTarget.jumpSeq])
+  const synthRunning = runs.some(run => run?.synthesis?.status === 'running')
+  const runningHere = activeRuns.length > 0 || synthRunning
   const doCancel = function (runId) {
     const targetRunId = typeof runId === 'string' && runId ? runId : ''
-    const synthRunning = !!(terminalRun && terminalRun.synthesis && terminalRun.synthesis.status === 'running')
     if ((!activeRuns.length && !synthRunning) || canceling) return
     setCanceling(true); setActionError('')
     Promise.resolve().then(function () { return targetRunId ? props.onCancelGroup(targetRunId) : props.onCancelGroup() }).then(function () {
@@ -1494,9 +1073,6 @@ export function GroupWorkspace(props) {
     }, function (err) {
       setCanceling(false); setActionError(remoteErrorText(t, err, 'groupCancelFailed'))
     })
-  }
-  const saveDistribution = function (payload) {
-    return props.onUpdateGroup(payload)
   }
   const fillHandoff = function (info, name) {
     if (!info) return
@@ -1512,38 +1088,14 @@ export function GroupWorkspace(props) {
     return props.onCardAction('cancel-auto', { group_id: groupId, sourceMessageId: sourceMessageId })
   }
   if (!group) {
-    const top = h('div', { className: 'ec-chat-head ec-shell-bar ec-group-bar' },
-      h('div', { className: 'ec-chat-id' },
-        h('span', { className: 'ec-group-avatar ec-group-avatar--room' }, h(GroupGlyph, { size: 20 })),
-        h('div', { className: 'ec-chat-idcol' }, h('div', { className: 'ec-chat-line' }, h('span', { className: 'ec-chat-name' }, t('groupEntry'))))))
     let body
     if (props.loading) body = h('div', { className: 'ec-empty' }, h(Spinner), h('div', { className: 'ec-empty-hint' }, t('groupLoading')))
     else if (props.error) body = h('div', { className: 'ec-errorbar', role: 'alert', style: { margin: '12px 16px 0' } },
       h('span', null, t('groupLoadFailed', { msg: props.error || t('groupLoadErrorGeneric') })),
       typeof props.onRetry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: props.onRetry }, t('retry')) : null)
     else body = h('div', { className: 'ec-empty' }, h(GroupGlyph, { size: 44 }), h('div', { className: 'ec-empty-title' }, t('groupEmptyRoomTitle')), h('div', { className: 'ec-empty-hint' }, t('groupEmptyRoomHint')))
-    return h(WorkspaceShell, { t: t, className: 'ec-group', topbar: top }, body)
+    return h(WorkspaceShell, { t: t, className: 'ec-group' }, body)
   }
-  const topbar = h('div', { className: 'ec-chat-head ec-shell-bar ec-group-bar' },
-    h('div', { className: 'ec-chat-id' },
-      h('span', { className: 'ec-group-avatar ec-group-avatar--room' }, h(GroupGlyph, { size: 20 })),
-      h('div', { className: 'ec-chat-idcol' },
-        h('div', { className: 'ec-chat-line' },
-          h('span', { className: 'ec-chat-name' }, group.name || t('groupUnnamed')),
-          activeRun ? h(GroupRunPill, { t: t, status: activeRun.status || 'running', reason: groupRouteReasonArray(activeRun.routeReason).join('；') || undefined })
-            : terminalRun ? h(GroupRunPill, { t: t, status: terminalRun.status || 'failed', reason: groupRouteReasonArray(terminalRun.routeReason).join('；') || undefined })
-              : h('span', { className: 'ec-pill ec-pill--idle' }, h('span', { className: 'ec-pill-dot', style: { background: 'var(--dsw-alias-state-success-primary)' } }), h('span', null, t('groupIdle')))),
-        h('div', { className: 'ec-chat-sub' },
-          t('groupOnlineSummary', { online: modelMembers.filter(m => m.enabled !== false && props.cooldowns?.[m.id]?.status !== 'resting').length, total: modelMembers.length }),
-          h('span', { className: 'ec-group-queue' }, t('groupQueueCount', { n: Math.max(0, Number(group.pendingQueueCount) || 0) }))))),
-    h('div', { className: 'ec-chat-actions' },
-      h('button', { type: 'button', className: 'ec-btn ec-group-members-toggle', 'aria-expanded': membersOpen, onClick: () => {
-        setMembersOpen(!membersOpen)
-        writeLocal(memberPanelKey, !membersOpen)
-      } }, t('groupMembersToggle', { n: modelMembers.length })),
-      h('button', { key: 'dist', type: 'button', className: 'ec-btn ec-group-dist-btn', onClick: function () { setDistOpen(true) } }, t('groupDistributionBtn')),
-      h('button', { key: 'employees', type: 'button', className: 'ec-btn ec-group-emp-btn', onClick: function () { setEmpOpen(true) } }, t('groupEmployeesBtn')),
-        h('button', { key: 'cancel', type: 'button', className: 'ec-btn ec-group-cancel-btn', disabled: (!activeRuns.length && !(terminalRun && terminalRun.synthesis && terminalRun.synthesis.status === 'running')) || canceling, onClick: function () { doCancel() } }, canceling ? t('groupCancelling') : t('groupCancelBtn'))))
   const streamKids = []
   if (!messages.length && !activeRuns.length && !terminalRun) {
     streamKids.push(h('div', { key: 'empty', className: 'ec-empty ec-group-empty' },
@@ -1627,31 +1179,23 @@ export function GroupWorkspace(props) {
         h('div', { className: 'ec-errorbar', role: 'alert' }, h('span', null, t('groupComposerError', { msg: String((err && err.message) || err || '') })), typeof retry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: retry }, t('retry')) : null))
     },
   }, h(GroupComposer, {
-    t: t, group: group, onSend: props.onSendGroup,
+    t: t, group: group, onSend: props.onSendGroup, runningHere, stopping: canceling, onStop: () => doCancel(),
       citedMessages: citedMessages, onRemoveCitation: removeCitation, onClearCitations: function () { setCitedMessages([]); setCiteNotice('') },
     fillDraft: composerFill,
     voiceTranscribe: props.voiceTranscribe, voiceAvailable: props.voiceAvailable,
   })))
-  if (distOpen) {
-    body.push(h(GroupDistributionDrawer, { key: 'dist', t: t, open: true, group: group, anchorId: props.anchorId, sessionTitle: props.sessionTitle,
-      onClose: function () { setDistOpen(false) }, onSave: saveDistribution, onReload: function () { setDistOpen(false); if (typeof props.onRetry === 'function') props.onRetry() } }))
-  }
-  if (empOpen) {
-    body.push(h(EmployeeManagerDrawer, {
-      key: 'employees', t: t, open: true,
-      onClose: function () { setEmpOpen(false) },
-      onChanged: function () { if (typeof props.onRetry === 'function') props.onRetry() },
-    }))
-  }
-  return h(WorkspaceShell, { t: t, className: 'ec-group', topbar: topbar },
+  return h(WorkspaceShell, { t: t, className: 'ec-group' },
     h('div', { className: 'ec-group-main-layout' },
       h('div', { className: 'ec-group-chat-col' }, body),
-      membersOpen ? h(GroupMemberPanel, {
+      props.groupPanelOpen !== false ? h(EcErrorBoundary, {
+        key: 'group-panel', resetKey: groupId,
+        renderFallback: (_, retry) => h('button', { type: 'button', className: 'ec-btn', onClick: retry }, t('groupPanelRetry')),
+      }, h(GroupMemberPanel, {
         key: groupId, t, members: modelMembers, busy: activeBusyMembers, cooldowns: props.cooldowns,
         onMention: name => setComposerFill({ seq: Date.now() + Math.random(), mode: 'append', text: '@' + name + ' ' }),
         onOpenMemberDm: props.onOpenMemberDm,
-        group, anchorId: props.anchorId, sessionTitle: props.sessionTitle, onUpdateGroup: saveDistribution,
-      }) : null))
+        group, anchorId: props.anchorId, sessionTitle: props.sessionTitle, onUpdateGroup: props.onUpdateGroup,
+      })) : null))
 }
 
 // v7 P0 unified "等你决定" inbox: a thin always-visible top strip (employee

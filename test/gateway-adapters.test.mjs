@@ -86,6 +86,11 @@ test('default transport is stream-json with --print=, safe model default and ful
   assert.deepEqual(calls[0].args,['--output-format','stream-json','--dangerously-skip-permissions','--model','gemini-4-neon-high','--print=[人设]\n\nhello'])
   assert.equal(calls[0].options.stdio[0],'ignore')
   assert.ok(calls[0].args.includes('--dangerously-skip-permissions'))
+  await agy.call({callerKey:'group-low',cwd:process.cwd(),prompt:'test',effort:'low'})
+  assert.ok(calls.at(-1).args.includes('gemini-4-neon-low'))
+  assert.equal(db.prepare('SELECT model FROM sessions WHERE key=?').get('group-low').model,'gemini-4-neon-low')
+  await agy.call({callerKey:'group-custom',cwd:process.cwd(),prompt:'test',model:'gemini-4-neon-xhigh',effort:'low'})
+  assert.ok(calls.at(-1).args.includes('gemini-4-neon-xhigh'))
 })
 
 test('stream-json rejects over 30000 chars with controlled TOO_LONG and never spawns', async t => {

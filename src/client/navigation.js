@@ -512,7 +512,7 @@ export function WebBridge({ t, roomId, messages, anchor, title }) {
 export function RoomModeBar(props) {
   const t = props.t
   const mode = normalizeRoomMode(props.mode) || 'group'
-  const items = [{ key: 'group', label: t('roomModeGroup'), title: t('roomModeGroupTitle') }]
+  const items = [{ key: 'group', label: t('roomModeGroup'), title: props.roomDisplayTitle || t('roomModeGroupTitle') }]
   const ids = ['deepseek', 'gemini', 'codex']
   if (props.healthAvailable) ids.push('ds_intranet')
   const codexStatus = props.codexStatus || codexTabStatus(props.codexQuota, props.codexSnapshot)
@@ -528,6 +528,7 @@ export function RoomModeBar(props) {
     else items.push({ key: 'dm:' + emp.id, label: emp.name, title: emp.name, panelStatus: props.intranetStatus })
   }
   return h('div', { className: 'ec-room-bar', role: 'group', 'aria-label': t('roomModeLabel'), 'data-room-id': props.roomId || undefined },
+    props.sessionControl,
     h('div', { className: 'ec-room-modes' },
       h(WebBridge, { t }),
       items.map(function (it) {
@@ -545,7 +546,11 @@ export function RoomModeBar(props) {
           !badge && it.codexStatus ? h(PanelStatusDot, { t: t, codex: true, level: it.codexStatus.level, label: codexStatusLabel }) : null,
           !badge && it.panelStatus ? h(PanelStatusDot, { t: t, level: it.panelStatus.level === 'idle' && it.key !== 'dm:ds_intranet' ? 'ok' : it.panelStatus.level, label: it.panelStatus.label }) : null)
       })),
-    h('button', { type: 'button', className: 'ec-link', onClick: props.onMemoryRepo }, t('memoryRepoTitle')))
+    h('button', { type: 'button', className: 'ec-link', onClick: props.onMemoryRepo }, t('memoryRepoTitle')),
+    mode === 'group' ? h('button', {
+      type: 'button', className: 'ec-btn ec-group-members-toggle', 'aria-expanded': props.groupPanelOpen !== false,
+      title: props.groupPanelOpen === false ? '展开群面板' : '收起群面板', onClick: props.onToggleGroupPanel,
+    }, t('groupMembersToggle')) : null)
 }
 
 // ---------------------------------------------------------------------

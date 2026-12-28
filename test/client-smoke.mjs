@@ -46,13 +46,12 @@ const exportNames = [
   'useBindingsSummary',
   'mergeRemoteKnown', 'remoteErrorNeedsRefresh',
   'GroupRunPill', 'GroupRunCard', 'GroupMemberRunCard', 'GroupMessageItem',
-  'GroupComposer', 'GroupDistributionDrawer', 'GroupWorkspace', 'groupPreviewRoute',
+  'GroupComposer', 'GroupWorkspace', 'groupPreviewRoute',
   'groupRouteReasonArray', 'groupStatusKey', 'groupCallModeKey', 'groupRouteErrorKey', 'groupModelMembers',
   'groupRunHasMemberMessage', 'groupRunHasSynthesisMessage', 'groupParseList', 'groupTitleFromMessage',
   'groupContentFromMessage', 'groupMakeRequestId', 'getJsonSameOrigin',
-  'useGroupSnapshot', 'groupDistributionForm',
+  'useGroupSnapshot',
   'zhNative',
-  'GroupDistributionDrawerInner',
   'GroupMessageActions',
   'groupHandoffTarget', 'groupHandoffInstruction', 'GroupHandoffCard',
   'Spinner',
@@ -60,7 +59,7 @@ const exportNames = [
   'groupInboxTypeKey', 'groupInboxTypeLabel', 'groupInboxWhere', 'groupInboxWhen', 'groupInboxSummaryOf',
   'geminiComposerMetrics', 'GeminiStatsDock', 'formatCompactTokens', 'formatCacheHitPercentNative', 'resizeNativeTextarea', 'ecVoiceEncodeWave', 'ecVoiceAudioBase64', 'EcVoiceButton',
   'isTimelineJumpClick', 'isGroupSynthesisRoleName', 'groupSynthesisExecutorOf', 'groupSynthesisRoleName',
-  'installDiagPanelProbe', 'diagProbeSummary', 'GroupTurnCards', 'groupUpdateCitations', 'EmployeeManagerDrawerInner',
+  'installDiagPanelProbe', 'diagProbeSummary', 'GroupTurnCards', 'groupUpdateCitations',
   'groupMemberDmEmployee', 'parseGroupSyncPrompt',
   'groupNormalizeEffortChoice', 'groupActiveRunsOf', 'groupActiveBusyMembers',
   'PanelStatusDot', 'CodexHeader', 'CodexTurnBlock', 'CodexEmpty', 'CodexStatsDock', 'CodexComposer', 'CodexStream',
@@ -2311,12 +2310,12 @@ const gWsText = gWsCap.text
 const internalHeader = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: fourGroup })))
 const channelTags = internalHeader.hosts.filter(el => el.props.className === 'ec-group-head-channel')
 check2('one internal channel badge for the split DS members', channelTags.length === 1 && textOf(channelTags[0]) === '内网')
-check2('task9 GroupWorkspace timeline: topbar group/model names/channels + user/member/synthesis/system messages', gWsText.indexOf('成员协作群') >= 0 && gWsText.indexOf('DeepSeek') >= 0 && gWsText.indexOf('Gemini') >= 0 && gWsText.indexOf('本地 / 需内网时经出差 DS') === -1 && gWsText.indexOf('帮我设计并实现登录') >= 0 && gWsText.indexOf('Gemini 的设计方案') >= 0 && gWsText.indexOf('DeepSeek 的实现方案') >= 0 && gWsText.indexOf('整合后的最终方案') >= 0 && gWsText.indexOf('经出差 DS·内网') >= 0 && gWsText.indexOf('内网执行结果') >= 0 && gWsText.indexOf('已忽略未启用的成员：Gemini') >= 0 && gWsText.indexOf('DeepSeek·整合') >= 0)
-check2('task9 GroupWorkspace header model member rows are only DeepSeek/Gemini (no 出差 DS member row)', (function () {
+check2('task9 GroupWorkspace timeline: side panel model names/channels + user/member/synthesis/system messages', !gWsCap.hosts.some(el => el.props.className?.includes('ec-group-bar')) && gWsText.indexOf('DeepSeek') >= 0 && gWsText.indexOf('Gemini') >= 0 && gWsText.indexOf('本地 / 需内网时经出差 DS') === -1 && gWsText.indexOf('帮我设计并实现登录') >= 0 && gWsText.indexOf('Gemini 的设计方案') >= 0 && gWsText.indexOf('DeepSeek 的实现方案') >= 0 && gWsText.indexOf('整合后的最终方案') >= 0 && gWsText.indexOf('经出差 DS·内网') >= 0 && gWsText.indexOf('内网执行结果') >= 0 && gWsText.indexOf('已忽略未启用的成员：Gemini') >= 0 && gWsText.indexOf('DeepSeek·整合') >= 0)
+check2('task9 GroupWorkspace panel model member rows are only DeepSeek/Gemini (no 出差 DS member row)', (function () {
   const names = gWsCap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className === 'ec-group-head-member-name' }).map(function (el) { return textOf(el) })
   return names.length === 2 && names.join(',') === 'DeepSeek,Gemini'
 })())
-check2('task9/v18 GroupWorkspace actions: 分工/成员/取消本轮 present, duplicate shared-memory button removed (only topbar ec-room-mem-btn)', (function () {
+check2('waveC old header actions and duplicate memory buttons removed', (function () {
   const btns = gWsCap.hosts.filter(function (el) { return el.type === 'button' })
   const dist = btns.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-dist-btn') !== -1 })[0]
   const emp = btns.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-emp-btn') !== -1 })[0]
@@ -2324,7 +2323,7 @@ check2('task9/v18 GroupWorkspace actions: 分工/成员/取消本轮 present, du
   const cancel = btns.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-cancel-btn') !== -1 })[0]
   const roomBar = capture(h(T.RoomModeBar, { t: t, mode: 'group', roomId: gGroup.id, healthAvailable: true, groupRunning: false, onMode: function () {}, sharedMemoryAction: h('button', { type: 'button', className: 'ec-btn ec-room-mem-btn' }, t('groupMemoryBtn')) }))
   const roomMemBtns = roomBar.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-room-mem-btn') !== -1 })
-  return !!dist && !!emp && !mem && !!cancel && cancel.props.disabled === true && roomMemBtns.length === 0
+  return !dist && !emp && !mem && !cancel && roomMemBtns.length === 0 && roomBar.hosts.some(el => el.props.className?.includes('ec-group-members-toggle'))
 })())
 const gWsEmptyCap = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: Object.assign({}, gGroup, { messages: [] }) })))
 check2('task9 GroupWorkspace empty room state', gWsEmptyCap.text.indexOf('选择一个群聊开始协作') >= 0 && gWsEmptyCap.text.indexOf('群里只有 DeepSeek 和 Gemini 两个模型成员') >= 0)
@@ -2632,54 +2631,6 @@ gCM.host.flush()
 check2('task9 Composer @ mention: collapsed caret inside/after the query reopens candidates', gCM.byClass('ec-group-mention-menu') !== undefined && gMentionItems().length === 1)
 gCM.host.unmount()
 
-// --- Distribution drawer: payload, editable rows, validation, errors, reset -
-const gDistCalls = []
-let gDistBehavior = null
-const gDistUpdated = function (patch) {
-  const p = patch || {}
-  return Object.assign({}, gGroup, p, { members: Array.isArray(p.members) ? p.members.map(function (m) { return Object.assign({}, m) }) : JSON.parse(JSON.stringify(gGroup.members || gMembers)) })
-}
-const gDistHost = mountManual(T.GroupDistributionDrawerInner, { t: t, open: true, group: gGroup, onClose: function () {}, onSave: function (payload) { gDistCalls.push(payload); if (gDistBehavior) return gDistBehavior(payload); return Promise.resolve(gDistUpdated(payload)) } })
-gDistHost.flush()
-const gDistRowsHost = function () { return findEls(gDistHost.output, function (el) { return typeof el.props.className === 'string' && el.props.className.split(' ').indexOf('ec-group-dist-member') !== -1 }) }
-const gDistNamesHost = function () { return findEls(gDistHost.output, function (el) { return typeof el.props.className === 'string' && el.props.className === 'ec-group-dist-member-name' }).map(function (el) { return textOf(el) }) }
-const gDistBtnByText = function (txt) { return findEls(gDistHost.output, function (el) { return el.type === 'button' && textOf(el) === txt })[0] }
-const gDistRoleLikeInputs = function () { return findEls(gDistHost.output, function (el) { return el.type === 'input' && (el.props.value === gMembers[0].roleName || el.props.value === gMembers[0].prompt || el.props.value === gMembers[1].roleName || el.props.value === gMembers[1].prompt) }) }
-check2('waveA T2 Distribution drawer 群设置: only DeepSeek/Gemini rows; no role/prompt/defaultCall/assignment-gen controls; codexSandbox kept', gDistRowsHost().length === 2 && gDistNamesHost().join(',') === 'DeepSeek,Gemini' && treeText(gDistHost.output).indexOf('群设置') >= 0 && treeText(gDistHost.output).indexOf('仅对之后的任务生效') >= 0 && gDistRoleLikeInputs().length === 0 && findEls(gDistHost.output, function (el) { return el.type === 'textarea' }).length === 0 && gDistHost.output.toString && true && gDistBtnByText('一键生成分工建议') === undefined && gDistBtnByText('恢复全局默认') === undefined && gDistBtnByText('生成分工建议') === undefined && findOne(gDistHost.output, function (el) { return el.props && el.props['data-codex-sandbox'] === '1' }) !== undefined && gDistBtnByText('保存设置') !== undefined)
-gDistBtnByText('保存设置').props.onClick()
-await settle(0)
-gDistHost.flush()
-const gDistP1 = gDistCalls[0] || {}
-check2('waveA T2 Distribution save payload: authorized fields only incl. autoHandoff defaults + codexSandbox; no role/defaultCall/assignmentCustom/hub/cwd/name', !!gDistP1 && gDistP1.group_id === gGroup.id && gDistP1.autoCall === true && gDistP1.synthesis === true && gDistP1.autoMemory === undefined && gDistP1.approval === 'local' && gDistP1.memberTimeoutSec === 600 && gDistP1.autoHandoff === true && gDistP1.autoHandoffMaxHops === 10 && gDistP1.codexSandbox === 'danger-full-access' && Array.isArray(gDistP1.intranetKeywords) && gDistP1.intranetKeywords.indexOf('内网') >= 0 && Array.isArray(gDistP1.members) && gDistP1.members.length === 2 && gDistP1.members[0].id === 'deepseek' && gDistP1.members[0].provider === 'deepseek' && gDistP1.members[0].defaultChannel === 'local' && gDistP1.members[0].supportedChannels.join(',') === 'local,intranet' && gDistP1.members[0].enabled === true && gDistP1.members[0].roleName === '' && gDistP1.members[0].prompt === '' && !Object.prototype.hasOwnProperty.call(gDistP1.members[0], 'defaultCall') && !Object.prototype.hasOwnProperty.call(gDistP1.members[0], 'assignmentCustom') && gDistP1.members[1].provider === 'gemini' && gDistP1.members[1].defaultChannel === 'agy' && !Object.prototype.hasOwnProperty.call(gDistP1, 'hubSessionId') && !Object.prototype.hasOwnProperty.call(gDistP1, 'cwd') && !Object.prototype.hasOwnProperty.call(gDistP1, 'name') && JSON.stringify(gDistP1).indexOf('hub-session-xyz') === -1 && treeText(gDistHost.output).indexOf('群设置已保存，仅对之后的任务生效。') >= 0)
-const gDistTimeoutInput = function () { return findEls(gDistHost.output, function (el) { return el.type === 'input' && el.props.type === 'number' })[0] }
-const gDistSaveCount = gDistCalls.length
-gDistTimeoutInput().props.onChange({ target: { value: '5' } })
-gDistHost.flush()
-gDistBtnByText('保存设置').props.onClick()
-await settle(0)
-gDistHost.flush()
-check2('task9 Distribution local basic validation: timeout 30–1800 controlled error, preserves form, no save', gDistCalls.length === gDistSaveCount && treeText(gDistHost.output).indexOf('成员超时需为 30–1800 秒。') >= 0 && gDistTimeoutInput().props.value === '5')
-gDistTimeoutInput().props.onChange({ target: { value: '700' } })
-gDistHost.flush()
-gDistBehavior = function () { const e = new Error('fail'); e.serverMessage = '后端受控：设置不合法'; return Promise.reject(e) }
-gDistBtnByText('保存设置').props.onClick()
-await settle(0)
-gDistHost.flush()
-check2('waveA T2 Distribution save error: controlled backend message, edited timeout input preserved', treeText(gDistHost.output).indexOf('后端受控：设置不合法') >= 0 && gDistTimeoutInput().props.value === '700')
-gDistBehavior = null
-gDistBtnByText('保存设置').props.onClick()
-await settle(0)
-gDistHost.flush()
-const gDistP2 = gDistCalls[gDistCalls.length - 1] || {}
-  check2('waveA T2 Distribution edited settings save whitelisted member fields only (no role/duty/defaultCall/assignmentCustom)', gDistP2.memberTimeoutSec === 700 && gDistP2.members[0].roleName === '' && gDistP2.members[1].roleName === '' && gDistP2.members[0].keywords.indexOf('代码') >= 0 && Object.keys(gDistP2.members[0]).sort().join(',') === 'defaultChannel,displayName,enabled,id,keywords,prompt,provider,roleName,supportedChannels')
-gDistBtnByText('恢复默认').props.onClick()
-await settle(0)
-gDistHost.flush()
-const gDistP3 = gDistCalls[gDistCalls.length - 1] || {}
-check2('waveA T2 Distribution resetDefaults sends only {group_id, resetDefaults:true}, shows success, form back to default timeout', Object.keys(gDistP3).sort().join(',') === 'group_id,resetDefaults' && gDistP3.group_id === gGroup.id && gDistP3.resetDefaults === true && treeText(gDistHost.output).indexOf('已恢复默认设置。') >= 0 && gDistTimeoutInput() && gDistTimeoutInput().props.value === '600')
-gDistHost.unmount()
-
-
 // --- page-level group harness: entry, snapshot, claim-code, handlers, hub ----
 function gPageMock(opts) {
   const state = Object.assign({
@@ -2820,6 +2771,30 @@ const gPh1Ws = gPws(gPh1)
 const gPh1RoomId = gPh1Bar1 ? gPh1Bar1.props.roomId : ''
 check2('v8 page room group mode: same room row, mode bar active group, no separate group list, GroupWorkspace loaded for this room', !!gPh1Bar1 && gPh1Bar1.props.mode === 'group' && gPh1Bar1.props.roomId === gPh1Bar0.props.roomId && gPh1RoomId.indexOf('r-') === 0 && !gPList(gPh1, 'inline') && !!gPh1Ws && gPh1Ws.props.group && gPh1Ws.props.group.id === gPh1RoomId && gPh1Ws.props.group.messages)
 check2('task9 page group entry does not persist employee=group or modify last employee storage', gPh1.storage.get('ec.last.employee.v1') === 'gemini' && gPh1.storage.get('ec.last.employee.v1') !== 'group')
+const panelButton = bar => capture(bar).hosts.find(el => el.props.className?.includes('ec-group-members-toggle'))
+check2('waveC single group header with memory and panel toggle, hidden in DMs', !panelButton(gPh1Bar0)
+  && panelButton(gPh1Bar1).props['aria-expanded'] === true && capture(gPh1Bar1).text.includes('知己记忆')
+  && !findOne(gPh1.host.output,el=>el.props.className==='ec-ws-topbar')
+  && !capture(gPh1Ws).hosts.some(el=>el.props.className?.includes('ec-group-bar')))
+panelButton(gPh1Bar1).props.onClick()
+gPh1.host.flush()
+check2('waveB hide member panel and save preference', !gPws(gPh1).props.groupPanelOpen
+  && !capture(gPws(gPh1)).hosts.some(el=>el.props.className==='ec-qq-member-panel')
+  && gPh1.storage.get('ec.group.members.open.v1')==='false')
+panelButton(gRoomBar(gPh1)).props.onClick()
+gPh1.host.flush()
+check2('waveC reopen member panel',gPws(gPh1).props.groupPanelOpen && gPh1.storage.get('ec.group.members.open.v1')==='true')
+gPh1.resizeTo(700)
+const midGroupControl = gRoomBar(gPh1)?.props.sessionControl
+check2('waveC mid-size session menu shares the group header',midGroupControl?.props.className==='ec-ws-title-btn'
+  && !findOne(gPh1.host.output,el=>el.props.className==='ec-ws-topbar'))
+midGroupControl?.props.onClick(); gPh1.host.flush()
+check2('waveC mid-size session menu still opens',!!findOne(gPh1.host.output,el=>el.type===T.SessionsPane && el.props.variant==='drop'))
+midGroupControl?.props.onClick(); gPh1.host.flush()
+gPh1.resizeTo(460)
+check2('waveC narrow back control shares the group header',gRoomBar(gPh1)?.props.sessionControl?.props.className==='ec-back-btn'
+  && !findOne(gPh1.host.output,el=>el.props.className==='ec-ws-topbar'))
+gPh1.resizeTo(1200)
 const gSnapDetail = gPm1.calls.filter(function (c) { return c.url.indexOf('/group/snapshot?group_id=' + gPh1RoomId) !== -1 && c.url.indexOf('source_session_id=' + encodeURIComponent(gPh1Sel0)) !== -1 })[0]
 const gModeCall = gPm1.calls.filter(function (c) { return c.url.indexOf('/rooms/mode') !== -1 && c.body && c.body.mode === 'group' })[0]
 check2('v8 page group snapshot GET by encoded room_id + anchor_session_id; room mode POST carries room + mode', !!gSnapDetail && gSnapDetail.method === 'GET' && gSnapDetail.init.credentials === 'same-origin' && gSnapDetail.init.cache === 'no-store' && gSnapDetail.init.headers.accept === 'application/json' && gSnapDetail.url.indexOf('source_session_id=' + encodeURIComponent(gPh1Sel0)) !== -1 && !!gModeCall && gModeCall.method === 'POST' && gModeCall.body && gModeCall.body.room_id === gPh1RoomId && gModeCall.body.mode === 'group')
@@ -3072,88 +3047,6 @@ documentStub.visibilityState = 'visible'
 // ===========================================================================
 // task-11 (v4 G4.0 "About you" memory + preflight clarify-before-start)
 // ===========================================================================
-expect('task11/v18 memory confidence/profile origin helpers + distribution form has no legacy preflight/habit fields', (function () {
-  const fMissing = T.groupDistributionForm({})
-  const fLegacy = T.groupDistributionForm({ clarifyBeforeStart: true, preflightExecutor: 'deepseek', habitFeedback: false })
-  return true
-    && fMissing.clarifyBeforeStart === undefined && fMissing.preflightExecutor === undefined && fMissing.habitFeedback === undefined && fMissing.synthesis === false
-    && fLegacy.clarifyBeforeStart === undefined && fLegacy.preflightExecutor === undefined && fLegacy.habitFeedback === undefined
-})())
-
-
-// --- v18 Distribution: legacy preflight/habit controls removed ----------------
-await (async function () {
-  const calls = []
-  const host = mountManual(T.GroupDistributionDrawerInner, {
-    t: t, open: true, group: gGroup, onClose: function () {},
-    onSave: function (payload) { calls.push(payload); return Promise.resolve(Object.assign({}, gGroup, payload, { members: payload.members || gGroup.members })) },
-  })
-  host.flush()
-  const text = treeText(host.output)
-  check2('v18 Distribution drawer: no 开工前确认 / 交流习惯 / 预检执行者 controls', text.indexOf('开工前先确认') === -1 && text.indexOf('交流习惯反馈') === -1 && text.indexOf('开工前确认执行者') === -1)
-  findEls(host.output, function (el) { return el.type === 'button' && textOf(el) === '保存设置' })[0].props.onClick()
-  await settle(0); host.flush()
-  const payload = calls[calls.length - 1] || {}
-  check2('v18 Distribution save payload omits legacy clarify/preflight/habit fields; authorized fields remain', !Object.prototype.hasOwnProperty.call(payload, 'clarifyBeforeStart') && !Object.prototype.hasOwnProperty.call(payload, 'preflightExecutor') && !Object.prototype.hasOwnProperty.call(payload, 'habitFeedback') && payload.group_id === gGroup.id && payload.autoCall === true && payload.synthesis === true && Array.isArray(payload.members) && payload.members.length === 2 && !Object.prototype.hasOwnProperty.call(payload, 'hubSessionId') && !Object.prototype.hasOwnProperty.call(payload, 'cwd') && !Object.prototype.hasOwnProperty.call(payload, 'name'))
-  host.unmount()
-})()
-
-
-// --- Unlimited member timeout (null) in the distribution drawer -------------
-const g4DistGroup = Object.assign({}, gGroup, { memberTimeoutSec: 600, intranetKeywords: ['内网', '出差DS'] })
-await (async function () {
-  const saveCalls = []
-  const baseGroup = Object.assign({}, g4DistGroup, { memberTimeoutSec: 120 })
-  const byText = function (host, txt) { return findEls(host.output, function (el) { return el.type === 'button' && textOf(el) === txt })[0] }
-  const unlimitedLabel = function (host) { return findEls(host.output, function (el) { return el.type === 'label' && textOf(el).indexOf('不限时间（不自动超时）') >= 0 })[0] }
-  const unlimitedCheck = function (host) { const l = unlimitedLabel(host); return l ? findOne(l, function (el) { return el.type === 'input' && el.props.type === 'checkbox' }) : null }
-  const timeoutInput = function (host) { return findOne(host.output, function (el) { return el.type === 'input' && el.props.type === 'number' }) }
-  const mountDist = function (grp) {
-    const calls = []
-    const host = mountManual(T.GroupDistributionDrawerInner, {
-      t: t, open: true, group: grp, onClose: function () {},
-      onSave: function (payload) {
-        calls.push(payload)
-        if (payload && payload.resetDefaults) return Promise.resolve(Object.assign({}, grp, { memberTimeoutSec: null }))
-        return Promise.resolve(Object.assign({}, grp, payload, { members: payload.members || grp.members }))
-      },
-    })
-    host.flush()
-    return { host: host, calls: calls }
-  }
-  const d1 = mountDist(baseGroup)
-  check2('unlimited timeout: finite room shows unchecked 不限时间, numeric input enabled with 120 and hint present', !!unlimitedCheck(d1.host) && unlimitedCheck(d1.host).props.checked === false && timeoutInput(d1.host).props.value === '120' && timeoutInput(d1.host).props.disabled === false && treeText(d1.host.output).indexOf('开启后成员任务不会自动超时，可能长期占用本群队列') >= 0)
-  byText(d1.host, '保存设置').props.onClick()
-  await settle(0); d1.host.flush()
-  check2('unlimited timeout: finite room saves numeric memberTimeoutSec (120)', d1.calls.length === 1 && d1.calls[0].memberTimeoutSec === 120)
-  unlimitedCheck(d1.host).props.onChange({ target: { checked: true } })
-  d1.host.flush()
-  check2('unlimited timeout: checking 不限时间 disables and clears numeric input (placeholder 不限时)', unlimitedCheck(d1.host).props.checked === true && timeoutInput(d1.host).props.disabled === true && timeoutInput(d1.host).props.value === '' && timeoutInput(d1.host).props.placeholder === '不限时')
-  byText(d1.host, '保存设置').props.onClick()
-  await settle(0); d1.host.flush()
-  check2('unlimited timeout: saving an unlimited room sends memberTimeoutSec: null', d1.calls.length === 2 && d1.calls[1].memberTimeoutSec === null)
-  unlimitedCheck(d1.host).props.onChange({ target: { checked: false } })
-  d1.host.flush()
-  check2('unlimited timeout: unchecking re-enables numeric input with the finite default 600', unlimitedCheck(d1.host).props.checked === false && timeoutInput(d1.host).props.disabled === false && timeoutInput(d1.host).props.value === '600')
-  timeoutInput(d1.host).props.onChange({ target: { value: '120' } })
-  d1.host.flush()
-  byText(d1.host, '保存设置').props.onClick()
-  await settle(0); d1.host.flush()
-  check2('unlimited timeout: switching back to finite saves 120 again', d1.calls.length === 3 && d1.calls[2].memberTimeoutSec === 120)
-  d1.host.unmount()
-
-  // Load an existing unlimited room (null) → checked, input disabled, reset keeps v21 unlimited default.
-  const d2 = mountDist(Object.assign({}, g4DistGroup, { memberTimeoutSec: null }))
-  check2('unlimited timeout: a room stored with null loads checked + disabled numeric input', unlimitedCheck(d2.host).props.checked === true && timeoutInput(d2.host).props.disabled === true && timeoutInput(d2.host).props.value === '')
-  byText(d2.host, '保存设置').props.onClick()
-  await settle(0); d2.host.flush()
-  check2('unlimited timeout: saving an unchanged unlimited room keeps memberTimeoutSec: null', d2.calls.length === 1 && d2.calls[0].memberTimeoutSec === null)
-  byText(d2.host, '恢复默认').props.onClick()
-  await settle(0); d2.host.flush()
-  check2('unlimited timeout: resetDefaults restores v21 unlimited default (null) and keeps 不限时间 checked', d2.calls.length === 2 && Object.keys(d2.calls[1]).sort().join(',') === 'group_id,resetDefaults' && unlimitedCheck(d2.host).props.checked === true && timeoutInput(d2.host).props.disabled === true && timeoutInput(d2.host).props.value === '')
-  d2.host.unmount()
-})()
-
 // --- v18 Composer: direct send, no preflight, fillDraft ------------------------
 await (async function () {
   const sent = []
@@ -3372,7 +3265,7 @@ await (async function () {
     await g4After(qHost, 8)
     const qText = treeText(qHost.output)
     check2('v22 polish: group chat with a Gemini member never requests /api/gemini/quota and renders no ec-group-quota chip', quotaCalls.length === 0 && !qBtnOf(qHost) && qText.indexOf('Antigravity：') === -1 && qText.indexOf('额度未知') === -1 && qText.indexOf('额度读取中') === -1)
-    check2('v22 polish: group topbar keeps 分工/成员/取消 actions after removing the quota chip', !hasCls(qHost, 'ec-group-tone') && hasCls(qHost, 'ec-group-dist-btn') && hasCls(qHost, 'ec-group-emp-btn') && hasCls(qHost, 'ec-group-cancel-btn'))
+    check2('v22 polish: group topbar removes 分工/成员/取消 actions after removing the quota chip', !hasCls(qHost, 'ec-group-tone') && !hasCls(qHost, 'ec-group-dist-btn') && !hasCls(qHost, 'ec-group-emp-btn') && !hasCls(qHost, 'ec-group-cancel-btn'))
     await g4After(qHost, 10)
     check2('v22 polish: repeated group renders still never call the removed AGY quota endpoint', quotaCalls.length === 0 && !qBtnOf(qHost))
     qHost.unmount()
@@ -3785,35 +3678,6 @@ await (async function () {
 })()
 
 await (async function () {
-  const fDefault = T.groupDistributionForm({})
-  const fDs = T.groupDistributionForm({ synthesisExecutor: 'deepseek' })
-  check2('v21 synthesis executor & timeout form: defaults to gemini + unlimited, deepseek preserved, invalid falls back gemini', fDefault.synthesisExecutor === 'gemini' && fDefault.memberTimeoutUnlimited === true && fDs.synthesisExecutor === 'deepseek' && T.groupDistributionForm({ synthesisExecutor: 'other' }).synthesisExecutor === 'gemini')
-  const calls = []
-  const base = Object.assign({}, gGroup, { synthesis: true, synthesisExecutor: 'gemini', memberTimeoutSec: 600 })
-  const host = mountManual(T.GroupDistributionDrawerInner, {
-    t: t, open: true, group: base, onClose: function () {},
-    onSave: function (p) {
-      calls.push(p)
-      if (p && p.resetDefaults) return Promise.resolve(Object.assign({}, gGroup, { synthesisExecutor: 'gemini', memberTimeoutSec: null }))
-      return Promise.resolve(Object.assign({}, base, p, { members: p.members || base.members }))
-    },
-  })
-  host.flush()
-  const btnByText = function (txt) { return findEls(host.output, function (el) { return el.type === 'button' && textOf(el) === txt })[0] }
-  const execSelect = function () { return findEls(host.output, function (el) { return el.type === 'select' && Array.isArray(el.props.children) && el.props.children.some(function (o) { return o && o.props && (o.props.value === 'deepseek' || o.props.value === 'gemini') }) })[0] }
-  check2('v16 distribution drawer: shows 整合执行者 selector with both DeepSeek/Gemini options, Gemini selected + hint', !!execSelect() && execSelect().props.value === 'gemini' && execSelect().props.children.some(function (o) { return o.props.value === 'deepseek' && textOf(o) === 'DeepSeek' }) && execSelect().props.children.some(function (o) { return o.props.value === 'gemini' && textOf(o) === 'Gemini' }) && treeText(host.output).indexOf('整合执行者') >= 0 && treeText(host.output).indexOf('自动整合和「整合本轮」都由所选成员执行') >= 0)
-  execSelect().props.onChange({ target: { value: 'deepseek' } })
-  host.flush()
-  btnByText('保存设置').props.onClick()
-  await settle(0); host.flush()
-  check2('v16 distribution save: synthesisExecutor=deepseek sent alongside authorized fields', calls.length === 1 && calls[0].synthesisExecutor === 'deepseek' && calls[0].synthesis === true && !Object.prototype.hasOwnProperty.call(calls[0], 'hubSessionId') && !Object.prototype.hasOwnProperty.call(calls[0], 'cwd'))
-  btnByText('恢复默认').props.onClick()
-  await settle(0); host.flush()
-  check2('v21 distribution resetDefaults: restores synthesisExecutor=gemini in the form; reset payload stays {group_id,resetDefaults}', calls.length === 2 && Object.keys(calls[1]).sort().join(',') === 'group_id,resetDefaults' && execSelect().props.value === 'gemini')
-  host.unmount()
-})()
-
-await (async function () {
   const gemSynthRun = {
     id: 'r-gem-synth', text: '两位回答', status: 'done', callMode: 'all', called: ['deepseek', 'gemini'], channels: { deepseek: 'local', gemini: 'agy' }, injectedMemoryIds: [],
     members: [
@@ -3966,186 +3830,12 @@ await (async function () {
   check2('v17 P2 citation cap UI wiring: max constant 8, limit toast text wired to ec-group-cite-notice', /GROUP_CITED_MAX = 8/.test(src) && /setCiteNotice\(t\(["']groupCiteMax["'], \{ max: GROUP_CITED_MAX \}\)\)/.test(src) && /className:\s*["']ec-note ec-group-cite-notice["']/.test(src) && /groupCiteMax:\s*["']最多引用 \{max\} 条原文["']/.test(src))
 })()
 
-// --- v20 Phase 1a: built-in employee manager (DeepSeek/Gemini only, no HTTP employee UI) ---
-await (async function () {
-  const prevFetch = globalThis.fetch
-  const employees = [
-    { id: 'deepseek', displayName: 'DeepSeek', provider: 'deepseek', builtin: true, enabled: true, modelId: '', defaultChannel: 'local', supportedChannels: ['local', 'intranet'], defaultRoleName: '规划/架构/编码/整合', defaultPrompt: '负责规划与编码。' },
-    { id: 'gemini', displayName: 'Gemini', provider: 'gemini', builtin: true, enabled: true, modelId: '', defaultChannel: 'agy', supportedChannels: ['agy'], defaultRoleName: '调研/设计', defaultPrompt: '负责调研。' },
-  ]
-  const calls = []
-  let changed = 0
-  globalThis.fetch = async function (url, init) {
-    const u = String(url); const method = (init && init.method) || 'GET'; let body = null
-    try { body = init && init.body ? JSON.parse(init.body) : null } catch (e) { body = null }
-    calls.push({ url: u, method: method, body: body })
-    const json = function (obj) { return new Response(JSON.stringify(obj), { status: 200, headers: { 'content-type': 'application/json' } }) }
-    if (u.indexOf('/agy-panel/api/employees/save') !== -1) {
-      const idx = employees.findIndex(function (e) { return e.id === body.employee.id })
-      const emp = Object.assign({}, idx >= 0 ? employees[idx] : {}, body.employee, { builtin: true })
-      if (idx >= 0) employees[idx] = emp
-      return json({ ok: true, employee: emp })
-    }
-    if (u.indexOf('/agy-panel/api/employees') !== -1) return json({ ok: true, employees: employees.slice() })
-    return json({ ok: true })
-  }
-  const host = mountManual(T.EmployeeManagerDrawerInner, { t: t, open: true, onClose: function () {}, onChanged: function () { changed += 1 } })
-  await settle(0); host.flush(); await settle(0); host.flush()
-  const text = treeText(host.output)
-  check2('v20 employee manager: lists built-in DeepSeek/Gemini with readonly hint and no HTTP add/test/delete buttons',
-    text.indexOf('DeepSeek') >= 0 && text.indexOf('Gemini') >= 0
-    && !findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && (el.props.className.indexOf('ec-employee-add') !== -1 || el.props.className.indexOf('ec-employee-test') !== -1 || el.props.className.indexOf('ec-employee-delete') !== -1) }))
-  const editBtn = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-employee-edit') !== -1 })
-  if (editBtn) editBtn.props.onClick()
-  host.flush()
-  const inputs = findEls(host.output, function (el) { return el.type === 'input' && el.props && el.props.type === 'text' })
-  if (inputs[1]) inputs[1].props.onChange({ target: { value: 'DeepSeek 主程' } })
-  host.flush()
-  check2('v20 employee manager: edit form has no Base URL / test-connection controls',
-    treeText(host.output).indexOf('Base URL') === -1
-    && !findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-employee-test-draft') !== -1 }))
-  const saveBtn = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-employee-save') !== -1 })
-  if (saveBtn) saveBtn.props.onClick()
-  await settle(0); host.flush(); await settle(0); host.flush()
-  const saveCall = calls.find(function (c) { return c.url.indexOf('/employees/save') !== -1 })
-  check2('waveA T2 employee manager: form no longer edits defaultRoleName/defaultPrompt; save posts built-in profile without http/role/duty fields and notifies parent',
-    !!saveCall && saveCall.body.employee.id === 'deepseek' && saveCall.body.employee.displayName === 'DeepSeek 主程'
-    && !Object.prototype.hasOwnProperty.call(saveCall.body.employee, 'http')
-    && !Object.prototype.hasOwnProperty.call(saveCall.body.employee, 'defaultRoleName')
-    && !Object.prototype.hasOwnProperty.call(saveCall.body.employee, 'defaultPrompt')
-    && treeText(host.output).indexOf('全局默认角色名') === -1 && treeText(host.output).indexOf('全局默认职责说明') === -1 && changed === 1)
-  host.unmount()
-  globalThis.fetch = prevFetch
-})()
-
 await (async function () {
   const gLegacyHttp = Object.assign({}, gGroup, {
     members: gGroup.members.concat([{ id: 'http-a', provider: 'openai-compatible', displayName: 'HTTP A', roleName: '旧成员', prompt: '旧', enabled: true, defaultCall: false, defaultChannel: 'http', supportedChannels: ['http'] }]),
   })
   check2('v20 model member filter excludes legacy openai-compatible entries', T.groupModelMembers(gLegacyHttp).length === 2 && T.groupModelMembers(gLegacyHttp).every(function (m) { return m.provider === 'deepseek' || m.provider === 'gemini' }))
 })()
-
-// --- v17 Phase C: persona library/binding, assignment templates/generation, habit feedback ---
-await (async function () {
-  const prevFetch = globalThis.fetch
-  const calls = []
-  const personas = [
-    { file: 'deepseek.md', content: 'CUSTOM_WORK_BODY' },
-  ]
-  const employees = [
-    { id: 'deepseek', displayName: 'DeepSeek', provider: 'deepseek', builtin: true, enabled: true, modelId: '', defaultRoleName: '规划/架构/编码/整合', defaultPrompt: '负责规划与编码。', personaIds: { work: 'deepseek-work', casual: 'deepseek-casual' } },
-    { id: 'gemini', displayName: 'Gemini', provider: 'gemini', builtin: true, enabled: true, modelId: '', defaultRoleName: '调研/设计/文案/长文档', defaultPrompt: '负责调研。', personaIds: { work: 'generic-work', casual: 'generic-casual' } },
-  ]
-  let changed = 0
-  globalThis.fetch = async function (url, init) {
-    const u = String(url); const method = (init && init.method) || 'GET'; let body = null
-    try { body = init && init.body ? JSON.parse(init.body) : null } catch (e) { body = null }
-    calls.push({ url: u, method: method, body: body })
-    const json = function (obj) { return new Response(JSON.stringify(obj), { status: 200, headers: { 'content-type': 'application/json' } }) }
-    if (u.indexOf('/agy-panel/api/employees/save') !== -1) {
-      const emp = Object.assign({}, body.employee, { builtin: false })
-      const i = employees.findIndex(function (e) { return e.id === emp.id })
-      if (i >= 0) employees[i] = Object.assign({}, employees[i], emp); else employees.push(emp)
-      return json({ ok: true, employee: i >= 0 ? employees[i] : emp })
-    }
-    if (u.includes('/api/employees')) return json({ ok: true, employees })
-    if (u.indexOf('/agy-panel/api/personas') !== -1) return json({ ok: true, personas: personas.slice() })
-    return json({ ok: true })
-  }
-  const host = mountManual(T.EmployeeManagerDrawerInner, { t: t, open: true, onClose: function () {}, onChanged: function () { changed += 1 } })
-  await settle(0); host.flush(); await settle(0); host.flush()
-  const tabs = findEls(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-employee-tab') !== -1 })
-  check2('v17C employee manager: 成员/人设卡 tabs and persona tab lists builtin/custom cards with prompt preview', tabs.length === 2)
-  if (tabs[1]) tabs[1].props.onClick()
-  host.flush()
-  let text = treeText(host.output)
-  check2('Markdown preview and refresh', text.includes('deepseek.md') && text.includes('CUSTOM_WORK_BODY') && text.includes('复制路径') && text.includes('刷新'))
-  // Switch back to employees and bind custom work persona to DeepSeek.
-  const tabs2 = findEls(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-employee-tab') !== -1 })
-  if (tabs2[0]) tabs2[0].props.onClick()
-  host.flush()
-  const editEmpBtn = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-employee-edit') !== -1 })
-  if (editEmpBtn) editEmpBtn.props.onClick()
-  host.flush()
-  check2('v0.22.1 builtin employee edit shows model ID hint: blank follows native model and automatic effort selection', treeText(host.output).indexOf('留空即跟随原生模型与自动强度切换，一般无需填写') >= 0)
-  const saveEmpBtn = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-employee-save') !== -1 })
-  if (saveEmpBtn) saveEmpBtn.props.onClick()
-  await settle(0); host.flush(); await settle(0); host.flush()
-  const empSaveCall = calls.filter(function (c) { return c.url.indexOf('/employees/save') !== -1 }).slice(-1)[0]
-  check2('employee save without card bindings', empSaveCall.body.employee.id === 'deepseek' && !empSaveCall.body.employee.personaIds)
-  host.unmount()
-  globalThis.fetch = prevFetch
-})()
-
-await (async function () {
-  const prevFetch = globalThis.fetch
-  const calls = []
-  const saved = []
-  let reloaded = 0
-  const employees = [
-    { id: 'deepseek', displayName: 'DeepSeek', provider: 'deepseek', enabled: true, defaultChannel: 'local', supportedChannels: ['local', 'intranet'], defaultRoleName: '规划/架构/编码/整合', defaultPrompt: '负责规划与编码。' },
-    { id: 'gemini', displayName: 'Gemini', provider: 'gemini', enabled: true, defaultChannel: 'agy', supportedChannels: ['agy'], defaultRoleName: '调研/设计/文案/长文档', defaultPrompt: '负责调研。' },
-    { id: 'http-c', displayName: 'HTTP C', provider: 'openai-compatible', enabled: true, defaultChannel: 'http', supportedChannels: ['http'], defaultRoleName: 'HTTP 角色', defaultPrompt: 'HTTP 职责', modelId: 'm-c' },
-  ]
-  const groupC = Object.assign({}, gGroup, {
-    habitFeedback: true,
-    members: gGroup.members.map(function (m) {
-      if (m.id === 'deepseek') return Object.assign({}, m, { roleName: '规划/架构/编码/整合', prompt: '负责规划与编码。', assignmentCustom: false })
-      if (m.id === 'gemini') return Object.assign({}, m, { roleName: '本房Gemini自定义', prompt: '本房Gemini职责', assignmentCustom: true })
-      return m
-    }).concat([{ id: 'http-c', provider: 'openai-compatible', displayName: 'HTTP C', roleName: 'HTTP 角色', prompt: 'HTTP 职责', keywords: [], defaultCall: false, enabled: true, defaultChannel: 'http', supportedChannels: ['http'], assignmentCustom: false }]),
-  })
-  const templates = [{ id: 'classic-pair', name: '经典协作', description: '两角色模板', roles: [{ employeeId: 'deepseek', roleName: '模板DS角色', prompt: '模板DS职责' }, { provider: 'openai-compatible', roleName: '模板HTTP角色', prompt: '模板HTTP职责' }] }]
-  let genCalls = 0
-  globalThis.fetch = async function (url, init) {
-    const u = String(url); const method = (init && init.method) || 'GET'; let body = null
-    try { body = init && init.body ? JSON.parse(init.body) : null } catch (e) { body = null }
-    calls.push({ url: u, method: method, body: body })
-    const json = function (obj) { return new Response(JSON.stringify(obj), { status: 200, headers: { 'content-type': 'application/json' } }) }
-    if (u.indexOf('/agy-panel/api/role-templates/apply') !== -1) {
-      if (body.scope === 'room') {
-        const updated = Object.assign({}, groupC, { members: groupC.members.map(function (m) {
-          if (m.id === 'deepseek') return Object.assign({}, m, { roleName: '模板DS角色', prompt: '模板DS职责', assignmentCustom: true })
-          if (m.id === 'http-c') return Object.assign({}, m, { roleName: '模板HTTP角色', prompt: '模板HTTP职责', assignmentCustom: true })
-          return m
-        }) })
-        return json({ ok: true, scope: 'room', templateId: body.templateId, applied: [{ targetId: 'deepseek', roleName: '模板DS角色' }, { targetId: 'http-c', roleName: '模板HTTP角色' }], skipped: [], group: updated })
-      }
-      return json({ ok: true, scope: 'global', templateId: body.templateId, applied: [], skipped: [] })
-    }
-    if (u.indexOf('/agy-panel/api/group/assignment/generate') !== -1) {
-      genCalls += 1
-      return json({ ok: true, executor: { id: 'deepseek', displayName: 'DeepSeek', provider: 'deepseek' }, draft: { summary: '生成摘要', assignments: [
-        { index: 0, employeeId: 'gemini', displayName: 'Gemini', roleName: '建议评审', prompt: '建议职责', matchStatus: 'explicit', matchNote: '按模型指定成员匹配。' },
-        { index: 1, employeeId: '', displayName: '', roleName: '未知岗位', prompt: '未知职责', matchStatus: 'unmatched', matchNote: '没有剩余可用成员可匹配。' },
-        { index: 2, employeeId: 'deepseek', displayName: 'DeepSeek', roleName: '建议实现', prompt: '实现职责', matchStatus: 'explicit', matchNote: '按模型指定成员匹配。' },
-      ] } })
-    }
-    if (u.indexOf('/agy-panel/api/role-templates') !== -1) return json({ ok: true, templates: templates.slice() })
-    if (u.indexOf('/agy-panel/api/employees') !== -1) return json({ ok: true, employees: employees.slice() })
-    return json({ ok: true })
-  }
-  const host = mountManual(T.GroupDistributionDrawerInner, {
-    t: t, open: true, group: groupC, onClose: function () {},
-    onSave: function (p) { saved.push(p); return Promise.resolve(Object.assign({}, groupC, p, { members: p.members || groupC.members })) },
-    onReload: function () { reloaded += 1 },
-  })
-  await settle(0); host.flush(); await settle(0); host.flush()
-  let text = treeText(host.output)
-  check2('waveA T2 distribution drawer: no 继承/自定义 badges, restore-default, assignment-gen UI or role/duty textareas; codexSandbox select kept', text.indexOf('继承全局默认') === -1 && text.indexOf('本房已自定义') === -1 && text.indexOf('恢复全局默认') === -1 && text.indexOf('一键生成分工建议') === -1 && text.indexOf('生成分工建议') === -1 && !findOne(host.output, function (el) { return el.type === 'textarea' }) && !findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && (el.props.className.indexOf('ec-group-restore-default') !== -1 || el.props.className.indexOf('ec-group-assign-gen') !== -1) }) && !!findOne(host.output, function (el) { return el.props && el.props['data-codex-sandbox'] === '1' }))
-  check2('waveA T2 assignment generation: no route call before/without any UI and no auto-save', genCalls === 0 && saved.length === 0)
-  // v18: legacy habit feedback switch removed from distribution settings; save payload omits it.
-  const habitBox = findOne(host.output, function (el) { return el.type === 'input' && el.props.type === 'checkbox' && el.props['aria-label'] === t('groupDistHabitFeedback') })
-  check2('v18 distribution drawer: legacy 交流习惯反馈 checkbox removed', !habitBox && treeText(host.output).indexOf('交流习惯反馈') === -1)
-  const saveDistBtn = findOne(host.output, function (el) { return el.type === 'button' && textOf(el) === t('groupDistSaveBtn') })
-  if (saveDistBtn) saveDistBtn.props.onClick()
-  await settle(0); host.flush(); await settle(0); host.flush()
-  const distSave = saved.slice(-1)[0] || {}
-  check2('waveA T2 distribution save: no habitFeedback/clarify/preflight fields; members carry no defaultCall/assignmentCustom; no extra reload while editing', !Object.prototype.hasOwnProperty.call(distSave, 'habitFeedback') && !Object.prototype.hasOwnProperty.call(distSave, 'clarifyBeforeStart') && !Object.prototype.hasOwnProperty.call(distSave, 'preflightExecutor') && Array.isArray(distSave.members) && distSave.members.every(function (m) { return !Object.prototype.hasOwnProperty.call(m, 'defaultCall') && !Object.prototype.hasOwnProperty.call(m, 'assignmentCustom') }) && reloaded === 0)
-  host.unmount()
-  globalThis.fetch = prevFetch
-})()
-
 
 // --- v18 Phase 2: one-click handoff suggestion card --------------------------
 const v18Handoff = { to: 'gemini', task: '请复核实现', report: 'docs/reports/r.md' }
@@ -4329,12 +4019,39 @@ const v21PerRunCancelBtns = v21ParCap.hosts.filter(function (el) { return el.typ
 check2('v21 GroupRunCard renders per-run cancel button (停止本轮) on each active card',
   v21PerRunCancelBtns.length === 2 && textOf(v21PerRunCancelBtns[0]) === '停止本轮')
 v21PerRunCancelBtns[1].props.onClick()
-const v21TopCancelBtn = v21ParCap.hosts.find(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-cancel-btn') !== -1 })
+const v21Stop = v21ParCap.hosts.find(el => el.props.className === 'ec-stop-btn ec-native-primary')
 await settle(0)
-if (v21TopCancelBtn) v21TopCancelBtn.props.onClick()
+if (v21Stop) v21Stop.props.onClick()
 await settle(0)
-check2('v21 single-run cancel sends runId while topbar stop cancels whole group',
+check2('v21 single-run cancel sends runId while composer stop cancels whole group',
   v21CancelCalls[0] === 'run-par-gem' && v21CancelCalls[1] === 'ALL')
+
+await (async () => {
+  let sends = 0, stops = 0
+  const props = { t, group:{...gGroup,id:'wave-c-stop'}, runningHere:true, onSend:()=>sends++, onStop:()=>stops++,
+    fillDraft:{seq:12,text:'@Gemini 你好'} }
+  const host = mountManual(T.GroupComposer,props)
+  const ta = () => findOne(host.output,x=>x.type==='textarea')
+  const stop = () => findOne(host.output,x=>x.props.className==='ec-stop-btn ec-native-primary')
+  check2('waveC running shows stop only and waiting placeholder', !!stop() && !findOne(host.output,x=>x.props.className?.includes('ec-send-btn')) && ta().props.placeholder.includes('本轮回复中'))
+  let blocked = false
+  ta().props.onKeyDown({ key:'Enter',preventDefault(){blocked=true} })
+  await settle(0); host.flush()
+  check2('waveC Enter cannot send or stop, draft retained',blocked && !stops && !sends && ta().props.value==='@Gemini 你好')
+  stop().props.onClick()
+  host.update({...props,stopping:true})
+  check2('waveC click stops once, disabled while stopping',stops===1 && !sends && stop().props.disabled)
+  host.update({...props,runningHere:false})
+  check2('waveC idle restores send', !stop() && !findOne(host.output,x=>x.props.className?.includes('ec-send-btn')).props.disabled)
+  host.unmount()
+  const group = {...gGroup,runs:[{id:'synth',status:'done',synthesis:{status:'running'}}]}
+  const ws = mountManual(T.GroupWorkspace,gWorkspaceProps({group,onCancelGroup:()=>{ stops++; return Promise.resolve() }}))
+  const composer = findOne(ws.output,el=>el.type===T.GroupComposer)
+  composer.props.onStop()
+  await settle(0)
+  check2('waveC synthesis alone enables group stop', composer.props.runningHere && stops===2)
+  ws.unmount()
+})()
 
 const v21SendHost = mountManual(T.GroupWorkspace, {
   onCardAction: function (action, payload) { v21SentPayloads.push({action, payload}); return Promise.resolve({ok:true}) },
@@ -4903,11 +4620,6 @@ await (async function () {
 
 
 // --- waveA: T1 defaults, T2 confirm/slim, T3 inline file links + reveal -----
-expect('waveA T1 groupDistributionForm: autoHandoff defaults true, max hops defaults 10, legacy values preserved', (function () {
-  const f = T.groupDistributionForm({})
-  const off = T.groupDistributionForm({ autoHandoff: false, autoHandoffMaxHops: 7 })
-  return f.autoHandoff === true && f.autoHandoffMaxHops === 10 && off.autoHandoff === false && off.autoHandoffMaxHops === 7
-})())
 expect('waveA T3 groupInlineSegments: fenced code stays plain; markdown file link + inline-code path + external link + mentions parsed losslessly', (function () {
   const text = '看 [报告](file:///C:/proj/docs/%E6%8A%A5%E5%91%8A.md#L10-L20) 和 `C:\\proj\\a.js` 以及 https://example.com/x。\n```\n[C](file:///C:/proj/x.md) `C:\\proj\\y.js`\n```\n@DeepSeek 你好'
   const segs = T.groupInlineSegments(text, gMembers)
@@ -4947,16 +4659,6 @@ await (async function () {
     host.unmount()
   } finally { globalThis.fetch = prevFetch }
 })()
-await (async function () {
-  const host = mountManual(T.GroupDistributionDrawerInner, { t: t, open: true, group: Object.assign({}, gGroup, { autoHandoff: true, autoHandoffMaxHops: 7 }), onClose: function () {}, onSave: function () { return Promise.resolve(gGroup) } })
-  host.flush()
-  const hopSelect = findOne(host.output, function (el) { return el.type === 'select' && el.props['data-handoff-limit'] === '1' })
-  const opts = hopSelect && hopSelect.props.children ? hopSelect.props.children.filter(Boolean).map(function (o) { return String(o.props.value) }) : []
-  const autoBox = findOne(host.output, function (el) { return el.type === 'input' && el.props['data-auto-handoff'] === '1' })
-  const titleText = treeText(host.output)
-  check2('waveA T1/T2 distribution drawer: title 群设置, autoHandoff on by default, legacy 7-hop echoed with [3,5,8,10] options', !!hopSelect && hopSelect.props.value === 7 && opts.join(',') === '7,3,5,8,10' && !!autoBox && autoBox.props.checked === true && titleText.indexOf('群设置') >= 0 && titleText.indexOf('分工') === -1)
-  host.unmount()
-})()
 
 // Wave B: exercise real component hooks with only the clipboard and HTTP mocked.
 await (async () => {
@@ -4965,11 +4667,6 @@ await (async () => {
   const btn = (host, label) => findOne(host.output, el => el.type === 'button' && textOf(el) === label)
   const group = { ...fourGroup, id:'wave-b', members: [...fourGroup.members, {id:'codex', provider:'codex', displayName:'ChatGPT', enabled:false}] }
   const workspace = mountManual(T.GroupWorkspace, gWorkspaceProps({ group }))
-  const toggle = () => { cls({output:workspace.output.props.topbar}, 'ec-group-members-toggle').props.onClick(); workspace.flush() }
-  toggle()
-  check2('waveB hide member panel and save preference', !findOne(workspace.output, el => el.type === T.GroupMemberPanel)
-    && storageMap.get('ec.group.members.open.v1') === 'false')
-  toggle()
   const panelProps = findOne(workspace.output, el => el.type === T.GroupMemberPanel).props
   const actions = [], patches = []
   const panel = mountManual(T.GroupMemberPanel, { ...panelProps, busy:new Set(['gemini']),
@@ -5003,6 +4700,13 @@ await (async () => {
   const cardNode = () => findOne(panel.output, el => el.type===T.MemberConfigCard)
   const mountCard = i => { open(i); return mountManual(T.MemberConfigCard,cardNode().props) }
   const selects = card => findEls(card.output,el=>el.type==='select')
+  const failedPanel = mountManual(T.GroupMemberPanel,{...panel.props,
+    onUpdateGroup:async ()=>{throw Object.assign(new Error(),{serverMessage:'设置保存失败'})}})
+  switches(failedPanel)[0].props.onClick()
+  await settle(0); failedPanel.flush()
+  check2('waveC failed switch save shows server error and releases lock', treeText(failedPanel.output).includes('设置保存失败')
+    && !switches(failedPanel)[0].props.disabled && switches(failedPanel)[0].props['aria-checked']==='true')
+  failedPanel.unmount()
   const previous = globalThis.fetch, requests = []
   globalThis.fetch = async (url,init) => {
     requests.push({url,body:init?.body && JSON.parse(init.body)})
@@ -5026,11 +4730,18 @@ await (async () => {
     selects(card)[0].props.onChange({target:{value:'gemini-4-neon-low'}})
     selects(card)[1].props.onChange({target:{value:'low'}}); card.flush()
     const save = btn(card,'保存配置').props.onClick
+    const workingFetch = globalThis.fetch
+    globalThis.fetch = async () => vmJsonResponse(400,{ok:false,message:'配置保存失败'})
+    await save(); card.flush()
+    check2('waveC controlled save failure retains edited form',treeText(card.output).includes('配置保存失败')
+      && findOne(card.output,x=>x.type==='input').props.value==='小助手' && !btn(card,'保存配置').props.disabled)
+    globalThis.fetch = workingFetch
     await Promise.all([save(),save()]); panel.flush()
     const saved = requests[0].body.employee
     const changed = patches.at(-1).members.find(m=>m.id==='gemini')
     check2('waveC save once globally and disable locally', requests.length===1 && requests[0].url.endsWith('/employees/save')
       && saved.displayName==='小助手' && saved.defaultEffort==='low' && saved.modelId==='gemini-4-neon-low'
+      && Object.keys(saved).sort().join(',')==='defaultEffort,displayName,id,modelId'
       && !('enabled' in saved) && changed.enabled===false && changed.displayName===saved.displayName && !cardNode())
     card.unmount()
     const dmCard = mountCard(0)
