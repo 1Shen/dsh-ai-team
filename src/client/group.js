@@ -4,8 +4,8 @@ const h = React.createElement
 const useState = React.useState
 const useEffect = React.useEffect
 const useRef = React.useRef
-import { GROUP_CITED_MAX, GROUP_MAX_TEXT_CHARS } from './i18n.js'
-import { copyText, formatRemoteCountdown, groupActiveBusyMembers, groupActiveRunsOf, groupCallModeKey, groupDrafts, groupMakeRequestId, groupMemberAvatarKind, groupMemberDmEmployee, groupMemberMentionAliases, groupModelMembers, groupNormalizeEffortChoice, groupPreviewRoute, groupRouteErrorKey, groupRouteReasonArray, groupRunHasMemberMessage, groupRunHasSynthesisMessage, groupStatusKey, groupSynthesisExecutorOf, groupSynthesisRoleName, groupUpdateCitations, isGroupSynthesisRoleName, remoteErrorText, useNow } from './api.js'
+import { GROUP_MAX_TEXT_CHARS } from './i18n.js'
+import { copyText, formatRemoteCountdown, groupActiveBusyMembers, groupActiveRunsOf, groupCallModeKey, groupDrafts, groupMakeRequestId, groupMemberAvatarKind, groupMemberDmEmployee, groupMemberMentionAliases, groupModelMembers, groupNormalizeEffortChoice, groupPreviewRoute, groupRouteErrorKey, groupRouteReasonArray, groupRunHasMemberMessage, groupRunHasSynthesisMessage, groupStatusKey, groupSynthesisExecutorOf, groupSynthesisRoleName, isGroupSynthesisRoleName, remoteErrorText, useNow } from './api.js'
 import { Avatar, MessageAttachments, CollapsibleText, EC_SEND_SVG, EC_STOP_SVG, EcErrorBoundary, Spinner, resizeNativeTextarea, revealErrorText, revealPath } from './primitives.js'
 import { GroupGlyph, WorkspaceShell } from './navigation.js'
 import { EcVoiceButton } from './voice.js'
@@ -264,12 +264,10 @@ export function GroupRunCard(props) {
 // v17 Phase A: local turn cards (zero model calls). Cards are derived from
 // completed runs and hold only short extracts + message-id references;
 // "展开原文" reads the full original from the already loaded messages and
-// "带入原文" adds that message to the next message's explicit citations.
 export function GroupTurnCards(props) {
   const t = props.t
   const turns = Array.isArray(props.turns) ? props.turns : []
   const messages = Array.isArray(props.messages) ? props.messages : []
-  const citedIds = Array.isArray(props.citedIds) ? props.citedIds : []
   const pair = useState(false)
   const open = pair[0]
   const setOpen = pair[1]
@@ -294,16 +292,12 @@ export function GroupTurnCards(props) {
         const entry = messageId ? msgById.get(messageId) : null
         const full = entry && typeof entry.text === 'string' ? entry.text : ''
         const isOpen = expandedId === rowKey
-        const cited = !!messageId && citedIds.indexOf(messageId) !== -1
         rows.push(h('div', { key: rowKey, className: 'ec-group-turn-row', 'data-member-id': key },
           h('div', { className: 'ec-group-turn-row-head' },
             h('span', { className: 'ec-group-turn-row-name' }, label + '（' + (status || '') + '）'),
             h('span', { className: 'ec-group-turn-row-summary' }, summary || t('groupTurnNoText')),
             messageId ? h('button', { type: 'button', className: 'ec-link ec-group-turn-expand', 'aria-expanded': isOpen ? 'true' : 'false', onClick: function () { tap(rowKey) } }, isOpen ? t('groupTurnCollapse') : t('groupTurnExpand')) : null,
-            messageId && typeof props.onCite === 'function' ? h('button', {
-              type: 'button', className: 'ec-link ec-group-turn-cite' + (cited ? ' ec-group-turn-cite--active' : ''), 'aria-pressed': cited ? 'true' : 'false',
-              onClick: function () { props.onCite({ id: messageId, displayName: label, excerpt: summary || '' }) },
-            }, cited ? t('groupCitedAction') : t('groupCiteAction')) : null),
+          ),
           isOpen ? h('div', { className: 'ec-group-turn-original' }, full || t('groupTurnOriginalMissing')) : null)
         )
       }
@@ -338,10 +332,7 @@ export function GroupMessageActions(props) {
   return h('div', { className: 'ec-group-msg-actions' },
     h('button', { type: 'button', className: 'ec-link ec-group-msg-action', onClick: doCopy }, copyState === 'copied' ? t('copied') : t('copy')),
     copyState === 'failed' ? h('span', { className: 'ec-note', role: 'alert' }, t('groupCopyFailed')) : null,
-    typeof props.onCite === 'function' ? h('button', {
-      type: 'button', className: 'ec-link ec-group-msg-action ec-group-cite-action' + (props.cited ? ' ec-group-cite-action--active' : ''),
-      'aria-pressed': props.cited ? 'true' : 'false', onClick: function () { props.onCite() },
-    }, props.cited ? t('groupCitedAction') : t('groupCiteAction')) : null)
+  )
 }
 
 export function groupHandoffTarget(group, handoff) {
@@ -470,8 +461,6 @@ export function GroupMessageItem(props) {
             h('div', { className: 'ec-group-cleanup-sent' }, msg.modelText)) : null) : null,
         h(GroupMessageActions, {
           t: t, text: text, onReload: props.onReload,
-          cited: props.cited === true,
-          onCite: typeof props.onCite === 'function' ? function () { props.onCite(msg) } : undefined,
         })))
   }
   const memberMeta = (props.group && Array.isArray(props.group.members) ? props.group.members : []).find(function (m) { return m && m.id === msg.memberId })
@@ -493,8 +482,6 @@ export function GroupMessageItem(props) {
       h('div', { className: 'ec-group-msg-card' }, h(CollapsibleText, { t: t, text: text, className: 'ec-group-msg-text', mentionMembers: (props.group && Array.isArray(props.group.members)) ? props.group.members : [], revealContext: revealContext })),
         h(GroupMessageActions, {
           t: t, text: text, onReload: props.onReload,
-          cited: props.cited === true,
-          onCite: typeof props.onCite === 'function' ? function () { props.onCite(msg) } : undefined,
         }),
         (function () {
           const hInfo = groupHandoffTarget(props.group, msg.handoff)
@@ -548,7 +535,6 @@ export function groupMentionCandidates(enabledMembers, query, t) {
       key: 'member-' + String(m.id || insert),
       insert: insert,
       label: insert,
-      hint: '',
       // v22: `@gpt` / `@codex` / `@ChatGPT` all match the codex member
       // (mirrors group-store.js memberMentionAliases).
       search: (insert + ' ' + groupMemberMentionAliases(m).join(' ')).toLowerCase(),
@@ -558,7 +544,6 @@ export function groupMentionCandidates(enabledMembers, query, t) {
     key: 'all',
     insert: 'all',
     label: t ? t('groupMentionAll') : '全员',
-    hint: t ? t('groupMentionAllHint') : 'all',
     search: 'all 全员 everyone @all',
   })
   if (hasDeepSeek) {
@@ -566,7 +551,6 @@ export function groupMentionCandidates(enabledMembers, query, t) {
       key: 'intranet',
       insert: '出差DS',
       label: t ? t('groupMentionIntranet') : '出差 DS（内网）',
-      hint: t ? t('groupMentionIntranetHint') : '',
       search: '出差ds 出差 ds 内网ds 内网 ds intranet 出差ds',
     })
   }
@@ -600,9 +584,6 @@ export function GroupComposer(props) {
   const voiceActivePair = useState(false)
   const voiceActive = voiceActivePair[0]
   const setVoiceActive = voiceActivePair[1]
-  const rawTextPair = useState(false)
-  const useRawText = rawTextPair[0]
-  const setUseRawText = rawTextPair[1]
   const taRef = useRef(null)
   const composingRef = useRef(false)
   const sendingRef = useRef(false)
@@ -626,7 +607,6 @@ export function GroupComposer(props) {
     setPendingConfirm(null)
     setSending(false)
     setError('')
-    setUseRawText(false)
   }, [groupId])
   useEffect(function () {
     return function () {
@@ -692,9 +672,6 @@ export function GroupComposer(props) {
   const buildSendPayload = function (text, gid) {
     const payload = { group_id: gid, text: text, request_id: groupMakeRequestId() }
     if (media.list.length) payload.attachments = media.list
-    if (useRawText) payload.useRawText = true
-    const cited = Array.isArray(props.citedMessages) ? props.citedMessages.filter(function (x) { return x && typeof x.id === 'string' && x.id }) : []
-    if (cited.length) payload.quotedMessageIds = cited.map(function (x) { return x.id })
     return payload
   }
   const doSend = function (payload, text, gid, seq) {
@@ -709,7 +686,6 @@ export function GroupComposer(props) {
       sendingRef.current = false
       setSending(false)
       opLockRef.current = false
-      if (typeof props.onClearCitations === 'function') props.onClearCitations()
       if (groupRef.current === gid && draftRef.current === text) { draftRef.current = ''; setDraftState('') }
     }, function (err) {
       if (seqRef.current !== seq || groupRef.current !== gid) return
@@ -818,7 +794,6 @@ export function GroupComposer(props) {
   else if (draft.length > 17000) hint = h('span', null, t('charCount', { n: draft.length }))
   else hint = null
   const sendTitle = sending ? t('sending') : t('send')
-  const citedMessages = Array.isArray(props.citedMessages) ? props.citedMessages.filter(function (x) { return x && typeof x.id === 'string' && x.id }) : []
   return SharedComposerShell({
     t: t,
     wrapClassName: 'ec-composer-wrap ec-native-composer ec-group-composer',
@@ -829,17 +804,6 @@ export function GroupComposer(props) {
         h('span', { className: 'ec-group-confirm-all-text' }, t('groupConfirmAllText', { names: pendingConfirm.calledNames.join('、') })),
         h('button', { type: 'button', className: 'ec-btn ec-btn--primary ec-group-confirm-all-send', disabled: !canSend, onClick: confirmAllSend }, t('groupConfirmAllSend')),
         h('button', { type: 'button', className: 'ec-btn ec-group-confirm-all-cancel', disabled: sending, onClick: cancelConfirmAll }, t('groupConfirmAllCancel'))) : null,
-      citedMessages.length ? h('div', { className: 'ec-group-citations' },
-        h('span', { className: 'ec-note ec-group-citations-label' }, t('groupCitationHint')),
-        citedMessages.map(function (cm) {
-          return h('span', { key: 'cite-' + cm.id, className: 'ec-group-citation-chip' },
-            h('span', { className: 'ec-group-citation-chip-text' }, (cm.displayName ? cm.displayName + '：' : '') + String(cm.excerpt || '').slice(0, 40)),
-            h('button', {
-              type: 'button', className: 'ec-group-chip-x', title: t('groupCitationRemove'), 'aria-label': t('groupCitationRemove'),
-              onClick: function () { if (typeof props.onRemoveCitation === 'function') props.onRemoveCitation(cm.id) },
-            }, '✕'))
-        }),
-        h('button', { type: 'button', className: 'ec-link ec-group-citations-clear', onClick: function () { if (typeof props.onClearCitations === 'function') props.onClearCitations() } }, t('groupCitationClear'))) : null,
       routeErrorText ? h('div', { className: 'ec-group-route-error', role: 'alert' }, routeErrorText) : null,
     ],
     error: error,
@@ -887,7 +851,6 @@ export function GroupComposer(props) {
     },
     menu: mention && mentionItems.length ? h('div', { id: 'ec-group-mention-menu', className: 'ec-group-mention-menu', role: 'listbox', 'aria-label': t('groupMentionMenuLabel') },
       mentionItems.map(function (item, ii) {
-        const m = item.member
         const active = ii === mentionActive
         return h('button', {
           key: item.key, id: 'ec-group-mention-opt-' + ii, type: 'button', role: 'option',
@@ -896,16 +859,11 @@ export function GroupComposer(props) {
           onMouseDown: function (e) { if (e && typeof e.preventDefault === 'function') e.preventDefault() },
           onMouseEnter: function () { if (mention) setMention(Object.assign({}, mention, { index: ii })) },
           onClick: function () { selectMention(item) },
-        }, m ? h(Avatar, { kind: groupMemberAvatarKind(m), size: 20, alt: m.displayName || m.id }) : null, h('span', { className: 'ec-group-mention-name' }, '@' + item.insert), item.hint ? h('span', { className: 'ec-group-mention-hint' }, item.hint) : null)
+        }, h('span', { className: 'ec-group-mention-name' }, '@' + item.insert))
       })) : null,
     hint: hint,
     voiceActive: voiceActive,
     trailing: [
-      group.voiceCleanup === false ? null : h('label', { className: 'ec-group-raw-toggle', title: t('groupVoiceRawHint') },
-        h('input', {
-          type: 'checkbox', checked: useRawText, disabled: sending,
-          onChange: function (e) { setUseRawText(!!(e && e.target && e.target.checked)) },
-        }), h('span', null, t('groupVoiceRawToggle'))),
       h(EcVoiceButton, { t: t, sessionId: groupId, disabled: groupVoiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertGroupVoiceText, onActiveChange: setVoiceActive }),
       runningHere ? h('button', {
         type: 'button', className: 'ec-stop-btn ec-native-primary', disabled: !!props.stopping,
@@ -945,28 +903,6 @@ export function GroupWorkspace(props) {
   const cancelPair = useState(false)
   const canceling = cancelPair[0]
   const setCanceling = cancelPair[1]
-  const citedPair = useState([])
-  const citedMessages = citedPair[0]
-  const setCitedMessages = citedPair[1]
-  const citeNoticePair = useState('')
-  const citeNotice = citeNoticePair[0]
-  const setCiteNotice = citeNoticePair[1]
-  const citedIds = citedMessages.map(function (x) { return x && x.id }).filter(Boolean)
-  useEffect(function () { setCitedMessages([]); setCiteNotice('') }, [groupId])
-  const toggleCitation = function (msgOrRef) {
-    const next = groupUpdateCitations(citedMessages, msgOrRef, GROUP_CITED_MAX)
-    if (next.action === 'limit') {
-      setCiteNotice(t('groupCiteMax', { max: GROUP_CITED_MAX }))
-      return
-    }
-    if (next.action === 'none') return
-    setCiteNotice('')
-    setCitedMessages(next.items)
-  }
-  const removeCitation = function (id) {
-    setCitedMessages(function (prev) { return prev.filter(function (x) { return !x || x.id !== id }) })
-    setCiteNotice('')
-  }
   const actionErrPair = useState('')
   const actionError = actionErrPair[0]
   const setActionError = actionErrPair[1]
@@ -1118,7 +1054,6 @@ export function GroupWorkspace(props) {
       busyMemberIds: activeBusyMembers,
       onHandoffSend: sendHandoff, onHandoffCancel: cancelHandoff, now: now,
       onHandoffFill: fillHandoff,
-      cited: !!(msg && msg.id && citedIds.indexOf(msg.id) !== -1), onCite: toggleCitation,
     })))
   })
   const runFallback = function (err, retry) {
@@ -1166,10 +1101,8 @@ export function GroupWorkspace(props) {
       h('span', null, actionError),
       h('button', { type: 'button', className: 'ec-link', onClick: function () { setActionError('') } }, t('dismiss'))))
   }
-  citeNotice ? body.push(h('div', { key: 'cite-notice', className: 'ec-note ec-group-cite-notice', role: 'status' }, citeNotice)) : null
   body.push(h(GroupTurnCards, {
     key: 'turn-cards', t: t, turns: Array.isArray(group.turns) ? group.turns : [], messages: messages,
-    citedIds: citedIds, onCite: toggleCitation,
   }))
   body.push(h('div', { key: 'stream-wrap', className: 'ec-remote-stream-wrap' }, stream, jump))
   body.push(h(EcErrorBoundary, {
@@ -1180,7 +1113,6 @@ export function GroupWorkspace(props) {
     },
   }, h(GroupComposer, {
     t: t, group: group, onSend: props.onSendGroup, runningHere, stopping: canceling, onStop: () => doCancel(),
-      citedMessages: citedMessages, onRemoveCitation: removeCitation, onClearCitations: function () { setCitedMessages([]); setCiteNotice('') },
     fillDraft: composerFill,
     voiceTranscribe: props.voiceTranscribe, voiceAvailable: props.voiceAvailable,
   })))

@@ -165,7 +165,7 @@ export function GroupMemberPanel(props) {
   return h('aside', { className: 'ec-qq-member-panel' },
     h('section', { className: 'ec-group-side-settings' },
       h('h4', null, t('groupDistributionTitle')), notice(error),
-      field(t('groupModelLabel'), h('select', { className: 'ec-group-select ec-group-side-select', 'data-synthesis-select': '1',
+      h('label', { className: 'ec-group-side-row' }, t('groupModelLabel'), h('select', { className: 'ec-group-select ec-group-side-select', 'data-synthesis-select': '1',
         disabled: saving, value: group.synthesis ? group.synthesisExecutor : '',
         onChange: e => update(e.target.value ? { synthesis: true, synthesisExecutor: e.target.value } : { synthesis: false }),
       }, option('', t('groupSynthesisOff')), local.map(m => option(m.id, m.displayName || m.id)))),

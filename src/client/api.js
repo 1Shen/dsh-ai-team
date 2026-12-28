@@ -3,7 +3,7 @@ const h = React.createElement
 const useState = React.useState
 const useEffect = React.useEffect
 const useRef = React.useRef
-import { BINDINGS_SUMMARY_URL, DEFAULT_MODEL, DEFAULT_VIEW_MODE, EMPLOYEES, FILL_DRAFT_RETRY_MS, FILL_DRAFT_TIMEOUT_MS, GROUP_ACTIVE_MODEL_PROVIDERS, GROUP_CITED_MAX, GROUP_DEFAULT_INTRANET_KEYWORDS, GROUP_POLL_MS, GROUP_SNAPSHOT_URL, HANDOFF_GEMINI_HEADER, LS_COLLAPSED, LS_LAST_EMPLOYEE, LS_MODEL, LS_NATIVE_WORKSPACE_VIEW, LS_ROOM_MODES, LS_SESSIONS_VIEW, MODEL_OPTIONS, POLL_IDLE_MS, POLL_RUNNING_MS, REMOTE_ACTIVE_STATES, REMOTE_FAILED_STATES, REMOTE_FOLD_CHARS, REMOTE_FOLD_LINES, REMOTE_HEALTH_URL, REMOTE_POLL_ACTIVE_MS, REMOTE_POLL_BACKGROUND_MS, REMOTE_POLL_IDLE_MS, REMOTE_SNAPSHOT_URL, ROOMS_SNAPSHOT_URL, SUMMARY_FRESH_MS, SUMMARY_POLL_MS } from './i18n.js'
+import { BINDINGS_SUMMARY_URL, DEFAULT_MODEL, DEFAULT_VIEW_MODE, EMPLOYEES, FILL_DRAFT_RETRY_MS, FILL_DRAFT_TIMEOUT_MS, GROUP_ACTIVE_MODEL_PROVIDERS, GROUP_DEFAULT_INTRANET_KEYWORDS, GROUP_POLL_MS, GROUP_SNAPSHOT_URL, HANDOFF_GEMINI_HEADER, LS_COLLAPSED, LS_LAST_EMPLOYEE, LS_MODEL, LS_NATIVE_WORKSPACE_VIEW, LS_ROOM_MODES, LS_SESSIONS_VIEW, MODEL_OPTIONS, POLL_IDLE_MS, POLL_RUNNING_MS, REMOTE_ACTIVE_STATES, REMOTE_FAILED_STATES, REMOTE_FOLD_CHARS, REMOTE_FOLD_LINES, REMOTE_HEALTH_URL, REMOTE_POLL_ACTIVE_MS, REMOTE_POLL_BACKGROUND_MS, REMOTE_POLL_IDLE_MS, REMOTE_SNAPSHOT_URL, ROOMS_SNAPSHOT_URL, SUMMARY_FRESH_MS, SUMMARY_POLL_MS } from './i18n.js'
 import { GroupWorkspace } from './group.js'
 
 export const EcDraftStore = (function () {
@@ -1385,25 +1385,6 @@ export function groupRunHasMemberMessage(messages, runId, member) {
 export function groupRunHasSynthesisMessage(messages, runId) {
   if (!Array.isArray(messages) || !runId) return false
   return messages.some(function (m) { return m && m.runId === runId && m.role === 'member' && isGroupSynthesisRoleName(m.roleName) })
-}
-
-// v17 P2: pure citation-list update used by GroupWorkspace; the same max
-// (GROUP_CITED_MAX = 8) is enforced by the backend quoteMaxExplicit limit.
-export function groupUpdateCitations(prev, msgOrRef, max) {
-  const list = Array.isArray(prev) ? prev : []
-  const limit = Number.isFinite(Number(max)) && Number(max) > 0 ? Math.floor(Number(max)) : GROUP_CITED_MAX
-  if (!msgOrRef || typeof msgOrRef.id !== 'string' || !msgOrRef.id) return { items: list, action: 'none' }
-  const id = msgOrRef.id
-  if (list.some(function (x) { return x && x.id === id })) {
-    return { items: list.filter(function (x) { return !x || x.id !== id }), action: 'removed' }
-  }
-  if (list.length >= limit) return { items: list, action: 'limit' }
-  const isMsg = typeof msgOrRef.role === 'string'
-  const displayName = isMsg
-    ? (msgOrRef.role === 'user' ? '用户' : (msgOrRef.displayName || msgOrRef.roleName || msgOrRef.memberId || '成员'))
-    : (msgOrRef.displayName || '')
-  const excerpt = String(msgOrRef.excerpt || msgOrRef.text || '').replace(/\s+/g, ' ').trim().slice(0, 80)
-  return { items: list.concat([{ id: id, displayName: displayName, excerpt: excerpt }]), action: 'added' }
 }
 
 export function groupParseList(value) {

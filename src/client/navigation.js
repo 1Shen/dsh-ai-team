@@ -384,64 +384,41 @@ export function DeepSeekStatePill(props) {
   return h('span', { className: 'ec-pill ' + pillCls }, dot, h('span', null, t(dsStatus.key)))
 }
 
+export function SessionChip({ id, label, t }) {
+  const [feedback, setFeedback] = useState('')
+  useEffect(() => {
+    if (!feedback) return
+    const timer = setTimeout(() => setFeedback(''), 1800)
+    return () => clearTimeout(timer)
+  }, [feedback])
+  if (!id) return h('span', { className: 'ec-conv-none' }, t('bindingNone'))
+  const copy = () => copyText(id).then(() => setFeedback(' ✓'), () => setFeedback(' ×'))
+  return h('button', { type: 'button', className: 'ec-conv-chip', title: t('copyBinding') + ' · ' + id,
+    onClick: copy }, (label ? label + ' ' : '') + shortId(id, 8) + feedback)
+}
+
 export function ChatHeader(props) {
   const t = props.t
-  const binding = props.binding || null
-  const status = props.status || null
-  const convId = binding && binding.conversation_id ? String(binding.conversation_id) : ''
-  const modelId = (status && status.model) || (binding && binding.model) || props.fallbackModel || ''
+  const status = props.status
+  const convId = props.binding?.conversation_id || props.data?.binding?.conversation_id
+  const groupId = props.data?.group_conversation_id
   const data = props.data || null
   const session = data && data.session ? data.session : null
   const cwd = (session && session.cwd) || props.cwd || ''
   const title = (session && (session.title || baseName(session.cwd))) || (props.session && (props.session.displayTitle || props.session.title)) || baseName(cwd) || ''
-  const copiedPair = useState(false)
-  const copied = copiedPair[0]
-  const setCopied = copiedPair[1]
-  const failedPair = useState(false)
-  const failed = failedPair[0]
-  const setFailed = failedPair[1]
-  const timerRef = useRef(null)
-  useEffect(function () {
-    return function () { if (timerRef.current) clearTimeout(timerRef.current) }
-  }, [])
-  const onCopy = function () {
-    if (!convId) return
-    copyText(convId).then(function () {
-      setCopied(true)
-      setFailed(false)
-      if (timerRef.current) clearTimeout(timerRef.current)
-      timerRef.current = setTimeout(function () { setCopied(false) }, 1800)
-    }).catch(function () {
-      setCopied(false)
-      setFailed(true)
-    })
-  }
-  const copyLabel = copied ? t('copied') : failed ? t('copyFailed') : ''
-  const nameExtra = [
-    h('span', { key: 'model', className: 'ec-model-chip', title: modelId || t('modelUnset') }, modelDisplay(modelId) || t('modelUnset')),
-  ]
-  const subExtra = []
-  if (convId) {
-    subExtra.push(h('button', { key: 'conv', type: 'button', className: 'ec-conv-chip', title: t('copyBinding') + ' · ' + convId, onClick: onCopy }, shortId(convId, 8) + (copied ? ' ✓' : '')))
-  } else {
-    subExtra.push(h('span', { key: 'nobind', className: 'ec-conv-none' }, t('bindingNone')))
-  }
-  if (copyLabel) {
-    subExtra.push(h('span', { key: 'copy', className: 'ec-note', role: 'status', style: failed ? { color: 'var(--dsw-alias-state-error-primary)' } : undefined }, copyLabel))
-  }
-  if (status && status.detail) subExtra.push(h('span', { key: 'detail', className: 'ec-chat-detail', title: String(status.detail) }, String(status.detail)))
-  const actions = [
-    h('button', { key: 'native', type: 'button', className: 'ec-btn', title: t('openOriginalTitle'), onClick: props.onEnterNative }, t('openNativeDetail')),
-  ]
+  const both = groupId && convId && groupId !== convId
+  const subExtra = [h(SessionChip, { key: groupId || convId || 'empty', t, id: groupId || convId, label: both ? t('sessionGroup') : '' })]
+  if (both) subExtra.push(h(SessionChip, { key: convId, t, id: convId, label: t('sessionPrivate') }))
+  if (status?.detail) subExtra.push(h('span', { key: 'detail', className: 'ec-chat-detail', title: String(status.detail) }, String(status.detail)))
   return h(WorkspaceTopBar, {
     t: t, employee: 'gemini', title: title, cwd: cwd,
-    nameExtra: nameExtra,
+    nameExtra: [],
     statusPill: h(PanelStatusDot, {
       t: t,
       level: status && (status.state === 'thinking' || status.state === 'tool') ? 'busy' : (status && status.state === 'failed' ? 'error' : 'ok'),
       labelKey: status && status.state === 'tool' ? 'gsTool' : (status && status.state === 'thinking' ? 'gsThinking' : (status && status.state === 'failed' ? 'gsFailed' : 'gsIdle')),
     }),
-    subExtra: subExtra, actions: actions,
+    subExtra, actions: [],
   })
 }
 
@@ -461,7 +438,7 @@ export function WebBridge({ t, roomId, messages, anchor, title }) {
   const [busy, setBusy] = useState(false)
   const base = '/agy-panel/api/gemini-web/'
   const refresh = () => getJsonSameOrigin(base + 'status').then(setStatus, () => setStatus({}))
-  useEffect(() => { if (!roomId) refresh() }, [])
+  useEffect(() => { show(''); refresh() }, [roomId])
   const button = (label, onClick, title) => h('button', { type: 'button', className: 'ec-btn', disabled: busy, onClick, title }, label)
   async function run(action, body = {}) {
     setBusy(true)
@@ -476,28 +453,27 @@ export function WebBridge({ t, roomId, messages, anchor, title }) {
         notify(t('webCopied'))
       } else show('')
     } catch (err) {
-      show(roomId ? 'research' : 'pair')
+      show(action === 'token' ? 'pair' : 'research')
       const code = String(err.code || '')
       notify(t(code.startsWith('CHROME_') ? 'webChrome'
         : /^(INVALID_ROOM|ROOM_)/.test(code) ? 'webRoomError'
         : code === 'QUEUE_FULL' ? 'webQueueFull' : 'webFailed'))
     } finally { setBusy(false) }
   }
-  return h('span', null,
-    roomId ? button(t('webResearch'), () => {
-      const last = messages.slice().reverse().find(m => m.role === 'user')
+  return h('div', { className: 'ec-web-row' },
+    button(h('span', null, h('span', { className: 'ec-web-dot' + (status.running ? ' ec-web-dot--on' : ''), 'aria-hidden': true }, '● '), t('webResearch')), () => {
+      const last = messages?.slice().reverse().find(m => m.role === 'user')
       setPrompt(groupDrafts.get(roomId) || (last?.text || '').slice(0, 1200))
       notify('')
       show('research')
-    }) : [
-      button((status.running ? '● ' : '○ ') + 'Gemini Web', () => run('open')),
-      button('⚙', () => { refresh(); notify(''); show('pair') }, t('webPair')),
-    ],
+    }),
+    button('⚙', () => { refresh(); notify(''); show('pair') }, t('webPair')),
     panel ? h('div', { className: 'ec-web-modal' },
       h('div', { className: 'ec-web-box', role: 'dialog', 'aria-modal': true },
-        h('strong', null, t(roomId ? 'webResearch' : 'webPair')),
-        roomId ? [
+        h('strong', null, t(panel === 'research' ? 'webResearch' : 'webPair')),
+        panel === 'research' ? [
           h('textarea', { value: prompt, onChange: e => setPrompt(e.target.value) }),
+          button(t('webOpenDirect'), () => run('open')),
           button(t('webFill'), () => { if (prompt.trim()) run('send-prompt', { roomId, anchor_session_id: anchor, title, prompt, openWindow: true }) }),
         ] : [
           h('span', null, t('webInstall') + ' ' + (status.port || '—')),
@@ -529,7 +505,6 @@ export function RoomModeBar(props) {
   return h('div', { className: 'ec-room-bar', role: 'group', 'aria-label': t('roomModeLabel'), 'data-room-id': props.roomId || undefined },
     props.sessionControl,
     h('div', { className: 'ec-room-modes' },
-      h(WebBridge, { t }),
       items.map(function (it) {
     const active = mode === it.key
     const badge = restingBadge(props.cooldowns?.[it.key.slice(3)])

@@ -58,7 +58,7 @@ const exportNames = [
   'groupInboxTypeKey', 'groupInboxTypeLabel', 'groupInboxWhere', 'groupInboxWhen', 'groupInboxSummaryOf',
   'geminiComposerMetrics', 'GeminiStatsDock', 'formatCompactTokens', 'formatCacheHitPercentNative', 'resizeNativeTextarea', 'ecVoiceEncodeWave', 'ecVoiceAudioBase64', 'EcVoiceButton',
   'isTimelineJumpClick', 'isGroupSynthesisRoleName', 'groupSynthesisExecutorOf', 'groupSynthesisRoleName',
-  'installDiagPanelProbe', 'diagProbeSummary', 'GroupTurnCards', 'groupUpdateCitations',
+  'installDiagPanelProbe', 'diagProbeSummary', 'GroupTurnCards',
   'groupMemberDmEmployee', 'parseGroupSyncPrompt',
   'groupNormalizeEffortChoice', 'groupActiveRunsOf', 'groupActiveBusyMembers',
   'PanelStatusDot', 'CodexHeader', 'CodexTurnBlock', 'CodexEmpty', 'CodexStatsDock', 'CodexComposer', 'CodexStream',
@@ -707,8 +707,11 @@ check2('completed turn with response only (empty timeline) renders response text
   && responseOnlyTurnCap.hosts.some(function (el) { return el.props && el.props.className === 'ec-reply-text' }))
 const busyHeaderCap = capture(h(T.ChatHeader, Object.assign({ data: snapshotIdle, status: snapshotIdle.status, binding: snapshotIdle.binding, session: null, fallbackModel: 'gemini-4-neon-high', runningHere: false, busyOther: true, newDisabled: true, newing: false, onNew: function () {}, onEnterNative: function () {} }, baseProps)))
 const newBtn = busyHeaderCap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-btn--new') !== -1 })[0]
-check2('v12 ChatHeader omits topbar new-chat button (single sidebar entry) + keeps unified native action label', !newBtn && busyHeaderCap.text.indexOf('原生详情 / 轨迹 ↗') >= 0)
-check2('ChatHeader shows model/cwd/title', busyHeaderCap.text.indexOf('Neon High') >= 0 && busyHeaderCap.text.indexOf('C:\\w\\proj') >= 0 && busyHeaderCap.text.indexOf('方案评审讨论') >= 0)
+check2('Gemini header has no native or new-chat buttons', !newBtn && !busyHeaderCap.text.includes('原生详情'))
+const dualHeader = capture(h(T.ChatHeader, {t, data:{group_conversation_id:'group-session', binding:{conversation_id:'dm-session'}}}))
+check2('different Gemini group and DM IDs each have a copy button', ['group-session','dm-session'].every(id =>
+  dualHeader.hosts.some(el => el.props.className === 'ec-conv-chip' && el.props.title.includes(id) && typeof el.props.onClick === 'function')))
+check2('ChatHeader shows cwd/title without a model', busyHeaderCap.text.indexOf('Neon High') === -1 && busyHeaderCap.text.indexOf('C:\\w\\proj') >= 0 && busyHeaderCap.text.indexOf('方案评审讨论') >= 0)
 const gemThinkCap = capture(h(T.ChatHeader, Object.assign({ data: Object.assign({}, snapshotIdle, { status: { state: 'thinking' } }), status: { state: 'thinking' }, binding: snapshotIdle.binding, session: null, fallbackModel: 'gemini-4-neon-high', runningHere: true, busyOther: false, newDisabled: false, newing: false, onNew: function () {}, onEnterNative: function () {} }, baseProps)))
 const gemFailCap = capture(h(T.ChatHeader, Object.assign({ data: Object.assign({}, snapshotIdle, { status: { state: 'failed' } }), status: { state: 'failed' }, binding: snapshotIdle.binding, session: null, fallbackModel: 'gemini-4-neon-high', runningHere: false, busyOther: false, newDisabled: false, newing: false, onNew: function () {}, onEnterNative: function () {} }, baseProps)))
 const gemIdleCap = capture(h(T.ChatHeader, Object.assign({ data: snapshotIdle, status: snapshotIdle.status, binding: snapshotIdle.binding, session: null, fallbackModel: 'gemini-4-neon-high', runningHere: false, busyOther: false, newDisabled: false, newing: false, onNew: function () {}, onEnterNative: function () {} }, baseProps)))
@@ -730,10 +733,10 @@ const dsNativeProps = {
   renderFactorySlot: function (name, params) { return h('div', { className: 'ec-native-stub' }, 'native:' + name + ':' + params.sessionId) },
 }
 const dsNativeCap = capture(h(T.DeepSeekWorkspaceNative, dsNativeProps))
-check2('DeepSeek unified WorkspaceShell topbar + embedded host (shared busy dot instead of visible 工作中 pill)', dsNativeCap.text.indexOf('DeepSeek') >= 0 && dsNativeCap.text.indexOf('工作中') === -1 && dotOf(dsNativeCap, 'busy', '工作中') && dsNativeCap.text.indexOf('方案评审讨论') >= 0 && dsNativeCap.text.indexOf('C:\\w\\proj') >= 0 && dsNativeCap.text.indexOf('带剪贴板内容到 Gemini') >= 0 && dsNativeCap.text.indexOf('原生详情 / 轨迹 ↗') >= 0 && dsNativeCap.text.indexOf('native:employeeCenter.deepseek.host:sess-1') >= 0)
+check2('DeepSeek unified WorkspaceShell topbar + embedded host (shared busy dot instead of visible 工作中 pill)', dsNativeCap.text.indexOf('DeepSeek') >= 0 && dsNativeCap.text.indexOf('工作中') === -1 && dotOf(dsNativeCap, 'busy', '工作中') && dsNativeCap.text.indexOf('方案评审讨论') >= 0 && dsNativeCap.text.indexOf('C:\\w\\proj') >= 0 && dsNativeCap.text.indexOf('带剪贴板内容到 Gemini') === -1 && dsNativeCap.text.indexOf('原生详情 / 轨迹 ↗') === -1 && dsNativeCap.text.indexOf('native:employeeCenter.deepseek.host:sess-1') >= 0)
 check2('handoff notice rendered in shell', dsNativeCap.text.indexOf('已填入 DeepSeek 草稿（未发送）') >= 0)
 const dsFallbackCap = capture(h(T.DeepSeekWorkspaceNative, Object.assign({}, dsNativeProps, { renderFactorySlot: undefined })))
-check2('native fallback keeps shell + old workbench card', dsFallbackCap.text.indexOf('DeepSeek 工作台') >= 0 && dsFallbackCap.text.indexOf('原生详情 / 轨迹 ↗') >= 0)
+check2('native fallback keeps shell + old workbench card', dsFallbackCap.text.indexOf('DeepSeek 工作台') >= 0 && dsFallbackCap.text.indexOf('原生详情 / 轨迹 ↗') === -1)
 const dsEmptyCap = capture(h(T.DeepSeekWorkspaceNative, Object.assign({}, dsNativeProps, { session: null })))
 check2('DeepSeek empty session keeps shell and new-chat action', dsEmptyCap.text.indexOf('还没有本地 DeepSeek 会话') >= 0 && dsEmptyCap.text.indexOf('新建对话') >= 0 && dsEmptyCap.text.indexOf('原生详情 / 轨迹 ↗') === -1)
 
@@ -1321,7 +1324,7 @@ const vmWorkspaceProps = {
 const vmWsCap = capture(h(T.RemoteWorkspace, vmWorkspaceProps))
 const vmWsText = vmWsCap.text
 const vmForbidden = ['SENTINEL_TASK_CODE', 'SENTINEL_SECRET_FIELD', 'SENTINEL_RUN_CODE', 'SENTINEL_FAIL_CODE', 'SENTINEL_JSON_SECRET', 'SENTINEL_PENDING_CODE', 'SENTINEL_PENDING_SECRET', 'SENTINEL_PULL_CODE', 'SENTINEL_SECRET_VALUE', 'SENTINEL_RECORD_CODE', 'SENTINEL_RECORD_TOKEN', 'SENTINEL_RECORD_UNKNOWN', 'SENTINEL_RECORD_SECRET', 'SENTINEL_RECORD_SECRET_VALUE']
-check2('v21/v12 RemoteWorkspace shows third employee, topbar, workspace, remote short id, actions (no topbar new-chat button)', vmWsText.indexOf('出差 DS') >= 0 && vmWsText.indexOf('在线') >= 0 && vmWsText.indexOf('remote-s') >= 0 && vmWsText.indexOf('alpha') >= 0 && vmWsText.indexOf('新对话') === -1 && vmWsText.indexOf('外派记录') >= 0 && vmWsText.indexOf('刷新') >= 0 && vmWsText.indexOf('原会话') >= 0 && vmWsText.indexOf('本地会话 sess-1') >= 0)
+check2('v21/v12 RemoteWorkspace shows third employee, topbar, workspace, remote short id, actions (no topbar new-chat button)', vmWsText.indexOf('出差 DS') >= 0 && vmWsText.indexOf('在线') >= 0 && vmWsText.indexOf('remote-s') >= 0 && vmWsText.indexOf('alpha') >= 0 && vmWsText.indexOf('新对话') === -1 && vmWsText.indexOf('外派记录') === -1 && vmWsText.indexOf('刷新') === -1 && vmWsText.indexOf('原会话') === -1 && vmWsText.indexOf('本地会话 sess-1') >= 0)
 check2('v21 RemoteWorkspace pending bar: count/types/titles/workspace/remaining minutes/hints', vmWsText.indexOf('待审批 3 项') >= 0 && vmWsText.indexOf('核对部署清单') >= 0 && vmWsText.indexOf('拉取报表') >= 0 && vmWsText.indexOf('保存内网凭据') >= 0 && vmWsText.indexOf('任务') >= 0 && vmWsText.indexOf('文件拉取') >= 0 && vmWsText.indexOf('凭据保存') >= 0 && vmWsText.indexOf('剩余 5 分钟') >= 0 && vmWsText.indexOf('剩余 2 分钟') >= 0 && vmWsText.indexOf('剩余 1 分钟') >= 0 && vmWsText.indexOf('请到内网执行 /relay pending 查看并批准') >= 0 && vmWsText.indexOf('本页刚发送的验证码见下方任务卡（仅本次显示）') >= 0)
 check2('v21 RemoteWorkspace task stream: right user text/via DeepSeek/pending code+countdown/progress/result/error', vmWsText.indexOf('请核对内网部署清单') >= 0 && vmWsText.indexOf('由工具发起的指令') >= 0 && vmWsText.indexOf('via DeepSeek') >= 0 && vmWsText.indexOf('内网批准验证码') >= 0 && vmWsText.indexOf(sampleDigits2) >= 0 && vmWsText.indexOf('复制 /relay 命令') >= 0 && vmWsText.indexOf('还有 5:00 过期') >= 0 && vmWsText.indexOf('步骤 2/3 正在同步文件') >= 0 && vmWsText.indexOf('暂不支持远程停止') >= 0 && vmWsText.indexOf('结果第一行') >= 0 && vmWsText.indexOf('结果第二行 <b>不是 HTML</b>') >= 0 && vmWsText.indexOf('失败') >= 0 && vmWsText.indexOf('远端命令退出码 2') >= 0)
 check2('v21 RemoteWorkspace never renders unknown/sensitive fixture fields or verification codes from pending/records/tasks', vmForbidden.every(function (x) { return vmWsText.indexOf(x) === -1 }))
@@ -1329,7 +1332,7 @@ check2('v21 RemoteWorkspace pending bar itself never shows the in-memory code', 
   const pb = capture(h(T.RemotePendingBar, { t: t, sessionId: 'sess-1', data: vmSnap, error: null, loading: false, now: vmNow, codes: vmCodes, onReload: function () {} }))
   return pb.text.indexOf(sampleDigits2) === -1 && pb.text.indexOf('SENTINEL_PENDING_CODE') === -1 && pb.text.indexOf('SENTINEL_PENDING_SECRET') === -1 && pb.text.indexOf('SENTINEL_PULL_CODE') === -1 && pb.text.indexOf('本页刚发送的验证码见下方任务卡') >= 0
 })())
-check2('v21 RemoteWorkspace exposes history/drawer trigger and no model select', vmWsText.indexOf('外派记录') >= 0 && !vmWsCap.hosts.some(function (el) { return el.type === 'select' }))
+check2('v21 RemoteWorkspace has no drawer trigger and no model select', vmWsText.indexOf('外派记录') === -1 && !vmWsCap.hosts.some(function (el) { return el.type === 'select' }))
 const vmStopBtn = vmWsCap.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-remote-stop') !== -1 })
 check2('v21 active task stop button is disabled and has no click handler', vmStopBtn.length >= 1 && vmStopBtn.every(function (el) { return el.props.disabled === true && el.props.onClick === undefined }))
 const vmErrHosts = vmWsCap.hosts.filter(function (el) { return el.props.role === 'alert' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-remote-error') !== -1 })
@@ -1365,7 +1368,7 @@ const vmUnknownCap = capture(h(T.RemoteTask, { t: t, task: Object.assign({}, vmR
 check2('v21 unknown task state is shown conservatively without crashing', vmUnknownCap.text.indexOf('未知状态') >= 0 && vmUnknownCap.text.indexOf('future_state') >= 0)
 
 // --- direct render: pending bar empty/offline/error -------------------------
-check2('v21 pending bar empty/offline states', capture(h(T.RemotePendingBar, { t: t, data: Object.assign({}, vmSnap, { pending: [] }), error: null, loading: false, now: vmNow, codes: vmCodes, onReload: function () {} })).text.indexOf('暂无待审批事项') >= 0 && capture(h(T.RemotePendingBar, { t: t, data: Object.assign({}, vmSnap, { pending: [], connectivity: { state: 'offline' } }), error: null, loading: false, now: vmNow, codes: vmCodes, onReload: function () {} })).text.indexOf('暂无待审批事项 · 当前离线') >= 0)
+check2('hide empty approvals even offline', capture(h(T.RemotePendingBar,{t,data:{pending:[], connectivity:{state:'offline'}}})).text === '')
 const vmPendingErrCap = capture(h(T.RemotePendingBar, { t: t, data: null, error: '读取炸了', loading: false, now: vmNow, codes: vmCodes, onReload: function () {} }))
 check2('v21 pending bar error keeps controlled message + retry', vmPendingErrCap.text.indexOf('读取待审批信息失败：读取炸了') >= 0 && vmPendingErrCap.hosts.some(function (el) { return el.type === 'button' && typeof el.props.onClick === 'function' }))
 
@@ -3634,7 +3637,7 @@ await (async function () {
 await (async function () {
   // v12: verify private DeepSeek topbar has no redundant +New button while sidebar still creates rooms
   const dsTopbarCap = capture(h(T.DeepSeekWorkspaceNative, dsNativeProps))
-  check2('v12 DeepSeekWorkspaceNative topbar has no redundant +New button', dsTopbarCap.text.indexOf('新建对话') === -1 && dsTopbarCap.text.indexOf('原生详情 / 轨迹 ↗') >= 0)
+  check2('v12 DeepSeekWorkspaceNative topbar has no redundant +New button', dsTopbarCap.text.indexOf('新建对话') === -1 && dsTopbarCap.text.indexOf('原生详情 / 轨迹 ↗') === -1)
 })()
 
 let failed = 0
@@ -3727,25 +3730,22 @@ await (async function () {
 })()
 
 await (async function () {
-  let cited = null
   const turns = [{ turnId: 'r-turn-card', status: 'done', userModelTextExcerpt: '原始需求摘要', members: [{ memberId: 'deepseek', displayName: 'DeepSeek', status: 'done', localSummary: '结论摘要', messageId: 'm-full-1', textLength: 40 }], synthesisRef: null }]
   const messages = [{ id: 'm-full-1', role: 'member', memberId: 'deepseek', displayName: 'DeepSeek', roleName: '规划', text: '结论摘要和完整原文细节', runId: 'r-turn-card', status: 'done' }]
-  const host = mountManual(T.GroupTurnCards, { t: t, turns: turns, messages: messages, citedIds: [], onCite: function (ref) { cited = ref } })
+  const host = mountManual(T.GroupTurnCards, { t: t, turns: turns, messages: messages })
   host.flush()
   const toggle = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-turn-cards-toggle') !== -1 })
   check2('v17 turn cards UI: toggle shows count; collapsed initially', !!toggle && treeText(host.output).indexOf('回合卡（1）') >= 0 && treeText(host.output).indexOf('结论摘要') === -1)
   if (toggle) toggle.props.onClick()
   host.flush()
   let text = treeText(host.output)
-  check2('v17 turn cards UI: card shows user excerpt + member local summary (not full original yet)', text.indexOf('回合 r-turn-card') >= 0 && text.indexOf('原始需求摘要') >= 0 && text.indexOf('结论摘要') >= 0 && text.indexOf('完整原文细节') === -1 && text.indexOf('展开原文') >= 0 && text.indexOf('带入原文') >= 0)
+  check2('v17 turn cards UI: card shows user excerpt + member local summary (not full original yet)', text.indexOf('回合 r-turn-card') >= 0 && text.indexOf('原始需求摘要') >= 0 && text.indexOf('结论摘要') >= 0 && text.indexOf('完整原文细节') === -1 && text.indexOf('展开原文') >= 0 && text.indexOf('带入原文') === -1)
   const expandBtn = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-turn-expand') !== -1 })
   if (expandBtn) expandBtn.props.onClick()
   host.flush()
   text = treeText(host.output)
   check2('v17 turn cards UI: 展开原文 reveals the complete original message; 收起原文 restores', text.indexOf('完整原文细节') >= 0 && text.indexOf('收起原文') >= 0)
-  const citeBtn = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-turn-cite') !== -1 })
-  if (citeBtn) citeBtn.props.onClick()
-  check2('v17 turn cards UI: 带入原文 emits message id/label/summary for the next message citation', !!cited && cited.id === 'm-full-1' && cited.displayName === 'DeepSeek' && cited.excerpt === '结论摘要')
+  check2('turns have no citation action', !text.includes('带入原文'))
   host.unmount()
 })()
 
@@ -3764,42 +3764,27 @@ await (async function () {
 
 await (async function () {
   const sent = []
-  let cleared = 0
   const host = mountManual(T.GroupComposer, {
     t: t, group: gGroup,
     onSend: function (p) { sent.push(p); return Promise.resolve({ ok: true }) },
     onPreflight: function () { return Promise.reject(new Error('unexpected preflight')) },
-    citedMessages: [{ id: 'm-old', displayName: 'DeepSeek', excerpt: '旧结论摘要' }],
-    onRemoveCitation: function () {}, onClearCitations: function () { cleared += 1 },
   })
   host.flush()
   let text = treeText(host.output)
-  check2('v17 composer: cited-original chip shows pending quote + hint + clear control', text.indexOf('旧结论摘要') >= 0 && text.indexOf('将随下一条消息带入原文') >= 0 && text.indexOf('清空引用') >= 0)
+  check2('no citations or raw toggle', !/带入原文|本次用原文/.test(text))
   const ta = findOne(host.output, function (el) { return el.type === 'textarea' })
   ta.props.onChange({ target: { value: '@DeepSeek 新的任务' } }); host.flush()
-  const rawInput = findOne(host.output, function (el) { return el.type === 'input' && el.props && el.props.type === 'checkbox' && el.props.checked === false && typeof el.props.onChange === 'function' })
-  // The raw-text checkbox is inside the explicit label; find it by its wrapper class to avoid hitting unrelated checkboxes.
-  const rawLabel = findOne(host.output, function (el) { return el.type === 'label' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-raw-toggle') !== -1 })
-  const rawBox = rawLabel ? findOne(rawLabel, function (el) { return el.type === 'input' && el.props.type === 'checkbox' }) : null
-  if (rawBox) rawBox.props.onChange({ target: { checked: true } }); host.flush()
   const sendBtn = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-send-btn') !== -1 })
   if (sendBtn) sendBtn.props.onClick()
   await settle(0); host.flush()
   const p = sent[0] || {}
-  check2('v17 composer: send payload carries quotedMessageIds + useRawText; success clears citations via callback', p.text === '@DeepSeek 新的任务' && Array.isArray(p.quotedMessageIds) && p.quotedMessageIds.join(',') === 'm-old' && p.useRawText === true && cleared === 1)
+  check2('send omits citations and raw toggle', p.text === '@DeepSeek 新的任务' && !('quotedMessageIds' in p) && !('useRawText' in p))
   host.unmount()
 })()
 
 
 await (async function () {
   check2('v17 P2 turn cards alignment: container uses the same centered 880px max-width as the message stream', src.indexOf('.ec-group-turn-cards{width:100%;max-width:min(calc(100% - 32px),880px);margin:6px auto 0;') >= 0)
-  let list = []
-  for (let i = 0; i < 8; i++) list = T.groupUpdateCitations(list, { id: 'lim-' + i, role: 'member', displayName: 'DeepSeek', text: '结论 ' + i }, 8).items
-  const ninth = T.groupUpdateCitations(list, { id: 'lim-8', role: 'member', displayName: 'DeepSeek', text: '第九条' }, 8)
-  const removed = T.groupUpdateCitations(list, { id: 'lim-0', role: 'member', displayName: 'DeepSeek', text: '结论 0' }, 8)
-  const addedFromMessage = T.groupUpdateCitations([], { id: 'm-1', role: 'user', text: '  用户原文  摘要  ' }, 8)
-  check2('v17 P2 citation cap: pure list helper allows 8 quoted messages, rejects the 9th with action=limit, removes on second click', list.length === 8 && ninth.action === 'limit' && ninth.items.length === 8 && removed.action === 'removed' && removed.items.length === 7 && addedFromMessage.action === 'added' && addedFromMessage.items[0].displayName === '用户' && addedFromMessage.items[0].excerpt === '用户原文 摘要')
-  check2('v17 P2 citation cap UI wiring: max constant 8, limit toast text wired to ec-group-cite-notice', /GROUP_CITED_MAX = 8/.test(src) && /setCiteNotice\(t\(["']groupCiteMax["'], \{ max: GROUP_CITED_MAX \}\)\)/.test(src) && /className:\s*["']ec-note ec-group-cite-notice["']/.test(src) && /groupCiteMax:\s*["']最多引用 \{max\} 条原文["']/.test(src))
 })()
 
 await (async function () {
@@ -4292,13 +4277,13 @@ await (async function () {
     const composerOf = function () { return findOne(host.output, function (el) { return el.type === T.CodexComposer }) }
     const headerOf = function () { const sh = findOne(host.output, function (el) { return el.type === T.WorkspaceShell }); return sh && sh.props ? sh.props.topbar : null }
     const cc = composerOf(); const hd = headerOf()
-    check2('v22 polish Workspace default: empty snapshot.model selects gpt-6.3-astra and topbar modelLabel shows GPT-6.3-Astra', !!cc && cc.props.model === 'gpt-6.3-astra' && !!hd && hd.props.modelLabel === 'GPT-6.3-Astra' && capture(cc).text.indexOf('GPT-6.3-Astra') >= 0)
+    check2('v22 polish Workspace default: empty snapshot.model selects gpt-6.3-astra without topbar label', !!cc && cc.props.model === 'gpt-6.3-astra' && !!hd && hd.props.modelLabel === undefined && capture(cc).text.indexOf('GPT-6.3-Astra') >= 0)
     cc.props.onModelChange('gpt-5'); host.flush()
     const cc2 = composerOf()
     check2('v22 polish Workspace allows switching to another visible model (effort levels follow the model)', !!cc2 && cc2.props.model === 'gpt-5' && cc2.props.effortOptions.join(',') === 'low,medium,high')
     cc2.props.onModelChange(''); host.flush()
     const cc3 = composerOf(); const hd3 = headerOf()
-    check2('v22 polish Workspace 默认模型 option sets empty model (backend fallback) and label 默认模型', !!cc3 && cc3.props.model === '' && !!hd3 && hd3.props.modelLabel === '默认模型')
+    check2('v22 polish Workspace 默认模型 option sets empty model (backend fallback) without header label', !!cc3 && cc3.props.model === '' && !!hd3 && hd3.props.modelLabel === undefined)
     cc3.props.onModelChange('gpt-6.3-astra'); host.flush()
     const cc4 = composerOf()
     cc4.props.onSend({ text: '你好', model: cc4.props.model, effort: cc4.props.effort, sandbox: cc4.props.sandbox })
@@ -4335,7 +4320,7 @@ await (async function () {
     const composerOf = function () { return findOne(wHost.output, function (el) { return el.type === T.CodexComposer }) }
     const headerOf = function () { const shell = findOne(wHost.output, function (el) { return el.type === T.WorkspaceShell }); return shell && shell.props ? shell.props.topbar : null }
     const cc0 = composerOf(); const hd0 = headerOf()
-    check2('v22 CodexWorkspace fetches /api/codex/models once and hydrates model/effort/sandbox seat + header from snapshot', modelCalls.filter(function (u) { return u.indexOf('/agy-panel/api/codex/models') === 0 }).length === 1 && !!cc0 && cc0.props.model === 'gpt-5-codex' && cc0.props.effort === 'high' && cc0.props.effortOptions.join(',') === 'low,medium,high,xhigh' && cc0.props.sandbox === 'workspace-write' && cc0.props.sandboxHint === false && !!hd0 && hd0.props.runningHere === false && typeof hd0.props.onReset === 'function' && capture(cc0).text.indexOf('GPT-5 Codex') >= 0)
+    check2('v22 CodexWorkspace fetches /api/codex/models once and hydrates model/effort/sandbox seat + header from snapshot', modelCalls.filter(function (u) { return u.indexOf('/agy-panel/api/codex/models') === 0 }).length === 1 && !!cc0 && cc0.props.model === 'gpt-5-codex' && cc0.props.effort === 'high' && cc0.props.effortOptions.join(',') === 'low,medium,high,xhigh' && cc0.props.sandbox === 'workspace-write' && cc0.props.sandboxHint === false && !!hd0 && hd0.props.runningHere === false && hd0.props.codexSessionId === codexSnapLoaded.session_id && !hd0.props.onReset && capture(cc0).text.indexOf('GPT-5 Codex') >= 0)
     // sandbox switch → hint + seat values feed the send payload
     cc0.props.onSandboxChange('read-only'); wHost.flush()
     const cc1 = composerOf()
@@ -4350,7 +4335,7 @@ await (async function () {
     const hdrIdle = capture(h(T.CodexHeader, { t: t, status: { level: 'ok', key: 'codexIdle' }, sessionId: 'sess-1', title: 'T', cwd: 'C:\\w', modelLabel: 'GPT-5 Codex', runningHere: false, resetting: false, onReset: function () { headerResets++ } }))
     const hdrBtnI = hdrIdle.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-codex-reset-btn') !== -1 })[0]
     if (hdrBtnI) hdrBtnI.props.onClick()
-    check2('v22 CodexHeader reset button is disabled while running (hint title + pulsing dot labelled 回复中, no visible pill text) and idle shows green dot; calls onReset when idle', !!hdrBtnR && hdrBtnR.props.disabled === true && typeof hdrBtnR.props.title === 'string' && hdrBtnR.props.title.indexOf('先停止') >= 0 && dotOf(hdrRunning, 'busy', '回复中') && hdrRunning.text.indexOf('回复中') === -1 && dotOf(hdrIdle, 'ok', '空闲') && hdrIdle.text.indexOf('空闲') === -1 && !!hdrBtnI && hdrBtnI.props.disabled === false && headerResets === 1)
+    check2('idle and busy Codex headers keep status dots and omit reset', !hdrBtnR && !hdrBtnI && headerResets === 0 && dotOf(hdrRunning, 'busy', '回复中') && dotOf(hdrIdle, 'ok', '空闲'))
     // running: stop shown + onStop, reset button in header disabled
     wHost.update(Object.assign({}, wp, { data: codexSnapRunning, runningHere: true, draft: '' }))
     wHost.flush()
@@ -4359,7 +4344,7 @@ await (async function () {
     const hdrRun2 = hd2 ? capture(hd2) : null
     const hdrBtnR2 = hdrRun2 ? hdrRun2.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-codex-reset-btn') !== -1 })[0] : null
     const cc2Cap = cc2 ? capture(cc2) : null
-    check2('v22 CodexWorkspace running: stop handler fires, composer shows stop button (not send), header reset disabled', !!cc2 && cc2.props.runningHere === true && stops === 1 && !!hdrBtnR2 && hdrBtnR2.props.disabled === true && !!cc2Cap && cc2Cap.hosts.some(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-stop-btn') !== -1 }) && !cc2Cap.hosts.some(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-send-btn') !== -1 }))
+    check2('v22 CodexWorkspace running: stop handler fires, composer shows stop button (not send), header reset absent', !!cc2 && cc2.props.runningHere === true && stops === 1 && !hdrBtnR2 && !!cc2Cap && cc2Cap.hosts.some(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-stop-btn') !== -1 }) && !cc2Cap.hosts.some(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-send-btn') !== -1 }))
     // sanitized error + token stats + quota summary are rendered; no raw path/token in DOM
     wHost.update(Object.assign({}, wp, { data: codexSnapLoaded, runningHere: false, actionError: '' }))
     wHost.flush()

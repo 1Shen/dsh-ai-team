@@ -6,11 +6,10 @@ const useRef = React.useRef
 import { CODEX_DEFAULT_MODEL, CODEX_DEFAULT_MODEL_LABEL, CODEX_DEFAULT_SANDBOX, CODEX_EFFORT_FALLBACK, CODEX_EFFORT_LABEL_KEYS, CODEX_EFFORT_VALUES, CODEX_MODELS_URL, CODEX_POLL_RUNNING_MS, CODEX_QUOTA_POLL_MS, CODEX_QUOTA_URL, CODEX_SANDBOX_LABEL_KEYS, CODEX_SANDBOX_MODES, CODEX_SNAPSHOT_URL, MAX_MESSAGE_CHARS, MODEL_OPTIONS, REMOTE_ACTIVE_STATES, STARTERS } from './i18n.js'
 import { asDate, baseName, copyText, dayKeyOf, dayLabelOf, fmtClock, fmtNumber, fmtSecs, fmtTime, formatRemoteCountdown, getJsonSameOrigin, modelLabel, remoteCodeRemainingMs, remoteLastTask, remoteRemainingMinutes, remoteSnippet, remoteStateKey, remoteTypeKey, shortId, totalTokensOf, useNow } from './api.js'
 import { Avatar, CollapsibleText, EC_SEND_SVG, EC_STOP_SVG, EcErrorBoundary, GeminiStatsDock, MemberStatsDock, PanelStatusDot, Spinner, ToolGroup, formatCompactTokens, geminiComposerMetrics, resizeNativeTextarea } from './primitives.js'
-import { BusyBanner, ChatHeader, WorkspaceShell, WorkspaceTopBar } from './navigation.js'
+import { SessionChip, BusyBanner, ChatHeader, WorkspaceShell, WorkspaceTopBar } from './navigation.js'
 import { GroupProcessPanel, MessageStream, SharedTurnBubble, SharedTurnStream, privateTurns } from './turn-stream.js'
 import { SharedComposerShell, useAttachmentDraft } from './composer-shell.js'
 import { EcVoiceButton } from './voice.js'
-import { RemoteRecordsDrawer } from './drawers.js'
 
 export const DEEPSEEK_MODEL_SEP = '\u0001'
 
@@ -505,26 +504,11 @@ export function useRoomStatusSummary(room, anchor, refresh) {
 export function CodexHeader(props) {
   const t = props.t
   const running = props.runningHere === true
-  const resetting = props.resetting === true
-  const resetDisabled = running || resetting || !props.sessionId
-  const modelText = props.modelLabel || t('codexModelDefault')
-  const sandboxKey = props.sandbox && CODEX_SANDBOX_LABEL_KEYS[props.sandbox] ? CODEX_SANDBOX_LABEL_KEYS[props.sandbox] : ''
-  const nameExtra = [h('span', { key: 'codex-model', className: 'ec-model-chip', title: modelText }, modelText)]
-  if (sandboxKey) {
-    nameExtra.push(h('span', { key: 'codex-sandbox', className: 'ec-model-chip ec-codex-sandbox-badge', title: t('codexSandboxLabel') + '：' + t(sandboxKey) }, t(sandboxKey)))
-  }
   return h(WorkspaceTopBar, {
     t: t, employee: 'codex', title: props.title || '', cwd: props.cwd || '',
-    nameExtra: nameExtra,
+    nameExtra: [], subExtra: h(SessionChip, { key: props.codexSessionId, t, id: props.codexSessionId }),
     statusPill: h(PanelStatusDot, { t: t, level: running ? 'busy' : props.status?.level || 'idle', labelKey: running ? 'codexRunning' : props.status?.key || 'codexIdle' }),
-    actions: [
-      h('button', {
-        key: 'reset', type: 'button', className: 'ec-btn ec-codex-reset-btn',
-        disabled: resetDisabled,
-        title: running ? t('codexResetRunningHint') : t('codexReset'),
-        onClick: function () { if (!resetDisabled && typeof props.onReset === 'function') props.onReset() },
-      }, resetting ? t('codexResetting') : t('codexReset')),
-    ],
+    actions: [],
   })
 }
 
@@ -937,15 +921,13 @@ export function CodexWorkspace(props) {
   const session = props.session || null
   const title = session ? (session.displayTitle || session.title || '') : ''
   const cwd = (session && session.cwd) || ''
-  const modelLabel = selectedModel ? (codexModelDisplay(models, selectedModel) || selectedModel) : t('codexModelDefault')
   return h(WorkspaceShell, {
     t: t,
     className: 'ec-codex',
     notice: props.notice,
     topbar: h(CodexHeader, {
       status: props.status,
-      t: t, sessionId: props.sessionId, title: title, cwd: cwd, modelLabel: modelLabel, sandbox: selectedSandbox,
-      runningHere: runningHere, resetting: props.resettingHere === true, onReset: props.onReset,
+      t, title, cwd, runningHere, codexSessionId: data && data.session_id,
     }),
   },
     props.actionError
@@ -981,9 +963,7 @@ export function GeminiWorkspace(props) {
     notice: props.notice,
     topbar: h(ChatHeader, {
       t: t, data: data, status: data && data.status, binding: data && data.binding, session: props.session,
-      cwd: cwd, fallbackModel: props.model, runningHere: props.runningHere, busyOther: props.busyOther,
-      onNew: props.onNew, newDisabled: props.newDisabled, newing: props.newing,
-      onEnterNative: props.onEnterNative,
+      cwd,
     }),
   },
     props.busyOther
@@ -1059,12 +1039,7 @@ export function RemotePendingBar(props) {
     return null
   }
   const pending = Array.isArray(data.pending) ? data.pending : []
-  const conn = data.connectivity && typeof data.connectivity === 'object' ? data.connectivity : {}
-  const offline = conn.state === 'offline'
-  if (!pending.length) {
-    return h('div', { className: 'ec-remote-pending ec-remote-pending--empty' },
-      h('span', { className: 'ec-remote-pending-emptytext' }, t(offline ? 'remotePendingNoneOffline' : 'remotePendingNone')))
-  }
+  if (!pending.length) return null
   const codes = props.codes
   const hasTaskCode = pending.some(function (p) {
     return p && p.type === 'task' && p.caller_session_id === props.sessionId && codes && typeof codes.has === 'function' && codes.has(p.id)
@@ -1275,9 +1250,6 @@ export function RemoteWorkspace(props) {
   const pending = data && Array.isArray(data.pending) ? data.pending : []
   const codes = props.codes && typeof props.codes.get === 'function' && typeof props.codes.has === 'function' ? props.codes : new Map()
   const pendingNew = !!(session && session.pending_new_session === true) || !!(props.pendingNew && props.pendingNew.sessionId === sessionId && sessionId)
-  const recordsPair = useState(false)
-  const recordsOpen = recordsPair[0]
-  const setRecordsOpen = recordsPair[1]
   // Content signature for auto-follow: tasks (id/state/progress/result/
   // error/finished_at), verification-code entries, pending-new marker and
   // the sending flag (send success) all change this string.
@@ -1285,7 +1257,6 @@ export function RemoteWorkspace(props) {
     if (!t) return ''
     return [t.id || '', t.state || '', t.progress || '', t.result || '', t.error || '', t.finished_at || ''].join('\u0001')
   }).join('\u0002') + '\u0003' + codes.size + '\u0003' + Array.from(codes.keys()).join(',') + '\u0003' + (pendingNew ? '1' : '0') + '\u0003' + (props.sending ? '1' : '0') + '\u0003' + (props.loading ? '1' : '0') + '\u0003' + (props.error || '')
-  useEffect(function () { setRecordsOpen(false) }, [sessionId])
   const needsTick = pending.length > 0 || !!(data && Number(data.active_count) > 0) || codes.size > 0
   const tickNow = useNow(!!needsTick)
   const now = needsTick ? tickNow : Date.now()
@@ -1323,27 +1294,11 @@ export function RemoteWorkspace(props) {
   }
   if (remoteCopy === 'failed') subKids.push(h('span', { key: 'copyfail', className: 'ec-note', role: 'alert' }, t('remoteCopyFailed')))
   if (sessionId) subKids.push(h('span', { key: 'lsid', className: 'ec-note' }, t('remoteLocalSessionShort', { id: shortId(sessionId, 8) })))
-  const actions = [
-    h('button', {
-      key: 'records', type: 'button', className: 'ec-btn', 'aria-haspopup': 'dialog',
-      onClick: function () { setRecordsOpen(true) },
-    }, t('remoteRecords')),
-    h('button', {
-      key: 'refresh', type: 'button', className: 'ec-btn', disabled: !!props.refreshing, title: props.refreshing ? t('remoteRefreshing') : t('refresh'),
-      onClick: function () { if (typeof props.onRefresh === 'function') props.onRefresh() },
-    }, props.refreshing ? t('remoteRefreshing') : t('refresh')),
-  ]
-  if (sessionId) {
-    actions.push(h('button', {
-      key: 'native', type: 'button', className: 'ec-btn', title: t('openOriginalTitle'),
-      onClick: function () { if (typeof props.onEnterNative === 'function') props.onEnterNative() },
-    }, t('openOriginal')))
-  }
   const topbar = h(WorkspaceTopBar, {
     t: t, employee: 'ds_intranet', title: title, cwd: (selected && selected.cwd) || '',
     statusPill: h(RemoteStatePill, { t: t, health: health, connectivity: connectivity }),
     subExtra: subKids,
-    actions: actions,
+    actions: [],
   })
   const body = []
   if (props.actionError) {
@@ -1433,12 +1388,6 @@ export function RemoteWorkspace(props) {
     voiceTranscribe: props.voiceTranscribe,
     voiceAvailable: props.voiceAvailable,
   })))
-  if (recordsOpen) {
-    body.push(h(RemoteRecordsDrawer, {
-      key: 'remote-records', t: t, data: data, error: props.error, loading: props.loading, now: now, onReload: props.onReload,
-      onClose: function () { setRecordsOpen(false) },
-    }))
-  }
   return h(WorkspaceShell, {
     t: t,
     className: 'ec-remote',

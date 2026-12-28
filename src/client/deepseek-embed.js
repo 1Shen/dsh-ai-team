@@ -6,7 +6,7 @@ const useRef = React.useRef
 import { DIAG_REPORT_URL, translate } from './i18n.js'
 import { fmtTime, modelDisplay, normalizePath, shortId } from './api.js'
 import { Avatar, EcErrorBoundary, PanelStatusDot, setEcErrorReporter } from './primitives.js'
-import { WorkspaceShell, WorkspaceTopBar } from './navigation.js'
+import { SessionChip, WorkspaceShell, WorkspaceTopBar } from './navigation.js'
 import { plugin } from './index.js'
 
 export function matchWorkspace(workspaces, cwd) {
@@ -513,16 +513,10 @@ export function DeepSeekWorkspaceNative(props) {
   const dsStatus = props.dsStatus || { level: 'idle', key: 'dsIdle' }
   const title = selected ? (selected.displayTitle || selected.title || shortId(selected.id, 18)) : ''
   const cwd = selected && selected.cwd ? selected.cwd : ''
-  const actions = [
-    h('button', { key: 'togemini', type: 'button', className: 'ec-btn', title: t('toGeminiHint'), onClick: props.onToGemini }, t('toGemini')),
-  ]
-  if (selected) {
-    actions.push(h('button', { key: 'native', type: 'button', className: 'ec-btn ec-btn--primary', title: t('openOriginalTitle'), onClick: props.onEnter }, t('openNativeDetail')))
-  }
   const topbar = h(WorkspaceTopBar, {
     t: t, employee: 'deepseek', title: title, cwd: cwd,
     statusPill: h(PanelStatusDot, { t: t, level: dsStatus.level === 'busy' ? 'busy' : dsStatus.level === 'warn' ? 'warn' : 'ok', labelKey: dsStatus.key || 'dsIdle' }),
-    actions: actions,
+    subExtra: h(SessionChip, { key: selected?.id, t, id: selected?.id }), actions: [],
   })
   const fallbackCard = function (err, retry) {
     return h('div', { className: 'ec-ws-fallback' },

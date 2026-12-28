@@ -4,7 +4,7 @@ const useState = React.useState
 const useEffect = React.useEffect
 const useRef = React.useRef
 import { CODEX_CANCEL_URL, CODEX_DEFAULT_SANDBOX, CODEX_PREFS_URL, CODEX_RESET_URL, CODEX_SANDBOX_LABEL_KEYS, CODEX_SEND_URL, EMPLOYEES, GROUP_CANCEL_URL, GROUP_CLAIM_CODE_URL, GROUP_CREATE_URL, GROUP_SEND_URL, GROUP_SYNTHESIZE_URL, GROUP_UPDATE_URL, INBOX_HIDDEN_POLL_MS, INBOX_POLL_MS, INBOX_URL, LS_COLLAPSED, LS_LAST_EMPLOYEE, LS_LAST_SESSION, LS_MODEL, MAX_MESSAGE_CHARS, NS, REMOTE_ACTIVE_STATES, REMOTE_NEW_URL, REMOTE_NOTICE_MS, REMOTE_REFRESH_DEBOUNCE_MS, REMOTE_REFRESH_URL, REMOTE_SEND_URL, ROOM_ANCHOR_URL, ROOM_ARCHIVE_URL, ROOM_MODE_URL, ROOM_NEW_URL, en, setTranslate, translate, zhNative } from './i18n.js'
-import { EcDraftStore, aggregateDeepSeek, aggregateGemini, aggregateRemote, anyKnownRunning, baseName, buildWorkspaceTree, codexTabStatus, currentMainViewSessionId, dsCodeOfStatus, fillDeepSeekDraftWith, filterVisibleSessions, friendlyError, getJsonSameOrigin, groupActiveRunsOf, handoffTextFromGemini, isRunningTurn, knownBindings, knownBindingsVersion, mergeDraftText, mergeRemoteKnown, nonBlankClipboardText, normalizeGroupBy, normalizePath, normalizeRoomMode, postJson, postJsonRemote, pruneRemoteCodes, readCollapsed, readInitialSessionView, readLocal, readRoomModes, readStoredEmployee, readStoredModel, remoteErrorNeedsRefresh, remoteErrorText, roomIdForAnchor, roomModeFromState, roomModeToEmployee, selectSelf, shortId, useBindingsSummary, useGroupSnapshot, useKnownBindings, useLocaleRevision, useNow, useRemoteHealth, useRemoteSnapshot, useRoomsSnapshot, useSessionSnapshot, useStd, workspaceBranchIdsForSession, writeLocal, writeRoomMode, writeSessionViewPrefs } from './api.js'
+import { EcDraftStore, aggregateDeepSeek, aggregateGemini, aggregateRemote, anyKnownRunning, baseName, buildWorkspaceTree, codexTabStatus, currentMainViewSessionId, dsCodeOfStatus, fillDeepSeekDraftWith, filterVisibleSessions, friendlyError, getJsonSameOrigin, groupActiveRunsOf, handoffTextFromGemini, isRunningTurn, knownBindings, knownBindingsVersion, mergeDraftText, mergeRemoteKnown, normalizeGroupBy, normalizePath, normalizeRoomMode, postJson, postJsonRemote, pruneRemoteCodes, readCollapsed, readInitialSessionView, readLocal, readRoomModes, readStoredEmployee, readStoredModel, remoteErrorNeedsRefresh, remoteErrorText, roomIdForAnchor, roomModeFromState, roomModeToEmployee, selectSelf, shortId, useBindingsSummary, useGroupSnapshot, useKnownBindings, useLocaleRevision, useNow, useRemoteHealth, useRemoteSnapshot, useRoomsSnapshot, useSessionSnapshot, useStd, workspaceBranchIdsForSession, writeLocal, writeRoomMode, writeSessionViewPrefs } from './api.js'
 import { Avatar, EcErrorBoundary, EmployeesGlyph, NoSessionPlaceholder } from './primitives.js'
 import { GroupGlyph, RoomModeBar, SessionsPane, WorkspaceShell, WorkspaceTopBar } from './navigation.js'
 import { CodexWorkspace, GeminiWorkspace, RemoteStatePill, RemoteWorkspace, codexDiagFlags, codexErrorText, knownCodexBindings, rememberCodexBinding, useCodexQuota, useCodexSnapshot, useRoomStatusSummary } from './workspaces.js'
@@ -1031,40 +1031,6 @@ export function EmployeeCenterPage(props) {
     })
   }
   const refreshSummary = function () { setSummaryNonce(function (v) { return v + 1 }) }
-  const writeDraftFor = function (sid, text) {
-    if (!sid) return
-    if (text) draftsRef.current.set(sid, text)
-    else draftsRef.current.delete(sid)
-    setDraftTick(function (v) { return v + 1 })
-    setFocusTick(function (v) { return v + 1 })
-  }
-  // Lightweight handoff DeepSeek -> Gemini: read the clipboard (may be
-  // denied or whitespace-only -> just switch), switch to Gemini and merge
-  // non-blank text into that session's draft. Clipboard is read only on
-  // this explicit click; nothing is sent.
-  const transferToGemini = function () {
-    const sid = selectedId
-    abortHandoff()
-    setEmployee('gemini')
-    writeLocal(LS_LAST_EMPLOYEE, 'gemini')
-    setActionError(null)
-    setDrawerOpen(false)
-    const finish = function (text) {
-      const copied = nonBlankClipboardText(text)
-      if (copied) {
-        const cur = sid ? (draftsRef.current.get(sid) || '') : ''
-        writeDraftFor(sid, mergeDraftText(cur, copied))
-        setHandoffNotice({ text: t('toGeminiFilled'), at: Date.now() })
-      } else {
-        setHandoffNotice({ text: t('toGeminiSwitchedNoClipboard'), at: Date.now() })
-      }
-    }
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
-        Promise.resolve(navigator.clipboard.readText()).then(function (text) { finish(text) }, function () { finish('') })
-      } else finish('')
-    } catch (e) { finish('') }
-  }
   // Handoff Gemini reply -> DeepSeek native draft. Never sends anything: the
   // injected fillDeepSeekDraft only fills/appends the draft and focuses.
   // Each click gets an AbortController; leaving DeepSeek, changing session,
@@ -1651,7 +1617,7 @@ export function EmployeeCenterPage(props) {
     wsKids.push(h(EcErrorBoundary, { key: 'ds-workspace', resetKey: selectedId, renderFallback: dsFallback },
       h(DeepSeekWorkspaceNative, {
         key: 'ds', t: t, session: selected, dsStatus: dsStatus, workspaces: workspaces,
-        onEnter: enterNative, onNew: newDeepSeek, onToGemini: transferToGemini, error: actionErr,
+        onEnter: enterNative, onNew: newDeepSeek, error: actionErr,
         renderFactorySlot: props.renderFactorySlot, onSelectedSession: adoptNativeSession,
         notice: noticeText,
       })))
@@ -1682,7 +1648,7 @@ export function EmployeeCenterPage(props) {
           composerError: remoteComposerErr, onDismissComposerError: dismissRemoteComposerError,
           actionError: remoteActErr, notice: remoteNoticeText,
           pendingNew: remoteOptimistic ? { sessionId: selectedId, reset_at: remoteOptimistic.reset_at || '' } : null,
-          onSend: sendRemote, onNew: newRemote, onRefresh: refreshRemote, onEnterNative: enterNative,
+          onSend: sendRemote, onNew: newRemote, onRefresh: refreshRemote,
           voiceTranscribe: props.voiceTranscribe, voiceAvailable: props.voiceAvailable,
         })))
     } else {
@@ -1743,7 +1709,7 @@ export function EmployeeCenterPage(props) {
         sendingHere: sendingHere, stoppingHere: stoppingHere, onSend: sendMessage, onStop: stopTurn,
         onNew: startNew, newing: newingHere,
         newDisabled: runningHere || newingHere || sendingHere || stoppingHere || busyOther,
-        onEnterNative: enterNative, actionError: actionErr,
+        actionError: actionErr,
         onPickStarter: pickStarter, composerError: composerErr,
         onDismissError: function () { setComposerError(null) },
         scrollReset: scrollReset, focusTick: focusTick,
