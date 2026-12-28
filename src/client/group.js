@@ -797,7 +797,7 @@ export function GroupComposer(props) {
   return SharedComposerShell({
     t: t,
     wrapClassName: 'ec-composer-wrap ec-native-composer ec-group-composer',
-    dataNative: 'group', media, insertText: insertGroupVoiceText,
+    dataNative: 'group', media,
     // Sending without an explicit @member calls everyone enabled: confirm first.
     top: [
       pendingConfirm ? h('div', { className: 'ec-group-confirm-all', role: 'alertdialog', 'aria-label': t('groupConfirmAllLabel') },

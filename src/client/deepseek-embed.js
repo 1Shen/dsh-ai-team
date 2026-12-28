@@ -399,8 +399,6 @@ export function DeepSeekNativeConversation(props) {
   const blankSummary = typeof props.useSessions === 'function'
     ? props.useSessions(function (s) { return s && s.byId ? (s.byId[sessionId] && s.byId[sessionId].blank) : undefined })
     : undefined
-  const inputSelector = typeof props.useInput === 'function' ? props.useInput : function (selector) { return undefined }
-  const inputState = inputSelector(function (s) { return s })
   if (!session || !conversation || typeof props.renderFactorySlot !== 'function') {
     return h('div', { className: 'ec-native-status', role: 'alert' }, '原生对话接口不可用')
   }

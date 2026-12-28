@@ -35,7 +35,7 @@ const exportNames = [
   'fillDeepSeekDraftWith', 'readNativeDraft', 'excerptOf', 'nonBlankClipboardText',
   'workspaceBranchIdsForSession', 'resetBindingSummaryClock', 'bindingSummaryIsFresh', 'knownBindingListeners',
   'RemoteWorkspace', 'RemotePendingBar', 'RemotePendingItem', 'RemoteTask', 'RemoteApprovalCard', 'RemoteComposer',
-  'RemoteRecordsDrawer', 'RemoteRecordsDrawerInner', 'RemoteRecordCard', 'RemoteStatePill', 'RemoteTaskPill', 'CollapsibleText',
+  'RemoteStatePill', 'CollapsibleText', 'postJson', 'CODEX_RESET_URL', 'REMOTE_NEW_URL', 'REMOTE_REFRESH_URL',
   'groupInlineSegments', 'isLocalFilePathText', 'revealPath', 'revealErrorText',
   'useRemoteHealth', 'useRemoteSnapshot', 'aggregateRemote', 'remotePollDelay', 'remoteConnectivityPill',
   'remoteRowSummary', 'remoteRowBusy', 'remoteRemainingMinutes', 'remoteCodeRemainingMs', 'formatRemoteCountdown',
@@ -374,9 +374,6 @@ const t = function (key, vars) {
     remoteSendFailed: '发送失败，请稍后重试。', remotePlaceholder: '给出差 DS 发消息…', remotePlaceholderOffline: '内网离线，暂时无法发送…',
     remotePlaceholderUnconfigured: '出差 DS 尚未配置，暂时无法发送…', remotePlaceholderSending: '发送中…',
     remoteApprovalToggle: '需内网验证码批准', remoteComposerWorkspace: '工作区: {name}', remoteComposerNoWorkspace: '未命名工作区',
-    remoteRecords: '外派记录', remoteRecordsTitle: '外派记录', remoteRecordsSubtitle: '最近 30 条（含工具发起的请求）· 只读',
-    remoteRecordsEmpty: '暂无外派记录', remoteRecordsEmptyHint: '通过AI们或 DeepSeek 工具发出的请求会显示在这里。',
-    remoteRecordsError: '读取外派记录失败：{msg}', remoteRecordsLoading: '正在读取外派记录…',
     remoteSnapshotFailed: '读取出差 DS 数据失败：{msg}', remoteTaskCardError: '这条外派任务显示失败：{msg}',
     remotePendingBarError: '待审批条显示失败：{msg}', remoteComposerError: '远程输入框显示失败：{msg}',
     remoteWorkspaceError: '出差 DS 工作区出错了：{msg}', remoteLoading: '正在读取出差 DS 数据…', remoteNoTasks: '尚未外派任务',
@@ -1372,20 +1369,10 @@ check2('hide empty approvals even offline', capture(h(T.RemotePendingBar,{t,data
 const vmPendingErrCap = capture(h(T.RemotePendingBar, { t: t, data: null, error: '读取炸了', loading: false, now: vmNow, codes: vmCodes, onReload: function () {} }))
 check2('v21 pending bar error keeps controlled message + retry', vmPendingErrCap.text.indexOf('读取待审批信息失败：读取炸了') >= 0 && vmPendingErrCap.hosts.some(function (el) { return el.type === 'button' && typeof el.props.onClick === 'function' }))
 
-// --- direct render: records drawer ------------------------------------------
-let vmDrawerClosed = 0
-const vmDrawerCap = capture(h(T.RemoteRecordsDrawer, { t: t, data: vmSnap, error: null, loading: false, now: vmNow, onReload: function () {}, onClose: function () { vmDrawerClosed++ } }))
-check2('v21 records drawer: title/subtitle/role dialog/all types/tool via DeepSeek/result/error', vmDrawerCap.text.indexOf('外派记录') >= 0 && vmDrawerCap.text.indexOf('最近 30 条（含工具发起的请求）· 只读') >= 0 && vmDrawerCap.text.indexOf('via DeepSeek') >= 0 && vmDrawerCap.text.indexOf('文件拉取') >= 0 && vmDrawerCap.text.indexOf('凭据保存') >= 0 && vmDrawerCap.text.indexOf('已完成') >= 0 && vmDrawerCap.text.indexOf('已拒绝') >= 0 && vmDrawerCap.text.indexOf('工具结果 ✓') >= 0 && vmDrawerCap.text.indexOf('无权限') >= 0 && vmDrawerCap.text.indexOf('alpha') >= 0 && vmDrawerCap.text.indexOf('beta') >= 0)
+// Records supplied by the host must not leak through the remaining workspace.
+const vmDrawerCap = capture(h(T.RemoteWorkspace, Object.assign({}, vmWorkspaceProps, { codes: new Map() })))
 check2('v21 records drawer hides all sensitive/unknown fields and codes', vmDrawerCap.text.indexOf(sampleDigits2) === -1 && vmDrawerCap.text.indexOf('SENTINEL_RECORD_CODE') === -1 && vmDrawerCap.text.indexOf('SENTINEL_RECORD_TOKEN') === -1 && vmDrawerCap.text.indexOf('SENTINEL_RECORD_UNKNOWN') === -1 && vmDrawerCap.text.indexOf('SENTINEL_RECORD_SECRET_VALUE') === -1)
-const vmDialog = vmDrawerCap.hosts.filter(function (el) { return el.props.role === 'dialog' && el.props['aria-modal'] === 'true' })[0]
-check2('v21 records drawer has dialog/mask/X close handlers', !!vmDialog && vmDrawerCap.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-drawer-mask') !== -1 && typeof el.props.onClick === 'function' }) && vmDrawerCap.hosts.some(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-remote-drawer-close') !== -1 && typeof el.props.onClick === 'function' }))
-const vmMask = vmDrawerCap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-drawer-mask') !== -1 && typeof el.props.onClick === 'function' })[0]
-if (vmMask) vmMask.props.onClick()
-check2('v21 records drawer mask close callback works', vmDrawerClosed === 1)
-const vmDrawerEmpty = capture(h(T.RemoteRecordsDrawer, { t: t, data: Object.assign({}, vmSnap, { records: [] }), error: null, loading: false, now: vmNow, onReload: function () {}, onClose: function () {} }))
-check2('v21 records drawer empty state', vmDrawerEmpty.text.indexOf('暂无外派记录') >= 0 && vmDrawerEmpty.text.indexOf('通过AI们或 DeepSeek 工具发出的请求会显示在这里。') >= 0)
-const vmDrawerErr = capture(h(T.RemoteRecordsDrawer, { t: t, data: null, error: '网络错误', loading: false, now: vmNow, onReload: function () {}, onClose: function () {} }))
-check2('v21 records drawer error state with retry', vmDrawerErr.text.indexOf('读取外派记录失败：网络错误') >= 0 && vmDrawerErr.hosts.some(function (el) { return el.type === 'button' && el.props.children === '重试' }))
+check2('retired remote records dialog absent', !vmDrawerCap.hosts.some(el => el.props.role === 'dialog'))
 
 // --- direct render: RemoteComposer ------------------------------------------
 let vmComposerSent = 0
@@ -1582,47 +1569,18 @@ vmMock.state.snapshot.generated_at = new Date(Date.now() + 5000).toISOString()
 if (vpWs()) vpWs().props.onReload()
 await vmDrain(vpH.host, 8)
 check2('v21 page: snapshot where request is no longer pending removes its in-memory code', !!vpWs() && !vpWs().props.codes.has('req-new') && vpWs().props.codes.size === 0)
-// new conversation: optimistic marker scoped by session, warning notice, clear on next send success
-vmMock.state.newReply = vmJsonResponse(200, { ok: true, pending_new_session: true, reset_at: vmFuture, warning: '新对话提示：远端已提交。' })
-vmMock.state.snapshot.session.pending_new_session = false
-const vpNewCount = vmMock.calls.filter(function (c) { return c.url.indexOf('/dsh-relay/api/new') === 0 }).length
-if (vpWs()) vpWs().props.onNew()
-await vmDrain(vpH.host, 8)
-const vpNewCall = vmMock.calls.filter(function (c) { return c.url.indexOf('/dsh-relay/api/new') === 0 })[vpNewCount]
-check2('v21 page new: POST /dsh-relay/api/new with dsh_session_id and double headers; optimistic marker + warning notice', !!vpNewCall && vpNewCall.method === 'POST' && vpNewCall.init.headers['content-type'] === 'application/json' && vpNewCall.init.headers['x-dsh-employee-center'] === '1' && JSON.parse(vpNewCall.init.body).dsh_session_id === 'sess-1' && !!vpWs() && vpWs().props.pendingNew && vpWs().props.pendingNew.sessionId === 'sess-1' && vpWs().props.pendingNew.reset_at === vmFuture && vpWs().props.notice === '新对话提示：远端已提交。')
-// switch session via SessionsPane -> marker is not shown for another S
-if (vpPane()) vpPane().props.onSelect('sess-2')
-vpH.host.flush()
-await vmDrain(vpH.host, 8)
-check2('v21 page new marker is scoped per session (sess-2 has no optimistic marker)', !!vpWs() && vpWs().props.sessionId === 'sess-2' && vpWs().props.pendingNew === null)
-if (vpPane()) vpPane().props.onSelect('sess-1')
-vpH.host.flush()
-await vmDrain(vpH.host, 8)
-check2('v21 page new marker persists when returning to the same session', !!vpWs() && vpWs().props.sessionId === 'sess-1' && vpWs().props.pendingNew && vpWs().props.pendingNew.sessionId === 'sess-1')
-// next send success clears that session's optimistic marker (and refreshes snapshot)
-if (vpWs()) vpWs().props.onDraftChange('开启新会话后的第一条')
-vpH.host.flush()
-vmMock.state.send = vmJsonResponse(200, { ok: true, request: { id: 'req-after-new', state: 'queued' }, warning: '' })
-if (vpWs()) vpWs().props.onSend()
-await vmDrain(vpH.host, 8)
-check2('v21 page send success clears that session pending-new marker and refreshes', !!vpWs() && vpWs().props.pendingNew === null && vpWs().props.draft === '')
-// new failure leaves old tasks / no marker / controlled error
-if (vpWs()) vpWs().props.onDraftChange('')
-vpH.host.flush()
-vmMock.state.newReply = vmJsonResponse(500, { ok: false, error: 'NEW_ERR', message: '受控新对话失败' })
-if (vpWs()) vpWs().props.onNew()
-await vmDrain(vpH.host, 8)
-check2('v21 page new failure shows controlled error and sets no marker', !!vpWs() && vpWs().props.actionError === '受控新对话失败' && vpWs().props.pendingNew === null && vpWs().props.data.tasks.length === 4)
-// refresh: offline connectivity applied then immediate snapshot; no send when offline; 3s front-end debounce
-vmMock.state.refresh = vmJsonResponse(200, { ok: true, connectivity: { state: 'offline', last_checked_at: vmIso, error: '内网隧道离线' }, debounced: false })
+check2('remote header cannot trigger legacy mutations', !vpWs().props.onNew && !vpWs().props.onRefresh)
+for (const url of [T.REMOTE_NEW_URL, T.REMOTE_REFRESH_URL]) {
+  await T.postJsonRemote(url, { dsh_session_id: 'sess-1' })
+  const call = vmMock.calls.filter(c => c.url === url).at(-1)
+  check2('relay API contract ' + url, call.method === 'POST' && call.init.headers['content-type'] === 'application/json' && call.init.headers['x-dsh-employee-center'] === '1' && call.init.credentials === 'same-origin' && JSON.parse(call.init.body).dsh_session_id === 'sess-1')
+}
 vmMock.state.snapshot = JSON.parse(JSON.stringify(vmSnap))
 vmMock.state.snapshot.connectivity = { state: 'offline', last_checked_at: vmIso, error: '内网隧道离线' }
-const vpRefreshCount = vmMock.calls.filter(function (c) { return c.url.indexOf('/dsh-relay/api/refresh') === 0 }).length
 const vpSnapBeforeRefresh = vmMock.calls.filter(function (c) { return c.url.indexOf('/dsh-relay/api/snapshot') === 0 }).length
-if (vpWs()) vpWs().props.onRefresh()
+vpWs().props.onReload()
 await vmDrain(vpH.host, 8)
-const vpRefreshCall = vmMock.calls.filter(function (c) { return c.url.indexOf('/dsh-relay/api/refresh') === 0 })[vpRefreshCount]
-check2('v21 page refresh: POST body dsh_session_id + double headers; connectivity offline applied; immediate snapshot fetch follows', !!vpRefreshCall && vpRefreshCall.method === 'POST' && vpRefreshCall.init.headers['content-type'] === 'application/json' && vpRefreshCall.init.headers['x-dsh-employee-center'] === '1' && JSON.parse(vpRefreshCall.init.body).dsh_session_id === 'sess-1' && !!vpWs() && vpWs().props.data.connectivity.state === 'offline' && vmMock.calls.filter(function (c) { return c.url.indexOf('/dsh-relay/api/snapshot') === 0 }).length > vpSnapBeforeRefresh)
+check2('live reload refreshes offline connectivity', vpWs().props.data.connectivity.state === 'offline' && vmMock.calls.filter(c => c.url.startsWith('/dsh-relay/api/snapshot')).length > vpSnapBeforeRefresh)
 check2('v21 page offline: send disabled with connectivity.error as reason + offline placeholder', !!vpWs() && vpWs().props.disabledReason === '内网隧道离线' && vpWs().props.placeholder === '内网离线，暂时无法发送…' && vpWs().props.sending === false)
 if (vpWs()) vpWs().props.onDraftChange('离线时不应发送')
 vpH.host.flush()
@@ -1630,10 +1588,6 @@ const vpSendBeforeOffline = vmMock.calls.filter(function (c) { return c.url.inde
 if (vpWs()) vpWs().props.onSend()
 await vmDrain(vpH.host, 4)
 check2('v21 page offline send click issues no send request and keeps draft', vmMock.calls.filter(function (c) { return c.url.indexOf('/dsh-relay/api/send') === 0 }).length === vpSendBeforeOffline && !!vpWs() && vpWs().props.draft === '离线时不应发送')
-const vpRefreshBeforeSecond = vmMock.calls.filter(function (c) { return c.url.indexOf('/dsh-relay/api/refresh') === 0 }).length
-if (vpWs()) vpWs().props.onRefresh()
-await vmDrain(vpH.host, 4)
-check2('v21 page refresh 3s front-end debounce ignores second immediate click with notice', vmMock.calls.filter(function (c) { return c.url.indexOf('/dsh-relay/api/refresh') === 0 }).length === vpRefreshBeforeSecond && !!vpWs() && vpWs().props.notice === '刷新过于频繁，请 3 秒后再试')
 vpH.unmount()
 
 // --- health failure hides third employee; stored intranet falls back ----------
@@ -4518,10 +4472,8 @@ await (async function () {
   check2('v22 page codex send: POST /api/codex/send with postJson headers + exact {dsh_session_id,text,model,effort,sandbox}; draft cleared; snapshot refreshed', !!sendCall && sendCall.method === 'POST' && sendCall.init.credentials === 'same-origin' && sendCall.init.cache === 'no-store' && sendCall.init.headers['content-type'] === 'application/json' && sendCall.init.headers.accept === 'application/json' && sendCall.init.headers['x-dsh-employee-center'] === '1' && sendCall.body.dsh_session_id === 'sess-1' && sendCall.body.text === '给 ChatGPT 的第一条' && sendCall.body.model === 'gpt-5-codex' && sendCall.body.effort === 'high' && sendCall.body.sandbox === 'read-only' && Object.keys(sendCall.body).length === 5 && !!wsAfterSend && wsAfterSend.props.draft === '' && wsAfterSend.props.runningHere === true && wsAfterSend.props.awaitingHere === false && pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/codex/snapshot') === 0 }).length > snapBeforeSend)
   // reset guarded while running
   const resetCallsBefore = pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/codex/reset') === 0 }).length
-  await wsAfterSend.props.onReset()
-  await vmDrain(ph.host, 3)
   const wsGuard = findCodex()
-  check2('v22 page codex reset while running: no POST, controlled action error shown by CodexWorkspace', resetCallsBefore === 0 && pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/codex/reset') === 0 }).length === 0 && !!wsGuard && wsGuard.props.actionError.indexOf('先停止当前轮次') >= 0)
+  check2('no reset handler or POST while running', resetCallsBefore === 0 && !wsGuard.props.onReset)
   // stop
   const snapBeforeStop = pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/codex/snapshot') === 0 }).length
   await wsGuard.props.onStop()
@@ -4535,10 +4487,10 @@ await (async function () {
   findCodex().props.onReload(); await vmDrain(ph.host, 8)
   const wsDone = findCodex()
   check2('v22 page codex completed snapshot clears running (reset enabled again) and keeps the draft until reset', !!wsDone && wsDone.props.runningHere === false && wsDone.props.draft === '要清掉的草稿' && wsDone.props.data.turns[0].status === 'completed')
-  await wsDone.props.onReset(); await vmDrain(ph.host, 8)
+  check2('no reset handler after completion', !wsDone.props.onReset)
+  await T.postJson(T.CODEX_RESET_URL, { dsh_session_id: 'sess-1' })
   const resetCall = pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/codex/reset') === 0 })[0]
-  const wsReset = findCodex()
-  check2('v22 page codex reset: POST /api/codex/reset {dsh_session_id} + postJson headers; draft cleared; snapshot refreshed', !!resetCall && resetCall.method === 'POST' && resetCall.init.headers['content-type'] === 'application/json' && resetCall.init.headers['x-dsh-employee-center'] === '1' && resetCall.init.credentials === 'same-origin' && resetCall.init.cache === 'no-store' && JSON.stringify(resetCall.body) === JSON.stringify({ dsh_session_id: 'sess-1' }) && !!wsReset && wsReset.props.draft === '' && wsReset.props.resettingHere === false)
+  check2('codex reset API contract without a header action', resetCall.method === 'POST' && resetCall.init.headers['content-type'] === 'application/json' && resetCall.init.headers['x-dsh-employee-center'] === '1' && resetCall.init.credentials === 'same-origin' && resetCall.init.cache === 'no-store' && JSON.stringify(resetCall.body) === JSON.stringify({ dsh_session_id: 'sess-1' }) && findCodex().props.draft === '要清掉的草稿')
   ph.unmount()
 
   // quota failure → neutral dot (never fake green/red) and the page still works

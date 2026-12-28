@@ -1,9 +1,8 @@
 import React from 'react'
-const h = React.createElement
 const useState = React.useState
 const useEffect = React.useEffect
 const useRef = React.useRef
-import { BINDINGS_SUMMARY_URL, DEFAULT_MODEL, DEFAULT_VIEW_MODE, EMPLOYEES, FILL_DRAFT_RETRY_MS, FILL_DRAFT_TIMEOUT_MS, GROUP_ACTIVE_MODEL_PROVIDERS, GROUP_DEFAULT_INTRANET_KEYWORDS, GROUP_POLL_MS, GROUP_SNAPSHOT_URL, HANDOFF_GEMINI_HEADER, LS_COLLAPSED, LS_LAST_EMPLOYEE, LS_MODEL, LS_NATIVE_WORKSPACE_VIEW, LS_ROOM_MODES, LS_SESSIONS_VIEW, MODEL_OPTIONS, POLL_IDLE_MS, POLL_RUNNING_MS, REMOTE_ACTIVE_STATES, REMOTE_FAILED_STATES, REMOTE_FOLD_CHARS, REMOTE_FOLD_LINES, REMOTE_HEALTH_URL, REMOTE_POLL_ACTIVE_MS, REMOTE_POLL_BACKGROUND_MS, REMOTE_POLL_IDLE_MS, REMOTE_SNAPSHOT_URL, ROOMS_SNAPSHOT_URL, SUMMARY_FRESH_MS, SUMMARY_POLL_MS } from './i18n.js'
+import { BINDINGS_SUMMARY_URL, DEFAULT_MODEL, DEFAULT_VIEW_MODE, EMPLOYEES, FILL_DRAFT_RETRY_MS, FILL_DRAFT_TIMEOUT_MS, GROUP_ACTIVE_MODEL_PROVIDERS, GROUP_POLL_MS, GROUP_SNAPSHOT_URL, HANDOFF_GEMINI_HEADER, LS_COLLAPSED, LS_LAST_EMPLOYEE, LS_MODEL, LS_NATIVE_WORKSPACE_VIEW, LS_ROOM_MODES, LS_SESSIONS_VIEW, MODEL_OPTIONS, POLL_IDLE_MS, POLL_RUNNING_MS, REMOTE_ACTIVE_STATES, REMOTE_FAILED_STATES, REMOTE_FOLD_CHARS, REMOTE_FOLD_LINES, REMOTE_HEALTH_URL, REMOTE_POLL_ACTIVE_MS, REMOTE_POLL_BACKGROUND_MS, REMOTE_POLL_IDLE_MS, REMOTE_SNAPSHOT_URL, ROOMS_SNAPSHOT_URL, SUMMARY_FRESH_MS, SUMMARY_POLL_MS } from './i18n.js'
 import { GroupWorkspace } from './group.js'
 
 export const EcDraftStore = (function () {
@@ -2105,14 +2104,6 @@ export function useRemoteSnapshot(sessionId, employee, available, onSnapshot, on
     error: current.error,
     loading: !!current.loading && !current.data,
     reload: function () { setNonce(function (n) { return n + 1 }) },
-    applyConnectivity: function (connectivity) {
-      if (!connectivity || typeof connectivity !== 'object') return
-      if (dataRef.current) dataRef.current = Object.assign({}, dataRef.current, { connectivity: connectivity })
-      setSt(function (prev) {
-        if (prev.key !== sid || !prev.data) return prev
-        return Object.assign({}, prev, { data: Object.assign({}, prev.data, { connectivity: connectivity }) })
-      })
-    },
   }
 }
 

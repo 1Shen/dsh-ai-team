@@ -238,7 +238,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     const notDone = results.filter(r => r && r.status !== 'done')
     const joinSucceeded = (list) => (list.length === 1 ? list[0].text : list.map(r => `[${r.displayName}] ${r.text}`).join('\n\n'))
     let finalAnswerText = joinSucceeded(succeeded)
-    let finalMessageId = null
 
     const shouldSynthesize = group.synthesis === true && calledMembers.length >= 2 &&
       (succeeded.length >= 2 || (allowSkipSynthesis && skipped.length > 0 && succeeded.length >= 1))
@@ -283,7 +282,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
           }
           return r
         })
-        const synthMsg = store.appendMessage(groupId, { channelId: 'group',
+        store.appendMessage(groupId, { channelId: 'group',
           role: 'member',
           memberId: executor.memberId,
           displayName: executor.displayName,
@@ -294,7 +293,6 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
           status: 'done',
         })
         finalAnswerText = cleanSynth
-        finalMessageId = synthMsg?.id || null
       } catch (err) {
         const isCancelled = controller.signal.aborted || err?.name === 'AbortError'
         const synthErr = isCancelled ? '已取消。' : safeErrorMessage(err, '整合失败，已保留各模型原始结果。', getActiveCodes())
@@ -323,7 +321,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     const skipNote = skipped.length > 0
       ? (skipped.map(r => `${r.displayName}：${r.error || HANDOFF_SKIP_ERROR}`).join('；') + (succeeded.length === 0 ? '；本轮没有可用回复。' : ''))
       : ''
-    const finalized = store.updateRun(groupId, runId, (r) => {
+    store.updateRun(groupId, runId, (r) => {
       r.status = finalStatus
       r.finishedAt = finishedAt
       r.finalAnswerText = finalAnswerText || ''

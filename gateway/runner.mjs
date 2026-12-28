@@ -343,7 +343,7 @@ export function createGroupRunner({ attachments,
     return seedPromise
   }
 
-  const { updateMemberState, runGeminiWithBusyRetry, callCodexAdapter, executeSingleMember, resolveMemberTimeoutMs } = createRunnerMember({ activeMemberTurns, attachments, lifecycle,
+  const { runGeminiWithBusyRetry, callCodexAdapter, executeSingleMember, resolveMemberTimeoutMs } = createRunnerMember({ activeMemberTurns, attachments, lifecycle,
     store, adapters, currentAdapters, now, geminiBusyWaitMs, geminiBusyRetryMs, memberTimeoutMsOverride, cooldown, distiller, codexPanel, storeCode: (...args) => storeCode(...args), clearCode: (...args) => clearCode(...args), getActiveCodes: (...args) => getActiveCodes(...args)
   })
 
@@ -354,10 +354,10 @@ export function createGroupRunner({ attachments,
  * keep working; an unavailable selection falls back to Gemini (v21 default) or
  * the first enabled text member.
 */
-  const { resolveSynthesisExecutor, callSynthesisModel, executeRun, synthesisEffort, finishRun } = createRunnerRound({ lifecycle,
+  const { resolveSynthesisExecutor, callSynthesisModel, executeRun, synthesisEffort } = createRunnerRound({ lifecycle,
     store, currentAdapters, now, cooldown, db, handoffs, activeContexts, runCtxKey: (...args) => runCtxKey(...args), activeIdsOfQueue: (...args) => activeIdsOfQueue(...args), refreshGroupStatus: (...args) => refreshGroupStatus(...args), clearRunCodes: (...args) => clearRunCodes(...args), getActiveCodes: (...args) => getActiveCodes(...args), runGeminiWithBusyRetry: (...args) => runGeminiWithBusyRetry(...args), callCodexAdapter: (...args) => callCodexAdapter(...args), executeSingleMember: (...args) => executeSingleMember(...args), resolveMemberTimeoutMs: (...args) => resolveMemberTimeoutMs(...args), pumpQueues: (...args) => pumpQueues(...args), markQueuedRunCancelled: (...args) => markQueuedRunCancelled(...args)
   })
-  const { pumpQueues, enqueueMessage, enqueueMessageSerialized, cancelRunMembers, cancelActiveContext, markQueuedRunCancelled, cancelGroupRun } = createRunnerQueue({ attachments, lifecycle,
+  const { pumpQueues, enqueueMessage, markQueuedRunCancelled, cancelGroupRun } = createRunnerQueue({ attachments, lifecycle,
     store, currentAdapters, now, maxGlobalConcurrent, pendingInputs, handoffs, activeContexts, enqueueChainByGroup, runCtxKey: (...args) => runCtxKey(...args), synthCtxKey: (...args) => synthCtxKey(...args), activeIdsOfQueue: (...args) => activeIdsOfQueue(...args), activeCtxsOfGroup: (...args) => activeCtxsOfGroup(...args), busySlotsOfGroup: (...args) => busySlotsOfGroup(...args), refreshGroupStatus: (...args) => refreshGroupStatus(...args), clearRunCodes: (...args) => clearRunCodes(...args), ensureRoomAnchor: (...args) => ensureRoomAnchor(...args), executeRun: (...args) => executeRun(...args), handoffError: (...args) => handoffError(...args)
   })
   function handoffError(status, code, message) {

@@ -56,7 +56,6 @@ export function createCodexPanelHost(options = {}) {
   let statusCache = { value: null, at: 0, inflight: null }
   let quotaCache = { has: false, at: 0, quota: null, available: false }
   let diagQuotaInflight = null
-  let disposedJobs = []
 
   function readStateFromDisk() {
     if (options.db) return normalizeState(meta(options.db, "dm:codex"))
@@ -629,7 +628,6 @@ export function createCodexPanelHost(options = {}) {
         } catch { /* ignore */ }
       }
     }
-    disposedJobs = jobs
     for (const [anchor, entry] of entries) {
       if (entry.finished) continue
       entry.finished = true

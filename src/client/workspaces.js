@@ -4,7 +4,7 @@ const useState = React.useState
 const useEffect = React.useEffect
 const useRef = React.useRef
 import { CODEX_DEFAULT_MODEL, CODEX_DEFAULT_MODEL_LABEL, CODEX_DEFAULT_SANDBOX, CODEX_EFFORT_FALLBACK, CODEX_EFFORT_LABEL_KEYS, CODEX_EFFORT_VALUES, CODEX_MODELS_URL, CODEX_POLL_RUNNING_MS, CODEX_QUOTA_POLL_MS, CODEX_QUOTA_URL, CODEX_SANDBOX_LABEL_KEYS, CODEX_SANDBOX_MODES, CODEX_SNAPSHOT_URL, MAX_MESSAGE_CHARS, MODEL_OPTIONS, REMOTE_ACTIVE_STATES, STARTERS } from './i18n.js'
-import { asDate, baseName, copyText, dayKeyOf, dayLabelOf, fmtClock, fmtNumber, fmtSecs, fmtTime, formatRemoteCountdown, getJsonSameOrigin, modelLabel, remoteCodeRemainingMs, remoteLastTask, remoteRemainingMinutes, remoteSnippet, remoteStateKey, remoteTypeKey, shortId, totalTokensOf, useNow } from './api.js'
+import { asDate, baseName, copyText, dayKeyOf, dayLabelOf, fmtClock, fmtNumber, fmtSecs, fmtTime, formatRemoteCountdown, getJsonSameOrigin, remoteCodeRemainingMs, remoteLastTask, remoteRemainingMinutes, remoteSnippet, remoteStateKey, remoteTypeKey, shortId, totalTokensOf, useNow } from './api.js'
 import { Avatar, CollapsibleText, EC_SEND_SVG, EC_STOP_SVG, EcErrorBoundary, GeminiStatsDock, MemberStatsDock, PanelStatusDot, Spinner, ToolGroup, formatCompactTokens, geminiComposerMetrics, resizeNativeTextarea } from './primitives.js'
 import { SessionChip, BusyBanner, ChatHeader, WorkspaceShell, WorkspaceTopBar } from './navigation.js'
 import { GroupProcessPanel, MessageStream, SharedTurnBubble, SharedTurnStream, privateTurns } from './turn-stream.js'
@@ -80,7 +80,7 @@ export function ComposerBox(props) {
   return SharedComposerShell({
     t: t,
     wrapClassName: 'ec-composer-wrap ec-native-composer',
-    dataNative: 'gemini', media, insertText: insertVoiceText,
+    dataNative: 'gemini', media,
     error: props.error,
     showDismiss: true,
     onDismissError: props.onDismissError,
@@ -721,7 +721,7 @@ export function CodexComposer(props) {
   return SharedComposerShell({
     t: t,
     wrapClassName: 'ec-composer-wrap ec-native-composer ec-codex-composer',
-    dataNative: 'codex', media, insertText: insertVoiceText,
+    dataNative: 'codex', media,
     error: errorText,
     showDismiss: showDismiss,
     onDismissError: props.onDismissError,
@@ -1100,6 +1100,7 @@ export function RemoteTask(props) {
     cardKids.push(h('div', { key: 'pending', className: 'ec-remote-pending-card' },
       h(RemoteApprovalCard, { t: t, codeEntry: props.codeEntry, now: props.now })))
   } else if (REMOTE_ACTIVE_STATES.indexOf(state) !== -1) {
+    cardKids.push(h(Spinner, { key: 'active', small: true }))
     if (typeof task.progress === 'string' && task.progress) {
       cardKids.push(h(CollapsibleText, { key: 'progress', t: t, text: task.progress, className: 'ec-remote-progress' }))
     }
@@ -1200,7 +1201,7 @@ export function RemoteComposer(props) {
   return SharedComposerShell({
     t: t,
     wrapClassName: 'ec-composer-wrap ec-native-composer ec-remote-composer',
-    dataNative: 'intranet', attachmentsDisabled: true, media: useAttachmentDraft(props.sessionId), insertText: insertRemoteVoiceText,
+    dataNative: 'intranet', attachmentsDisabled: true, media: useAttachmentDraft(props.sessionId),
     top: h('div', { className: 'ec-remote-composer-top' },
       h('span', { className: 'ec-remote-workspace-label', title: props.workspaceTitle || '' },
         t('remoteComposerWorkspace', { name: props.workspaceName || t('remoteComposerNoWorkspace') })),

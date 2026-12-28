@@ -404,7 +404,7 @@ export function createGroupStore(baseDir, options = {}) {
     return groups.findIndex(g => g && g.id === groupId)
   }
 
-  const { normalizeGroupMetaInPlace, ensureGroupDefaults, getGroupMeta, listGroupSummaries, listInternalSessionIds, setMemberPromptState, ensureNativeRoom, setRoomLastMode, claimAnchorSession, setCodexSessionId, createGroup, updateGroup } = createRoomSettings({
+  const { ensureGroupDefaults, getGroupMeta, listGroupSummaries, listInternalSessionIds, setMemberPromptState, ensureNativeRoom, setRoomLastMode, claimAnchorSession, setCodexSessionId, createGroup, updateGroup } = createRoomSettings({
     indexFile, roomLayout, groupsDir, nowFn, groupDataFiles, options, normalizeMemberAssignmentFlags: (...args) => normalizeMemberAssignmentFlags(...args), reconcileAssignmentFlags: (...args) => reconcileAssignmentFlags(...args), defaultMembersTemplateFromGlobal: (...args) => defaultMembersTemplateFromGlobal(...args), applyEmployeeAvailability: (...args) => applyEmployeeAvailability(...args), getGroupDataFile: (...args) => getGroupDataFile(...args), normalizeQueueData: (...args) => normalizeQueueData(...args), findGroupIndex: (...args) => findGroupIndex(...args)
   })
   function setActiveRunStatus(groupId, status) {
@@ -440,7 +440,6 @@ export function createGroupStore(baseDir, options = {}) {
       throw Object.assign(new Error('该房间仍有进行中或排队中的任务，无法删除。'), { status: 409, code: 'ROOM_BUSY' })
     }
     const root = indexFile.get()
-    const removed = root.groups[idx]
     const retired = Array.isArray(root.retiredSessionIds) ? new Set(root.retiredSessionIds) : new Set()
     if (retired.size > 0) root.retiredSessionIds = [...retired]
     root.groups.splice(idx, 1)

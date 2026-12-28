@@ -1,4 +1,4 @@
-import { resolveAdapterEffort, buildEffortRecord, roomSessionIdOf, groupRequestId, buildSynthesisPrompt, safeErrorMessage } from './runner-prompt.mjs'
+import { buildEffortRecord, roomSessionIdOf, groupRequestId, buildSynthesisPrompt, safeErrorMessage } from './runner-prompt.mjs'
 import { redactSensitiveText } from './repo-rooms.mjs'
 export function createRunnerSynthesis({ lifecycle, store, currentAdapters, now, cooldown, activeContexts, synthCtxKey, activeCtxsOfGroup, busySlotsOfGroup, getActiveCodes, ensureRoomAnchor, runGeminiWithBusyRetry, callCodexAdapter, resolveMemberTimeoutMs, resolveSynthesisExecutor, callSynthesisModel, synthesisEffort, pumpQueues }) {
   async function synthesizeRun({ groupId, runId } = {}) {

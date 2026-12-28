@@ -76,7 +76,7 @@ export function createAutoHandoff({ store, enqueue, error, now = Date.now, clock
   async function trigger(g, id, immediate = false) {
     const base = source(g, id)
     const ctx = { ...base, maxHops: maxHopsOf(base.group, base.chain) }
-    const { msg, chain, target, run, group, maxHops } = ctx
+    const { msg, chain, target, maxHops } = ctx
     const card = msg.autoHandoff
     if (card?.state === 'dispatched') return { childRunId: card.childRunId, deduplicated: true }
     const k = key(g, id)

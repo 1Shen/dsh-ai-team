@@ -158,8 +158,6 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
     ensureGroupDefaults()
     const out = new Set()
     const root = indexFile.get()
-    for (const g of root.groups) {
-    }
     if (Array.isArray(root.retiredSessionIds)) {
       for (const sid of root.retiredSessionIds) {
         if (typeof sid === 'string' && sid) out.add(sid)

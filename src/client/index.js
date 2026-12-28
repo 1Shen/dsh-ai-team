@@ -3,8 +3,8 @@ const h = React.createElement
 const useState = React.useState
 const useEffect = React.useEffect
 const useRef = React.useRef
-import { CODEX_CANCEL_URL, CODEX_DEFAULT_SANDBOX, CODEX_PREFS_URL, CODEX_RESET_URL, CODEX_SANDBOX_LABEL_KEYS, CODEX_SEND_URL, EMPLOYEES, GROUP_CANCEL_URL, GROUP_CLAIM_CODE_URL, GROUP_CREATE_URL, GROUP_SEND_URL, GROUP_SYNTHESIZE_URL, GROUP_UPDATE_URL, INBOX_HIDDEN_POLL_MS, INBOX_POLL_MS, INBOX_URL, LS_COLLAPSED, LS_LAST_EMPLOYEE, LS_LAST_SESSION, LS_MODEL, MAX_MESSAGE_CHARS, NS, REMOTE_ACTIVE_STATES, REMOTE_NEW_URL, REMOTE_NOTICE_MS, REMOTE_REFRESH_DEBOUNCE_MS, REMOTE_REFRESH_URL, REMOTE_SEND_URL, ROOM_ANCHOR_URL, ROOM_ARCHIVE_URL, ROOM_MODE_URL, ROOM_NEW_URL, en, setTranslate, translate, zhNative } from './i18n.js'
-import { EcDraftStore, aggregateDeepSeek, aggregateGemini, aggregateRemote, anyKnownRunning, baseName, buildWorkspaceTree, codexTabStatus, currentMainViewSessionId, dsCodeOfStatus, fillDeepSeekDraftWith, filterVisibleSessions, friendlyError, getJsonSameOrigin, groupActiveRunsOf, handoffTextFromGemini, isRunningTurn, knownBindings, knownBindingsVersion, mergeRemoteKnown, normalizeGroupBy, normalizePath, normalizeRoomMode, postJson, postJsonRemote, pruneRemoteCodes, readCollapsed, readInitialSessionView, readLocal, readRoomModes, readStoredEmployee, readStoredModel, remoteErrorNeedsRefresh, remoteErrorText, roomIdForAnchor, roomModeFromState, roomModeToEmployee, selectSelf, shortId, useBindingsSummary, useGroupSnapshot, useKnownBindings, useLocaleRevision, useNow, useRemoteHealth, useRemoteSnapshot, useRoomsSnapshot, useSessionSnapshot, useStd, workspaceBranchIdsForSession, writeLocal, writeRoomMode, writeSessionViewPrefs } from './api.js'
+import { CODEX_CANCEL_URL, CODEX_DEFAULT_SANDBOX, CODEX_PREFS_URL, CODEX_SANDBOX_LABEL_KEYS, CODEX_SEND_URL, GROUP_CANCEL_URL, GROUP_CLAIM_CODE_URL, GROUP_SEND_URL, GROUP_SYNTHESIZE_URL, GROUP_UPDATE_URL, INBOX_HIDDEN_POLL_MS, INBOX_POLL_MS, INBOX_URL, LS_COLLAPSED, LS_LAST_EMPLOYEE, LS_LAST_SESSION, LS_MODEL, MAX_MESSAGE_CHARS, NS, REMOTE_ACTIVE_STATES, REMOTE_NOTICE_MS, REMOTE_SEND_URL, ROOM_ANCHOR_URL, ROOM_ARCHIVE_URL, ROOM_MODE_URL, ROOM_NEW_URL, en, setTranslate, translate, zhNative } from './i18n.js'
+import { EcDraftStore, aggregateDeepSeek, aggregateGemini, aggregateRemote, anyKnownRunning, baseName, buildWorkspaceTree, codexTabStatus, currentMainViewSessionId, dsCodeOfStatus, fillDeepSeekDraftWith, filterVisibleSessions, friendlyError, getJsonSameOrigin, handoffTextFromGemini, isRunningTurn, knownBindings, knownBindingsVersion, mergeRemoteKnown, normalizeGroupBy, normalizePath, normalizeRoomMode, postJson, postJsonRemote, pruneRemoteCodes, readCollapsed, readInitialSessionView, readLocal, readRoomModes, readStoredEmployee, readStoredModel, remoteErrorNeedsRefresh, remoteErrorText, roomIdForAnchor, roomModeFromState, roomModeToEmployee, selectSelf, shortId, useBindingsSummary, useGroupSnapshot, useKnownBindings, useLocaleRevision, useNow, useRemoteHealth, useRemoteSnapshot, useRoomsSnapshot, useSessionSnapshot, useStd, workspaceBranchIdsForSession, writeLocal, writeRoomMode, writeSessionViewPrefs } from './api.js'
 import { Avatar, EcErrorBoundary, EmployeesGlyph, NoSessionPlaceholder } from './primitives.js'
 import { GroupGlyph, RoomModeBar, SessionsPane, WorkspaceShell, WorkspaceTopBar } from './navigation.js'
 import { CodexWorkspace, GeminiWorkspace, RemoteStatePill, RemoteWorkspace, codexDiagFlags, codexErrorText, knownCodexBindings, rememberCodexBinding, useCodexQuota, useCodexSnapshot, useRoomStatusSummary } from './workspaces.js'
@@ -20,7 +20,6 @@ export function EmployeeCenterPage(props) {
   useLocaleRevision(props.locale)
   const rootRef = useRef(null)
   const openSession = props.openSession
-  const startSession = props.startSession
   const fillDeepSeekDraft = props.fillDeepSeekDraft
   // Standard hooks are injected by name: use<Source> for every provided source.
   const sessionsState = useStd(props, 'useSessions', selectSelf, null)
@@ -50,9 +49,6 @@ export function EmployeeCenterPage(props) {
   const stopPair = useState('')
   const stoppingFor = stopPair[0]
   const setStoppingFor = stopPair[1]
-  const newPair = useState('')
-  const newingFor = newPair[0]
-  const setNewingFor = newPair[1]
   const awaitingPair = useState(null)
   const awaiting = awaitingPair[0]
   const setAwaiting = awaitingPair[1]
@@ -82,12 +78,7 @@ export function EmployeeCenterPage(props) {
   const remoteDraftsRef = useRef(EcDraftStore('dm:ds_intranet'))
   const [remoteApprovalIntranet, setRemoteApprovalIntranet] = useState(false)
   const [remoteSendingFor, setRemoteSendingFor] = useState('')
-  const [remoteNewingFor, setRemoteNewingFor] = useState('')
-  const [remoteRefreshing, setRemoteRefreshing] = useState(false)
-  const remoteRefreshLockRef = useRef(0)
-  const [remoteNewOptimistic, setRemoteNewOptimistic] = useState({})
   const [remoteComposerError, setRemoteComposerError] = useState(null)
-  const [remoteActionError, setRemoteActionError] = useState(null)
   const [remoteNotice, setRemoteNotice] = useState(null)
   const remoteCodesRef = useRef(new Map())
   const remoteCodesTickPair = useState(0)
@@ -107,7 +98,6 @@ export function EmployeeCenterPage(props) {
   const codexDraftsRef = useRef(EcDraftStore('dm:codex'))
   const [codexSendingFor, setCodexSendingFor] = useState('')
   const [codexStoppingFor, setCodexStoppingFor] = useState('')
-  const [codexResettingFor, setCodexResettingFor] = useState('')
   const [codexAwaiting, setCodexAwaiting] = useState(null)
   const [codexComposerError, setCodexComposerError] = useState(null)
   const [codexActionError, setCodexActionError] = useState(null)
@@ -214,7 +204,6 @@ export function EmployeeCenterPage(props) {
   // --- v3 G2 group workspace / shared memory / claim-code state ---
   const [selectedGroupId, setSelectedGroupId] = useState('')
   const [groupNonce, setGroupNonce] = useState(0)
-  const [groupCreateOpen, setGroupCreateOpen] = useState(false)
   const [groupPanelOpen, setGroupPanelOpen] = useState(() => readLocal(memberPanelKey) !== 'false')
   const [repoOpen, setRepoOpen] = useState(false)
   const [roomsNonce, setRoomsNonce] = useState(0)
@@ -237,13 +226,6 @@ export function EmployeeCenterPage(props) {
     (selectedNativeHint && (selectedNativeHint.displayTitle || selectedNativeHint.title)) || ''
   const groupState = useGroupSnapshot(groupMode, selectedGroupId, groupNonce, selectedId, roomTitleHint)
   const groupSelectedGroup = groupMode && selectedGroupId && groupState.group && groupState.group.id === selectedGroupId ? groupState.group : null
-  const groupActiveRunIds = groupSelectedGroup
-    ? (Array.isArray(groupSelectedGroup.activeRunIds) && groupSelectedGroup.activeRunIds.length
-      ? groupSelectedGroup.activeRunIds.map(String)
-      : groupActiveRunsOf(groupSelectedGroup).map(function (r) { return String(r.id) }))
-    : []
-  const groupActiveRunIdsKey = groupActiveRunIds.join(',')
-  const prevGroupActiveRunIdsRef = useRef({ groupId: '', ids: [] })
   useEffect(function () {
     if (!selectedId) return
     const byAnchor = roomMetaByAnchor.get(selectedId)
@@ -270,20 +252,11 @@ export function EmployeeCenterPage(props) {
     setSelectedGroupId(chosen.id)
     if (chosen.anchorSessionId) setSelectedId(chosen.anchorSessionId)
   }, [groupMode, selectedGroupId, roomsState.loading, roomsState.rooms, selectedId])
-  const groupHubIdsRef = useRef(new Set())
-  const groupHubVersionPair = useState(0)
-  const groupHubVersion = groupHubVersionPair[0]
-  const setGroupHubVersion = groupHubVersionPair[1]
   const groupCodesRef = useRef(new Map())
   const groupClaimErrorsRef = useRef(new Map())
   const groupClaimAttemptedRef = useRef(new Set())
   const groupCodesTickPair = useState(0)
   const setGroupCodesTick = groupCodesTickPair[1]
-  const addGroupHubId = function (id) {
-    if (typeof id !== 'string' || !id || groupHubIdsRef.current.has(id)) return
-    groupHubIdsRef.current.add(id)
-    setGroupHubVersion(function (v) { return v + 1 })
-  }
   const reloadGroups = function () { setGroupNonce(function (v) { return v + 1 }) }
   let groupPendingSig = ''
   if (groupMode && groupSelectedGroup && groupSelectedGroup.activeRun && typeof groupSelectedGroup.activeRun.id === 'string') {
@@ -377,15 +350,13 @@ export function EmployeeCenterPage(props) {
     // v22: blank anchors that own a ChatGPT private binding stay listed too.
     knownCodexBindings.forEach(function (value, id) { if (id) keepIds.push(id) })
     const base = filterVisibleSessions(sessionsState, workspaces, keepIds)
-    const hubs = groupHubIdsRef.current
     const hidden = Array.isArray(roomsState.hiddenSessionIds) ? roomsState.hiddenSessionIds : []
     const hiddenSet = new Set(hidden)
     return base.filter(function (s) {
-      if (hubs && hubs.size && hubs.has(s.id)) return false
       if (hiddenSet.has(s.id)) return false
       return true
     })
-  }, [sessionsState, workspaces, selectedId, mainViewId, groupHubVersion, roomsState.hiddenSessionIds, roomsState.rooms, known, knownBindingsVersion, codexBindingsVersion, pendingNewAnchor])
+  }, [sessionsState, workspaces, selectedId, mainViewId, roomsState.hiddenSessionIds, roomsState.rooms, known, knownBindingsVersion, codexBindingsVersion, pendingNewAnchor])
 
   // Default selection: the local session the user was viewing before entering
   // the panel (retainedBy.mainView > 0), else the last remembered selection,
@@ -552,7 +523,6 @@ export function EmployeeCenterPage(props) {
       roomId: rid,
     })
   }
-  const rows = roomRows.concat(extraRoomRows)
   const pinnedIds = workspaces && Array.isArray(workspaces.pinnedSessionIds) ? workspaces.pinnedSessionIds : []
   const sessionTree = buildWorkspaceTree(viewPrefs.groupBy, workspaces, roomRows, pinnedIds, viewPrefs.collapsed, t, extraRoomRows)
   const awaitingHere = !!(awaiting && awaiting.sessionId === selectedId)
@@ -560,7 +530,6 @@ export function EmployeeCenterPage(props) {
   const actionErr = actionError && actionError.sessionId === selectedId ? actionError.text : ''
   const sendingHere = !!selectedId && sendingFor === selectedId
   const stoppingHere = !!selectedId && stoppingFor === selectedId
-  const newingHere = !!selectedId && newingFor === selectedId
   const draft = selectedId ? (draftsRef.current.get(selectedId) || '') : ''
   const noticeText = handoffNotice && handoffNotice.text ? handoffNotice.text : ''
 
@@ -569,7 +538,6 @@ export function EmployeeCenterPage(props) {
     || (Array.isArray(codexSnap.data.turns) && codexSnap.data.turns.some(isRunningTurn))))
   const codexSendingHere = !!selectedId && codexSendingFor === selectedId
   const codexStoppingHere = !!selectedId && codexStoppingFor === selectedId
-  const codexResettingHere = !!selectedId && codexResettingFor === selectedId
   const codexDraft = selectedId ? (codexDraftsRef.current.get(selectedId) || '') : ''
   const codexAwaitingHere = !!(codexAwaiting && codexAwaiting.sessionId === selectedId)
   const now = useNow(!groupMode && (!!activeTurn || runningHere || awaitingHere || codexRunningHere || codexAwaitingHere))
@@ -582,12 +550,9 @@ export function EmployeeCenterPage(props) {
   const remoteCodes = remoteCodesRef.current
   const remoteDraft = selectedId ? (remoteDraftsRef.current.get(selectedId) || '') : ''
   const remoteSendingHere = !!selectedId && remoteSendingFor === selectedId
-  const remoteNewingHere = !!selectedId && remoteNewingFor === selectedId
   const remoteConn = remoteData && remoteData.connectivity && typeof remoteData.connectivity === 'object' ? remoteData.connectivity : null
   const remoteComposerErr = remoteComposerError && remoteComposerError.sessionId === selectedId ? remoteComposerError.text : ''
-  const remoteActErr = remoteActionError && remoteActionError.sessionId === selectedId ? remoteActionError.text : ''
   const remoteNoticeText = remoteNotice && remoteNotice.text ? remoteNotice.text : ''
-  const remoteOptimistic = selectedId && remoteNewOptimistic[selectedId] ? remoteNewOptimistic[selectedId] : null
   let remoteDisabledReason = ''
   if (!selectedId) remoteDisabledReason = t('placeholderNoSession')
   else if (!remoteConfigured) remoteDisabledReason = t('remoteUnconfiguredHint')
@@ -706,21 +671,6 @@ export function EmployeeCenterPage(props) {
       return byAnchor && byAnchor.id ? byAnchor.id : roomIdForAnchor(selectedId)
     }
     return ''
-  }
-  const persistRoomMode = function (roomId, mode, anchorId) {
-    if (!roomId) return Promise.resolve(null)
-    writeRoomMode(roomId, mode)
-    const payload = { room_id: roomId, mode: mode }
-    if (anchorId) payload.anchor_session_id = anchorId
-    if (roomTitleHint) payload.title = roomTitleHint
-    return postJsonRemote(ROOM_MODE_URL, payload).then(function (json) {
-      reloadRooms()
-      return json
-    }, function () {
-      // The local mode choice still holds; next successful group snapshot
-      // or explicit switch retries persistence. Never block switching UI.
-      return null
-    })
   }
   const ensureLegacyAnchorFor = function (roomId) {
     const meta = roomMetaById.get(roomId)
@@ -1006,30 +956,6 @@ export function EmployeeCenterPage(props) {
       return null
     })
   }
-  const resetCodex = function () {
-    const sid = selectedId
-    if (!sid || codexResettingFor === sid) return Promise.resolve(null)
-    if (codexRunningHere) {
-      setCodexActionError({ sessionId: sid, text: t('codexStopBeforeNew') })
-      return Promise.resolve(null)
-    }
-    setCodexResettingFor(sid)
-    setCodexActionError(null)
-    setCodexComposerError(null)
-    return postJson(CODEX_RESET_URL, { dsh_session_id: sid }).then(function (json) {
-      codexDraftsRef.current.delete(sid)
-      setDraftTick(function (v) { return v + 1 })
-      setCodexAwaiting(function (a) { return a && a.sessionId === sid ? null : a })
-      setScrollReset(function (v) { return v + 1 })
-      setCodexResettingFor(function (cur) { return cur === sid ? '' : cur })
-      codexSnap.reload()
-      return json
-    }, function (err) {
-      setCodexResettingFor(function (cur) { return cur === sid ? '' : cur })
-      setCodexActionError({ sessionId: sid, text: codexErrorText(t, err, 'newFailed') })
-      return null
-    })
-  }
   const refreshSummary = function () { setSummaryNonce(function (v) { return v + 1 }) }
   // Handoff Gemini reply -> DeepSeek native draft. Never sends anything: the
   // injected fillDeepSeekDraft only fills/appends the draft and focuses.
@@ -1144,29 +1070,6 @@ export function EmployeeCenterPage(props) {
       setComposerError({ sessionId: sid, text: friendlyError(t, e, 'stopFailed') })
     })
   }
-  const startNew = function () {
-    const sid = selectedId
-    if (!sid || newingFor === sid) return
-    if (runningHere || busyOther) {
-      setActionError({ sessionId: sid, text: runningHere ? t('stopBeforeNew') : t('newBlockedBusy') })
-      return
-    }
-    setNewingFor(sid)
-    setActionError(null)
-    postJson('/agy-panel/api/gemini/new', { dsh_session_id: sid }).then(function () {
-      draftsRef.current.delete(sid)
-      setDraftTick(function (v) { return v + 1 })
-      setAwaiting(function (a) { return a && a.sessionId === sid ? null : a })
-      setComposerError(null)
-      setScrollReset(function (v) { return v + 1 })
-      setNewingFor(function (cur) { return cur === sid ? '' : cur })
-      refreshSummary()
-      snap.reload()
-    }).catch(function (e) {
-      setNewingFor(function (cur) { return cur === sid ? '' : cur })
-      setActionError({ sessionId: sid, text: friendlyError(t, e, 'newFailed') })
-    })
-  }
   // ---- v2.1 出差 DS handlers ----
   const setRemoteDraftFor = function (sid, text) {
     if (!sid) return
@@ -1176,7 +1079,6 @@ export function EmployeeCenterPage(props) {
   }
   const setRemoteDraft = function (text) { if (selectedId) setRemoteDraftFor(selectedId, text) }
   const dismissRemoteComposerError = function () { setRemoteComposerError(null) }
-  const dismissRemoteActionError = function () { setRemoteActionError(null) }
   const remoteErrorFor = function (err, fallbackKey) { return remoteErrorText(t, err, fallbackKey) }
   const sendRemote = function () {
     const sid = selectedId
@@ -1205,7 +1107,6 @@ export function EmployeeCenterPage(props) {
     const approval = remoteApprovalIntranet ? 'intranet' : 'local'
     setRemoteSendingFor(sid)
     setRemoteComposerError(null)
-    setRemoteActionError(null)
     postJsonRemote(REMOTE_SEND_URL, { dsh_session_id: sid, text: text, approval: approval }).then(function (json) {
       // Clear the draft only when it is still exactly the text that was sent.
       if ((remoteDraftsRef.current.get(sid) || '') === text) {
@@ -1227,13 +1128,6 @@ export function EmployeeCenterPage(props) {
       if (typeof json.warning === 'string' && json.warning) {
         setRemoteNotice({ text: json.warning.slice(0, 300), at: Date.now() })
       }
-      // Only this session's optimistic pending-new marker is cleared.
-      setRemoteNewOptimistic(function (prev) {
-        if (!prev || !(sid in prev)) return prev
-        const next = Object.assign({}, prev)
-        delete next[sid]
-        return next
-      })
       remoteHook.reload()
     }).catch(function (err) {
       setRemoteSendingFor(function (cur) { return cur === sid ? '' : cur })
@@ -1245,64 +1139,6 @@ export function EmployeeCenterPage(props) {
       if (remoteErrorNeedsRefresh(err)) remoteHook.reload()
     })
   }
-  const newRemote = function () {
-    const sid = selectedId
-    if (!sid || remoteNewingFor === sid) return
-    if (!remoteConfigured) {
-      setRemoteActionError({ sessionId: sid, text: t('remoteUnconfiguredHint') })
-      return
-    }
-    setRemoteNewingFor(sid)
-    setRemoteActionError(null)
-    postJsonRemote(REMOTE_NEW_URL, { dsh_session_id: sid }).then(function (json) {
-      setRemoteNewingFor(function (cur) { return cur === sid ? '' : cur })
-      const resetAt = json && typeof json.reset_at === 'string' ? json.reset_at
-        : (json && json.session && typeof json.session.reset_at === 'string' ? json.session.reset_at : '')
-      setRemoteNewOptimistic(function (prev) {
-        const next = Object.assign({}, prev)
-        next[sid] = { reset_at: resetAt }
-        return next
-      })
-      if (json && typeof json.warning === 'string' && json.warning) {
-        setRemoteNotice({ text: json.warning.slice(0, 300), at: Date.now() })
-      }
-      remoteHook.reload()
-    }).catch(function (err) {
-      setRemoteNewingFor(function (cur) { return cur === sid ? '' : cur })
-      // Failed /new leaves old tasks and the pending-new marker untouched.
-      setRemoteActionError({ sessionId: sid, text: remoteErrorFor(err, 'remoteNewFailed') })
-    })
-  }
-  const refreshRemote = function () {
-    if (remoteRefreshing) return
-    const nowMs = Date.now()
-    if (nowMs - remoteRefreshLockRef.current < REMOTE_REFRESH_DEBOUNCE_MS) {
-      setRemoteNotice({ text: t('remoteRefreshTooSoon'), at: nowMs })
-      return
-    }
-    remoteRefreshLockRef.current = nowMs
-    setRemoteRefreshing(true)
-    const sid = selectedId
-    const body = sid ? { dsh_session_id: sid } : {}
-    postJsonRemote(REMOTE_REFRESH_URL, body).then(function (json) {
-      setRemoteRefreshing(false)
-      const conn = json && json.connectivity && typeof json.connectivity === 'object' ? json.connectivity : null
-      if (conn) remoteHook.applyConnectivity(conn)
-      // A manual refresh is an explicit snapshot refresh: hide one-time
-      // in-memory verification codes even if the remote request is still
-      // pending (the card falls back to the intranet /relay pending hint).
-      if (remoteCodesRef.current.size) {
-        remoteCodesRef.current.clear()
-        setRemoteCodesTick(function (v) { return v + 1 })
-      }
-      if (json && json.debounced === true) setRemoteNotice({ text: t('remoteRefreshDebounced'), at: Date.now() })
-      remoteHook.reload()
-    }).catch(function (err) {
-      setRemoteRefreshing(false)
-      setRemoteNotice({ text: remoteErrorFor(err, 'remoteRefreshFailed'), at: Date.now() })
-    })
-  }
-
   // ---- v3 G2 group handlers (promises reject with controlled API errors) ----
   const enterGroupMode = function () {
     const rid = currentRoomId()
@@ -1310,25 +1146,6 @@ export function EmployeeCenterPage(props) {
     const meta = roomMetaById.get(rid)
     const anchor = selectedId || (meta && meta.anchorSessionId) || ''
     applyRoomMode(rid, 'group', anchor, true)
-  }
-  const selectGroup = function (id) {
-    if (!id) return
-    setSelectedGroupId(id)
-    setDrawerOpen(false)
-    setMobilePage('chat')
-    setInboxFocus(null)
-  }
-  const createGroup = function (name) {
-    const payload = { name: name }
-    if (selectedId) payload.source_session_id = selectedId
-    return postJsonRemote(GROUP_CREATE_URL, payload).then(function (json) {
-      const g = json && json.group ? json.group : null
-      if (g && g.id) setSelectedGroupId(g.id)
-      setGroupCreateOpen(false)
-      setMobilePage('chat')
-      reloadGroups()
-      return g || json
-    })
   }
   const withRoomAnchor = function (payload) {
     const body = Object.assign({}, payload || {})
@@ -1500,7 +1317,6 @@ export function EmployeeCenterPage(props) {
     if (localTasks.some(row => row.state !== 'pending' && REMOTE_ACTIVE_STATES.includes(row.state))) return dot('busy', 'remoteStatusActive')
     return dot(ra.level, ra.key)
   }
-  const visibleEmployees = EMPLOYEES.filter(function (emp) { return emp.id !== 'ds_intranet' || healthAvailable })
   const schemeClass = scheme === 'dark' ? ' ec-dark' : (scheme === 'light' ? ' ec-light' : '')
   const activeRoomId = currentRoomId()
   useEffect(() => {
@@ -1643,12 +1459,11 @@ export function EmployeeCenterPage(props) {
           health: remoteHealth, codes: remoteCodes,
           draft: remoteDraft, onDraftChange: setRemoteDraft,
           approvalIntranet: remoteApprovalIntranet, onApprovalChange: setRemoteApprovalIntranet,
-          sending: remoteSendingHere, newing: remoteNewingHere, refreshing: remoteRefreshing,
+          sending: remoteSendingHere,
           disabledReason: remoteDisabledReason, placeholder: remotePlaceholder,
           composerError: remoteComposerErr, onDismissComposerError: dismissRemoteComposerError,
-          actionError: remoteActErr, notice: remoteNoticeText,
-          pendingNew: remoteOptimistic ? { sessionId: selectedId, reset_at: remoteOptimistic.reset_at || '' } : null,
-          onSend: sendRemote, onNew: newRemote, onRefresh: refreshRemote,
+          notice: remoteNoticeText,
+          onSend: sendRemote,
           voiceTranscribe: props.voiceTranscribe, voiceAvailable: props.voiceAvailable,
         })))
     } else {
@@ -1676,8 +1491,8 @@ export function EmployeeCenterPage(props) {
           now: now, runningHere: codexRunningHere, awaitingHere: codexAwaitingHere,
           awaitingText: codexAwaiting && codexAwaiting.sessionId === selectedId ? codexAwaiting.text : '',
           onRetryTurn: fillCodexDraft, draft: codexDraft, setDraft: changeCodexDraft,
-          sendingHere: codexSendingHere, stoppingHere: codexStoppingHere, resettingHere: codexResettingHere,
-          onSend: sendCodex, onStop: stopCodex, onReset: resetCodex, onSaveSandbox: saveCodexSandbox,
+          sendingHere: codexSendingHere, stoppingHere: codexStoppingHere,
+          onSend: sendCodex, onStop: stopCodex, onSaveSandbox: saveCodexSandbox,
           composerError: codexComposerErr, onDismissError: function () { setCodexComposerError(null) },
           actionError: codexActionErr, onPickStarter: pickCodexStarter,
           quota: codexQuotaState.data, voiceTranscribe: props.voiceTranscribe, voiceAvailable: props.voiceAvailable,
@@ -1707,8 +1522,6 @@ export function EmployeeCenterPage(props) {
         runningHere: runningHere, awaitingHere: awaitingHere, onRetryTurn: fillDraft,
         draft: draft, setDraft: changeDraft, model: model, setModel: changeModel,
         sendingHere: sendingHere, stoppingHere: stoppingHere, onSend: sendMessage, onStop: stopTurn,
-        onNew: startNew, newing: newingHere,
-        newDisabled: runningHere || newingHere || sendingHere || stoppingHere || busyOther,
         actionError: actionErr,
         onPickStarter: pickStarter, composerError: composerErr,
         onDismissError: function () { setComposerError(null) },
