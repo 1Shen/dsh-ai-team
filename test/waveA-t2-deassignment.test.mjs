@@ -10,7 +10,7 @@ import { defaultMembersTemplate, resolveRoute, validateAndNormalizeMembers } fro
 import { buildSlimMemberPrompt, computeMemberPromptFingerprint } from '../gateway/runner-prompt.mjs'
 import * as runnerPrompt from '../gateway/runner-prompt.mjs'
 
-test('waveA T2: unmentioned route calls all enabled local members; intranet joins only on keyword; @ and override stay explicit', () => {
+test('waveA T2: unmentioned route calls all enabled local members; keywords never add intranet; @ and override stay explicit', () => {
   const group = { autoCall: true, members: defaultMembersTemplate(), intranetKeywords: ['内网', '测试服'] }
   const plain = resolveRoute(group, '帮我看看这个方案')
   assert.equal(plain.callMode, 'all_unmentioned')
@@ -23,10 +23,15 @@ test('waveA T2: unmentioned route calls all enabled local members; intranet join
 
   const keyword = resolveRoute(group, '只读检查测试服状态')
   assert.equal(keyword.callMode, 'all_unmentioned')
-  assert.deepEqual(keyword.called, ['deepseek', 'gemini', 'codex', 'ds_intranet'])
-  assert.equal(keyword.channels.ds_intranet, 'intranet')
+  assert.deepEqual(keyword.called, ['deepseek', 'gemini', 'codex'])
+  assert.equal(keyword.channels.ds_intranet, undefined)
   assert.equal(keyword.channels.deepseek, 'local')
-  assert.equal(keyword.intranetNeeded, true)
+  assert.equal(keyword.intranetNeeded, false)
+
+  assert.deepEqual(resolveRoute(group, '出差DS 请检查测试服').called, plain.called)
+  assert.deepEqual(resolveRoute(group, '@内网 检查').called, ['ds_intranet'])
+  assert.deepEqual(resolveRoute(group, '检查', { members: ['ds_intranet'] }).called, ['ds_intranet'])
+  assert.ok(resolveRoute(group, '@all 检查').called.includes('ds_intranet'))
 
   const disabled = { ...group, members: defaultMembersTemplate().map(m => m.id === 'gemini' ? { ...m, enabled: false } : m) }
   assert.deepEqual(resolveRoute(disabled, '普通消息').called, ['deepseek', 'codex'])

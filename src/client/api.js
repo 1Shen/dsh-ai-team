@@ -1096,10 +1096,7 @@ export function groupPreviewRoute(group, text, override) {
   const members = group && Array.isArray(group.members) ? group.members : []
   const enabled = members.filter(function (m) { return m && m.enabled !== false })
   const enabledById = new Map(enabled.map(function (m) { return [m.id, m] }))
-  const deepseekMember = enabledById.get('deepseek')
   const textStr = text === null || text === undefined ? '' : String(text)
-  const textLower = textStr.toLowerCase()
-  const intranetHits = groupKeywordHits(textLower, group && Array.isArray(group.intranetKeywords) ? group.intranetKeywords : GROUP_DEFAULT_INTRANET_KEYWORDS)
   const buildChannels = function (calledIds, forceDsChannel) {
     const channels = {}
     for (let i = 0; i < calledIds.length; i++) {
@@ -1160,7 +1157,7 @@ export function groupPreviewRoute(group, text, override) {
       const re = new RegExp('@' + groupEscapeRe(alias) + '(?=$|[\\s,，。；;、:!！?？]|[^A-Za-z0-9_-])', 'i')
       return re.test(textStr)
     })
-    const leadHit = !atHit && groupExplicitLeadMention(textStr, aliases)
+    const leadHit = m.id !== 'ds_intranet' && !atHit && groupExplicitLeadMention(textStr, aliases)
     if (!atHit && !leadHit) continue
     if (m.enabled !== false) {
       if (mentionedEnabled.indexOf(m.id) === -1) mentionedEnabled.push(m.id)
@@ -1176,7 +1173,7 @@ export function groupPreviewRoute(group, text, override) {
     const called = enabled.map(function (m) { return m.id })
     const intranetNeeded = called.includes('ds_intranet')
     routeReason.push('显式 @all / @全员')
-    if (intranetNeeded) routeReason.push(hasIntranetMention ? '显式指定出差 DS 内网通道' : '命中内网关键词：' + intranetHits.join('、'))
+    if (intranetNeeded) routeReason.push('全员包含出差 DS')
     return { callMode: 'all', called: called, channels: buildChannels(called, intranetNeeded ? 'intranet' : 'local'), intranetNeeded: intranetNeeded, routeReason: routeReason, keywords: keywordsMap, ignoredMentions: ignoredMentions }
   }
   if (mentionedEnabled.length > 0 || hasIntranetMention || ignoredMentions.length > 0) {
@@ -1199,17 +1196,11 @@ export function groupPreviewRoute(group, text, override) {
     if (!called.length) {
       return { callMode: 'mention', called: [], channels: {}, intranetNeeded: false, routeReason: routeReason, keywords: keywordsMap, ignoredMentions: ignoredMentions, error: 'NO_AVAILABLE_MEMBER' }
     }
-    if (!called.some(function (id) { const m = enabledById.get(id); return m && m.provider === 'deepseek' }) && intranetHits.length > 0) {
-      routeReason.push('检测到内网关键词但未指定 DeepSeek（如需内网执行请 @DeepSeek 或 @出差 DS）')
-    }
     const callMode = intranetNeeded && called.length === 1 ? 'channel' : 'mention'
     return { callMode: callMode, called: called, channels: buildChannels(called, intranetNeeded ? 'intranet' : 'local'), intranetNeeded: intranetNeeded, routeReason: routeReason, keywords: keywordsMap, ignoredMentions: ignoredMentions }
   }
-  // Unmentioned messages: all enabled local members participate. ds_intranet
-  // joins only on an intranet keyword when enabled; a room with only
-  // ds_intranet enabled falls back to it.
+  // Only fall back to the relay when it is the sole enabled member.
   const called = enabled.filter(function (m) { return m.id !== 'ds_intranet' }).map(function (m) { return m.id })
-  if (intranetHits.length > 0 && enabledById.has('ds_intranet')) called.push('ds_intranet')
   const finalCalled = called.length > 0 ? called : enabled.map(function (m) { return m.id })
   const intranetNeeded = finalCalled.includes('ds_intranet')
   routeReason.push('未指定成员，全员参与')

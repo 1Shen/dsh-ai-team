@@ -9,7 +9,7 @@ export function buildTurnCardsFromData({ messages, runs }) {
     members: (run.members || []).map(m => ({ memberId: m.memberId, messageId: messages.find(x => x.runId === run.id && x.memberId === m.memberId)?.id, localSummary: (m.text || '').slice(0, 180) })),
   }))
 }
-import { defaultEmployeeSeed, roomMemberFromEmployee, providerDefaultChannel, providerAllowedChannels, providerDefaultDisplayName } from './employees.mjs'
+import { normalizeMemberEffort, defaultEmployeeSeed, roomMemberFromEmployee, providerDefaultChannel, providerAllowedChannels, providerDefaultDisplayName } from './employees.mjs'
 
 export const MAX_GROUPS = 30
 export const MAX_ROOMS = 500
@@ -247,6 +247,8 @@ export function validateAndNormalizeMembers(rawMembers) {
       }
       defaultChannel = supportedChannels[0]
     }
+    const defaultEffort = normalizeMemberEffort(raw.defaultEffort, provider)
+    if (!defaultEffort) return { ok: false, code: 'INVALID_EMPLOYEE_EFFORT', message: '思考强度不合法。' }
     const member = {
       id,
       provider,
@@ -256,7 +258,7 @@ export function validateAndNormalizeMembers(rawMembers) {
       keywords,
       defaultCall: raw.defaultCall === true,
       enabled: raw.enabled !== false,
-      defaultChannel, defaultEffort: raw.defaultEffort || ({ deepseek: 'auto', gemini: 'high', codex: 'medium' })[provider],
+      defaultChannel, defaultEffort,
       supportedChannels,
     }
     if (typeof raw.modelId === 'string' && raw.modelId.trim()) {
@@ -390,10 +392,7 @@ export function resolveRoute(group, text, override = null) {
   const enabled = members.filter(m => m && m.enabled !== false)
   const byId = new Map(members.map(m => [m.id, m]))
   const enabledById = new Map(enabled.map(m => [m.id, m]))
-  const deepseekMember = enabledById.get('deepseek')
   const textStr = String(text ?? '')
-  const textLower = textStr.toLowerCase()
-  const intranetHits = findKeywordHits(textLower, group?.intranetKeywords ?? DEFAULT_INTRANET_KEYWORDS)
 
   const buildChannels = (calledIds, forceDsChannel = null) => {
     const channels = {}
@@ -505,7 +504,7 @@ export function resolveRoute(group, text, override = null) {
       const re = new RegExp(`@${escapeRe(alias)}(?=$|[\\s,，。；;、:!！?？]|[^A-Za-z0-9_-])`, 'i')
       return re.test(textStr)
     })
-    const leadHit = !atHit && matchesExplicitLeadMention(textStr, aliases)
+    const leadHit = m.id !== 'ds_intranet' && !atHit && matchesExplicitLeadMention(textStr, aliases)
     if (atHit || leadHit) {
       if (m.enabled !== false) {
         if (!mentionedEnabled.includes(m.id)) mentionedEnabled.push(m.id)
@@ -525,9 +524,7 @@ export function resolveRoute(group, text, override = null) {
     const intranetNeeded = called.includes('ds_intranet')
     const channels = buildChannels(called, intranetNeeded ? 'intranet' : 'local')
     routeReason.push('显式 @all / @全员')
-    if (intranetNeeded) {
-      routeReason.push(hasIntranetMention ? '显式指定出差 DS 内网通道' : `命中内网关键词：${intranetHits.join('、')}`)
-    }
+    if (intranetNeeded) routeReason.push('全员包含出差 DS')
     return { callMode: 'all', called, channels, intranetNeeded, routeReason, keywords: keywordsMap, ignoredMentions }
   }
 
@@ -563,21 +560,13 @@ export function resolveRoute(group, text, override = null) {
         error: 'NO_AVAILABLE_MEMBER',
       }
     }
-    if (!intranetNeeded && deepseekMember && called.includes(deepseekMember.id) && intranetHits.length > 0) {
-    }
-    if (!called.some(id => byId.get(id)?.provider === 'deepseek') && intranetHits.length > 0) {
-      routeReason.push('检测到内网关键词但未指定 DeepSeek（如需内网执行请 @DeepSeek 或 @出差 DS）')
-    }
     const callMode = intranetNeeded && called.length === 1 ? 'channel' : 'mention'
     const channels = buildChannels(called, intranetNeeded ? 'intranet' : 'local')
     return { callMode, called, channels, intranetNeeded, routeReason, keywords: keywordsMap, ignoredMentions }
   }
 
-  // Unmentioned messages: all enabled local members participate (never a
-  // defaultCall single-route). ds_intranet joins only on an intranet keyword
-  // when enabled; a room with only ds_intranet enabled falls back to it.
+  // Only fall back to the relay when it is the sole enabled member.
   const called = enabled.filter(m => m.id !== 'ds_intranet').map(m => m.id)
-  if (intranetHits.length > 0 && enabledById.has('ds_intranet')) called.push('ds_intranet')
   const finalCalled = called.length > 0 ? called : enabled.map(m => m.id)
   const intranetNeeded = finalCalled.includes('ds_intranet')
   routeReason.push('未指定成员，全员参与')

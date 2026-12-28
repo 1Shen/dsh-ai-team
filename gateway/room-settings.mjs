@@ -1,4 +1,5 @@
 import { MAX_GROUPS, MAX_ROOMS, MAX_GROUP_NAME_CHARS, MAX_KEYWORDS_COUNT, MAX_KEYWORD_CHARS, DEFAULT_MEMBER_TIMEOUT_SEC, MIN_MEMBER_TIMEOUT_SEC, MAX_MEMBER_TIMEOUT_SEC, ROOM_MODE_RE, deriveRoomId, ALLOWED_APPROVALS, DEFAULT_SYNTHESIS, DEFAULT_SYNTHESIS_EXECUTOR, isTextCapableMember, memberExistsInGroup, resolveDefaultExecutorId, GROUP_INDEX_VERSION, DEFAULT_INTRANET_KEYWORDS, defaultMembersTemplate, isPlainObject, deepClone, makeId, cleanStringList, validateAndNormalizeMembers } from './routing.mjs'
+import { normalizeMemberEffort } from './employees.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, groupDataFiles, options, normalizeMemberAssignmentFlags, reconcileAssignmentFlags, defaultMembersTemplateFromGlobal, applyEmployeeAvailability, getGroupDataFile, normalizeQueueData, findGroupIndex }) {
@@ -8,9 +9,12 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
     for (const key of ['autoMemory', 'hubSessionId', 'clarifySessionId', 'effortMode', 'autoEffort', 'effortLocks', 'peakCodingRouting', 'geminiAppFallback']) {
       if (key in g) { delete g[key]; changed = true }
     }
+    if (!ALLOWED_APPROVALS.has(g.approval)) { g.approval = 'local'; changed = true }
     for (const member of g.members || []) {
-      if (member && !member.defaultEffort) {
-        member.defaultEffort = ({ deepseek: 'auto', gemini: 'high', codex: 'medium' })[member.provider] || null
+      if (!member) continue
+      const level = normalizeMemberEffort(member.defaultEffort, member.provider) || normalizeMemberEffort(undefined, member.provider)
+      if (member.defaultEffort !== level) {
+        member.defaultEffort = level
         changed = true
       }
     }

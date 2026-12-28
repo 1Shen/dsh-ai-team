@@ -151,7 +151,9 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
           r.contextTraces[memberMeta.id] = trace
           return r
         })
-        const memberEffort = channel === 'intranet' ? null : resolveAdapterEffort(memberMeta.provider, run.explicitEffortOverride || memberMeta.defaultEffort)
+        const memberEffort = channel === 'intranet' ? null
+          : memberMeta.provider === 'gemini' && !run.explicitEffortOverride && memberMeta.defaultEffort === 'low'
+            ? 'low' : resolveAdapterEffort(memberMeta.provider, run.explicitEffortOverride || memberMeta.defaultEffort)
         if (controller.signal.aborted || lifecycle.stopped) {
           controller.abort()
           if (run.origin === 'auto-handoff') markQueuedRunCancelled(groupId, runId)

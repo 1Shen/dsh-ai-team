@@ -8,6 +8,13 @@ export const MAX_EMPLOYEE_ROLE_CHARS = 60
 export const MAX_EMPLOYEE_PROMPT_CHARS = 4000
 export const BUILTIN_EMPLOYEE_IDS = Object.freeze(['deepseek', 'ds_intranet', 'gemini', 'codex'])
 
+const effortLevels = new Set(['auto','normal','low','medium','high','xhigh','max','ultra','persistent'])
+export function normalizeMemberEffort(value, provider) {
+  if (value === undefined) return ({ deepseek: 'auto', gemini: 'high', codex: 'medium' })[provider]
+  const level = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  return effortLevels.has(level) ? level : null
+}
+
 export function providerDefaultChannel(provider) {
   if (provider === 'deepseek') return 'local'
   if (provider === 'gemini') return 'agy'
@@ -137,13 +144,15 @@ export function validateAndNormalizeEmployee(raw, { existing = null } = {}) {
     supportedChannels = [defaultChannel]
   }
 
+  const defaultEffort = normalizeMemberEffort(raw.defaultEffort === undefined ? existing?.defaultEffort : raw.defaultEffort, provider)
+  if (!defaultEffort) return fail('INVALID_EMPLOYEE_EFFORT', '思考强度不合法。')
   const enabledRaw = raw.enabled !== undefined ? raw.enabled : (existing ? existing.enabled !== false : true)
   if (typeof enabledRaw !== 'boolean') return fail('INVALID_EMPLOYEE_ENABLED', '启用状态只能是 true 或 false。')
   const employee = {
     ...defaultEmployeeSeed().find(e => e.id === idRaw),
-    id: idRaw, defaultEffort: existing?.defaultEffort || ({ deepseek: 'auto', gemini: 'high', codex: 'medium' })[provider],
+    id: idRaw, defaultEffort,
     displayName,
-    provider, personaFile: provider + '.md',
+    provider, personaFile: (BUILTIN_EMPLOYEE_IDS.includes(idRaw) ? idRaw : provider) + '.md',
     modelId,
     defaultChannel,
     supportedChannels,

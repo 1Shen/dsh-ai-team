@@ -2222,15 +2222,15 @@ expect('task9 groupPreviewRoute: @all / @全员 calls all enabled, local unless 
   return a.called.join(',') === 'deepseek,ds_intranet,gemini' && a.channels.deepseek === 'local' && a.intranetNeeded === true && a.callMode === 'all'
     && b.called.join(',') === 'deepseek,ds_intranet,gemini' && b.channels.ds_intranet === 'intranet' && b.intranetNeeded === true && b.callMode === 'all'
 })())
-expect('waveA T2 groupPreviewRoute: keyword text no @ -> all local members; intranet keyword adds ds_intranet on the intranet channel', (function () {
+expect('waveA T2 groupPreviewRoute: keyword text no @ -> all local members; no intranet on keyword', (function () {
   const r1 = T.groupPreviewRoute(fourGroup, '帮我设计并实现这个模块')
   const r2 = T.groupPreviewRoute(fourGroup, '设计一个内网页面')
   return r1.called.join(',') === 'deepseek,gemini' && r1.channels.deepseek === 'local' && r1.callMode === 'all_unmentioned'
-    && r2.called.join(',') === 'deepseek,gemini,ds_intranet' && r2.channels.ds_intranet === 'intranet' && r2.channels.deepseek === 'local' && r2.intranetNeeded === true && r2.callMode === 'all_unmentioned'
+    && r2.called.join(',') === 'deepseek,gemini' && r2.channels.ds_intranet === undefined && r2.channels.deepseek === 'local' && r2.intranetNeeded === false && r2.callMode === 'all_unmentioned'
 })())
-expect('waveA T2 groupPreviewRoute: pure intranet text calls all local + ds_intranet', (function () {
+expect('waveA T2 groupPreviewRoute: pure intranet text calls local only', (function () {
   const r = T.groupPreviewRoute(fourGroup, '去内网部署一下')
-  return r.called.join(',') === 'deepseek,gemini,ds_intranet' && r.channels.ds_intranet === 'intranet' && r.intranetNeeded === true && r.callMode === 'all_unmentioned'
+  return r.called.join(',') === 'deepseek,gemini' && r.channels.ds_intranet === undefined && r.intranetNeeded === false && r.callMode === 'all_unmentioned'
 })())
 const gNoAuto = Object.assign({}, gGroup, { autoCall: false, members: gMembers.map(function (m) { return Object.assign({}, m, { defaultCall: false }) }) })
 expect('waveA T2 groupPreviewRoute: no defaultCall -> all enabled local members; explicit @ still works', (function () {

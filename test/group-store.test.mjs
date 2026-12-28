@@ -56,7 +56,7 @@ test('validateAndNormalizeMembers enforces provider/channel/id whitelist', () =>
   assert.equal(ok.members.length, 4)
 })
 
-test('resolveRoute covers @mentions, @出差DS, @all, unmentioned all-local routing, intranet keyword join and override', () => {
+test('resolveRoute covers @mentions, @出差DS, @all, unmentioned all-local routing, intranet keyword exclusion and override', () => {
   const group = {
     autoCall: true,
     members: defaultMembersTemplate(),
@@ -73,14 +73,14 @@ test('resolveRoute covers @mentions, @出差DS, @all, unmentioned all-local rout
   assert.equal(rBoth.intranetNeeded, false)
   assert.deepEqual(rBoth.routeReason, ['未指定成员，全员参与'])
 
-  // 2) Pure intranet query without @ -> all local members plus ds_intranet on the intranet channel.
+  // 2) Pure intranet query without @ -> all local members only.
   const rIntra = resolveRoute(group, '只读检查内网测试服的健康状态')
   assert.equal(rIntra.callMode, 'all_unmentioned')
-  assert.deepEqual(rIntra.called, ['deepseek', 'gemini', 'codex', 'ds_intranet'])
+  assert.deepEqual(rIntra.called, ['deepseek', 'gemini', 'codex'])
   assert.equal(rIntra.channels.deepseek, 'local')
   assert.equal(rIntra.channels.gemini, 'agy')
-  assert.equal(rIntra.channels.ds_intranet, 'intranet')
-  assert.equal(rIntra.intranetNeeded, true)
+  assert.equal(rIntra.channels.ds_intranet, undefined)
+  assert.equal(rIntra.intranetNeeded, false)
 
   // 3) Explicit @出差 DS / @内网 -> DeepSeek channel='intranet', callMode='channel'
   const rChan = resolveRoute(group, '@出差 DS 帮我看下服务进程')
@@ -95,7 +95,7 @@ test('resolveRoute covers @mentions, @出差DS, @all, unmentioned all-local rout
   assert.deepEqual(rGem.called, ['gemini'])
   assert.equal(rGem.intranetNeeded, false)
 
-  // 5) @all calls all enabled; intranet keyword sets DeepSeek channel to intranet
+  // 5) @all calls all enabled; only ds_intranet uses the intranet channel
   const rAll = resolveRoute(group, '@all 一起评估测试服发版风险')
   assert.equal(rAll.callMode, 'all')
   assert.deepEqual(rAll.called, ['deepseek', 'ds_intranet', 'gemini', 'codex'])

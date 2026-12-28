@@ -345,3 +345,45 @@ test('codex employee: provider topology helpers, exact seed, validation/public/r
   assert.equal(store3.getEmployee('codex').provider, 'codex')
   await store3.flushAll()
 })
+
+test('wave C validates effort and preserves built-in persona and channel identities', async () => {
+  const { resolveAdapterEffort } = await import('../gateway/runner-prompt.mjs')
+  for (const member of defaultEmployeeSeed()) {
+    for (const level of ['auto','normal','low','medium','high','xhigh','max','ultra','persistent']) {
+      const { employee } = validateAndNormalizeEmployee({ ...member, defaultEffort: level })
+      assert.equal(employee.defaultEffort, level)
+      assert.equal(employee.personaFile, member.id + '.md')
+      assert.equal(employee.defaultChannel, member.defaultChannel)
+      if (['xhigh','max','ultra','persistent'].includes(level)) assert.equal(resolveAdapterEffort('codex', level), level)
+    }
+    for (const bad of ['unknown', '', null, 5, {}, ['high']]) {
+      assert.equal(validateAndNormalizeEmployee({ ...member, defaultEffort: bad }).code, 'INVALID_EMPLOYEE_EFFORT')
+    }
+  }
+})
+
+test('wave C employee endpoint synchronizes defaults without changing per-room activation', async t => {
+  const dir = makeTempDir()
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}))
+  const store = createGroupStore(dir)
+  const route = createGroupResource({store, server:{getPort:()=>18080}})
+  const rooms = ['first','second'].map(name => store.createGroup({name, cwd:dir, anchorSessionId:name}))
+  store.updateGroup(rooms[0].id, {members:rooms[0].members.map(m => ({...m,enabled:m.id !== 'codex'}))})
+  const save = defaultEffort => route(makeReq('POST','/agy-panel/api/employees/save', {
+    headers:{origin:'http://127.0.0.1:18080'},
+    body:{group_id:rooms[0].id,employee:{id:'codex',displayName:'助手',modelId:'test-model',defaultEffort}},
+  }))
+  const invalid = await save('invalid')
+  assert.equal(invalid.status,400)
+  assert.equal((await invalid.json()).code,'INVALID_EMPLOYEE_EFFORT')
+  assert.equal((await save(' xHigh ')).status,200)
+  const restored = createGroupStore(dir)
+  assert.equal(restored.getEmployee('codex').defaultEffort,'xhigh')
+  for (const [i,room] of rooms.entries()) {
+    const members = restored.getGroupMeta(room.id).members
+    const member = members.find(m => m.id === 'codex')
+    assert.deepEqual([member.displayName, member.modelId, member.defaultEffort, member.enabled], ['助手','test-model','xhigh',i===1])
+    assert.equal(validateAndNormalizeMembers(members.map(m => ({...m,defaultEffort:'?'}))).code, 'INVALID_EMPLOYEE_EFFORT')
+  }
+  await restored.flushAll()
+})

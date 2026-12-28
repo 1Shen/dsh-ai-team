@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { detectSensitiveContent } from './repo-rooms.mjs'
 export function resolveAdapterEffort(provider, raw) {
+  if (provider === 'codex' && ['xhigh','max','ultra','persistent'].includes(raw)) return raw
   if (raw === 'normal') return provider === 'deepseek' ? 'low' : 'medium'
   if (raw === 'low') return provider === 'gemini' ? 'medium' : 'low'
   if (raw === 'medium') return provider === 'deepseek' ? null : 'medium'

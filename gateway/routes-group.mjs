@@ -1,3 +1,4 @@
+import { defaultMembersTemplate } from './routing.mjs'
 import { MAX_ATTACHMENT_BODY_BYTES, UPLOAD_PATH } from './attachments.mjs'
 import { checkRequest, MAX_BODY_BYTES, ROUTE_PREFIX } from './routes-dm.mjs'
 import { buildInboxItems } from './inbox.mjs'
@@ -97,24 +98,8 @@ export function createGroupResource({ attachments, distiller = null, memberCoold
       anchorSessionId: anchorSessionId || '',
       lastMode: 'group',
       cwd: cwd || '',
-      members: [
-        { id: 'deepseek', provider: 'deepseek', displayName: 'DeepSeek', roleName: '架构/编码/调试/评审', defaultChannel: 'local', enabled: true, defaultCall: false },
-        { id: 'ds_intranet', provider: 'deepseek', displayName: '出差DS', defaultChannel: 'intranet', supportedChannels: ['intranet'], enabled: true, defaultCall: false },
-        { id: 'gemini', provider: 'gemini', displayName: 'Gemini', roleName: '规划/调研/设计/整合', defaultChannel: 'agy', enabled: true, defaultCall: true },
-        {
-          id: 'codex',
-          provider: 'codex',
-          displayName: 'ChatGPT',
-          roleName: '编码/实现/调试（峰期主力）',
-          prompt: '负责编码实现、调试排错与工程交付；在 DeepSeek 峰期且配额充足时作为优先编码主力单人承接，仅在明确要求时参与交叉评审。',
-          keywords: ['编码', '实现', '调试', '排错', '工程'],
-          defaultChannel: 'codex',
-          supportedChannels: ['codex'],
-          defaultCall: false,
-          enabled: true,
-          assignmentCustom: false,
-        },
-      ],
+      members: store.defaultMembersTemplateFromGlobal?.() || defaultMembersTemplate(),
+      approval: 'local',
       autoCall: true,
       synthesis: false,
       synthesisExecutor: 'gemini',
@@ -379,7 +364,7 @@ export function createGroupResource({ attachments, distiller = null, memberCoold
       if (sub === '/api/employees/save') {
         try {
           const saved = store.saveEmployee(body.employee && typeof body.employee === 'object' ? body.employee : body)
-          await store.flushAll().catch(() => {})
+          await store.flushAll()
           return jsonResponse({ ok: true, employee: saved }, 200)
         } catch (err) {
           return errorToResponse(err, 'EMPLOYEE_SAVE_FAILED', '保存员工配置失败。')

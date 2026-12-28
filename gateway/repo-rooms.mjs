@@ -231,6 +231,16 @@ export function createGroupStore(baseDir, options = {}) {
     if (idx >= 0) data.employees[idx] = next
     else data.employees.push(next)
     employeesFile.touch()
+    // Configuration is shared. Room-specific activation and channel flags stay local.
+    if (BUILTIN_EMPLOYEE_IDS.includes(id) && ['displayName','modelId','defaultEffort'].some(k => raw[k] !== undefined)) {
+      for (const room of indexFile.get().groups) {
+        const member = room.members?.find(m => m.id === id)
+        if (!member) continue
+        Object.assign(member, { displayName: next.displayName, modelId: next.modelId, defaultEffort: next.defaultEffort })
+        room.updatedAt = now
+      }
+      indexFile.touch()
+    }
     return publicEmployee(next, envRef)
   }
 
@@ -453,6 +463,7 @@ export function createGroupStore(baseDir, options = {}) {
     listInternalSessionIds,
     getGroupMeta,
     getGroupDetail,
+    defaultMembersTemplateFromGlobal,
     listEmployees,
     getEmployee,
     saveEmployee,
