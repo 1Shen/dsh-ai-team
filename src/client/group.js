@@ -3,7 +3,7 @@ const h = React.createElement
 const useState = React.useState
 const useEffect = React.useEffect
 const useRef = React.useRef
-import { CODEX_DEFAULT_SANDBOX, CODEX_SANDBOX_LABEL_KEYS, CODEX_SANDBOX_MODES, EMPLOYEE_LIST_URL, EMPLOYEE_SAVE_URL, GROUP_ASSIGNMENT_GENERATE_URL, GROUP_CITED_MAX, GROUP_DEFAULT_INTRANET_KEYWORDS, GROUP_MAX_TEXT_CHARS, ID, PERSONA_LIST_URL } from './i18n.js'
+import { CODEX_DEFAULT_SANDBOX, CODEX_SANDBOX_LABEL_KEYS, CODEX_SANDBOX_MODES, EMPLOYEE_LIST_URL, EMPLOYEE_SAVE_URL, GROUP_CITED_MAX, GROUP_DEFAULT_INTRANET_KEYWORDS, GROUP_MAX_TEXT_CHARS, ID, PERSONA_LIST_URL } from './i18n.js'
 import { copyText, formatRemoteCountdown, getJsonSameOrigin, groupActiveBusyMembers, groupActiveRunsOf, groupCallModeKey, groupDrafts, groupMakeRequestId, groupMemberAvatarKind, groupMemberDmEmployee, groupMemberMentionAliases, groupModelMembers, groupNormalizeEffortChoice, groupParseList, groupPreviewRoute, groupProviderAllowedChannels, groupProviderDefaultChannel, groupProviderLabel, groupRouteErrorKey, groupRouteReasonArray, groupRunHasMemberMessage, groupRunHasSynthesisMessage, groupStatusKey, groupSynthesisExecutorOf, groupSynthesisRoleName, groupUpdateCitations, isGroupSynthesisRoleName, postJsonRemote, remoteErrorText, useNow } from './api.js'
 import { Avatar, CollapsibleText, EC_SEND_SVG, EcErrorBoundary, Spinner, resizeNativeTextarea, restingBadge } from './primitives.js'
 import { GroupGlyph, WebBridge, WorkspaceShell } from './navigation.js'
@@ -80,7 +80,6 @@ export function GroupMemberRunCard(props) {
   kids.push(h('div', { key: 'head', className: 'ec-group-member-run-head' },
     h(Avatar, { kind: groupMemberAvatarKind(meta), size: 26, alt: meta.displayName || memberId }),
     h('span', { className: 'ec-group-member-run-name' }, meta.displayName || memberId),
-    meta.roleName ? h('span', { className: 'ec-group-role' }, meta.roleName) : null,
     channelLabel ? h('span', { className: 'ec-group-tag' + (channel === 'intranet' ? ' ec-group-tag--intranet' : '') }, channelLabel) : null,
     h(GroupRunPill, { t: t, status: status })))
   if (status === 'queued') {
@@ -480,7 +479,6 @@ export function GroupMessageItem(props) {
         // so the header never reads as an ordinary Antigravity reply.
         h('span', { className: 'ec-group-msg-name' + (isGeminiApp ? ' ec-group-msg-name--gemini-app' : '') }, isGeminiApp ? t('groupChannelGeminiApp') : displayName),
         isSynth ? h('span', { className: 'ec-group-tag ec-group-tag--integration' }, roleName || t('groupIntegrationTag')) : null,
-        roleName ? h('span', { className: 'ec-group-role' }, roleName) : null,
         msg.channel === 'intranet' ? h('span', { className: 'ec-group-tag ec-group-tag--intranet' }, t('groupChannelIntranet')) : null,
       ),
       h('div', { className: 'ec-group-msg-card' }, h(CollapsibleText, { t: t, text: text, className: 'ec-group-msg-text', mentionMembers: (props.group && Array.isArray(props.group.members)) ? props.group.members : [] })),
@@ -540,7 +538,7 @@ export function groupMentionCandidates(enabledMembers, query, t) {
       key: 'member-' + String(m.id || insert),
       insert: insert,
       label: insert,
-      hint: typeof m.roleName === 'string' ? m.roleName : '',
+      hint: '',
       // v22: `@gpt` / `@codex` / `@ChatGPT` all match the codex member
       // (mirrors group-store.js memberMentionAliases).
       search: (insert + ' ' + groupMemberMentionAliases(m).join(' ')).toLowerCase(),
@@ -578,12 +576,9 @@ export function GroupComposer(props) {
   draftRef.current = draft
   const groupRef = useRef(groupId)
   groupRef.current = groupId
-  const manualPair = useState(false)
-  const manual = manualPair[0]
-  const setManual = manualPair[1]
-  const mmPair = useState([])
-  const manualMembers = mmPair[0]
-  const setManualMembers = mmPair[1]
+  const confirmPair = useState(null)
+  const pendingConfirm = confirmPair[0]
+  const setPendingConfirm = confirmPair[1]
   const sendPair = useState(false)
   const sending = sendPair[0]
   const setSending = sendPair[1]
@@ -618,8 +613,7 @@ export function GroupComposer(props) {
     draftRef.current = groupDrafts.get(groupId)
     draftPair[1](draftRef.current)
     setMention(null)
-    setManual(false)
-    setManualMembers([])
+    setPendingConfirm(null)
     setSending(false)
     setError('')
     setUseRawText(false)
@@ -645,74 +639,21 @@ export function GroupComposer(props) {
     draftRef.current = text
     setDraftState(text)
     setMention(null)
-    setManual(false)
-    setManualMembers([])
+    setPendingConfirm(null)
     setError('')
     try { if (taRef.current) taRef.current.focus() } catch (e) { /* ignore */ }
   }, [props.fillDraft && props.fillDraft.seq])
 
   const allModelMembers = groupModelMembers(group)
   const enabledMembers = allModelMembers.filter(function (m) { return m && m.enabled !== false })
-  const dsMember = enabledMembers.find(m => m.id === 'deepseek')
   const autoRoute = groupPreviewRoute(group, draft)
-  const validManualMembers = manualMembers.filter(function (id) { return enabledMembers.some(function (m) { return m.id === id }) })
-  const manualRoute = manual && validManualMembers.length
-    ? groupPreviewRoute(group, draft, { members: validManualMembers })
-    : null
-  const route = manual ? manualRoute : autoRoute
-  const checked = manual ? (manualRoute || { called: [], channels: {} }) : autoRoute
-  const calledIds = (manual ? validManualMembers : autoRoute.called) || []
+  const calledIds = autoRoute.called || []
   const overLimit = draft.length > GROUP_MAX_TEXT_CHARS
   let routeErrorText = ''
-  if (manual && validManualMembers.length === 0) routeErrorText = t('groupSelectAtLeastOne')
-  else if (!manual && autoRoute.error) routeErrorText = t(groupRouteErrorKey(autoRoute.error))
-  else if (manual && manualRoute && manualRoute.error) routeErrorText = t(groupRouteErrorKey(manualRoute.error))
+  if (autoRoute.error) routeErrorText = t(groupRouteErrorKey(autoRoute.error))
   const canSend = !!groupId && !sending && !overLimit && draft.trim().length > 0 && !routeErrorText && calledIds.length > 0
-  const autoDsChan = dsMember && autoRoute.channels[dsMember.id] === 'intranet' ? 'intranet' : 'local'
   const mentionItems = mention ? groupMentionCandidates(enabledMembers, mention.query, t) : []
   const mentionActive = mention && mentionItems.length ? Math.min(Math.max(0, mention.index | 0), mentionItems.length - 1) : -1
-  const initManualFromAuto = function (removeId) {
-    let ids = Array.isArray(autoRoute.called) ? autoRoute.called.slice() : []
-    if (removeId) ids = ids.filter(function (id) { return id !== removeId })
-    setManual(true)
-    setManualMembers(ids)
-  }
-  const removeChip = function (id) {
-    if (!manual) initManualFromAuto(id)
-    else setManualMembers(validManualMembers.filter(function (x) { return x !== id }))
-  }
-  const addMember = function (id) {
-    if (!manual) return
-    if (!enabledMembers.some(function (m) { return m.id === id })) return
-    if (validManualMembers.indexOf(id) === -1) setManualMembers(validManualMembers.concat([id]))
-  }
-  const toggleDsChannel = function (id) {
-    const other = id === 'deepseek' ? 'ds_intranet' : 'deepseek'
-    if (!enabledMembers.some(m => m.id === other)) return
-    setManual(true)
-    setManualMembers([...new Set(calledIds.map(m => m === id ? other : m))])
-  }
-  const restoreAuto = function () {
-    setManual(false)
-    setManualMembers([])
-    setError('')
-  }
-  let groupSeatValue = 'auto'
-  if (manual && validManualMembers.length === 1) {
-    const only = validManualMembers[0]
-    groupSeatValue = only
-  } else if (manual && validManualMembers.length > 1) {
-    groupSeatValue = 'multi'
-  }
-  const selectGroupModel = function (value) {
-    if (value === 'auto') { restoreAuto(); return }
-    const picked = enabledMembers.find(function (m) { return m && m.id === value }) || null
-    if (picked) {
-      setManual(true)
-      setManualMembers([picked.id])
-      setError('')
-    }
-  }
   const groupVoiceDisabled = !groupId || sending
   const insertGroupVoiceText = function (text) {
     if (typeof text !== 'string' || !text) return
@@ -726,16 +667,12 @@ export function GroupComposer(props) {
     const next = base.slice(0, start) + text + base.slice(end)
     draftRef.current = next
     setDraftState(next)
+    if (pendingConfirm) setPendingConfirm(null)
     if (error) setError('')
     try { if (el) { el.focus(); const pos = start + text.length; setTimeout(function () { try { if (el && el.isConnected) el.setSelectionRange(pos, pos) } catch (e) { /* ignore */ } }, 0) } } catch (e) { /* ignore */ }
   }
-  const manualOverrideOf = function () {
-    if (!manual || validManualMembers.length === 0) return null
-    return { members: validManualMembers.slice() }
-  }
-  const buildSendPayload = function (text, gid, override) {
+  const buildSendPayload = function (text, gid) {
     const payload = { group_id: gid, text: text, request_id: groupMakeRequestId() }
-    if (override) payload.override = { members: override.members.slice() }
     if (useRawText) payload.useRawText = true
     const cited = Array.isArray(props.citedMessages) ? props.citedMessages.filter(function (x) { return x && typeof x.id === 'string' && x.id }) : []
     if (cited.length) payload.quotedMessageIds = cited.map(function (x) { return x.id })
@@ -762,16 +699,36 @@ export function GroupComposer(props) {
       setError(remoteErrorText(t, err, 'groupSendFailed'))
     })
   }
-  const submit = function () {
-    if (!canSend) return
-    if (opLockRef.current || sendingRef.current) return
+  const calledNames = calledIds.map(function (id) {
+    const m = enabledMembers.find(function (x) { return x && x.id === id })
+    return (m && (m.displayName || m.id)) || id
+  })
+  const doSubmit = function () {
     const text = draft
     const gid = groupId
     const seq = seqRef.current
-    const override = manualOverrideOf()
     opLockRef.current = true
     setError('')
-    doSend(buildSendPayload(text, gid, override), text, gid, seq)
+    doSend(buildSendPayload(text, gid), text, gid, seq)
+  }
+  const submit = function () {
+    if (!canSend) return
+    if (opLockRef.current || sendingRef.current) return
+    // Unmentioned messages call every enabled local member: confirm before sending.
+    if (autoRoute.callMode === 'all_unmentioned') {
+      setPendingConfirm({ text: draft, calledIds: calledIds.slice(), calledNames: calledNames })
+      return
+    }
+    doSubmit()
+  }
+  const confirmAllSend = function () {
+    if (!pendingConfirm || opLockRef.current || sendingRef.current) return
+    setPendingConfirm(null)
+    doSubmit()
+  }
+  const cancelConfirmAll = function () {
+    setPendingConfirm(null)
+    try { if (taRef.current) taRef.current.focus() } catch (e) { /* ignore */ }
   }
   const selectMention = function (item) {
     if (!item || !mention) return
@@ -783,6 +740,7 @@ export function GroupComposer(props) {
     draftRef.current = next
     setDraftState(next)
     setMention(null)
+    if (pendingConfirm) setPendingConfirm(null)
     if (error) setError('')
     const el = taRef.current
     try {
@@ -797,6 +755,11 @@ export function GroupComposer(props) {
     if (!e) return
     const native = e.nativeEvent || {}
     const composing = native.isComposing || e.keyCode === 229 || composingRef.current
+    if (e.key === 'Escape' && pendingConfirm) {
+      if (typeof e.preventDefault === 'function') e.preventDefault()
+      cancelConfirmAll()
+      return
+    }
     if (!composing && !e.shiftKey && mention && mentionItems.length) {
       if (e.key === 'ArrowDown') {
         if (typeof e.preventDefault === 'function') e.preventDefault()
@@ -825,60 +788,22 @@ export function GroupComposer(props) {
     if (typeof e.preventDefault === 'function') e.preventDefault()
     submit()
   }
-  const chips = calledIds.map(function (id) {
-    const m = enabledMembers.find(function (x) { return x.id === id })
-    if (!m) return null
-    const chan = checked.channels ? checked.channels[id] : ''
-    const isDs = m.provider === 'deepseek'
-    const label = (m.displayName || id) + (isDs && chan === 'intranet' ? t('groupChipIntranetSuffix') : '')
-    return h('span', { key: 'chip-' + id, className: 'ec-group-chip' + (isDs && chan === 'intranet' ? ' ec-group-chip--intranet' : '') },
-      h('span', { className: 'ec-group-chip-name' }, label),
-      h('button', { type: 'button', className: 'ec-group-chip-x', title: t('groupRemoveChipTitle', { name: m.displayName || id }), 'aria-label': t('groupRemoveChipTitle', { name: m.displayName || id }), onClick: function () { removeChip(id) } }, '×'),
-      isDs ? h('button', {
-        type: 'button', className: 'ec-group-ds-toggle' + (chan === 'intranet' ? ' ec-group-ds-toggle--intranet' : ''),
-        title: t('groupToggleDsChannel'),
-          onClick: () => toggleDsChannel(id),
-      }, t(chan === 'intranet' ? 'groupDsIntranet' : 'groupDsLocal')) : null)
-  })
-  const addButtons = manual ? enabledMembers.filter(function (m) { return validManualMembers.indexOf(m.id) === -1 }).map(function (m) {
-    return h('button', { key: 'add-' + m.id, type: 'button', className: 'ec-group-chip-add', onClick: function () { addMember(m.id) } }, '+ ' + (m.displayName || m.id))
-  }) : []
-  const reasons = groupRouteReasonArray(route && route.routeReason)
-  let routeLine = ''
-  if (routeErrorText) routeLine = routeErrorText
-  else if (manual) routeLine = t('groupManualSpecified')
-  else routeLine = reasons.length ? reasons.join('；') : t(groupCallModeKey(autoRoute.callMode))
   let hint
   if (overLimit) hint = h('span', { className: 'ec-over-limit', role: 'alert' }, t('groupTextTooLong', { max: GROUP_MAX_TEXT_CHARS }))
   else if (draft.length > 17000) hint = h('span', null, t('charCount', { n: draft.length }))
   else hint = null
-  const groupSeatOptions = [h('option', { key: 'auto', value: 'auto' }, t('groupModelAuto'))]
-  enabledMembers.forEach(function (m) {
-    groupSeatOptions.push(h('option', { key: m.id, value: m.id }, m.displayName || m.id))
-  })
-  if (groupSeatValue === 'multi') groupSeatOptions.push(h('option', { key: 'multi', value: 'multi' }, t('groupModelMulti')))
-  const groupModelSeat = h('span', { className: 'ec-native-model ec-group-model-seat' },
-    h('select', {
-      className: 'ec-model-select ec-native-model-select ec-group-model-select', value: groupSeatValue,
-      'aria-label': t('groupModelSeat'), disabled: !groupId || sending,
-      onChange: function (e) { selectGroupModel(e && e.target ? e.target.value : 'auto') },
-    }, groupSeatOptions),
-    h('span', { className: 'ec-native-model-chevron', 'aria-hidden': true }, h('svg', { viewBox: '0 0 12 12', width: 12, height: 12, fill: 'none' }, h('path', { d: 'M3 4.5L6 7.5L9 4.5', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))))
   const sendTitle = sending ? t('sending') : t('send')
   const citedMessages = Array.isArray(props.citedMessages) ? props.citedMessages.filter(function (x) { return x && typeof x.id === 'string' && x.id }) : []
   return SharedComposerShell({
     t: t,
     wrapClassName: 'ec-composer-wrap ec-native-composer ec-group-composer',
     dataNative: 'group',
-    // Slim single-line bar: only who will be called, plus add/remove controls.
-    // Route reason, effort preview and tone hints are folded away.
+    // Sending without an explicit @member calls everyone enabled: confirm first.
     top: [
-      h('div', { className: 'ec-group-preview' },
-        h('span', { className: 'ec-group-preview-label' }, t('groupPreviewLabel')),
-        chips.length ? chips : null,
-        addButtons,
-        manual ? h('span', { className: 'ec-group-manual-tag' }, t('groupManualSpecified')) : null,
-        h('button', { type: 'button', className: 'ec-link ec-group-restore-auto', disabled: !manual, onClick: restoreAuto }, t('groupRestoreAuto'))),
+      pendingConfirm ? h('div', { className: 'ec-group-confirm-all', role: 'alertdialog', 'aria-label': t('groupConfirmAllLabel') },
+        h('span', { className: 'ec-group-confirm-all-text' }, t('groupConfirmAllText', { names: pendingConfirm.calledNames.join('、') })),
+        h('button', { type: 'button', className: 'ec-btn ec-btn--primary ec-group-confirm-all-send', disabled: sending, onClick: confirmAllSend }, t('groupConfirmAllSend')),
+        h('button', { type: 'button', className: 'ec-btn ec-group-confirm-all-cancel', disabled: sending, onClick: cancelConfirmAll }, t('groupConfirmAllCancel'))) : null,
       citedMessages.length ? h('div', { className: 'ec-group-citations' },
         h('span', { className: 'ec-note ec-group-citations-label' }, t('groupCitationHint')),
         citedMessages.map(function (cm) {
@@ -908,6 +833,7 @@ export function GroupComposer(props) {
         const v = e && e.target ? e.target.value : ''
         draftRef.current = v
         setDraftState(v)
+        if (pendingConfirm) setPendingConfirm(null)
         const caret = e && e.target && Number.isFinite(e.target.selectionStart) ? e.target.selectionStart : v.length
         const composingNow = composingRef.current || !!(e && e.nativeEvent && e.nativeEvent.isComposing)
         if (composingNow) setMention(null)
@@ -954,7 +880,6 @@ export function GroupComposer(props) {
           type: 'checkbox', checked: useRawText, disabled: sending,
           onChange: function (e) { setUseRawText(!!(e && e.target && e.target.checked)) },
         }), h('span', null, t('groupVoiceRawToggle'))),
-      groupModelSeat,
       h(EcVoiceButton, { t: t, sessionId: groupId, disabled: groupVoiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertGroupVoiceText, onActiveChange: setVoiceActive }),
       h('button', { type: 'button', className: 'ec-send-btn ec-native-primary', title: sendTitle, 'aria-label': sendTitle, 'aria-busy': sending ? 'true' : undefined, disabled: !canSend, onClick: submit }, EC_SEND_SVG),
     ],
@@ -987,10 +912,8 @@ approval: g.approval === 'intranet' ? 'intranet' : 'local',
         modelId: typeof m.modelId === 'string' ? m.modelId : '',
       defaultChannel: m.defaultChannel || groupProviderDefaultChannel(m.provider),
       supportedChannels: Array.isArray(m.supportedChannels) ? m.supportedChannels.slice() : groupProviderAllowedChannels(m.provider),
-      enabled: m.enabled !== false, roleName: m.roleName || '', prompt: m.prompt || '',
+      enabled: m.enabled !== false,
       keywordsText: (Array.isArray(m.keywords) ? m.keywords : []).join(', '),
-      defaultCall: m.defaultCall === true,
-      assignmentCustom: m.assignmentCustom === false ? false : true,
       }
     }),
   }
@@ -999,7 +922,6 @@ approval: g.approval === 'intranet' ? 'intranet' : 'local',
 export function GroupDistributionDrawerInner(props) {
   const t = props.t
   const group = props.group || {}
-  const roomFields = { group_id: group.id, anchor_session_id: props.anchorId || group.anchorSessionId || '', title: props.sessionTitle || group.name || '' }
   const formPair = useState(function () { return groupDistributionForm(group) })
   const form = formPair[0]
   const setForm = formPair[1]
@@ -1015,18 +937,6 @@ export function GroupDistributionDrawerInner(props) {
   const poolPair = useState([])
   const employeePool = poolPair[0]
   const setEmployeePool = poolPair[1]
-  const genPromptPair = useState('')
-  const genPrompt = genPromptPair[0]
-  const setGenPrompt = genPromptPair[1]
-  const genBusyPair = useState(false)
-  const genBusy = genBusyPair[0]
-  const setGenBusy = genBusyPair[1]
-  const genErrorPair = useState('')
-  const genError = genErrorPair[0]
-  const setGenError = genErrorPair[1]
-  const genDraftPair = useState(null)
-  const genDraft = genDraftPair[0]
-  const setGenDraft = genDraftPair[1]
   // v22: live DeepSeek peak/valley + ChatGPT quota suggestion for the
   // lead-coding switch. Read-only, neutral on failure, never blocks save.
   useEffect(function () {
@@ -1057,9 +967,7 @@ export function GroupDistributionDrawerInner(props) {
   const patchForm = function (patch) { setForm(function (prev) { return Object.assign({}, prev, patch) }) }
   const patchMember = function (idx, patch) {
     setForm(function (prev) {
-      const nextPatch = Object.assign({}, patch)
-      if ((('roleName' in nextPatch) || ('prompt' in nextPatch)) && nextPatch.assignmentCustom !== false) nextPatch.assignmentCustom = true
-      const members = prev.members.map(function (m, i) { return i === idx ? Object.assign({}, m, nextPatch) : m })
+      const members = prev.members.map(function (m, i) { return i === idx ? Object.assign({}, m, patch) : m })
       return Object.assign({}, prev, { members: members })
     })
   }
@@ -1075,17 +983,14 @@ export function GroupDistributionDrawerInner(props) {
     for (let i = 0; i < src.members.length; i++) {
       const m = src.members[i]
       if (!m || !m.id) continue
-      if (m.roleName.length > 60) return { error: t('groupDistRoleTooLong', { max: 60 }) }
-      if (m.prompt.length > 4000) return { error: t('groupDistPromptTooLong', { max: 4000 }) }
       const kws = groupParseList(m.keywordsText)
       if (kws.length > 30) return { error: t('groupDistKeywordsTooMany', { max: 30 }) }
       if (kws.some(function (k) { return k.length > 40 })) return { error: t('groupDistKeywordTooLong', { max: 40 }) }
       const member = {
         id: m.id, provider: m.provider, displayName: m.displayName,
-        roleName: m.roleName.trim(), prompt: m.prompt, keywords: kws,
-        defaultCall: m.defaultCall === true, enabled: m.enabled !== false,
+        roleName: m.roleName || '', prompt: m.prompt || '', keywords: kws,
+        enabled: m.enabled !== false,
         defaultChannel: m.defaultChannel, supportedChannels: m.supportedChannels,
-        assignmentCustom: m.assignmentCustom !== false,
       }
       if (typeof m.modelId === 'string' && m.modelId) member.modelId = m.modelId
       members.push(member)
@@ -1127,57 +1032,6 @@ export function GroupDistributionDrawerInner(props) {
       setBusy(false); setError(remoteErrorText(t, err, 'groupDistResetFailed'))
     })
   }
-  const restoreMemberDefault = function (idx, m) {
-    const emp = (Array.isArray(employeePool) ? employeePool : []).find(function (e) { return e && e.id === m.id })
-    if (!emp) { setError(t('groupEmployeesLoadFailed')); return }
-    patchMember(idx, { roleName: emp.defaultRoleName || '', prompt: emp.defaultPrompt || '', assignmentCustom: false })
-    setNotice(''); setError('')
-  }
-  const generateAssignmentDraft = function () {
-    if (genBusy || busy) return
-    const prompt = String(genPrompt || '').trim()
-    if (!prompt) { setGenError(t('groupDistAssignmentGenEmpty')); return }
-    setGenBusy(true); setGenError(''); setNotice('')
-    Promise.resolve().then(function () { return postJsonRemote(GROUP_ASSIGNMENT_GENERATE_URL, { ...roomFields, prompt: prompt }) }).then(function (json) {
-      setGenBusy(false)
-      const draft = json && json.draft && Array.isArray(json.draft.assignments) ? json.draft : null
-      if (!draft) { setGenError(t('groupDistAssignmentGenFailed')); return }
-      setGenDraft({
-        summary: typeof draft.summary === 'string' ? draft.summary : '',
-        executorName: json && json.executor && json.executor.displayName ? json.executor.displayName : '',
-        assignments: draft.assignments.map(function (a) {
-          return Object.assign({}, a, { include: a.matchStatus !== 'unmatched' && a.matchStatus !== 'duplicate' })
-        }),
-      })
-    }, function (err) { setGenBusy(false); setGenError(remoteErrorText(t, err, 'groupDistAssignmentGenFailed')) })
-  }
-  const patchGeneratedAssignment = function (idx, patch) {
-    setGenDraft(function (prev) {
-      if (!prev) return prev
-      return Object.assign({}, prev, { assignments: prev.assignments.map(function (a, i) { return i === idx ? Object.assign({}, a, patch) : a }) })
-    })
-  }
-  const applyGeneratedAssignments = function () {
-    if (!genDraft || busy) return
-    const selected = (genDraft.assignments || []).filter(function (a) { return a && a.include !== false && a.employeeId && a.roleName && a.roleName.trim() })
-    if (!selected.length) { setGenError(t('groupDistAssignmentGenEmpty')); return }
-    const nextMembers = form.members.map(function (m) {
-      const hit = selected.find(function (a) { return a.employeeId === m.id })
-      if (!hit) return m
-      return Object.assign({}, m, { roleName: hit.roleName.trim(), prompt: hit.prompt, assignmentCustom: true })
-    })
-    const nextForm = Object.assign({}, form, { members: nextMembers })
-    const built = validateAndBuild(nextForm)
-    if (built.error) { setGenError(built.error); return }
-    setBusy(true); setGenError(''); setNotice('')
-    Promise.resolve().then(function () { return props.onSave(built.payload) }).then(function (updated) {
-      setBusy(false)
-      if (updated && Array.isArray(updated.members)) setForm(groupDistributionForm(updated))
-      else setForm(nextForm)
-      setGenDraft(null)
-      setNotice(t('groupDistAssignmentGenApplied'))
-    }, function (err) { setBusy(false); setGenError(remoteErrorText(t, err, 'groupDistSaveFailed')) })
-  }
   const memberRows = form.members.map(function (m, idx) {
     const isDs = m.provider === 'deepseek'
     return h('div', { key: m.id, className: 'ec-group-dist-member' },
@@ -1185,19 +1039,10 @@ export function GroupDistributionDrawerInner(props) {
         h(Avatar, { kind: groupMemberAvatarKind(m), size: 24, alt: m.displayName }),
         h('span', { className: 'ec-group-dist-member-name' }, m.displayName),
         h('span', { className: 'ec-group-tag' }, groupProviderLabel(m.provider)),
-        h('span', { className: 'ec-group-dist-badge ' + (m.assignmentCustom === false ? 'ec-group-dist-badge--inherited' : 'ec-group-dist-badge--custom') }, t(m.assignmentCustom === false ? 'groupDistAssignmentBadgeInherited' : 'groupDistAssignmentBadgeCustom')),
         h('label', { className: 'ec-group-check' },
           h('input', { type: 'checkbox', checked: m.enabled, disabled: busy, 'aria-label': t('groupDistEnableAria', { name: m.displayName }), onChange: function (e) { patchMember(idx, { enabled: !!(e && e.target && e.target.checked) }) } }),
           h('span', null, t('groupDistEnabled'))),
-        h('label', { className: 'ec-group-check' },
-          h('input', { type: 'checkbox', checked: m.defaultCall, disabled: busy, 'aria-label': t('groupDistDefaultAria', { name: m.displayName }), onChange: function (e) { patchMember(idx, { defaultCall: !!(e && e.target && e.target.checked) }) } }),
-          h('span', null, t('groupDistDefaultCall')))),
-    isDs ? h('div', { className: 'ec-note' }, t('groupDistDeepSeekChannelNote')) : null,
-      h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistRoleName')),
-        h('input', { type: 'text', className: 'ec-group-input', value: m.roleName, maxLength: 60, disabled: busy, onChange: function (e) { patchMember(idx, { roleName: e && e.target ? e.target.value : '' }) } })),
-      h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistPrompt')),
-        h('textarea', { className: 'ec-textarea ec-group-dist-prompt', rows: 4, value: m.prompt, maxLength: 4000, disabled: busy, onChange: function (e) { patchMember(idx, { prompt: e && e.target ? e.target.value : '' }) } })),
-      m.assignmentCustom !== false ? h('button', { type: 'button', className: 'ec-btn ec-group-restore-default', disabled: busy, title: t('groupDistRestoreGlobalHint'), onClick: function () { restoreMemberDefault(idx, m) } }, t('groupDistRestoreGlobal')) : null)
+        isDs ? h('div', { className: 'ec-note' }, t('groupDistDeepSeekChannelNote')) : null))
   })
   const availableEmployees = (Array.isArray(employeePool) ? employeePool : []).filter(function (emp) {
     return emp && emp.enabled !== false && !form.members.some(function (m) { return m && m.id === emp.id })
@@ -1211,8 +1056,8 @@ export function GroupDistributionDrawerInner(props) {
     if (!emp || !emp.id || busy) return
     const m = {
       id: emp.id, provider: emp.provider, displayName: emp.displayName || emp.id,
-      roleName: emp.defaultRoleName || '', prompt: emp.defaultPrompt || '', keywords: [],
-      defaultCall: false, enabled: true, assignmentCustom: false,
+      roleName: '', prompt: '', keywords: [],
+      enabled: true,
       defaultChannel: emp.defaultChannel || groupProviderDefaultChannel(emp.provider),
       supportedChannels: Array.isArray(emp.supportedChannels) ? emp.supportedChannels.slice() : groupProviderAllowedChannels(emp.provider),
       ...(emp.modelId ? { modelId: emp.modelId } : {}),
@@ -1273,33 +1118,6 @@ export function GroupDistributionDrawerInner(props) {
               onClick: function () { addEmployeeToForm(emp) },
             }, '+ ' + t('groupDistAddMember') + ' · ' + (emp.displayName || emp.id))
           })) : null,
-        h('div', { className: 'ec-group-dist-section' },
-          h('div', { className: 'ec-group-dist-section-title' }, t('groupDistAssignmentGenTitle')),
-          h('div', { className: 'ec-note' }, t('groupDistAssignmentGenHint')),
-          h('div', { className: 'ec-group-assign-gen' },
-            h('textarea', { className: 'ec-textarea ec-group-assign-gen-prompt', rows: 3, value: genPrompt, maxLength: 2000, disabled: busy || genBusy, placeholder: t('groupDistAssignmentGenPlaceholder'), onChange: function (e) { setGenPrompt(e && e.target ? e.target.value : '') } }),
-            h('div', { className: 'ec-group-assign-gen-actions' },
-              h('button', { type: 'button', className: 'ec-btn ec-btn--primary ec-group-assign-gen-btn', disabled: busy || genBusy, onClick: generateAssignmentDraft }, genBusy ? t('groupDistAssignmentGenBusy') : t('groupDistAssignmentGenBtn'))),
-            genError ? h('div', { className: 'ec-errorbar', role: 'alert' }, h('span', null, genError)) : null,
-            genDraft ? h('div', { className: 'ec-group-assign-gen-draft' },
-              genDraft.executorName ? h('div', { className: 'ec-note' }, genDraft.executorName) : null,
-              genDraft.summary ? h('div', { className: 'ec-group-assign-gen-summary' }, t('groupDistAssignmentGenSummary') + '：' + genDraft.summary) : null,
-              genDraft.assignments.map(function (a, i) {
-                const member = groupModelMembers({ members: form.members }).find(function (m) { return m && m.id === a.employeeId }) || null
-                const statusKey = a.matchStatus === 'explicit' ? 'groupDistAssignmentGenMatchExplicit' : (a.matchStatus === 'auto' ? 'groupDistAssignmentGenMatchAuto' : (a.matchStatus === 'duplicate' ? 'groupDistAssignmentGenMatchDuplicate' : 'groupDistAssignmentGenMatchUnmatched'))
-                return h('div', { key: 'ga-' + i, className: 'ec-group-assign-gen-row' },
-                  h('label', { className: 'ec-group-assign-gen-check' },
-                    h('input', { type: 'checkbox', checked: a.include !== false, disabled: busy || genBusy, onChange: function (e) { patchGeneratedAssignment(i, { include: !!(e && e.target && e.target.checked) }) } }),
-                    h('span', null, (member ? member.displayName : (a.displayName || t('groupDistAssignmentGenMatchUnmatched'))) + (a.employeeId ? ' · ' + a.employeeId : ''))),
-                  h('div', { className: 'ec-group-assign-gen-match' }, t(statusKey) + (a.matchNote ? '：' + a.matchNote : '')),
-                  h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistAssignmentGenRole')),
-                    h('input', { type: 'text', className: 'ec-group-input ec-group-assign-gen-role', value: a.roleName, maxLength: 60, disabled: busy || genBusy, onChange: function (e) { patchGeneratedAssignment(i, { roleName: e && e.target ? e.target.value : '' }) } })),
-                  h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistAssignmentGenPrompt')),
-                    h('textarea', { className: 'ec-textarea ec-group-assign-gen-body', rows: 3, value: a.prompt, maxLength: 4000, disabled: busy || genBusy, onChange: function (e) { patchGeneratedAssignment(i, { prompt: e && e.target ? e.target.value : '' }) } })))
-              }),
-              h('div', { className: 'ec-group-assign-gen-actions' },
-                h('button', { type: 'button', className: 'ec-btn ec-group-assign-gen-regenerate', disabled: busy || genBusy, onClick: generateAssignmentDraft }, t('groupDistAssignmentGenRegenerate')),
-                h('button', { type: 'button', className: 'ec-btn ec-btn--primary ec-group-assign-gen-apply', disabled: busy || genBusy, onClick: applyGeneratedAssignments }, t('groupDistAssignmentGenApply')))) : null)),
         notice ? h('div', { className: 'ec-handoff-note', role: 'status' }, h('span', null, notice)) : null,
         error ? h('div', { className: 'ec-errorbar', role: 'alert' }, h('span', null, error)) : null,
         h('div', { className: 'ec-group-drawer-actions' },
@@ -1379,7 +1197,7 @@ export function EmployeeManagerDrawerInner(props) {
     setDraft({
       editing: true, id: emp.id, displayName: emp.displayName || '', provider: empProvider,
       builtin: emp.builtin === true, modelId: emp.modelId || '',
-      defaultRoleName: emp.defaultRoleName || '', defaultPrompt: emp.defaultPrompt || '', enabled: emp.enabled !== false,
+      enabled: emp.enabled !== false,
     })
     setError(''); setNotice('')
   }
@@ -1389,7 +1207,7 @@ export function EmployeeManagerDrawerInner(props) {
   const draftPayload = function (d) {
     return {
       id: d.id, displayName: d.displayName, provider: d.provider, modelId: d.modelId,
-      enabled: d.enabled !== false, defaultRoleName: d.defaultRoleName || '', defaultPrompt: d.defaultPrompt || '',
+      enabled: d.enabled !== false,
     }
   }
   const saveDraft = function () {
@@ -1419,8 +1237,7 @@ export function EmployeeManagerDrawerInner(props) {
         h('span', { className: 'ec-note' }, emp.enabled === false ? t('groupMemberDisabled') : t('groupDistEnabled'))),
         h('div', { className: 'ec-employee-meta' },
           h('div', { className: 'ec-note' }, 'ID：' + emp.id + (emp.modelId ? ' · 模型：' + emp.modelId : '')),
-        h('div', { className: 'ec-note' }, t('groupEmployeesReadonly')),
-        (emp.defaultRoleName || emp.defaultPrompt) ? h('div', { className: 'ec-note' }, (emp.defaultRoleName || '') + (emp.defaultPrompt ? ' · ' + emp.defaultPrompt : '')) : null),
+        h('div', { className: 'ec-note' }, t('groupEmployeesReadonly'))),
       h('div', { className: 'ec-employee-actions' },
         h('button', { type: 'button', className: 'ec-btn ec-employee-edit', disabled: busy, onClick: function () { startDraft(emp) } }, t('groupEmployeesEdit'))))
   })
@@ -1435,10 +1252,6 @@ export function EmployeeManagerDrawerInner(props) {
     h('label', { className: 'ec-group-field' }, h('span', null, t('groupEmployeesModel')),
       h('input', { type: 'text', className: 'ec-group-input', value: draft.modelId, disabled: busy, maxLength: 80, onChange: function (e) { patchDraft({ modelId: e && e.target ? e.target.value : '' }) } })),
     h('div', { className: 'ec-note' }, t('groupEmployeesModelBuiltinHint')),
-    h('label', { className: 'ec-group-field' }, h('span', null, t('groupEmployeesRole')),
-      h('input', { type: 'text', className: 'ec-group-input', value: draft.defaultRoleName, disabled: busy, maxLength: 60, onChange: function (e) { patchDraft({ defaultRoleName: e && e.target ? e.target.value : '' }) } })),
-    h('label', { className: 'ec-group-field' }, h('span', null, t('groupEmployeesPrompt')),
-      h('textarea', { className: 'ec-textarea ec-group-dist-prompt', rows: 3, value: draft.defaultPrompt, disabled: busy, maxLength: 4000, onChange: function (e) { patchDraft({ defaultPrompt: e && e.target ? e.target.value : '' }) } })),
     h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: draft.enabled !== false, disabled: busy, onChange: function (e) { patchDraft({ enabled: !!(e && e.target && e.target.checked) }) } }), h('span', null, t('groupEmployeesEnabled'))),
     h('div', { className: 'ec-employee-actions' },
       h('button', { type: 'button', className: 'ec-btn ec-employee-cancel', disabled: busy, onClick: function () { setDraft(null); setError(''); setNotice('') } }, t('groupEmployeesCancel')),

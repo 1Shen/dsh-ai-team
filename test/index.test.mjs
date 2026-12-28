@@ -291,13 +291,10 @@ test('apply(): top-level resource forwards /api/employees and employee write rou
     const delRes = await route.resource(fakeReq('POST', 'http://x/agy-panel/api/employees/delete', headers, JSON.stringify({ id: 'deepseek-index' })))
     assert.equal(delRes.status, 200)
     assert.equal((await delRes.json()).id, 'deepseek-index')
-    // Phase C top-level forwarding: persona/template GETs + writes + assignment generation.
-    for (const p of ['/agy-panel/api/group/assignment/generate']) {
-      const wr = routes.find(r => r.path === p)
-      assert.ok(wr, 'Phase C write route must be registered: ' + p)
-      assert.equal(wr.kind, 'exact')
-      assert.equal(typeof wr.handler, 'function')
-    }
+    // Removed assignment generation route is no longer registered or forwarded.
+    assert.equal(routes.find(r => r.path === '/agy-panel/api/group/assignment/generate'), undefined, 'removed assignment generation route must not be registered')
+    const assignRes = await route.resource(fakeReq('POST', 'http://x/agy-panel/api/group/assignment/generate', headers, JSON.stringify({ group_id: 'g-x', prompt: 'x' })))
+    assert.equal(assignRes.status, 404)
     const personasRes = await route.resource(fakeReq('GET', 'http://x/agy-panel/api/personas', { host: HOST, origin: ORIGIN }))
     assert.equal(personasRes.status, 200, 'top-level GET /api/personas must not fall through to baseResource 404')
     const personasBody = await personasRes.json()

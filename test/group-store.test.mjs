@@ -56,26 +56,31 @@ test('validateAndNormalizeMembers enforces provider/channel/id whitelist', () =>
   assert.equal(ok.members.length, 4)
 })
 
-test('resolveRoute covers @mentions, @出差DS, @all, no keyword auto-call, intranet channel, default Gemini (v21) and override', () => {
+test('resolveRoute covers @mentions, @出差DS, @all, unmentioned all-local routing, intranet keyword join and override', () => {
   const group = {
     autoCall: true,
     members: defaultMembersTemplate(),
     intranetKeywords: ['内网', '测试服', '远程验证', '出差DS'],
   }
 
-  // 1) Keywords NEVER auto-call other models: no @ -> default Gemini only (v21).
+  // 1) No @ -> all enabled local members (ds_intranet stays out without an intranet keyword).
   const rBoth = resolveRoute(group, '请设计一个设置页的 UI，并写出对应的实现代码')
-  assert.equal(rBoth.callMode, 'fallback')
-  assert.deepEqual(rBoth.called, ['gemini'])
+  assert.equal(rBoth.callMode, 'all_unmentioned')
+  assert.deepEqual(rBoth.called, ['deepseek', 'gemini', 'codex'])
+  assert.equal(rBoth.channels.deepseek, 'local')
   assert.equal(rBoth.channels.gemini, 'agy')
+  assert.equal(rBoth.channels.codex, 'codex')
   assert.equal(rBoth.intranetNeeded, false)
+  assert.deepEqual(rBoth.routeReason, ['未指定成员，全员参与'])
 
-  // 2) Pure intranet query without @ -> still the default Gemini only; DeepSeek is not auto-added.
+  // 2) Pure intranet query without @ -> all local members plus ds_intranet on the intranet channel.
   const rIntra = resolveRoute(group, '只读检查内网测试服的健康状态')
-  assert.equal(rIntra.callMode, 'fallback')
-  assert.deepEqual(rIntra.called, ['gemini'])
+  assert.equal(rIntra.callMode, 'all_unmentioned')
+  assert.deepEqual(rIntra.called, ['deepseek', 'gemini', 'codex', 'ds_intranet'])
+  assert.equal(rIntra.channels.deepseek, 'local')
   assert.equal(rIntra.channels.gemini, 'agy')
-  assert.equal(rIntra.intranetNeeded, false)
+  assert.equal(rIntra.channels.ds_intranet, 'intranet')
+  assert.equal(rIntra.intranetNeeded, true)
 
   // 3) Explicit @出差 DS / @内网 -> DeepSeek channel='intranet', callMode='channel'
   const rChan = resolveRoute(group, '@出差 DS 帮我看下服务进程')
@@ -98,21 +103,32 @@ test('resolveRoute covers @mentions, @出差DS, @all, no keyword auto-call, intr
   assert.equal(rAll.channels.codex, 'codex')
   assert.equal(rAll.intranetNeeded, true)
 
-  // 6) No keyword match -> fallback to defaultCall (Gemini, v21)
+  // 6) No keyword match -> all enabled local members (defaultCall no longer routes)
   const rFallback = resolveRoute(group, '明天上午开会讨论一下进度')
-  assert.equal(rFallback.callMode, 'fallback')
-  assert.deepEqual(rFallback.called, ['gemini'])
+  assert.equal(rFallback.callMode, 'all_unmentioned')
+  assert.deepEqual(rFallback.called, ['deepseek', 'gemini', 'codex'])
   assert.equal(rFallback.channels.gemini, 'agy')
 
-  // 7) Even with autoCall=false and no defaultCall, default is the first enabled member (DeepSeek)
+  // 7) defaultCall=false no longer narrows the route: still all enabled local members.
   const noDefGroup = {
     autoCall: false,
     members: defaultMembersTemplate().map(m => ({ ...m, defaultCall: false })),
   }
   const rNoDef = resolveRoute(noDefGroup, '随便说点什么')
-  assert.equal(rNoDef.callMode, 'fallback')
-  assert.deepEqual(rNoDef.called, ['deepseek'])
+  assert.equal(rNoDef.callMode, 'all_unmentioned')
+  assert.deepEqual(rNoDef.called, ['deepseek', 'gemini', 'codex'])
   assert.equal(rNoDef.error, undefined)
+
+  // 7a) A room with only ds_intranet enabled falls back to ds_intranet.
+  const onlyIntranet = {
+    autoCall: true,
+    members: defaultMembersTemplate().map(m => ({ ...m, enabled: m.id === 'ds_intranet' })),
+    intranetKeywords: ['内网'],
+  }
+  const rOnly = resolveRoute(onlyIntranet, '随便说点什么')
+  assert.equal(rOnly.callMode, 'all_unmentioned')
+  assert.deepEqual(rOnly.called, ['ds_intranet'])
+  assert.equal(rOnly.intranetNeeded, true)
 
   // 7b) Explicit @Gemini / @all are the only keyword-free ways to call Gemini.
   const rGemOnly = resolveRoute(group, '@Gemini 设计一个页面')

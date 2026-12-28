@@ -589,7 +589,7 @@ test('v21 defaults: new rooms are unlimited-timeout with Gemini planner/template
   assert.equal(store3.getGroupMeta('r-ephemeral-v21'), null, 'GET preview never materializes the room')
 })
 
-test('v21 defaults in action: no-@ routes to Gemini; auto synthesis runs on Gemini by default; assignment draft uses Gemini default; unlimited timeout reaches adapters; configLine carries v21 GROUP_HANDOFF example', async (t) => {
+test('v21 defaults in action: no-@ routes to all enabled local members; auto synthesis runs on Gemini by default; assignment draft removed; unlimited timeout reaches adapters; configLine carries v21 GROUP_HANDOFF example', async (t) => {
   const dir = makeTempDir()
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
@@ -628,12 +628,15 @@ test('v21 defaults in action: no-@ routes to Gemini; auto synthesis runs on Gemi
   // Auto synthesis ON (no synthesisExecutor update) -> default executor is Gemini.
   const g = store.createGroup({ name: '默认整合群', anchorSessionId: 'S-default-synth', cwd: dir })
   assert.equal(g.synthesisExecutor, 'gemini')
-  // 1) No-@ plain message routes to the defaultCall member (Gemini) only.
+  // 1) No-@ plain message routes to every enabled local member.
   const r0 = (await runner.enqueueMessage({ groupId: g.id, text: '普通问题' })).run
-  assert.deepEqual(r0.called, ['gemini'])
+  assert.deepEqual(r0.called, ['deepseek', 'gemini', 'codex'])
+  assert.equal(r0.callMode, 'all_unmentioned')
   await runner.waitIdle()
   assert.equal(gemCalls[0].timeoutMs, null, 'new room default timeout is unlimited (null) for Gemini adapter')
-  assert.equal(dsCalls.length, 0)
+  assert.equal(dsCalls.length, 1, 'DeepSeek also participates in an unmentioned message')
+  assert.equal(dsCalls[0].timeoutMs, null, 'new room default timeout is unlimited (null) for DeepSeek adapter')
+  const firstDsPrompt = dsCalls[0].prompt
   // Remaining calls in this test use explicit member lists.
   store.updateGroup(g.id, { synthesis: true })
   dsCalls.length = 0
@@ -653,20 +656,17 @@ test('v21 defaults in action: no-@ routes to Gemini; auto synthesis runs on Gemi
   assert.equal(gemCalls.filter(c => c.prompt.startsWith('[群聊整合]')).length, 1)
   assert.equal(gemCalls.find(c => c.prompt.startsWith('[群聊整合]')).callerKey, 'S-default-synth', 'synthesis runs on the unified room session S')
   // Config line prompt example updated to v21 (effort field + restriction text).
-  const dsPrompt = dsCalls[0].prompt
+  const dsPrompt = firstDsPrompt
   assert.ok(dsPrompt.includes('需交接时末尾附单行 GROUP_HANDOFF。'))
   assert.ok(dsPrompt.includes('格式示例：<!-- GROUP_HANDOFF {"to":"<memberId>","task":"<一句话交接任务>","report":"<可选工作区报告路径>","effort":"high"} -->（report 与 effort 可省略，effort 仅限 normal/high；不需要交接时不要输出该标记）。'))
 
-  // 2) Assignment draft default member is Gemini; uses Gemini adapter with the independent assignment callerKey.
-  const draft = await runner.generateAssignmentDraft({ groupId: g.id, prompt: '两个人配合做开发和评审' })
-  assert.equal(draft.executor.id, 'gemini')
-  assert.equal(draft.executor.provider, 'gemini')
-  assert.equal(draft.draft.summary, 'Gemini 分工草案')
-  const assignCall = gemCalls.find(c => c.prompt.includes('只返回 JSON object'))
-  assert.ok(assignCall)
-  assert.equal(assignCall.callerKey, `ec-group-${g.id}-assignment`, 'assignment generation uses its independent auxiliary caller, not S')
-  assert.equal(assignCall.timeoutMs, null, 'assignment generation inherits the unlimited default timeout')
-  assert.equal(dsCalls.some(c => c.prompt.includes('只返回 JSON object')), false, 'DeepSeek is not the default planner anymore')
+  // 2) Assignment draft generation (一键生成分工建议) is removed: no runner API, no model call.
+  assert.equal(typeof runner.generateAssignmentDraft, 'undefined')
+  assert.equal(gemCalls.some(c => c.prompt.includes('只返回 JSON object')), false)
+  assert.equal(dsCalls.some(c => c.prompt.includes('只返回 JSON object')), false)
+  // Prompt no longer carries 分工/role/duty instructions.
+  assert.equal(dsPrompt.includes('分工：'), false)
+  assert.equal(dsPrompt.includes('只答自己职责'), false)
 
   // 3) Explicitly switched executor still works (DeepSeek) and stays high effort on synthesis.
   store.updateGroup(g.id, { synthesisExecutor: 'deepseek' })

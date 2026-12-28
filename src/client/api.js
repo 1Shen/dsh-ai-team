@@ -1090,9 +1090,8 @@ export function groupMentionSegments(text, members) {
 
 // UI-side mirror of G1 group-store.js resolveRoute (same order / regex /
 // fallback / intranet-channel rules). The backend remains authoritative;
-// this is only for the Composer predicted chips. groupPreviewRoute(group,
-// text) is the two-arg auto preview; optional override mirrors the G1
-// manual override branch (used when the chips are manually edited).
+// this mirrors the backend route for the Composer's unmentioned-all confirm.
+// Optional override mirrors the backend override branch (manual/auto handoff).
 export function groupPreviewRoute(group, text, override) {
   const members = group && Array.isArray(group.members) ? group.members : []
   const enabled = members.filter(function (m) { return m && m.enabled !== false })
@@ -1206,20 +1205,15 @@ export function groupPreviewRoute(group, text, override) {
     const callMode = intranetNeeded && called.length === 1 ? 'channel' : 'mention'
     return { callMode: callMode, called: called, channels: buildChannels(called, intranetNeeded ? 'intranet' : 'local'), intranetNeeded: intranetNeeded, routeReason: routeReason, keywords: keywordsMap, ignoredMentions: ignoredMentions }
   }
-  // Slim routing: no keyword auto-call. Without @ only the default
-  // member(s) run (DeepSeek in the default template); intranet keywords
-  // may only switch the default DeepSeek's channel.
-  const defaults = enabled.filter(function (m) { return m.defaultCall === true }).map(function (m) { return m.id })
-  const fallback = defaults.length > 0 ? defaults : [enabled[0].id]
-  let intranetNeeded = false
-  if (intranetHits.length > 0 && deepseekMember && fallback.indexOf(deepseekMember.id) !== -1) {
-    if (!enabledById.has('ds_intranet')) return { error: 'NO_AVAILABLE_MEMBER', called: [], channels: {} }
-    fallback[fallback.indexOf('deepseek')] = 'ds_intranet'
-    intranetNeeded = true
-    routeReason.push('命中内网关键词（' + intranetHits.slice(0, 4).join('、') + '），DeepSeek 走内网通道')
-  }
-  routeReason.push('未点名，由默认成员 ' + fallback.map(function (id) { const m = enabledById.get(id); return m && m.displayName ? m.displayName : id }).join('、') + ' 负责')
-  return { callMode: 'fallback', called: fallback, channels: buildChannels(fallback, intranetNeeded ? 'intranet' : 'local'), intranetNeeded: intranetNeeded, routeReason: routeReason, keywords: keywordsMap }
+  // Unmentioned messages: all enabled local members participate. ds_intranet
+  // joins only on an intranet keyword when enabled; a room with only
+  // ds_intranet enabled falls back to it.
+  const called = enabled.filter(function (m) { return m.id !== 'ds_intranet' }).map(function (m) { return m.id })
+  if (intranetHits.length > 0 && enabledById.has('ds_intranet')) called.push('ds_intranet')
+  const finalCalled = called.length > 0 ? called : enabled.map(function (m) { return m.id })
+  const intranetNeeded = finalCalled.includes('ds_intranet')
+  routeReason.push('未指定成员，全员参与')
+  return { callMode: 'all_unmentioned', called: finalCalled, channels: buildChannels(finalCalled, intranetNeeded ? 'intranet' : 'local'), intranetNeeded: intranetNeeded, routeReason: routeReason, keywords: keywordsMap }
 }
 
 export function groupRouteReasonArray(value) {
@@ -1230,6 +1224,7 @@ export function groupRouteReasonArray(value) {
 
 export function groupCallModeKey(mode) {
   if (mode === 'auto') return 'groupCallModeAuto'
+  if (mode === 'all_unmentioned') return 'groupCallModeAllUnmentioned'
   if (mode === 'fallback') return 'groupCallModeFallback'
   if (mode === 'channel') return 'groupCallModeChannel'
   if (mode === 'all') return 'groupCallModeAll'

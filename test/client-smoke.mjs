@@ -2189,13 +2189,13 @@ const gSummary = { id: gGroup.id, name: gGroup.name, createdAt: gIso, updatedAt:
 const gCapabilities = { relayBridge: true, deepseek: true, gemini: true }
 
 const fourGroup = {...gGroup, members: [gMembers[0], {...gMembers[0], id:'ds_intranet', displayName:'出差DS', defaultCall:false, defaultChannel:'intranet', supportedChannels:['intranet']}, gMembers[1]]}
-expect('task9 groupPreviewRoute: no @ autoCall default deepseek local', (function () {
+expect('waveA T2 groupPreviewRoute: no @ calls all enabled local members (defaultCall ignored)', (function () {
   const r = T.groupPreviewRoute(gGroup, '你好，帮我看下')
-  return r.callMode === 'fallback' && r.called.join(',') === 'deepseek' && r.channels.deepseek === 'local' && r.intranetNeeded === false && !r.error
+  return r.callMode === 'all_unmentioned' && r.called.join(',') === 'deepseek,gemini' && r.channels.deepseek === 'local' && r.channels.gemini === 'agy' && r.intranetNeeded === false && r.routeReason.join('|') === '未指定成员，全员参与' && !r.error
 })())
-expect('task9 groupPreviewRoute: capability keyword no longer auto-calls Gemini; no @ -> default DeepSeek local', (function () {
+expect('waveA T2 groupPreviewRoute: capability keyword does not narrow the unmentioned route', (function () {
   const r = T.groupPreviewRoute(gGroup, '帮我设计一个交互页面')
-  return r.callMode === 'fallback' && r.called.join(',') === 'deepseek' && r.channels.deepseek === 'local' && r.channels.gemini === undefined && r.intranetNeeded === false
+  return r.callMode === 'all_unmentioned' && r.called.join(',') === 'deepseek,gemini' && r.channels.deepseek === 'local' && r.channels.gemini === 'agy' && r.intranetNeeded === false
 })())
 expect('task9 groupPreviewRoute: @Gemini only never silently adds DeepSeek even with implementation keyword', (function () {
   const r = T.groupPreviewRoute(gGroup, '@Gemini 帮我实现这个页面')
@@ -2219,25 +2219,25 @@ expect('task9 groupPreviewRoute: @all / @全员 calls all enabled, local unless 
   return a.called.join(',') === 'deepseek,ds_intranet,gemini' && a.channels.deepseek === 'local' && a.intranetNeeded === true && a.callMode === 'all'
     && b.called.join(',') === 'deepseek,ds_intranet,gemini' && b.channels.ds_intranet === 'intranet' && b.intranetNeeded === true && b.callMode === 'all'
 })())
-expect('task9 groupPreviewRoute: keyword text no @ -> ONLY default DeepSeek; intranet keyword switches only its channel', (function () {
+expect('waveA T2 groupPreviewRoute: keyword text no @ -> all local members; intranet keyword adds ds_intranet on the intranet channel', (function () {
   const r1 = T.groupPreviewRoute(fourGroup, '帮我设计并实现这个模块')
   const r2 = T.groupPreviewRoute(fourGroup, '设计一个内网页面')
-  return r1.called.join(',') === 'deepseek' && r1.channels.deepseek === 'local' && r1.callMode === 'fallback'
-    && r2.called.join(',') === 'ds_intranet' && r2.channels.ds_intranet === 'intranet' && r2.intranetNeeded === true && r2.callMode === 'fallback'
+  return r1.called.join(',') === 'deepseek,gemini' && r1.channels.deepseek === 'local' && r1.callMode === 'all_unmentioned'
+    && r2.called.join(',') === 'deepseek,gemini,ds_intranet' && r2.channels.ds_intranet === 'intranet' && r2.channels.deepseek === 'local' && r2.intranetNeeded === true && r2.callMode === 'all_unmentioned'
 })())
-expect('task9 groupPreviewRoute: pure intranet text calls only DeepSeek intranet', (function () {
+expect('waveA T2 groupPreviewRoute: pure intranet text calls all local + ds_intranet', (function () {
   const r = T.groupPreviewRoute(fourGroup, '去内网部署一下')
-  return r.called.join(',') === 'ds_intranet' && r.channels.ds_intranet === 'intranet' && r.intranetNeeded === true && r.callMode === 'fallback'
+  return r.called.join(',') === 'deepseek,gemini,ds_intranet' && r.channels.ds_intranet === 'intranet' && r.intranetNeeded === true && r.callMode === 'all_unmentioned'
 })())
 const gNoAuto = Object.assign({}, gGroup, { autoCall: false, members: gMembers.map(function (m) { return Object.assign({}, m, { defaultCall: false }) }) })
-expect('task9 groupPreviewRoute: no defaultCall -> falls back to first enabled member (DeepSeek); explicit @ still works', (function () {
+expect('waveA T2 groupPreviewRoute: no defaultCall -> all enabled local members; explicit @ still works', (function () {
   const r1 = T.groupPreviewRoute(gNoAuto, '随便聊聊')
   const r2 = T.groupPreviewRoute(gNoAuto, '@Gemini 调研一下')
-  return !r1.error && r1.callMode === 'fallback' && r1.called.join(',') === 'deepseek' && r2.called.join(',') === 'gemini' && !r2.error
+  return !r1.error && r1.callMode === 'all_unmentioned' && r1.called.join(',') === 'deepseek,gemini' && r2.called.join(',') === 'gemini' && r2.callMode === 'mention' && !r2.error
 })())
-expect('task9 groupPreviewRoute: autoCall=false with default calls default member, ignores capability keyword', (function () {
+expect('waveA T2 groupPreviewRoute: autoCall=false unmentioned still calls all enabled local members', (function () {
   const r = T.groupPreviewRoute(Object.assign({}, gGroup, { autoCall: false }), '帮我设计')
-  return r.callMode === 'fallback' && r.called.join(',') === 'deepseek' && r.channels.deepseek === 'local' && !r.error
+  return r.callMode === 'all_unmentioned' && r.called.join(',') === 'deepseek,gemini' && r.channels.deepseek === 'local' && !r.error
 })())
 expect('task9 groupPreviewRoute: all disabled -> NO_AVAILABLE_MEMBER', (function () {
   const r = T.groupPreviewRoute(Object.assign({}, gGroup, { members: gMembers.map(function (m) { return Object.assign({}, m, { enabled: false }) }) }), '设计')
@@ -2451,61 +2451,67 @@ const gComposerHarness = function (grp, handler, opts) {
 }
 const gCSent = []
 const gC = gComposerHarness(fourGroup, function (p) { gCSent.push(p); return Promise.resolve({ ok: true, run: { id: 'r-c' } }) })
-check2('task9 Composer initial: slim single-line bar shows default DS chip with local channel toggle + label; tip/tone/effort rows removed; placeholder kept', gC.chipTexts().length === 1 && gC.chipTexts()[0].indexOf('DeepSeek') >= 0 && gC.chipTexts()[0].indexOf('本地') >= 0 && treeText(gC.host.output).indexOf('本轮呼叫：') >= 0 && gC.byClass('ec-group-composer-tip') === undefined && gC.byClass('ec-group-composer-top') === undefined && gC.byClass('ec-group-effort-preview') === undefined && gC.ta().props.placeholder.indexOf('@DeepSeek / @Gemini') >= 0 && gC.sendBtn().props.disabled === true)
+check2('waveA T2 Composer initial: no preview bar/chips/model seat; placeholder kept; empty draft disabled', gC.byClass('ec-group-preview') === undefined && gC.byClass('ec-group-chip') === undefined && gC.byClass('ec-group-model-seat') === undefined && gC.byClass('ec-group-composer-tip') === undefined && gC.byClass('ec-group-composer-top') === undefined && gC.byClass('ec-group-effort-preview') === undefined && gC.ta().props.placeholder.indexOf('@DeepSeek / @Gemini') >= 0 && gC.sendBtn().props.disabled === true)
 gC.setText('@Gemini 帮我设计一个页面')
-check2('task9 Composer @Gemini only: one Gemini chip, no DeepSeek chip, send enabled', gC.chipTexts().length === 1 && gC.chipTexts()[0].indexOf('Gemini') >= 0 && gC.chipTexts()[0].indexOf('DeepSeek') === -1 && gC.sendBtn().props.disabled === false)
+gC.host.flush()
+check2('waveA T2 Composer explicit @Gemini: send enabled directly with no confirm bar', gC.sendBtn().props.disabled === false && gC.byClass('ec-group-confirm-all') === undefined)
 gC.sendBtn().props.onClick()
 await settle(0)
 gC.host.flush()
 const gSend1 = gCSent[0] || {}
-check2('task9 Composer auto send: exact POST body group_id/text/request_id; NO override key; draft cleared on success', !!gSend1 && gSend1.group_id === gGroup.id && gSend1.text === '@Gemini 帮我设计一个页面' && typeof gSend1.request_id === 'string' && gSend1.request_id.indexOf('req-') === 0 && !Object.prototype.hasOwnProperty.call(gSend1, 'override') && gC.ta().props.value === '')
+check2('waveA T2 Composer explicit @ send: exact POST body group_id/text/request_id; NO override key; draft cleared on success', !!gSend1 && gSend1.group_id === fourGroup.id && gSend1.text === '@Gemini 帮我设计一个页面' && typeof gSend1.request_id === 'string' && gSend1.request_id.indexOf('req-') === 0 && !Object.prototype.hasOwnProperty.call(gSend1, 'override') && gC.ta().props.value === '')
 const gReq1 = gSend1.request_id
 gC.setText('请回答')
-gC.byClass('ec-group-chip-x').props.onClick()
 gC.host.flush()
-check2('task9 Composer removing last auto chip enters manual with empty selection + controlled error + disabled send', gC.chips().length === 0 && gC.byClass('ec-group-manual-tag') && gC.sendBtn().props.disabled === true && treeText(gC.host.output).indexOf('至少选择一个启用的模型。') >= 0)
-const gAddGemini = findOne(gC.host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.split(' ').indexOf('ec-group-chip-add') !== -1 && textOf(el).indexOf('Gemini') >= 0 })
-if (gAddGemini) gAddGemini.props.onClick()
-gC.host.flush()
-check2('task9 Composer manual mode can add enabled Gemini back', gC.chips().length === 1 && gC.chipTexts()[0].indexOf('Gemini') >= 0 && gC.byClass('ec-group-manual-tag') !== undefined && gC.sendBtn().props.disabled === false)
 gC.sendBtn().props.onClick()
+gC.host.flush()
+const gConfirm = gC.byClass('ec-group-confirm-all')
+check2('waveA T2 Composer unmentioned send intercepted by alertdialog listing all local members; nothing sent yet', !!gConfirm && gConfirm.props.role === 'alertdialog' && treeText(gC.host.output).indexOf('未指定成员，将由全员参与（DeepSeek、Gemini）。确认发送？') >= 0 && gCSent.length === 1 && gC.byClass('ec-group-confirm-all-send') !== undefined && gC.byClass('ec-group-confirm-all-cancel') !== undefined && gC.ta().props.value === '请回答')
+gC.byClass('ec-group-confirm-all-cancel').props.onClick()
+gC.host.flush()
+check2('waveA T2 Composer confirm cancel closes the bar, keeps draft, sends nothing', gC.byClass('ec-group-confirm-all') === undefined && gC.ta().props.value === '请回答' && gCSent.length === 1)
+gC.sendBtn().props.onClick()
+gC.host.flush()
+gC.ta().props.onKeyDown({ key: 'Escape', nativeEvent: {}, preventDefault: function () {} })
+gC.host.flush()
+check2('waveA T2 Composer Escape cancels the confirm bar and keeps the draft', gC.byClass('ec-group-confirm-all') === undefined && gC.ta().props.value === '请回答' && gCSent.length === 1)
+gC.sendBtn().props.onClick()
+gC.host.flush()
+gC.setText('请回答（改）')
+gC.host.flush()
+check2('waveA T2 Composer editing the draft clears the pending confirm', gC.byClass('ec-group-confirm-all') === undefined && gCSent.length === 1)
+gC.sendBtn().props.onClick()
+gC.host.flush()
+gC.byClass('ec-group-confirm-all-send').props.onClick()
 await settle(0)
 gC.host.flush()
 const gSend2 = gCSent[1] || {}
-check2('task9 Composer manual send: override {members:[gemini],deepseekChannel:local}; new request_id; manual selection retained after success', !!gSend2 && gSend2.override && gSend2.override.members.join(',') === 'gemini' && gSend2.override.deepseekChannel === undefined && gSend2.request_id !== gReq1 && gC.chips().length === 1 && gC.byClass('ec-group-manual-tag') !== undefined)
-gC.setText('新的问题')
-check2('task9 Composer draft edit keeps manual selection', gC.chips().length === 1 && gC.chipTexts()[0].indexOf('Gemini') >= 0 && gC.byClass('ec-group-manual-tag') !== undefined)
-gC.byClass('ec-group-restore-auto').props.onClick()
-gC.host.flush()
-check2('task9 Composer restore auto recomputes preview and removes manual tag', gC.byClass('ec-group-manual-tag') === undefined && gC.chipTexts().length === 1 && gC.chipTexts()[0].indexOf('DeepSeek') >= 0)
-gC.sendBtn().props.onClick()
-await settle(0)
-gC.host.flush()
-const gSend3 = gCSent[2] || {}
-check2('task9 Composer restored auto send omits override', !!gSend3 && !Object.prototype.hasOwnProperty.call(gSend3, 'override') && gSend3.text === '新的问题')
+check2('waveA T2 Composer confirm-all sends unmentioned payload without override, fresh request_id, clears draft and confirm', !!gSend2 && gSend2.group_id === fourGroup.id && gSend2.text === '请回答（改）' && gSend2.request_id !== gReq1 && !Object.prototype.hasOwnProperty.call(gSend2, 'override') && gC.ta().props.value === '' && gC.byClass('ec-group-confirm-all') === undefined && gCSent.length === 2)
 gC.setText('帮我实现登录')
-check2('task9 Composer keyword routes DeepSeek local initially', gC.chips().length === 1 && gC.chipTexts()[0].indexOf('DeepSeek') >= 0 && gC.chipTexts()[0].indexOf('本地') >= 0)
-gC.byClass('ec-group-ds-toggle').props.onClick()
 gC.host.flush()
-check2('task9 Composer DeepSeek local/intranet toggle enters manual and shows intranet suffix', gC.byClass('ec-group-manual-tag') !== undefined && gC.chipTexts().length === 1 && gC.chipTexts()[0].indexOf('经出差 DS·内网') >= 0)
+check2('waveA T2 Composer no automatic channel toggle or manual override UI remains', gC.byClass('ec-group-ds-toggle') === undefined && gC.byClass('ec-group-manual-tag') === undefined && gC.byClass('ec-group-restore-auto') === undefined)
 gC.sendBtn().props.onClick()
-await settle(0)
 gC.host.flush()
-const gSend4 = gCSent[3] || {}
-check2('task9 Composer DS channel override {members:[deepseek],deepseekChannel:intranet}', !!gSend4.override && gSend4.override.members.join(',') === 'ds_intranet')
+check2('waveA T2 Composer harmless keyword text still needs confirm before all-local send', gC.byClass('ec-group-confirm-all') !== undefined)
+gC.byClass('ec-group-confirm-all-cancel').props.onClick()
+gC.host.flush()
 gC.setText('失败消息')
 gC.setHandler(function (p) { gCSent.push(p); const e = new Error('fail'); e.serverMessage = '后端发送失败受控'; return Promise.reject(e) })
 gC.sendBtn().props.onClick()
+gC.host.flush()
+gC.byClass('ec-group-confirm-all-send').props.onClick()
 await settle(0)
 gC.host.flush()
-const gSend5 = gCSent[4] || {}
-check2('task9 Composer send failure: controlled message, draft + manual chips retained, button usable again', treeText(gC.host.output).indexOf('后端发送失败受控') >= 0 && gC.ta().props.value === '失败消息' && gC.chips().length === 1 && gC.sendBtn().props.disabled === false && gSend5.text === '失败消息')
+const gSend5 = gCSent[2] || {}
+check2('waveA T2 Composer send failure after confirm: controlled message, draft retained, button usable again', treeText(gC.host.output).indexOf('后端发送失败受控') >= 0 && gC.ta().props.value === '失败消息' && gC.sendBtn().props.disabled === false && !!gSend5 && gSend5.text === '失败消息')
 gC.setHandler(function (p) { gCSent.push(p); return Promise.resolve({ ok: true }) })
 gC.sendBtn().props.onClick()
+gC.host.flush()
+gC.byClass('ec-group-confirm-all-send').props.onClick()
 await settle(0)
 gC.host.flush()
-const gSend6 = gCSent[5] || {}
-check2('task9 Composer retry after failure uses fresh request_id and clears draft on success', !!gSend6 && gSend6.request_id !== gSend5.request_id && gC.ta().props.value === '')
+const gSend6 = gCSent[3] || {}
+check2('waveA T2 Composer retry after failure uses fresh request_id and clears draft on success', !!gSend6 && gSend6.request_id !== gSend5.request_id && gC.ta().props.value === '')
 gC.setText('x'.repeat(20001))
 check2('task9 Composer over 20000 chars: disabled send + clear too-long hint', gC.sendBtn().props.disabled === true && treeText(gC.host.output).indexOf('消息过长') >= 0)
 gC.host.unmount()
@@ -2519,27 +2525,35 @@ const reopenedDraft = gComposerHarness(restoredRoom, () => Promise.resolve({ok:t
 check2('draft survives composer remount', reopenedDraft.ta().props.value === '未发送的内容')
 reopenedDraft.host.unmount()
 const gCNoAuto = gComposerHarness({...gNoAuto,id:'empty-draft'},  function (p) { gCNoAutoSent.push(p); return Promise.resolve({ ok: true }) })
-check2('task9 Composer no defaultCall: falls back to first enabled member (DeepSeek); empty draft keeps send disabled', gCNoAuto.chips().length === 1 && gCNoAuto.chipTexts()[0].indexOf('DeepSeek') >= 0 && gCNoAuto.sendBtn().props.disabled === true && treeText(gCNoAuto.host.output).indexOf('已关闭自动呼叫且没有默认成员') === -1)
+check2('waveA T2 Composer no defaultCall: empty draft keeps send disabled, no preview chips', gCNoAuto.byClass('ec-group-chip') === undefined && gCNoAuto.sendBtn().props.disabled === true && treeText(gCNoAuto.host.output).indexOf('已关闭自动呼叫且没有默认成员') === -1)
 gCNoAuto.setText('@Gemini 调研一下')
-check2('task9 Composer explicit @Gemini still available when autoCall=false without defaults', gCNoAuto.chips().length === 1 && gCNoAuto.chipTexts()[0].indexOf('Gemini') >= 0 && gCNoAuto.sendBtn().props.disabled === false)
+gCNoAuto.host.flush()
+check2('waveA T2 Composer explicit @Gemini still available when autoCall=false without defaults (no confirm)', gCNoAuto.sendBtn().props.disabled === false && gCNoAuto.byClass('ec-group-confirm-all') === undefined)
 gCNoAuto.sendBtn().props.onClick()
 await settle(0)
 gCNoAuto.host.flush()
-check2('task9 Composer autoCall=false explicit @ send has no override and clears draft', gCNoAutoSent.length === 1 && !Object.prototype.hasOwnProperty.call(gCNoAutoSent[0], 'override') && gCNoAuto.ta().props.value === '')
+check2('waveA T2 Composer autoCall=false explicit @ send has no override and clears draft', gCNoAutoSent.length === 1 && !Object.prototype.hasOwnProperty.call(gCNoAutoSent[0], 'override') && gCNoAuto.ta().props.value === '')
+gCNoAuto.setText('随便聊聊')
+gCNoAuto.host.flush()
+gCNoAuto.sendBtn().props.onClick()
+gCNoAuto.host.flush()
+check2('waveA T2 Composer defaultCall=false unmentioned still confirms all enabled local members', gCNoAuto.byClass('ec-group-confirm-all') !== undefined && treeText(gCNoAuto.host.output).indexOf('DeepSeek、Gemini') >= 0 && gCNoAutoSent.length === 1)
+gCNoAuto.byClass('ec-group-confirm-all-cancel').props.onClick()
+gCNoAuto.host.flush()
 gCNoAuto.host.unmount()
 
 const gCDisabled = gComposerHarness(Object.assign({}, gGroup, { members: gMembers.map(function (m) { return Object.assign({}, m, { enabled: false }) }) }))
-check2('task9 Composer all disabled: NO_AVAILABLE controlled error + disabled send', gCDisabled.sendBtn().props.disabled === true && treeText(gCDisabled.host.output).indexOf('当前群没有可用的启用成员') >= 0 && gCDisabled.chips().length === 0)
+check2('task9 Composer all disabled: NO_AVAILABLE controlled error + disabled send', gCDisabled.sendBtn().props.disabled === true && treeText(gCDisabled.host.output).indexOf('当前群没有可用的启用成员') >= 0 && gCDisabled.byClass('ec-group-chip') === undefined)
 gCDisabled.host.unmount()
 
 const gCImeSent = []
 const gCIme = gComposerHarness(gGroup, function (p) { gCImeSent.push(p); return Promise.resolve({ ok: true }) })
-gCIme.setText('回车测试')
+gCIme.setText('@DeepSeek 回车测试')
 let gCImePrevented = 0
 gCIme.ta().props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing: true }, preventDefault: function () { gCImePrevented++ } })
 await settle(0)
 gCIme.host.flush()
-check2('task9 Composer IME composing Enter does not send/preventDefault', gCImeSent.length === 0 && gCImePrevented === 0 && gCIme.ta().props.value === '回车测试')
+check2('task9 Composer IME composing Enter does not send/preventDefault', gCImeSent.length === 0 && gCImePrevented === 0 && gCIme.ta().props.value === '@DeepSeek 回车测试')
 gCIme.ta().props.onKeyDown({ key: 'Enter', shiftKey: true, nativeEvent: {}, preventDefault: function () { gCImePrevented++ } })
 await settle(0)
 check2('task9 Composer Shift+Enter does not send', gCImeSent.length === 0 && gCImePrevented === 0)
@@ -2627,40 +2641,39 @@ gDistHost.flush()
 const gDistRowsHost = function () { return findEls(gDistHost.output, function (el) { return typeof el.props.className === 'string' && el.props.className.split(' ').indexOf('ec-group-dist-member') !== -1 }) }
 const gDistNamesHost = function () { return findEls(gDistHost.output, function (el) { return typeof el.props.className === 'string' && el.props.className === 'ec-group-dist-member-name' }).map(function (el) { return textOf(el) }) }
 const gDistBtnByText = function (txt) { return findEls(gDistHost.output, function (el) { return el.type === 'button' && textOf(el) === txt })[0] }
-check2('task9 Distribution drawer: only DeepSeek/Gemini model rows; no intranet member row', gDistRowsHost().length === 2 && gDistNamesHost().join(',') === 'DeepSeek,Gemini' && treeText(gDistHost.output).indexOf('仅对之后的任务生效') >= 0)
-gDistBtnByText('保存分工').props.onClick()
+const gDistRoleLikeInputs = function () { return findEls(gDistHost.output, function (el) { return el.type === 'input' && (el.props.value === gMembers[0].roleName || el.props.value === gMembers[0].prompt || el.props.value === gMembers[1].roleName || el.props.value === gMembers[1].prompt) }) }
+check2('waveA T2 Distribution drawer 群设置: only DeepSeek/Gemini rows; no role/prompt/defaultCall/assignment-gen controls; codexSandbox kept', gDistRowsHost().length === 2 && gDistNamesHost().join(',') === 'DeepSeek,Gemini' && treeText(gDistHost.output).indexOf('群设置') >= 0 && treeText(gDistHost.output).indexOf('仅对之后的任务生效') >= 0 && gDistRoleLikeInputs().length === 0 && findEls(gDistHost.output, function (el) { return el.type === 'textarea' }).length === 0 && gDistHost.output.toString && true && gDistBtnByText('一键生成分工建议') === undefined && gDistBtnByText('恢复全局默认') === undefined && gDistBtnByText('生成分工建议') === undefined && findOne(gDistHost.output, function (el) { return el.props && el.props['data-codex-sandbox'] === '1' }) !== undefined && gDistBtnByText('保存设置') !== undefined)
+gDistBtnByText('保存设置').props.onClick()
 await settle(0)
 gDistHost.flush()
 const gDistP1 = gDistCalls[0] || {}
-check2('task9 Distribution save payload: authorized fields only, preserves provider/channel/members, no hub/cwd/name', !!gDistP1 && gDistP1.group_id === gGroup.id && gDistP1.autoCall === true && gDistP1.synthesis === true && gDistP1.autoMemory === undefined && gDistP1.approval === 'local' && gDistP1.memberTimeoutSec === 600 && Array.isArray(gDistP1.intranetKeywords) && gDistP1.intranetKeywords.indexOf('内网') >= 0 && Array.isArray(gDistP1.members) && gDistP1.members.length === 2 && gDistP1.members[0].id === 'deepseek' && gDistP1.members[0].provider === 'deepseek' && gDistP1.members[0].defaultChannel === 'local' && gDistP1.members[0].supportedChannels.join(',') === 'local,intranet' && gDistP1.members[0].enabled === true && gDistP1.members[0].defaultCall === true && gDistP1.members[1].provider === 'gemini' && gDistP1.members[1].defaultChannel === 'agy' && !Object.prototype.hasOwnProperty.call(gDistP1, 'hubSessionId') && !Object.prototype.hasOwnProperty.call(gDistP1, 'cwd') && !Object.prototype.hasOwnProperty.call(gDistP1, 'name') && JSON.stringify(gDistP1).indexOf('hub-session-xyz') === -1 && treeText(gDistHost.output).indexOf('分工已保存，仅对之后的任务生效。') >= 0)
+check2('waveA T2 Distribution save payload: authorized fields only incl. autoHandoff defaults + codexSandbox; no role/defaultCall/assignmentCustom/hub/cwd/name', !!gDistP1 && gDistP1.group_id === gGroup.id && gDistP1.autoCall === true && gDistP1.synthesis === true && gDistP1.autoMemory === undefined && gDistP1.approval === 'local' && gDistP1.memberTimeoutSec === 600 && gDistP1.autoHandoff === true && gDistP1.autoHandoffMaxHops === 10 && gDistP1.codexSandbox === 'workspace-write' && Array.isArray(gDistP1.intranetKeywords) && gDistP1.intranetKeywords.indexOf('内网') >= 0 && Array.isArray(gDistP1.members) && gDistP1.members.length === 2 && gDistP1.members[0].id === 'deepseek' && gDistP1.members[0].provider === 'deepseek' && gDistP1.members[0].defaultChannel === 'local' && gDistP1.members[0].supportedChannels.join(',') === 'local,intranet' && gDistP1.members[0].enabled === true && gDistP1.members[0].roleName === '' && gDistP1.members[0].prompt === '' && !Object.prototype.hasOwnProperty.call(gDistP1.members[0], 'defaultCall') && !Object.prototype.hasOwnProperty.call(gDistP1.members[0], 'assignmentCustom') && gDistP1.members[1].provider === 'gemini' && gDistP1.members[1].defaultChannel === 'agy' && !Object.prototype.hasOwnProperty.call(gDistP1, 'hubSessionId') && !Object.prototype.hasOwnProperty.call(gDistP1, 'cwd') && !Object.prototype.hasOwnProperty.call(gDistP1, 'name') && JSON.stringify(gDistP1).indexOf('hub-session-xyz') === -1 && treeText(gDistHost.output).indexOf('群设置已保存，仅对之后的任务生效。') >= 0)
 const gDistTimeoutInput = function () { return findEls(gDistHost.output, function (el) { return el.type === 'input' && el.props.type === 'number' })[0] }
-const gDistRoleInput = function () { return findEls(gDistHost.output, function (el) { return el.type === 'input' && el.props.type === 'text' && el.props.value === gMembers[0].roleName })[0] }
 const gDistSaveCount = gDistCalls.length
 gDistTimeoutInput().props.onChange({ target: { value: '5' } })
 gDistHost.flush()
-gDistBtnByText('保存分工').props.onClick()
+gDistBtnByText('保存设置').props.onClick()
 await settle(0)
 gDistHost.flush()
 check2('task9 Distribution local basic validation: timeout 30–1800 controlled error, preserves form, no save', gDistCalls.length === gDistSaveCount && treeText(gDistHost.output).indexOf('成员超时需为 30–1800 秒。') >= 0 && gDistTimeoutInput().props.value === '5')
-gDistTimeoutInput().props.onChange({ target: { value: '600' } })
-gDistRoleInput().props.onChange({ target: { value: '新角色名' } })
+gDistTimeoutInput().props.onChange({ target: { value: '700' } })
 gDistHost.flush()
-gDistBehavior = function () { const e = new Error('fail'); e.serverMessage = '后端受控：角色不合法'; return Promise.reject(e) }
-gDistBtnByText('保存分工').props.onClick()
+gDistBehavior = function () { const e = new Error('fail'); e.serverMessage = '后端受控：设置不合法'; return Promise.reject(e) }
+gDistBtnByText('保存设置').props.onClick()
 await settle(0)
 gDistHost.flush()
-check2('task9 Distribution save error: controlled backend message, edited role input preserved', treeText(gDistHost.output).indexOf('后端受控：角色不合法') >= 0 && findEls(gDistHost.output, function (el) { return el.type === 'input' && el.props.value === '新角色名' }).length === 1)
+check2('waveA T2 Distribution save error: controlled backend message, edited timeout input preserved', treeText(gDistHost.output).indexOf('后端受控：设置不合法') >= 0 && gDistTimeoutInput().props.value === '700')
 gDistBehavior = null
-gDistBtnByText('保存分工').props.onClick()
+gDistBtnByText('保存设置').props.onClick()
 await settle(0)
 gDistHost.flush()
 const gDistP2 = gDistCalls[gDistCalls.length - 1] || {}
-  check2('task9 Distribution edited member saves roleName and preserves whitelisted fields', gDistP2.members[0].roleName === '新角色名' && gDistP2.members[1].roleName === gMembers[1].roleName && Object.keys(gDistP2.members[0]).sort().join(',') === 'assignmentCustom,defaultCall,defaultChannel,displayName,enabled,id,keywords,prompt,provider,roleName,supportedChannels')
+  check2('waveA T2 Distribution edited settings save whitelisted member fields only (no role/duty/defaultCall/assignmentCustom)', gDistP2.memberTimeoutSec === 700 && gDistP2.members[0].roleName === '' && gDistP2.members[1].roleName === '' && gDistP2.members[0].keywords.indexOf('代码') >= 0 && Object.keys(gDistP2.members[0]).sort().join(',') === 'defaultChannel,displayName,enabled,id,keywords,prompt,provider,roleName,supportedChannels')
 gDistBtnByText('恢复默认').props.onClick()
 await settle(0)
 gDistHost.flush()
 const gDistP3 = gDistCalls[gDistCalls.length - 1] || {}
-check2('task9 Distribution resetDefaults sends only {group_id, resetDefaults:true} and shows success', Object.keys(gDistP3).sort().join(',') === 'group_id,resetDefaults' && gDistP3.group_id === gGroup.id && gDistP3.resetDefaults === true && treeText(gDistHost.output).indexOf('已恢复默认分工。') >= 0 && gDistRoleInput() && gDistRoleInput().props.value === gMembers[0].roleName)
+check2('waveA T2 Distribution resetDefaults sends only {group_id, resetDefaults:true}, shows success, form back to default timeout', Object.keys(gDistP3).sort().join(',') === 'group_id,resetDefaults' && gDistP3.group_id === gGroup.id && gDistP3.resetDefaults === true && treeText(gDistHost.output).indexOf('已恢复默认设置。') >= 0 && gDistTimeoutInput() && gDistTimeoutInput().props.value === '600')
 gDistHost.unmount()
 
 
@@ -3075,7 +3088,7 @@ await (async function () {
   host.flush()
   const text = treeText(host.output)
   check2('v18 Distribution drawer: no 开工前确认 / 交流习惯 / 预检执行者 controls', text.indexOf('开工前先确认') === -1 && text.indexOf('交流习惯反馈') === -1 && text.indexOf('开工前确认执行者') === -1)
-  findEls(host.output, function (el) { return el.type === 'button' && textOf(el) === '保存分工' })[0].props.onClick()
+  findEls(host.output, function (el) { return el.type === 'button' && textOf(el) === '保存设置' })[0].props.onClick()
   await settle(0); host.flush()
   const payload = calls[calls.length - 1] || {}
   check2('v18 Distribution save payload omits legacy clarify/preflight/habit fields; authorized fields remain', !Object.prototype.hasOwnProperty.call(payload, 'clarifyBeforeStart') && !Object.prototype.hasOwnProperty.call(payload, 'preflightExecutor') && !Object.prototype.hasOwnProperty.call(payload, 'habitFeedback') && payload.group_id === gGroup.id && payload.autoCall === true && payload.synthesis === true && Array.isArray(payload.members) && payload.members.length === 2 && !Object.prototype.hasOwnProperty.call(payload, 'hubSessionId') && !Object.prototype.hasOwnProperty.call(payload, 'cwd') && !Object.prototype.hasOwnProperty.call(payload, 'name'))
@@ -3107,13 +3120,13 @@ await (async function () {
   }
   const d1 = mountDist(baseGroup)
   check2('unlimited timeout: finite room shows unchecked 不限时间, numeric input enabled with 120 and hint present', !!unlimitedCheck(d1.host) && unlimitedCheck(d1.host).props.checked === false && timeoutInput(d1.host).props.value === '120' && timeoutInput(d1.host).props.disabled === false && treeText(d1.host.output).indexOf('开启后成员任务不会自动超时，可能长期占用本群队列') >= 0)
-  byText(d1.host, '保存分工').props.onClick()
+  byText(d1.host, '保存设置').props.onClick()
   await settle(0); d1.host.flush()
   check2('unlimited timeout: finite room saves numeric memberTimeoutSec (120)', d1.calls.length === 1 && d1.calls[0].memberTimeoutSec === 120)
   unlimitedCheck(d1.host).props.onChange({ target: { checked: true } })
   d1.host.flush()
   check2('unlimited timeout: checking 不限时间 disables and clears numeric input (placeholder 不限时)', unlimitedCheck(d1.host).props.checked === true && timeoutInput(d1.host).props.disabled === true && timeoutInput(d1.host).props.value === '' && timeoutInput(d1.host).props.placeholder === '不限时')
-  byText(d1.host, '保存分工').props.onClick()
+  byText(d1.host, '保存设置').props.onClick()
   await settle(0); d1.host.flush()
   check2('unlimited timeout: saving an unlimited room sends memberTimeoutSec: null', d1.calls.length === 2 && d1.calls[1].memberTimeoutSec === null)
   unlimitedCheck(d1.host).props.onChange({ target: { checked: false } })
@@ -3121,7 +3134,7 @@ await (async function () {
   check2('unlimited timeout: unchecking re-enables numeric input with the finite default 600', unlimitedCheck(d1.host).props.checked === false && timeoutInput(d1.host).props.disabled === false && timeoutInput(d1.host).props.value === '600')
   timeoutInput(d1.host).props.onChange({ target: { value: '120' } })
   d1.host.flush()
-  byText(d1.host, '保存分工').props.onClick()
+  byText(d1.host, '保存设置').props.onClick()
   await settle(0); d1.host.flush()
   check2('unlimited timeout: switching back to finite saves 120 again', d1.calls.length === 3 && d1.calls[2].memberTimeoutSec === 120)
   d1.host.unmount()
@@ -3129,7 +3142,7 @@ await (async function () {
   // Load an existing unlimited room (null) → checked, input disabled, reset keeps v21 unlimited default.
   const d2 = mountDist(Object.assign({}, g4DistGroup, { memberTimeoutSec: null }))
   check2('unlimited timeout: a room stored with null loads checked + disabled numeric input', unlimitedCheck(d2.host).props.checked === true && timeoutInput(d2.host).props.disabled === true && timeoutInput(d2.host).props.value === '')
-  byText(d2.host, '保存分工').props.onClick()
+  byText(d2.host, '保存设置').props.onClick()
   await settle(0); d2.host.flush()
   check2('unlimited timeout: saving an unchanged unlimited room keeps memberTimeoutSec: null', d2.calls.length === 1 && d2.calls[0].memberTimeoutSec === null)
   byText(d2.host, '恢复默认').props.onClick()
@@ -3143,16 +3156,16 @@ await (async function () {
   const sent = []
   let rejectNext = false
   const h = gComposerHarness(gGroup, function (p) { sent.push(p); if (rejectNext) { const e = new Error('fail'); e.serverMessage = '发送受控失败'; return Promise.reject(e) } return Promise.resolve({ ok: true }) }, {})
-  h.setText('直接发送，不走开工前确认')
+  h.setText('@DeepSeek 直接发送，不走开工前确认')
   h.sendBtn().props.onClick()
   await g4After(h.host, 3)
-  check2('v18 composer direct send: no preflight state, cleans payload without clarification/preflightId, clears draft on success', sent.length === 1 && sent[0].text === '直接发送，不走开工前确认' && sent[0].group_id === gGroup.id && sent[0].request_id.indexOf('req-') === 0 && !Object.prototype.hasOwnProperty.call(sent[0], 'clarification') && !Object.prototype.hasOwnProperty.call(sent[0], 'preflightId') && h.ta().props.value === '' && treeText(h.host.output).indexOf('开工前确认') === -1 && !h.byClass('ec-group-preflight-status'))
+  check2('v18 composer direct send: no preflight state, cleans payload without clarification/preflightId, clears draft on success', sent.length === 1 && sent[0].text === '@DeepSeek 直接发送，不走开工前确认' && sent[0].group_id === gGroup.id && sent[0].request_id.indexOf('req-') === 0 && !Object.prototype.hasOwnProperty.call(sent[0], 'clarification') && !Object.prototype.hasOwnProperty.call(sent[0], 'preflightId') && h.ta().props.value === '' && treeText(h.host.output).indexOf('开工前确认') === -1 && !h.byClass('ec-group-preflight-status'))
   // Error path keeps draft and shows controlled error.
-  h.setText('失败保留草稿')
+  h.setText('@DeepSeek 失败保留草稿')
   rejectNext = true
   h.sendBtn().props.onClick()
   await g4After(h.host, 3)
-  check2('v18 composer send failure: controlled error shown, draft retained, no legacy preflight retry/direct buttons', sent.length === 2 && h.ta().props.value === '失败保留草稿' && treeText(h.host.output).indexOf('发送受控失败') >= 0 && !h.byClass('ec-group-preflight-retry') && !h.byClass('ec-group-preflight-error'))
+  check2('v18 composer send failure: controlled error shown, draft retained, no legacy preflight retry/direct buttons', sent.length === 2 && h.ta().props.value === '@DeepSeek 失败保留草稿' && treeText(h.host.output).indexOf('发送受控失败') >= 0 && !h.byClass('ec-group-preflight-retry') && !h.byClass('ec-group-preflight-error'))
   h.host.unmount()
   // fillDraft prop from handoff card fills textarea with @mention + handoff text.
   const sent2 = []
@@ -3261,10 +3274,10 @@ await (async function () {
   })
   host.flush()
   const ta = findOne(host.output, function (el) { return el.type === 'textarea' })
-  ta.props.onChange({ target: { value: '旧预检不应弹窗' } }); host.flush()
+  ta.props.onChange({ target: { value: '@DeepSeek 旧预检不应弹窗' } }); host.flush()
   findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-send-btn') !== -1 }).props.onClick()
   await g4After(host, 3)
-  check2('v18 composer ignores legacy pendingPreflight/onPreflight and sends clean body', sends.length === 1 && sends[0].text === '旧预检不应弹窗' && !Object.prototype.hasOwnProperty.call(sends[0], 'clarification') && !Object.prototype.hasOwnProperty.call(sends[0], 'preflightId') && treeText(host.output).indexOf('开工前确认') === -1 && treeText(host.output).indexOf('应接不暇') === -1 && treeText(host.output).indexOf('不应出现') === -1)
+  check2('v18 composer ignores legacy pendingPreflight/onPreflight and sends clean body', sends.length === 1 && sends[0].text === '@DeepSeek 旧预检不应弹窗' && !Object.prototype.hasOwnProperty.call(sends[0], 'clarification') && !Object.prototype.hasOwnProperty.call(sends[0], 'preflightId') && treeText(host.output).indexOf('开工前确认') === -1 && treeText(host.output).indexOf('应接不暇') === -1 && treeText(host.output).indexOf('不应出现') === -1)
   host.unmount()
 })()
 
@@ -3494,37 +3507,31 @@ const v9GroupCapture = capture(h(T.GroupComposer, {t: t,group:fourGroup}))
 const v9GroupSelHost = v9GroupCapture.hosts.filter(function (el) { return el.type === 'select' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-model-select') !== -1 })[0]
 const v9GroupDockHost = v9GroupCapture.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-native-composer-dock') !== -1 })[0]
 const v9GroupSendHost = v9GroupCapture.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-send-btn') !== -1 })[0]
-const v9GroupOptions = v9GroupSelHost && v9GroupSelHost.props.children ? v9GroupSelHost.props.children.filter(Boolean).map(function (o) { return o.props && o.props.value }) : []
-check2('v9 group composer: bottom-right model seat offers auto/DeepSeek/intranet/Gemini, has voice mic + icon send, and an empty reserved metrics dock', !!v9GroupSelHost && v9GroupSelHost.props.value === 'auto' && v9GroupOptions.indexOf('auto') >= 0 && v9GroupOptions.indexOf('deepseek') >= 0 && v9GroupOptions.indexOf('ds_intranet') >= 0 && v9GroupOptions.indexOf('gemini') >= 0 && v9GroupCapture.hosts.some(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-composer-mic') !== -1 }) && !!v9GroupSendHost && v9GroupSendHost.props['aria-label'] === '发送' && !!v9GroupDockHost && v9GroupDockHost.props['aria-hidden'] === 'true' && v9GroupDockHost.props.children == null)
+check2('waveA T2 v9 group composer: no model-seat/分工 select; voice mic + icon send + empty reserved metrics dock remain', !v9GroupSelHost && v9GroupCapture.hosts.some(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-composer-mic') !== -1 }) && !!v9GroupSendHost && v9GroupSendHost.props['aria-label'] === '发送' && !!v9GroupDockHost && v9GroupDockHost.props['aria-hidden'] === 'true' && v9GroupDockHost.props.children == null)
 
 await (async function () {
   const sends = []
   const host = mountManual(T.GroupComposer, {
     t: t, group: Object.assign({}, fourGroup, { clarifyBeforeStart: false }),
     onSend: function (payload) { sends.push(payload); return Promise.resolve({ ok: true }) },
-    onPreflight: function () { return Promise.resolve({ ok: true, needsClarification: false, questions: [], assumptions: [] }) },
-    onPreflightDone: function () {}, onDismissPreflight: function () { return Promise.resolve({ ok: true }) }, pendingPreflight: null, restoreTick: 0,
   })
   host.flush()
   const ta = function () { return findEls(host.output, function (el) { return el.type === 'textarea' })[0] }
   const sel = function () { return findEls(host.output, function (el) { return el.type === 'select' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-model-select') !== -1 })[0] }
   const send = function () { return findEls(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-send-btn') !== -1 })[0] }
-  ta().props.onChange({ target: { value: '只让 Gemini 回答这个问题' } }); host.flush()
-  sel().props.onChange({ target: { value: 'gemini' } }); host.flush()
-  check2('v9 group model seat: choosing Gemini enters manual single-member mode (route preview no longer auto)', sel().props.value === 'gemini' && treeText(host.output).indexOf('手动指定') >= 0)
+  ta().props.onChange({ target: { value: '@Gemini 只让 Gemini 回答这个问题' } }); host.flush()
+  check2('waveA T2 group composer: no model-seat/分工 select remains (explicit @ replaces it)', !sel())
   send().props.onClick(); await settle(0); host.flush()
   const pGem = sends[sends.length - 1] || {}
-  check2('v9 group model seat: Gemini choice reaches /send as override {members:[gemini], deepseekChannel:local}', !!pGem.override && pGem.override.members.join(',') === 'gemini' && pGem.override.deepseekChannel === undefined && pGem.group_id === gGroup.id)
-  ta().props.onChange({ target: { value: '只让出差 DS 查这个' } }); host.flush()
-  sel().props.onChange({ target: { value: 'ds_intranet' } }); host.flush()
-  send().props.onClick(); await settle(0); host.flush()
-  const pIntra = sends[sends.length - 1] || {}
-  check2('v9 group model seat: intranet choice reaches /send as DeepSeek override with deepseekChannel intranet', !!pIntra.override && pIntra.override.members.join(',') === 'ds_intranet')
+  check2('waveA T2 group composer: explicit @Gemini reaches /send directly with no override', pGem.text === '@Gemini 只让 Gemini 回答这个问题' && !pGem.override && pGem.group_id === fourGroup.id && sends.length === 1)
   ta().props.onChange({ target: { value: '自动分工就好' } }); host.flush()
-  sel().props.onChange({ target: { value: 'auto' } }); host.flush()
   send().props.onClick(); await settle(0); host.flush()
+  check2('waveA T2 group composer: unmentioned send invokes the confirm-all bar instead of sending', sends.length === 1 && !!findOne(host.output, function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-confirm-all') !== -1 }))
+  const confirmSend = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-confirm-all-send') !== -1 })
+  if (confirmSend) confirmSend.props.onClick()
+  await settle(0); host.flush()
   const pAuto = sends[sends.length - 1] || {}
-  check2('v9 group model seat: choosing Auto clears manual override again; /send carries no override', sel().props.value === 'auto' && !pAuto.override && pAuto.group_id === gGroup.id && pAuto.text === '自动分工就好')
+  check2('waveA T2 group composer: confirmed unmentioned send reaches /send without override', sends.length === 2 && !pAuto.override && pAuto.group_id === fourGroup.id && pAuto.text === '自动分工就好')
   host.unmount()
 })()
 
@@ -3794,7 +3801,7 @@ await (async function () {
   check2('v16 distribution drawer: shows 整合执行者 selector with both DeepSeek/Gemini options, Gemini selected + hint', !!execSelect() && execSelect().props.value === 'gemini' && execSelect().props.children.some(function (o) { return o.props.value === 'deepseek' && textOf(o) === 'DeepSeek' }) && execSelect().props.children.some(function (o) { return o.props.value === 'gemini' && textOf(o) === 'Gemini' }) && treeText(host.output).indexOf('整合执行者') >= 0 && treeText(host.output).indexOf('自动整合和「整合本轮」都由所选成员执行') >= 0)
   execSelect().props.onChange({ target: { value: 'deepseek' } })
   host.flush()
-  btnByText('保存分工').props.onClick()
+  btnByText('保存设置').props.onClick()
   await settle(0); host.flush()
   check2('v16 distribution save: synthesisExecutor=deepseek sent alongside authorized fields', calls.length === 1 && calls[0].synthesisExecutor === 'deepseek' && calls[0].synthesis === true && !Object.prototype.hasOwnProperty.call(calls[0], 'hubSessionId') && !Object.prototype.hasOwnProperty.call(calls[0], 'cwd'))
   btnByText('恢复默认').props.onClick()
@@ -3998,9 +4005,12 @@ await (async function () {
   if (saveBtn) saveBtn.props.onClick()
   await settle(0); host.flush(); await settle(0); host.flush()
   const saveCall = calls.find(function (c) { return c.url.indexOf('/employees/save') !== -1 })
-  check2('v20 employee manager: save posts built-in profile without http field and notifies parent',
+  check2('waveA T2 employee manager: form no longer edits defaultRoleName/defaultPrompt; save posts built-in profile without http/role/duty fields and notifies parent',
     !!saveCall && saveCall.body.employee.id === 'deepseek' && saveCall.body.employee.displayName === 'DeepSeek 主程'
-    && !Object.prototype.hasOwnProperty.call(saveCall.body.employee, 'http') && changed === 1)
+    && !Object.prototype.hasOwnProperty.call(saveCall.body.employee, 'http')
+    && !Object.prototype.hasOwnProperty.call(saveCall.body.employee, 'defaultRoleName')
+    && !Object.prototype.hasOwnProperty.call(saveCall.body.employee, 'defaultPrompt')
+    && treeText(host.output).indexOf('全局默认角色名') === -1 && treeText(host.output).indexOf('全局默认职责说明') === -1 && changed === 1)
   host.unmount()
   globalThis.fetch = prevFetch
 })()
@@ -4119,34 +4129,8 @@ await (async function () {
   })
   await settle(0); host.flush(); await settle(0); host.flush()
   let text = treeText(host.output)
-  check2('v17C distribution drawer: member rows show 继承全局默认 / 本房已自定义 badges and restore button for custom only', text.indexOf('继承全局默认') >= 0 && text.indexOf('本房已自定义') >= 0 && findEls(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-restore-default') !== -1 }).length === 1)
-  const restoreMember = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-restore-default') !== -1 })
-  if (restoreMember) restoreMember.props.onClick()
-  host.flush()
-  check2('v17C distribution drawer: restore global default clears room override using global employee role/prompt', treeText(host.output).indexOf('本房已自定义') === -1 && treeText(host.output).indexOf('继承全局默认') >= 0 && calls[saved.length ? 0 : 0] && saved.length === 0)
-  // One-click assignment generation: no call/post until user clicks, preview only, apply saves.
-  check2('v17C assignment generation: no model route call before explicit click and no auto-save', genCalls === 0 && saved.length === 0)
-  const genPromptEl = findOne(host.output, function (el) { return el.type === 'textarea' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-assign-gen-prompt') !== -1 })
-  if (genPromptEl) genPromptEl.props.onChange({ target: { value: '做开发与审查' } })
-  host.flush()
-  const genBtn = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-assign-gen-btn') !== -1 })
-  if (genBtn) genBtn.props.onClick()
-  await settle(0); host.flush(); await settle(0); host.flush()
-  const genCall = calls.find(function (c) { return c.url.indexOf('/group/assignment/generate') !== -1 })
-  text = treeText(host.output)
-  const genRoleInputsPreview = findEls(host.output, function (el) { return el.type === 'input' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-assign-gen-role') !== -1 })
-  check2('v17C assignment generation: clicking calls route once with group_id/prompt and shows editable preview (summary, match notes, unmatched disabled)', genCalls === 1 && !!genCall && genCall.body.group_id === groupC.id && genCall.body.prompt === '做开发与审查' && text.indexOf('生成摘要') >= 0 && text.indexOf('未匹配') >= 0 && !!genRoleInputsPreview[0] && genRoleInputsPreview[0].props.value === '建议评审' && saved.length === 0)
-  const genRoleInputs = findEls(host.output, function (el) { return el.type === 'input' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-assign-gen-role') !== -1 })
-  if (genRoleInputs[0]) genRoleInputs[0].props.onChange({ target: { value: '修改后的评审' } })
-  host.flush()
-  const applyGenBtn = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-assign-gen-apply') !== -1 })
-  if (applyGenBtn) applyGenBtn.props.onClick()
-  await settle(0); host.flush(); await settle(0); host.flush()
-  const genSave = saved.slice(-1)[0] || {}
-  const genMembers = Array.isArray(genSave.members) ? genSave.members : []
-  const gm = genMembers.find(function (m) { return m.id === 'gemini' })
-  const ds = genMembers.find(function (m) { return m.id === 'deepseek' })
-  check2('v17C assignment apply: only after confirming 应用分工 saves edited role/prompt into room members as custom overrides; unmatched ignored; still one generation call', saved.length === 1 && !!gm && gm.roleName === '修改后的评审' && gm.prompt === '建议职责' && gm.assignmentCustom === true && !!ds && ds.roleName === '建议实现' && ds.prompt === '实现职责' && ds.assignmentCustom === true && genCalls === 1 && treeText(host.output).indexOf('分工建议已应用并保存') >= 0)
+  check2('waveA T2 distribution drawer: no 继承/自定义 badges, restore-default, assignment-gen UI or role/duty textareas; codexSandbox select kept', text.indexOf('继承全局默认') === -1 && text.indexOf('本房已自定义') === -1 && text.indexOf('恢复全局默认') === -1 && text.indexOf('一键生成分工建议') === -1 && text.indexOf('生成分工建议') === -1 && !findOne(host.output, function (el) { return el.type === 'textarea' }) && !findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && (el.props.className.indexOf('ec-group-restore-default') !== -1 || el.props.className.indexOf('ec-group-assign-gen') !== -1) }) && !!findOne(host.output, function (el) { return el.props && el.props['data-codex-sandbox'] === '1' }))
+  check2('waveA T2 assignment generation: no route call before/without any UI and no auto-save', genCalls === 0 && saved.length === 0)
   // v18: legacy habit feedback switch removed from distribution settings; save payload omits it.
   const habitBox = findOne(host.output, function (el) { return el.type === 'input' && el.props.type === 'checkbox' && el.props['aria-label'] === t('groupDistHabitFeedback') })
   check2('v18 distribution drawer: legacy 交流习惯反馈 checkbox removed', !habitBox && treeText(host.output).indexOf('交流习惯反馈') === -1)
@@ -4154,7 +4138,7 @@ await (async function () {
   if (saveDistBtn) saveDistBtn.props.onClick()
   await settle(0); host.flush(); await settle(0); host.flush()
   const distSave = saved.slice(-1)[0] || {}
-  check2('v18 distribution save: no habitFeedback/clarify/preflight fields; no extra reload while editing', !Object.prototype.hasOwnProperty.call(distSave, 'habitFeedback') && !Object.prototype.hasOwnProperty.call(distSave, 'clarifyBeforeStart') && !Object.prototype.hasOwnProperty.call(distSave, 'preflightExecutor') && reloaded === 0)
+  check2('waveA T2 distribution save: no habitFeedback/clarify/preflight fields; members carry no defaultCall/assignmentCustom; no extra reload while editing', !Object.prototype.hasOwnProperty.call(distSave, 'habitFeedback') && !Object.prototype.hasOwnProperty.call(distSave, 'clarifyBeforeStart') && !Object.prototype.hasOwnProperty.call(distSave, 'preflightExecutor') && Array.isArray(distSave.members) && distSave.members.every(function (m) { return !Object.prototype.hasOwnProperty.call(m, 'defaultCall') && !Object.prototype.hasOwnProperty.call(m, 'assignmentCustom') }) && reloaded === 0)
   host.unmount()
   globalThis.fetch = prevFetch
 })()
@@ -4443,12 +4427,12 @@ expect('v22 groupPreviewRoute: sentence-leading ChatGPT，/gpt：/codex, and 让
   const r = T.groupPreviewRoute(gCodexGroup, txt)
   return r.called.join(',') === 'codex' && r.channels.codex === 'codex' && r.routeReason.join('|').indexOf('显式点名 ChatGPT') >= 0
 }))
-expect('v22 groupPreviewRoute: body mentions never auto-call ChatGPT; explicit @DeepSeek/@Gemini behaviour preserved', (function () {
+expect('waveA T2 groupPreviewRoute: body mentions trigger all enabled local members (incl. ChatGPT); explicit @DeepSeek/@Gemini behaviour preserved', (function () {
   const plain = T.groupPreviewRoute(gCodexGroup, '我刚才问过 ChatGPT 一个问题')
   const both = T.groupPreviewRoute(gCodexGroup, '@DeepSeek @gpt 一起看')
   const gem = T.groupPreviewRoute(gCodexGroup, '@Gemini 调研一下')
   const all = T.groupPreviewRoute(gCodexGroup, '@all 一起看')
-  return plain.callMode === 'fallback' && plain.called.join(',') === 'deepseek' && both.called.join(',') === 'deepseek,codex' && both.channels.deepseek === 'local' && both.channels.codex === 'codex' && both.routeReason.join('|').indexOf('显式 @ DeepSeek、ChatGPT') >= 0 && gem.called.join(',') === 'gemini' && all.called.join(',') === 'deepseek,gemini,codex'
+  return plain.callMode === 'all_unmentioned' && plain.called.join(',') === 'deepseek,gemini,codex' && both.called.join(',') === 'deepseek,codex' && both.channels.deepseek === 'local' && both.channels.codex === 'codex' && both.routeReason.join('|').indexOf('显式 @ DeepSeek、ChatGPT') >= 0 && gem.called.join(',') === 'gemini' && all.called.join(',') === 'deepseek,gemini,codex'
 })())
 expect('v22 groupPreviewRoute: manual override with codex; disabled codex is ignored', (function () {
   const manual = T.groupPreviewRoute(gCodexGroup, 'x', { members: ['codex'], deepseekChannel: 'local' })
@@ -4763,24 +4747,16 @@ await (async function () {
   gc.ta().props.onKeyDown({ key: 'Enter', nativeEvent: {}, preventDefault: function () {} }); gc.host.flush()
   check2('v22 GroupComposer @gpt selection inserts @ChatGPT (no send)', gc.ta().props.value === '@ChatGPT ' && gCodexSent.length === 0)
   gc.setText('@codex 帮我实现登录'); gc.host.flush()
-  check2('v22 GroupComposer @codex predicts one ChatGPT chip and enables send', gc.chips().length === 1 && gc.chipTexts()[0].indexOf('ChatGPT') >= 0 && gc.sendBtn().props.disabled === false)
+  check2('waveA T2 GroupComposer @codex explicit: send enabled with no confirm bar or preview chip', gc.byClass('ec-group-confirm-all') === undefined && gc.byClass('ec-group-chip') === undefined && gc.sendBtn().props.disabled === false)
   gc.sendBtn().props.onClick(); await settle(0); gc.host.flush()
   const sentAutoCodex = gCodexSent[0] || {}
   check2('v22 GroupComposer auto @codex send: exact payload without manual override, draft cleared', sentAutoCodex.text === '@codex 帮我实现登录' && typeof sentAutoCodex.request_id === 'string' && sentAutoCodex.request_id.indexOf('req-') === 0 && !Object.prototype.hasOwnProperty.call(sentAutoCodex, 'override') && gc.ta().props.value === '')
   gc.setText('再修一个'); gc.host.flush()
-  const seatSel = findOne(gc.host.output, function (el) { return el.type === 'select' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-model-select') !== -1 })
-  const seatText = seatSel ? textOf(seatSel) : ''
-  if (seatSel) seatSel.props.onChange({ target: { value: 'codex' } }); gc.host.flush()
-  check2('v22 GroupComposer model seat lists ChatGPT and selects it as one manual member', !!seatSel && seatText.indexOf('ChatGPT') >= 0 && gc.byClass('ec-group-manual-tag') !== undefined && gc.chips().length === 1 && gc.chipTexts()[0].indexOf('ChatGPT') >= 0)
-  gc.sendBtn().props.onClick(); await settle(0); gc.host.flush()
-  const sentManualCodex = gCodexSent[1] || {}
-  check2('v22 GroupComposer manual ChatGPT send: override {members:[codex],deepseekChannel:local} + fresh request_id', !!sentManualCodex.override && sentManualCodex.override.members.join(',') === 'codex' && sentManualCodex.override.deepseekChannel === undefined && sentManualCodex.request_id !== sentAutoCodex.request_id)
-  // manual add-member buttons include ChatGPT
-  gc.byClass('ec-group-restore-auto').props.onClick(); gc.host.flush()
-  gc.byClass('ec-group-chip-x').props.onClick(); gc.host.flush()
-  const addCodexBtn = findOne(gc.host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-chip-add') !== -1 && textOf(el).indexOf('ChatGPT') >= 0 })
-  if (addCodexBtn) addCodexBtn.props.onClick(); gc.host.flush()
-  check2('v22 GroupComposer manual add-member buttons include ChatGPT', !!addCodexBtn && gc.chipTexts().length === 1 && gc.chipTexts()[0].indexOf('ChatGPT') >= 0)
+  gc.sendBtn().props.onClick(); gc.host.flush()
+  check2('waveA T2 GroupComposer unmentioned ChatGPT room: confirm bar lists ChatGPT with the other enabled local members; nothing sent yet', gCodexSent.length === 1 && gc.byClass('ec-group-confirm-all') !== undefined && treeText(gc.host.output).indexOf('ChatGPT') >= 0 && gc.byClass('ec-group-model-seat') === undefined && gc.byClass('ec-group-chip') === undefined)
+  gc.byClass('ec-group-confirm-all-send').props.onClick(); await settle(0); gc.host.flush()
+  const sentAllCodex = gCodexSent[1] || {}
+  check2('waveA T2 GroupComposer confirmed unmentioned send: fresh request_id, no override, draft cleared', !!sentAllCodex && sentAllCodex.text === '再修一个' && sentAllCodex.request_id !== sentAutoCodex.request_id && !Object.prototype.hasOwnProperty.call(sentAllCodex, 'override') && gc.ta().props.value === '')
   gc.host.unmount()
 
   const codexRouteRun = { id: 'r-codex-route', text: '@ChatGPT 实现登录', status: 'done', callMode: 'mention', called: ['codex'], channels: { codex: 'codex' }, routeReason: ['自动路由：DeepSeek 峰期 + ChatGPT 5h 剩 98% → ChatGPT'], injectedMemoryIds: [], members: [{ memberId: 'codex', channel: 'codex', status: 'done', text: 'ChatGPT 的实现' }], synthesis: { status: 'none' } }
@@ -4794,7 +4770,7 @@ await (async function () {
   })
   const codexWsCap = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: codexFullGroup })))
   const mentionHosts = codexWsCap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-mention') !== -1 })
-  check2('v22/v23 GroupWorkspace codex: member list/header/message show ChatGPT + roleName, @mentions highlighted, host codex avatar image shown', codexWsCap.text.indexOf('ChatGPT') >= 0 && codexWsCap.text.indexOf('编码/实现/调试（峰期主力）') >= 0 && mentionHosts.length >= 3 && mentionHosts.map(function (el) { return textOf(el) }).join('|').indexOf('@ChatGPT') >= 0 && codexWsCap.hosts.some(function (el) { return el.type === 'img' && el.props.src === '/agy-panel/avatar/codex.png' }) && codexWsCap.hosts.filter(function (el) { return el.type === 'img' && el.props.src === '/agy-panel/avatar/codex.png' }).length >= 2)
+  check2('waveA T2 GroupWorkspace codex: member list/header show ChatGPT, message header no longer renders roleName, @mentions highlighted, host codex avatar image shown', codexWsCap.text.indexOf('ChatGPT') >= 0 && codexWsCap.text.indexOf('编码/实现/调试（峰期主力）') === -1 && mentionHosts.length >= 3 && mentionHosts.map(function (el) { return textOf(el) }).join('|').indexOf('@ChatGPT') >= 0 && codexWsCap.hosts.some(function (el) { return el.type === 'img' && el.props.src === '/agy-panel/avatar/codex.png' }) && codexWsCap.hosts.filter(function (el) { return el.type === 'img' && el.props.src === '/agy-panel/avatar/codex.png' }).length >= 2)
   const routeHosts = codexWsCap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-msg-route') !== -1 })
   const pillRouteHosts = codexWsCap.hosts.filter(function (el) { return typeof el.props['data-route-reason'] === 'string' && el.props['data-route-reason'].indexOf('自动路由：DeepSeek 峰期') >= 0 })
   check2('route reason on run pill only', routeHosts.length === 0 && pillRouteHosts.length >= 1 && pillRouteHosts.some(function (el) { return typeof el.props.title === 'string' && el.props.title.indexOf('→ ChatGPT') >= 0 }))

@@ -573,20 +573,18 @@ export function resolveRoute(group, text, override = null) {
     return { callMode, called, channels, intranetNeeded, routeReason, keywords: keywordsMap, ignoredMentions }
   }
 
-  const defaults = enabled.filter(m => m.defaultCall === true).map(m => m.id)
-  const fallback = defaults.length > 0 ? defaults : [enabled[0].id]
-  let intranetNeeded = fallback.includes('ds_intranet')
-  if (intranetHits.length > 0 && deepseekMember && fallback.includes(deepseekMember.id)) {
-    if (!enabledById.has('ds_intranet')) return { error: 'NO_AVAILABLE_MEMBER', called: [], channels: {} }
-    fallback[fallback.indexOf('deepseek')] = 'ds_intranet'
-    intranetNeeded = true
-    routeReason.push(`命中内网关键词（${intranetHits.slice(0, 4).join('、')}），DeepSeek 走内网通道`)
-  }
-  routeReason.push(`未点名，由默认成员 ${fallback.map(id => byId.get(id)?.displayName || id).join('、')} 负责`)
+  // Unmentioned messages: all enabled local members participate (never a
+  // defaultCall single-route). ds_intranet joins only on an intranet keyword
+  // when enabled; a room with only ds_intranet enabled falls back to it.
+  const called = enabled.filter(m => m.id !== 'ds_intranet').map(m => m.id)
+  if (intranetHits.length > 0 && enabledById.has('ds_intranet')) called.push('ds_intranet')
+  const finalCalled = called.length > 0 ? called : enabled.map(m => m.id)
+  const intranetNeeded = finalCalled.includes('ds_intranet')
+  routeReason.push('未指定成员，全员参与')
   return {
-    callMode: 'fallback',
-    called: fallback,
-    channels: buildChannels(fallback, intranetNeeded ? 'intranet' : 'local'),
+    callMode: 'all_unmentioned',
+    called: finalCalled,
+    channels: buildChannels(finalCalled, intranetNeeded ? 'intranet' : 'local'),
     intranetNeeded,
     routeReason,
     keywords: keywordsMap,

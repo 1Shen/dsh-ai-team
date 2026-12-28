@@ -378,7 +378,8 @@ test('v20 slim prompt: first-use [群聊设定]/[共享记忆] carries confirmed
   assert.equal(gemPrompts.length, 1)
 
   for (const prompt of [dsPrompts[0].prompt, gemPrompts[0]]) {
-    assert.ok(prompt.startsWith('[群聊设定 · 画像注入群] 分工：'))
+    assert.ok(prompt.startsWith('[群聊设定 · 画像注入群] 规则：不替他人发言，不泄密；'))
+    assert.equal(prompt.includes('分工：'), false)
   }
   // v20 template D: synthesis prompt is compact header + member replies only.
   const synthPrompt = dsPrompts[1].prompt
@@ -432,9 +433,9 @@ test('full Markdown per member, compact synthesis', async (t) => {
   assert.equal(gemPrompts.length, 1)
   const dsMember = dsPrompts.find(x => !x.requestId.endsWith(':synthesis')).prompt
   const synth = dsPrompts.find(x => x.requestId.endsWith(':synthesis')).prompt
-  assert.ok(dsMember.startsWith('[群聊设定 · 工作模式群] 分工：架构/编码/调试/评审（'))
+  assert.ok(dsMember.startsWith('[群聊设定 · 工作模式群] 规则：不替他人发言，不泄密；'))
   assert.equal(dsMember.split(ds).length, 2)
-  assert.ok(!dsMember.includes(gem) && dsMember.includes('规则：只答自己职责'))
+  assert.ok(!dsMember.includes(gem) && !dsMember.includes('分工：') && dsMember.includes('ds_intranet 唯一具备内网代码库与内网环境访问权'))
   assert.ok(dsMember.endsWith('\n\n请设计一个页面并写出实现代码'))
   assert.equal(dsMember.includes('INFERRED_NOT_HARD_RULE'), false)
   assert.equal(gemPrompts[0].split(gem).length, 2)

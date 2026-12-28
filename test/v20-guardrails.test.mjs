@@ -397,9 +397,11 @@ test('v20 slim prompt templates A/B/C/D and fingerprint-only-once injection', as
   const r1 = await runner.enqueueMessage({ groupId: g.id, text: '第一轮：请两位一起给方案', override: { members: ['deepseek', 'gemini'] } })
   await runner.waitIdle()
   for (const prompt of [prompts.ds[0], prompts.gem[0]]) {
-    assert.ok(prompt.startsWith('[群聊设定 · 模板演示群] 分工：'), 'scene A config line')
+    assert.ok(prompt.startsWith('[群聊设定 · 模板演示群] 规则：不替他人发言，不泄密；'), 'scene A config line')
     assert.ok(prompt.includes('[人设]'))
-    assert.ok(prompt.includes('。规则：只答自己职责，不替他人发言，不泄密；长交付落盘 docs/reports/；需交接时末尾附单行 GROUP_HANDOFF。'))
+    assert.ok(prompt.includes('；长交付落盘 docs/reports/；需交接时末尾附单行 GROUP_HANDOFF。'))
+    assert.equal(prompt.includes('分工：'), false)
+    assert.equal(prompt.includes('只答自己职责'), false)
     assert.equal(prompt.includes('[群聊同步]'), false, 'first use has no delta yet')
     assert.ok(prompt.endsWith('\n\n第一轮：请两位一起给方案'))
   }
@@ -425,38 +427,53 @@ test('v20 slim prompt templates A/B/C/D and fingerprint-only-once injection', as
   assert.ok(synth2.includes('- DeepSeek：DeepSeek 成员回复：先实现核心模块。'))
   assert.ok(synth2.includes('- Gemini：Gemini 成员回复：建议先补验收用例。'))
 
-  // Run 3 — change only DeepSeek's role/prompt → its fingerprint changes → scene A re-injected for DeepSeek only.
+  // Run 3 — changing only roleName/prompt no longer changes the fingerprint
+  // (分工 removed from the prompt contract) → still scene C for DeepSeek.
   store.updateGroup(g.id, { members: store.getGroupMeta(g.id).members.map(m => m.id === 'deepseek' ? { ...m, roleName: '架构师', prompt: '负责架构设计与评审。' } : m) })
   prompts.ds.length = 0
   prompts.gem.length = 0
   await runner.enqueueMessage({ groupId: g.id, text: '第三轮：评审方案', override: { members: ['deepseek', 'gemini'] } })
   await runner.waitIdle()
   const dsMember3 = prompts.ds.find(p => !p.includes('[群聊整合]'))
-  assert.ok(dsMember3.startsWith('[群聊设定 · 模板演示群] 分工：架构师（负责架构设计与评审。）。'))
-  assert.equal(dsMember3.includes('[群聊同步]'), false, 'DeepSeek spoke last (its synthesis), so no other-member delta for it')
-  assert.ok(dsMember3.endsWith('\n\n第三轮：评审方案'))
+  assert.equal(dsMember3, '第三轮：评审方案', 'roleName/prompt no longer participate in the prompt fingerprint')
   assert.equal(prompts.gem[0].includes('[群聊设定'), false, 'Gemini fingerprint unchanged → no config re-injection')
   assert.ok(prompts.gem[0].includes('[群聊同步]\n- DeepSeek：DeepSeek 整合结论：先实现再验证。'))
   const state3 = store.getGroupMeta(g.id).promptStates
-  assert.notEqual(state3.deepseek.fingerprint, state1.deepseek.fingerprint)
+  assert.equal(state3.deepseek.fingerprint, state1.deepseek.fingerprint)
   assert.equal(state3.gemini.fingerprint, state1.gemini.fingerprint)
 
-  // Run 4 — now change only Gemini's role/prompt → scene A for Gemini WITH a delta (config + sync coexist),
-  // while DeepSeek (unchanged) gets scene B with Gemini's run-3 conclusion.
-  store.updateGroup(g.id, { members: store.getGroupMeta(g.id).members.map(m => m.id === 'gemini' ? { ...m, roleName: '设计评审', prompt: '负责评审与验收建议。' } : m) })
+  // Run 4 — change only DeepSeek's displayName → its fingerprint changes → scene A re-injected for DeepSeek only.
+  store.updateGroup(g.id, { members: store.getGroupMeta(g.id).members.map(m => m.id === 'deepseek' ? { ...m, displayName: 'DeepSeek-架构' } : m) })
   prompts.ds.length = 0
   prompts.gem.length = 0
   await runner.enqueueMessage({ groupId: g.id, text: '第四轮：按评审意见收敛', override: { members: ['deepseek', 'gemini'] } })
   await runner.waitIdle()
-  const gem4 = prompts.gem[0]
-  assert.ok(gem4.startsWith('[群聊设定 · 模板演示群] 分工：设计评审（负责评审与验收建议。）。'))
-  assert.ok(gem4.includes('[群聊同步]\n- DeepSeek：DeepSeek 整合结论：先实现再验证。'), 'delta + config coexist in scene A')
-  assert.ok(gem4.endsWith('\n\n第四轮：按评审意见收敛'))
   const ds4 = prompts.ds.find(p => !p.includes('[群聊整合]'))
-  assert.equal(ds4, '第四轮：按评审意见收敛', 'unchanged DeepSeek gets scene C: its own synthesis was the last group message, so there is no other-member delta')
+  assert.ok(ds4.startsWith('[群聊设定 · 模板演示群] 规则：不替他人发言，不泄密；'))
+  assert.equal(ds4.includes('[群聊同步]'), false, 'DeepSeek spoke last (its synthesis), so no other-member delta for it')
+  assert.ok(ds4.endsWith('\n\n第四轮：按评审意见收敛'))
+  assert.equal(prompts.gem[0].includes('[群聊设定'), false, 'Gemini fingerprint unchanged → no config re-injection')
+  assert.ok(prompts.gem[0].includes('[群聊同步]\n- DeepSeek：DeepSeek 整合结论：先实现再验证。'))
   const state4 = store.getGroupMeta(g.id).promptStates
-  assert.equal(state4.deepseek.fingerprint, state3.deepseek.fingerprint)
-  assert.notEqual(state4.gemini.fingerprint, state1.gemini.fingerprint)
+  assert.notEqual(state4.deepseek.fingerprint, state1.deepseek.fingerprint)
+  assert.equal(state4.gemini.fingerprint, state1.gemini.fingerprint)
+
+  // Run 5 — now change only Gemini's displayName → scene A for Gemini WITH a delta (config + sync coexist),
+  // while DeepSeek (unchanged) gets scene C.
+  store.updateGroup(g.id, { members: store.getGroupMeta(g.id).members.map(m => m.id === 'gemini' ? { ...m, displayName: 'Gemini-设计' } : m) })
+  prompts.ds.length = 0
+  prompts.gem.length = 0
+  await runner.enqueueMessage({ groupId: g.id, text: '第五轮：按评审意见收敛', override: { members: ['deepseek', 'gemini'] } })
+  await runner.waitIdle()
+  const gem5 = prompts.gem[0]
+  assert.ok(gem5.startsWith('[群聊设定 · 模板演示群] 规则：不替他人发言，不泄密；'))
+  assert.ok(gem5.includes('[群聊同步]\n- DeepSeek-架构：DeepSeek 整合结论：先实现再验证。'), 'delta + config coexist in scene A')
+  assert.ok(gem5.endsWith('\n\n第五轮：按评审意见收敛'))
+  const ds5 = prompts.ds.find(p => !p.includes('[群聊整合]'))
+  assert.equal(ds5, '第五轮：按评审意见收敛', 'unchanged DeepSeek gets scene C: its own synthesis was the last group message, so there is no other-member delta')
+  const state5 = store.getGroupMeta(g.id).promptStates
+  assert.equal(state5.deepseek.fingerprint, state4.deepseek.fingerprint)
+  assert.notEqual(state5.gemini.fingerprint, state1.gemini.fingerprint)
 
   // Scene B for DeepSeek: turn synthesis off, let Gemini answer alone, then @DeepSeek.
   store.updateGroup(g.id, { synthesis: false })
@@ -467,7 +484,7 @@ test('v20 slim prompt templates A/B/C/D and fingerprint-only-once injection', as
   prompts.ds.length = 0
   await runner.enqueueMessage({ groupId: g.id, text: '第六轮：DeepSeek 接力', override: { members: ['deepseek'] } })
   await runner.waitIdle()
-  assert.equal(prompts.ds[0], '[群聊同步]\n- Gemini：Gemini 成员回复：建议先补验收用例。\n\n第六轮：DeepSeek 接力', 'scene B: unchanged config + one-line delta from the other member')
+  assert.equal(prompts.ds[0], '[群聊同步]\n- Gemini-设计：Gemini 成员回复：建议先补验收用例。\n\n第六轮：DeepSeek 接力', 'scene B: unchanged config + one-line delta from the other member')
 
   // Fingerprints only are persisted — never the persona/prompt wall itself.
   await store.flushAll()

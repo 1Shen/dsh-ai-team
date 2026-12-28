@@ -369,7 +369,7 @@ export function createGroupRunner({
    * Extra model call happens ONLY when the user explicitly asks for it.
    * Never touches the auto-synthesis switch; idempotent once done.
    */
-  const { synthesizeRun, generateAssignmentDraft } = createRunnerSynthesis({ lifecycle,
+  const { synthesizeRun } = createRunnerSynthesis({ lifecycle,
     store, currentAdapters, now, cooldown, activeContexts, synthCtxKey: (...args) => synthCtxKey(...args), activeCtxsOfGroup: (...args) => activeCtxsOfGroup(...args), busySlotsOfGroup: (...args) => busySlotsOfGroup(...args), getActiveCodes: (...args) => getActiveCodes(...args), ensureRoomAnchor: (...args) => ensureRoomAnchor(...args), runGeminiWithBusyRetry: (...args) => runGeminiWithBusyRetry(...args), callCodexAdapter: (...args) => callCodexAdapter(...args), resolveMemberTimeoutMs: (...args) => resolveMemberTimeoutMs(...args), resolveSynthesisExecutor: (...args) => resolveSynthesisExecutor(...args), callSynthesisModel: (...args) => callSynthesisModel(...args), synthesisEffort: (...args) => synthesisEffort(...args), pumpQueues: (...args) => pumpQueues(...args)
   })
 
@@ -397,7 +397,6 @@ export function createGroupRunner({
   return {
     capabilities,
     setAdapter,
-    generateAssignmentDraft,
     ensureDefaultGroup,
     createGroupWithAnchor,
     ensureRoomAnchor,

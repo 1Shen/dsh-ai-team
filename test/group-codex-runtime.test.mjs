@@ -608,11 +608,11 @@ test('store: codex provider accepted; dm:codex room mode accepted; provider-leve
     assert.equal(r.channels.codex, 'codex', text)
     assert.ok(r.routeReason.some(x => x.includes('显式点名 ChatGPT')), text + ' → ' + JSON.stringify(r.routeReason))
   }
-  // Ordinary body mentions are NOT explicit calls: still the default fallback.
+  // Ordinary body mentions are NOT explicit calls: unmentioned → all enabled local members.
   for (const text of ['我刚才问了 ChatGPT 一个问题', 'ChatGPT 最近怎么样', '聊聊 gpt 和 codex 的区别', '不要让 gpt 做决定']) {
     const r = resolveRoute(group, text)
-    assert.equal(r.callMode, 'fallback', text)
-    assert.deepEqual(r.called, ['gemini'], text)
+    assert.equal(r.callMode, 'all_unmentioned', text)
+    assert.deepEqual(r.called, ['deepseek', 'gemini', 'codex'], text)
   }
   // A disabled codex member mentioned by alias is ignored, not silently called.
   const dis = { autoCall: true, members: defaultMembersTemplate().map(m => m.id === 'codex' ? { ...m, enabled: false } : m) }

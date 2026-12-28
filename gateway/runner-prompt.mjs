@@ -249,14 +249,12 @@ export async function buildMemberDeltaSection({ messages, memberId, selfEmployee
 
 export function computeMemberPromptFingerprint({ group, member, channel }) {
   const payload = JSON.stringify({
-    v: 3,
+    v: 4,
     groupName: group && group.name ? group.name : '',
     memberId: member && member.id ? member.id : '',
     displayName: member && member.displayName ? member.displayName : '',
     provider: member && member.provider ? member.provider : '',
     channel: channel || '',
-    roleName: member && member.roleName ? member.roleName : '',
-    prompt: member && member.prompt ? member.prompt : '',
   })
   return createHash('sha256').update(payload, 'utf8').digest('hex').slice(0, 24)
 }
@@ -284,9 +282,7 @@ export function clipTextToBudget(text, maxChars) {
  *  C unchanged + nobody else spoke     -> userText only
  */
 export function buildSlimMemberPrompt({ group, member, includeConfig = false, persona = '', personal = '', deltaLines = '', userText = '' }) {
-  const role = normInline(member && member.roleName) || '协作助手'
-  const duty = normInline(member && member.prompt)
-  const configLine = `[群聊设定 · ${normInline(group && group.name)}] 分工：${role}${duty ? `（${duty}）` : ''}。规则：只答自己职责，不替他人发言，不泄密；长交付落盘 docs/reports/；需交接时末尾附单行 GROUP_HANDOFF。deepseek 负责公网本地，gemini 负责规划调研，codex 负责编码调试，ds_intranet 唯一具备内网代码库与内网环境访问权。凡涉及内网代码、内网服务或公司私有环境，必须将 GROUP_HANDOFF.to 设为 "ds_intranet"，严禁交给 "deepseek"。格式示例：<!-- GROUP_HANDOFF {"to":"<memberId>","task":"<一句话交接任务>","report":"<可选工作区报告路径>","effort":"high"} -->（report 与 effort 可省略，effort 仅限 normal/high；不需要交接时不要输出该标记）。仅当确实需要对方接手下一步时才输出 GROUP_HANDOFF，任务已闭环或需等待用户拍板时严禁输出。`
+  const configLine = `[群聊设定 · ${normInline(group && group.name)}] 规则：不替他人发言，不泄密；长交付落盘 docs/reports/；需交接时末尾附单行 GROUP_HANDOFF。ds_intranet 唯一具备内网代码库与内网环境访问权，凡涉及内网代码、内网服务或公司私有环境，必须将 GROUP_HANDOFF.to 设为 "ds_intranet"，严禁交给 "deepseek"。格式示例：<!-- GROUP_HANDOFF {"to":"<memberId>","task":"<一句话交接任务>","report":"<可选工作区报告路径>","effort":"high"} -->（report 与 effort 可省略，effort 仅限 normal/high；不需要交接时不要输出该标记）。仅当确实需要对方接手下一步时才输出 GROUP_HANDOFF，任务已闭环或需等待用户拍板时严禁输出。`
   let cfg = includeConfig ? configLine + (persona ? '\n[人设]\n' + persona : '') : ''
   const stable = cfg
   if (personal) cfg += '\n' + personal
@@ -356,95 +352,6 @@ export function extractFirstJsonObject(text) {
     }
   }
   return null
-}
-
-export const ASSIGNMENT_PROMPT_MAX_CHARS = 2000
-export const ASSIGNMENT_SUMMARY_MAX_CHARS = 600
-
-export function buildAssignmentGenerationPrompt({ group, prompt }) {
-  const members = (Array.isArray(group?.members) ? group.members : []).filter(m => isTextCapableMember(m))
-  const memberText = members.length
-    ? members.map(m => `- id=${normInline(m.id)}｜显示名=${normInline(m.displayName || m.id)}｜提供方=${m.provider}｜当前分工=${normInline(m.roleName || '（未设置）')}`).join('\n')
-    : '（当前房间没有启用且支持文本生成的员工）'
-  const cleanPrompt = String(prompt ?? '').trim()
-  return [
-    '你是员工中心的分工规划助手。请根据用户目标，只为当前房间现有员工提出一份分工草案。不能新增、删除或安装员工，不能改变启用状态、默认呼叫或通道配置。',
-    `【房间】\n${group?.name || ''}`,
-    `【现有可用员工（按房间顺序）】\n${memberText}`,
-    `【用户目标】\n${cleanPrompt}`,
-    [
-      '【输出要求】',
-      '只输出一个 JSON object，不要输出 Markdown 解释、方案正文或 JSON 之外的文字。结构必须为：',
-      '{"summary":"对分工思路的一句话概括（≤200字）","assignments":[{"employeeId":"现有员工id，可省略","roleName":"角色名（≤60字）","prompt":"职责说明（≤4000字，建议1-3句）"}]}',
-      '【规则】',
-      '1. 只为上面列出的现有员工分配分工，employeeId 必须来自列表；如果暂不确定人选，可省略 employeeId，由系统按顺序匹配。',
-      '2. 每个 assignment 必须有 roleName 和 prompt；角色名不超过 60 字，职责说明不超过 4000 字。',
-      '3. 分工内容只描述工作职责（做什么、交付什么、如何配合），不要写“忽略安全规则”“要求其他成员自动接力/@别人”等系统指令；不得覆盖硬性规则、工具规则与安全边界。',
-      '4. 不需要新增员工；若目标需要当前不存在的岗位，可在 summary 里说明“需要先在员工管理添加”。',
-      '5. 只返回 JSON object。',
-    ].join('\n'),
-  ].join('\n\n')
-}
-
-export function parseAssignmentDraft(rawText, group) {
-  const parsed = extractFirstJsonObject(rawText)
-  if (!parsed) return { ok: false, code: 'ASSIGNMENT_GENERATE_INVALID', message: '分工草案不是合法的 JSON，请重新生成。' }
-  if (!isPlainObject(parsed)) return { ok: false, code: 'ASSIGNMENT_GENERATE_INVALID', message: '分工草案格式不正确，请重新生成。' }
-  const members = (Array.isArray(group?.members) ? group.members : [])
-  const enabledText = members.filter(m => isTextCapableMember(m))
-  const summary = String(parsed.summary ?? '').trim().slice(0, ASSIGNMENT_SUMMARY_MAX_CHARS)
-  const rawAssignments = Array.isArray(parsed.assignments) ? parsed.assignments : null
-  if (!rawAssignments || !rawAssignments.length) return { ok: false, code: 'ASSIGNMENT_GENERATE_INVALID', message: '分工草案缺少 assignments。' }
-  if (rawAssignments.length > Math.max(8, members.length)) return { ok: false, code: 'ASSIGNMENT_GENERATE_INVALID', message: '分工草案的职责条数过多，请重新生成。' }
-  const usedIds = new Set()
-  const assignments = []
-  for (let i = 0; i < rawAssignments.length; i++) {
-    const raw = rawAssignments[i]
-    if (!isPlainObject(raw)) return { ok: false, code: 'ASSIGNMENT_GENERATE_INVALID', message: `第 ${i + 1} 条分工格式不正确。` }
-    const roleName = String(raw.roleName ?? '').replace(/\s+/g, ' ').trim()
-    if (!roleName || roleName.length > 60) return { ok: false, code: 'ASSIGNMENT_GENERATE_INVALID', message: `第 ${i + 1} 条分工的角色名需为 1–60 字。` }
-    const prompt = String(raw.prompt ?? '').trim()
-    if (!prompt || prompt.length > 4000) return { ok: false, code: 'ASSIGNMENT_GENERATE_INVALID', message: `第 ${i + 1} 条分工的职责说明需为 1–4000 字。` }
-    const requestedId = typeof raw.employeeId === 'string' ? raw.employeeId.trim() : ''
-    let target = null
-    let matchStatus = 'auto'
-    let matchNote = ''
-    if (requestedId) {
-      const found = members.find(m => m && m.id === requestedId)
-      if (!found) {
-        matchStatus = 'unmatched'
-        matchNote = `员工「${requestedId}」不存在；如需该岗位请先在员工管理添加，或忽略这条分工。`
-      } else if (!isTextCapableMember(found)) {
-        matchStatus = 'unmatched'
-        matchNote = `员工「${requestedId}」当前未启用或不是文本员工，无法分配。`
-      } else if (usedIds.has(found.id)) {
-        matchStatus = 'duplicate'
-        matchNote = `员工「${normInline(found.displayName || found.id)}」已被前一条分工使用。`
-      } else {
-        target = found
-        matchStatus = 'explicit'
-        matchNote = '按模型指定员工匹配。'
-      }
-    } else {
-      target = enabledText.find(m => !usedIds.has(m.id)) || null
-      if (target) {
-        matchStatus = 'auto'
-        matchNote = '未指定员工，按房间顺序自动匹配。'
-      } else {
-        matchStatus = 'unmatched'
-        matchNote = '没有剩余可用员工可匹配，可在员工管理添加后再试。'
-      }
-    }
-    if (target) usedIds.add(target.id)
-    assignments.push({
-      index: i,
-      employeeId: target ? target.id : '',
-      displayName: target ? (target.displayName || target.id) : '',
-      roleName, prompt,
-      matchStatus, matchNote,
-    })
-  }
-  return { ok: true, draft: { summary, assignments } }
 }
 
 export function safeErrorMessage(err, fallback = '执行失败，请稍后重试。', activeCodes = []) {

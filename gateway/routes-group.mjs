@@ -14,7 +14,6 @@ export const GROUP_WRITE_PATHS = [
   ROUTE_PREFIX + '/api/rooms/delete',
   ROUTE_PREFIX + '/api/employees/save',
   ROUTE_PREFIX + '/api/employees/delete',
-  ROUTE_PREFIX + '/api/group/assignment/generate',
   ROUTE_PREFIX + '/api/group/create',
   ROUTE_PREFIX + '/api/group/update',
   ROUTE_PREFIX + '/api/group/send',
@@ -371,19 +370,6 @@ export function createGroupResource({ distiller = null, memberCooldown = null, g
           return jsonResponse({ ok: true, ...(res || { id }) }, 200)
         } catch (err) {
           return errorToResponse(err, 'EMPLOYEE_DELETE_FAILED', '删除员工失败。')
-        }
-      }
-
-      if (sub === '/api/group/assignment/generate') {
-        try {
-          const groupId = typeof body.group_id === 'string' ? body.group_id.trim() : ''
-          if (!groupId) return fail(400, 'INVALID_GROUP', '群标识不合法。')
-          if (typeof runner.generateAssignmentDraft !== 'function') return fail(503, 'ASSIGNMENT_GENERATE_UNAVAILABLE', '分工草案生成暂不可用。')
-          await ensureRoomForRequest(groupId, body.anchor_session_id, body.title)
-          const result = await runner.generateAssignmentDraft({ groupId, prompt: body.prompt })
-          return jsonResponse({ ok: true, ...result }, 200)
-        } catch (err) {
-          return errorToResponse(err, 'ASSIGNMENT_GENERATE_FAILED', '生成分工建议失败。')
         }
       }
 

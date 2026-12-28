@@ -91,23 +91,13 @@ test('v18 old room compatibility: legacy fields ignored, clarifySessionId hidden
 
 })
 
-test('v18 generateAssignmentDraft still uses independent auxiliary session and never touches hubSessionId', async (t) => {
-  const dir = makeTempDir()
+test('v18 assignment draft generation is removed from runner', async (t) => {
+  const dir = makeTempDir('dsh-v18-noassign-')
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const store = createGroupStore(dir)
-  const g = store.createGroup({ name: '分工辅助会话群', anchorSessionId: 'hub-real', cwd: dir })
-  // DeepSeek is the explicit default-member path under test (v21 default is Gemini).
-  store.updateGroup(g.id, { members: g.members.map(m => m.id === 'gemini' ? { ...m, defaultCall: false } : { ...m, defaultCall: true }) })
-  const { runner, calls } = makeRunner(store, dir, {
-    deepseek: async () => ({ text: JSON.stringify({ summary: '两人配合', assignments: [{ employeeId: 'deepseek', roleName: '实现', prompt: '负责实现' }] }) }),
-  })
+  const { runner } = makeRunner(store, dir, {})
   t.after(() => runner.stop())
-  const result = await runner.generateAssignmentDraft({ groupId: g.id, prompt: '做开发和评审' })
-  assert.equal(result.draft.assignments[0].employeeId, 'deepseek')
-  assert.equal(calls.hub, 0)
-  assert.equal(calls.ds[0].sessionId, 'hub-real')
-  assert.equal(store.getGroupMeta(g.id).anchorSessionId, 'hub-real')
-  assert.equal(store.getGroupMeta(g.id).hubSessionId, undefined)
+  assert.equal(typeof runner.generateAssignmentDraft, 'undefined')
 })
 
 test('v18 explicit multi-member request still runs members in parallel', async (t) => {
@@ -150,9 +140,12 @@ test('v18 work-mode member prompt includes clarification, long-report and handof
   await runner.enqueueMessage({ groupId: g.id, text: '请整理一份完整设计', override: { members: ['deepseek'] } })
   await runner.waitIdle()
   const prompt = calls.ds[0].prompt
-  // v20 slim prompt template A: compact [群聊设定] carries role, tone and the short rules.
-  assert.ok(prompt.startsWith('[群聊设定 · 工作态约定群] 分工：'))
-  assert.ok(prompt.includes('只答自己职责，不替他人发言，不泄密'))
+  // v20 slim prompt template A: compact [群聊设定] no longer carries role/duty.
+  assert.ok(prompt.startsWith('[群聊设定 · 工作态约定群] 规则：不替他人发言，不泄密；'))
+  assert.equal(prompt.includes('分工：'), false)
+  assert.equal(prompt.includes('只答自己职责'), false)
+  assert.equal(prompt.includes('deepseek 负责公网本地'), false)
+  assert.ok(prompt.includes('ds_intranet 唯一具备内网代码库与内网环境访问权'))
   assert.ok(prompt.includes('长交付落盘 docs/reports/'))
   assert.ok(prompt.includes('需交接时末尾附单行 GROUP_HANDOFF。'))
   assert.ok(prompt.includes('请整理一份完整设计'))
