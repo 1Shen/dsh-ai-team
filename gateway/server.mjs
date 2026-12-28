@@ -206,7 +206,7 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
       const request=new Request('http://127.0.0.1:'+port+'/agy-panel'+url.pathname+url.search,{method:req.method,
         headers:{host:'127.0.0.1:'+port,'x-dsh-employee-center':'1','content-type':'application/json'},body:body || undefined})
       const route=url.pathname.startsWith('/api/codex/')?codexRoutes:
-        /^\/api\/(attachments|group|rooms|employees|personas|memory-repo|gemini-web|inbox)(\/|$)/.test(url.pathname)?group:dm.route
+        /^\/api\/(attachments|fs|group|rooms|employees|personas|memory-repo|gemini-web|inbox)(\/|$)/.test(url.pathname)?group:dm.route
       const result=await route(request)
       res.writeHead(result.status,Object.fromEntries(result.headers))
       res.end(Buffer.from(await result.arrayBuffer()))
