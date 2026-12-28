@@ -4961,8 +4961,8 @@ function groupDistributionForm(group) {
     autoCall: g.autoCall !== false,
     synthesis: g.synthesis === true,
     synthesisExecutor: executorValue(g.synthesisExecutor, "gemini"),
-    autoHandoff: g.autoHandoff === true,
-    autoHandoffMaxHops: g.autoHandoffMaxHops || 5,
+    autoHandoff: g.autoHandoff !== false,
+    autoHandoffMaxHops: g.autoHandoffMaxHops || 10,
     voiceCleanup: g.voiceCleanup !== false,
     codexSandbox: typeof g.codexSandbox === "string" && CODEX_SANDBOX_MODES.indexOf(g.codexSandbox) !== -1 ? g.codexSandbox : CODEX_DEFAULT_SANDBOX,
     approval: g.approval === "intranet" ? "intranet" : "local",
@@ -5120,8 +5120,8 @@ function GroupDistributionDrawerInner(props) {
       memberTimeoutSec: timeoutUnlimited ? null : Math.round(timeout),
       intranetKeywords,
       members,
-      autoHandoff: src.autoHandoff === true,
-      autoHandoffMaxHops: src.autoHandoffMaxHops || 5,
+      autoHandoff: src.autoHandoff !== false,
+      autoHandoffMaxHops: src.autoHandoffMaxHops || 10,
       voiceCleanup: src.voiceCleanup !== false,
       codexSandbox: CODEX_SANDBOX_MODES.indexOf(src.codexSandbox) !== -1 ? src.codexSandbox : CODEX_DEFAULT_SANDBOX
     } };
@@ -5162,8 +5162,8 @@ function GroupDistributionDrawerInner(props) {
         autoCall: true,
         synthesis: false,
         synthesisExecutor: "gemini",
-        autoHandoff: false,
-        autoHandoffMaxHops: 5,
+        autoHandoff: true,
+        autoHandoffMaxHops: 10,
         voiceCleanup: true,
         codexSandbox: CODEX_DEFAULT_SANDBOX,
         approval: "local",
@@ -5414,9 +5414,9 @@ function GroupDistributionDrawerInner(props) {
             h5(
               "select",
               { className: "ec-group-select", "data-handoff-limit": "1", value: form.autoHandoffMaxHops, disabled: busy, onChange: function(e) {
-                patchForm({ autoHandoffMaxHops: Number(e && e.target ? e.target.value : 5) || 5 });
+                patchForm({ autoHandoffMaxHops: Number(e && e.target ? e.target.value : 10) || 10 });
               } },
-              [2, 3, 5].map(function(n) {
+              ([3, 5, 8, 10].indexOf(Number(form.autoHandoffMaxHops)) === -1 ? [Number(form.autoHandoffMaxHops) || 10, 3, 5, 8, 10] : [3, 5, 8, 10]).map(function(n) {
                 return h5("option", { value: n, key: n }, String(n));
               })
             )

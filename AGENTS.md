@@ -58,7 +58,7 @@ MCP 按 `trace_id` 检查重复任务，最多两跳。
 
 语音清理仅影响发往模型的 `modelText`；用户 `text` 始终原文展示。`voiceCleanup` 默认 `true`（房间可关），
 单条消息 `useRawText: true` 时跳过本次清理；消息/运行记录保留 `modelText` 与 `cleanup` 元信息。
-自动交接 `autoHandoff` 默认 `false`（房间可开），`autoHandoffMaxHops` 默认 5（2–6）。
+自动交接 `autoHandoff` 默认 `true`（房间可关），`autoHandoffMaxHops` 默认 10（2–10）。
 满足条件下进入 `countdown`（记录 `dueAt`/`countdownUntil`/`epoch`），默认 5 秒后自动入队；
 用户可「立即执行」或「取消自动」；取消自动/手动触发走 `POST /api/group/handoff/trigger` 与 `/api/group/handoff/cancel-auto`。
 服务重启后遗留 `countdown`/`checking_quota` 卡片降级为 `fallback_manual`（`reason: 'restart'`）。

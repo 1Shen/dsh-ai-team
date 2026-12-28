@@ -20,7 +20,7 @@ export function createAutoHandoff({ store, enqueue, error, now = Date.now, clock
     return { group, msg, run, chain, target }
   }
   function maxHopsOf(group, chain) {
-    return Math.min(chain.maxHops ?? 5, group.autoHandoffMaxHops ?? 5, 6)
+    return Math.min(chain.maxHops ?? 10, group.autoHandoffMaxHops ?? 10, 10)
   }
   function inspect(g, id) {
     const data = source(g, id)

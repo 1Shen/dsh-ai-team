@@ -114,7 +114,7 @@ export function createGroupResource({ distiller = null, memberCooldown = null, g
       autoCall: true,
       synthesis: false,
       synthesisExecutor: 'gemini',
-      autoHandoff: false, autoHandoffMaxHops: 5, autoHandoffEpoch: 0,
+      autoHandoff: true, autoHandoffMaxHops: 10, autoHandoffEpoch: 0,
       voiceCleanup: true,
       codexSandbox: 'workspace-write',
       memberTimeoutSec: null,

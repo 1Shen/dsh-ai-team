@@ -973,8 +973,8 @@ export function groupDistributionForm(group) {
     autoCall: g.autoCall !== false,
     synthesis: g.synthesis === true,
     synthesisExecutor: executorValue(g.synthesisExecutor, 'gemini'),
-    autoHandoff: g.autoHandoff === true,
-    autoHandoffMaxHops: g.autoHandoffMaxHops || 5,
+    autoHandoff: g.autoHandoff !== false,
+    autoHandoffMaxHops: g.autoHandoffMaxHops || 10,
     voiceCleanup: g.voiceCleanup !== false,
     codexSandbox: typeof g.codexSandbox === 'string' && CODEX_SANDBOX_MODES.indexOf(g.codexSandbox) !== -1 ? g.codexSandbox : CODEX_DEFAULT_SANDBOX,
 approval: g.approval === 'intranet' ? 'intranet' : 'local',
@@ -1094,8 +1094,8 @@ export function GroupDistributionDrawerInner(props) {
       group_id: group.id, autoCall: !!src.autoCall, synthesis: !!src.synthesis, synthesisExecutor: src.synthesisExecutor || 'gemini',
       approval: src.approval === 'intranet' ? 'intranet' : 'local', memberTimeoutSec: timeoutUnlimited ? null : Math.round(timeout),
       intranetKeywords: intranetKeywords, members: members,
-      autoHandoff: src.autoHandoff === true,
-      autoHandoffMaxHops: src.autoHandoffMaxHops || 5,
+      autoHandoff: src.autoHandoff !== false,
+      autoHandoffMaxHops: src.autoHandoffMaxHops || 10,
       voiceCleanup: src.voiceCleanup !== false,
       codexSandbox: CODEX_SANDBOX_MODES.indexOf(src.codexSandbox) !== -1 ? src.codexSandbox : CODEX_DEFAULT_SANDBOX,
     } }
@@ -1119,7 +1119,7 @@ export function GroupDistributionDrawerInner(props) {
     Promise.resolve().then(function () { return props.onSave({ group_id: group.id, resetDefaults: true }) }).then(function (updated) {
       setBusy(false)
       setForm(groupDistributionForm(updated && Array.isArray(updated.members) ? updated : Object.assign({}, group, {
-        autoCall: true, synthesis: false, synthesisExecutor: 'gemini', autoHandoff: false, autoHandoffMaxHops: 5, voiceCleanup: true, codexSandbox: CODEX_DEFAULT_SANDBOX, approval: 'local', memberTimeoutSec: null, memberTimeoutUnlimited: true,
+        autoCall: true, synthesis: false, synthesisExecutor: 'gemini', autoHandoff: true, autoHandoffMaxHops: 10, voiceCleanup: true, codexSandbox: CODEX_DEFAULT_SANDBOX, approval: 'local', memberTimeoutSec: null, memberTimeoutUnlimited: true,
         intranetKeywords: GROUP_DEFAULT_INTRANET_KEYWORDS.slice(),
       })))
       setNotice(t('groupDistResetDone'))
@@ -1243,8 +1243,8 @@ export function GroupDistributionDrawerInner(props) {
             h('input', { type: 'checkbox', checked: form.autoHandoff, 'data-auto-handoff': '1', disabled: busy, onChange: function (e) { patchForm({ autoHandoff: !!(e && e.target && e.target.checked) }) } }),
             h('span', null, t('groupRelayAuto'))),
           form.autoHandoff ? h('label', { className: 'ec-group-field' }, h('span', null, t('groupRelayHops')),
-            h('select', { className: 'ec-group-select', 'data-handoff-limit': '1', value: form.autoHandoffMaxHops, disabled: busy, onChange: function (e) { patchForm({ autoHandoffMaxHops: Number(e && e.target ? e.target.value : 5) || 5 }) } },
-              [2, 3, 5].map(function (n) { return h('option', { value: n, key: n }, String(n)) }))) : null,
+            h('select', { className: 'ec-group-select', 'data-handoff-limit': '1', value: form.autoHandoffMaxHops, disabled: busy, onChange: function (e) { patchForm({ autoHandoffMaxHops: Number(e && e.target ? e.target.value : 10) || 10 }) } },
+              ([3, 5, 8, 10].indexOf(Number(form.autoHandoffMaxHops)) === -1 ? [Number(form.autoHandoffMaxHops) || 10, 3, 5, 8, 10] : [3, 5, 8, 10]).map(function (n) { return h('option', { value: n, key: n }, String(n)) }))) : null,
           h('label', { className: 'ec-group-check' }, h('input', { type: 'checkbox', checked: form.voiceCleanup !== false, disabled: busy, onChange: function (e) { patchForm({ voiceCleanup: !!(e && e.target && e.target.checked) }) } }), h('span', null, t('groupDistVoiceCleanup'))),
           h('div', { className: 'ec-note' }, t('groupDistVoiceCleanupHint')),
           h('label', { className: 'ec-group-field' }, h('span', null, t('groupDistCodexSandbox')),

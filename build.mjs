@@ -6,10 +6,20 @@ import { build } from 'esbuild'
 
 const root = path.dirname(fileURLToPath(import.meta.url))
 const outfile = path.join(root, 'dist', 'client.js')
+const lfCss = {
+  name: 'lf-css',
+  setup(b) {
+    b.onLoad({ filter: /\.css$/ }, async args => ({
+      contents: (await fs.promises.readFile(args.path, 'utf8')).replace(/\r\n?/g, '\n'),
+      loader: 'text',
+    }))
+  },
+}
 const result = await build({
   entryPoints: [path.join(root, 'src', 'client', 'index.js')],
   bundle: true, platform: 'browser', format: 'cjs', external: ['react'],
   loader: { '.css': 'text' }, charset: 'utf8', minify: false, write: false,
+  plugins: [lfCss],
   banner: { js: "window.__ModuleLoader__.load({\n  id: '@local/dsh-ai-team',\n  factory(require) {\n    const module = { exports: {} };\n    const exports = module.exports;" },
   footer: { js: "    return module.exports.default || module.exports;\n  }\n});" },
 })

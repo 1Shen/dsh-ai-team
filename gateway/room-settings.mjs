@@ -37,7 +37,7 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       g.codexSandbox = 'workspace-write'
       changed = true
     }
-    if (typeof g.autoHandoff !== 'boolean') { g.autoHandoff = false; changed = true }
+    if (typeof g.autoHandoff !== 'boolean') { g.autoHandoff = true; changed = true }
     if (!Number.isSafeInteger(g.autoHandoffEpoch)) { g.autoHandoffEpoch = 0; changed = true }
     if (typeof g.voiceCleanup !== 'boolean') { g.voiceCleanup = true; changed = true }
     if (g.lastMode === 'dm:intranet') { g.lastMode = 'dm:ds_intranet'; changed = true }
@@ -53,7 +53,7 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
         m.defaultChannel = ch; m.supportedChannels = [ch]; changed = true
       }
     }
-    if (![2, 3, 4, 5, 6].includes(g.autoHandoffMaxHops)) { g.autoHandoffMaxHops = 5; changed = true }
+    if (!Number.isInteger(g.autoHandoffMaxHops) || g.autoHandoffMaxHops < 2 || g.autoHandoffMaxHops > 10) { g.autoHandoffMaxHops = 10; changed = true }
     if (Array.isArray(g.members) && g.codexMemberSeeded !== true) {
       const hasCodex = g.members.some(m => m && (m.provider === 'codex' || m.id === 'codex'))
       if (!hasCodex) {
@@ -234,7 +234,7 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       autoCall: true,
       synthesis: DEFAULT_SYNTHESIS,
       synthesisExecutor: DEFAULT_SYNTHESIS_EXECUTOR,
-      autoHandoff: false, autoHandoffMaxHops: 5, autoHandoffEpoch: 0,
+      autoHandoff: true, autoHandoffMaxHops: 10, autoHandoffEpoch: 0,
       voiceCleanup: true,
       codexSessionId: null,
       codexSandbox: 'workspace-write',
@@ -332,7 +332,7 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       autoCall: true,
       synthesis: DEFAULT_SYNTHESIS,
       synthesisExecutor: DEFAULT_SYNTHESIS_EXECUTOR,
-      autoHandoff: false, autoHandoffMaxHops: 5, autoHandoffEpoch: 0,
+      autoHandoff: true, autoHandoffMaxHops: 10, autoHandoffEpoch: 0,
       voiceCleanup: true,
       codexSessionId: null,
       codexSandbox: 'workspace-write',
@@ -377,8 +377,8 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       g.memberTimeoutSec = DEFAULT_MEMBER_TIMEOUT_SEC
       g.intranetKeywords = DEFAULT_INTRANET_KEYWORDS.slice()
       g.members = defaultMembersTemplateFromGlobal()
-      g.autoHandoff = false
-      g.autoHandoffMaxHops = 5
+      g.autoHandoff = true
+      g.autoHandoffMaxHops = 10
       g.voiceCleanup = true
       g.codexSandbox = 'workspace-write'
     }
@@ -430,7 +430,7 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       g.synthesisExecutor = id
     }
     if (patch.autoHandoff !== undefined) g.autoHandoff = patch.autoHandoff
-    if (patch.autoHandoffMaxHops !== undefined) g.autoHandoffMaxHops = Math.max(2, Math.min(6, patch.autoHandoffMaxHops))
+    if (patch.autoHandoffMaxHops !== undefined) g.autoHandoffMaxHops = Math.max(2, Math.min(10, patch.autoHandoffMaxHops))
     if (patch.voiceCleanup !== undefined) g.voiceCleanup = patch.voiceCleanup
     if (patch.codexSandbox !== undefined && g.codexSandbox !== patch.codexSandbox) {
       g.codexSandbox = patch.codexSandbox

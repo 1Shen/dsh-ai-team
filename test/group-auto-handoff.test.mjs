@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -23,8 +23,8 @@ function setup(t, options = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-auto-'))
   const store = createGroupStore(dir)
   const { id } = store.createGroup({ name:'test', anchorSessionId:'test-anchor', cwd:dir })
-  assert.equal(store.getGroupMeta(id).autoHandoff, false)
-  assert.equal(store.getGroupMeta(id).autoHandoffMaxHops, 5)
+  assert.equal(store.getGroupMeta(id).autoHandoff, true)
+  assert.equal(store.getGroupMeta(id).autoHandoffMaxHops, 10)
   assert.equal(store.getGroupMeta(id).voiceCleanup, true)
   store.updateGroup(id, {autoHandoff: options.auto !== false, ...options.settings})
   const calls = []
@@ -184,6 +184,46 @@ test('self target is ignored and hop overflow rejects manual trigger', async t =
   const card = f.cards()[0]
   f.store.updateRun(f.id,card.runId,{handoffChain:{hop:5,maxHops:5}})
   await assert.rejects(f.runner.triggerHandoff(f.id,card.id),{status:409})
+})
+
+test('default 10-hop chain allows the 10th hop and rejects the 11th', async t => {
+  const f = setup(t, { auto: false, relay: () => reply('deepseek'), deepseek: () => reply('ds_intranet') })
+  await f.send(['ds_intranet'])
+  await until(() => f.cards().length === 1)
+  const card = f.cards()[0]
+  f.store.updateRun(f.id, card.runId, { handoffChain: { chainId: 'c10', hop: 9, maxHops: 10, visited: ['ds_intranet'] } })
+  const ok = await f.post('handoff/trigger', { sourceMessageId: card.id })
+  assert.equal(ok.status, 200)
+  await f.runner.waitIdle()
+  assert.equal(f.calls.length, 2)
+  const child = f.cards().at(-1)
+  assert.equal(child.handoff.to, 'ds_intranet')
+  assert.equal(f.detail().runs.at(-1).handoffChain.hop, 10)
+  assert.equal(f.detail().runs.at(-1).handoffChain.maxHops, 10)
+  const blocked = await f.post('handoff/trigger', { sourceMessageId: child.id })
+  assert.equal(blocked.status, 409)
+  assert.equal(f.calls.length, 2)
+})
+
+test('autoHandoffMaxHops default, clamp, normalize and resetDefaults use 10 as the cap', async t => {
+  const f = setup(t, { auto: false })
+  assert.equal(f.store.updateGroup(f.id, { autoHandoffMaxHops: 10 }).autoHandoffMaxHops, 10)
+  assert.equal(f.store.updateGroup(f.id, { autoHandoffMaxHops: 99 }).autoHandoffMaxHops, 10)
+  assert.equal(f.store.updateGroup(f.id, { autoHandoffMaxHops: 1 }).autoHandoffMaxHops, 2)
+  const reset = f.store.updateGroup(f.id, { resetDefaults: true })
+  assert.equal(reset.autoHandoff, true)
+  assert.equal(reset.autoHandoffMaxHops, 10)
+  const dir2 = mkdtempSync(join(tmpdir(), 'dsh-auto-norm-'))
+  writeFileSync(join(dir2, 'groups-index.json'), JSON.stringify({ version: 2, groups: [{ id: 'g-norm', name: 'norm', autoHandoffMaxHops: 99 }] }), 'utf8')
+  const store2 = createGroupStore(dir2)
+  try {
+    store2.listGroupSummaries()
+    const meta = store2.getGroupMeta('g-norm')
+    assert.equal(meta.autoHandoff, true)
+    assert.equal(meta.autoHandoffMaxHops, 10)
+  } finally {
+    rmSync(dir2, { recursive: true, force: true })
+  }
 })
 
 test('room status projects cached activity without invoking providers', async t => {
