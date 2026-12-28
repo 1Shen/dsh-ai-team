@@ -377,8 +377,8 @@ test('v20 slim prompt: first-use [群聊设定]/[共享记忆] carries confirmed
   assert.equal(dsPrompts.length, 2, 'DeepSeek member + synthesis')
   assert.equal(gemPrompts.length, 1)
 
-  for (const prompt of [dsPrompts[0].prompt, gemPrompts[0]]) {
-    assert.ok(prompt.startsWith('[群聊设定 · 画像注入群] 规则：不替他人发言，不泄密；'))
+  for (const [id, prompt] of [['deepseek', dsPrompts[0].prompt], ['gemini', gemPrompts[0]]]) {
+    assert.ok(prompt.startsWith('[群聊设定 · 画像注入群 | room=' + g.id + ' | me=' + id + '] 规则：不替他人发言，不泄密；'))
     assert.equal(prompt.includes('分工：'), false)
   }
   // v20 template D: synthesis prompt is compact header + member replies only.
@@ -433,7 +433,7 @@ test('full Markdown per member, compact synthesis', async (t) => {
   assert.equal(gemPrompts.length, 1)
   const dsMember = dsPrompts.find(x => !x.requestId.endsWith(':synthesis')).prompt
   const synth = dsPrompts.find(x => x.requestId.endsWith(':synthesis')).prompt
-  assert.ok(dsMember.startsWith('[群聊设定 · 工作模式群] 规则：不替他人发言，不泄密；'))
+  assert.ok(dsMember.startsWith('[群聊设定 · 工作模式群 | room=' + g.id + ' | me=deepseek] 规则：不替他人发言，不泄密；'))
   assert.equal(dsMember.split(ds).length, 2)
   assert.ok(!dsMember.includes(gem) && !dsMember.includes('分工：') && dsMember.includes('ds_intranet 唯一具备内网代码库与内网环境访问权'))
   assert.ok(dsMember.endsWith('\n\n请设计一个页面并写出实现代码'))

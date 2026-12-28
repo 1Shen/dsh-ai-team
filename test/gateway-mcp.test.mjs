@@ -1,5 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { startGateway } from '../gateway/server.mjs'
+import { createGroupStore } from '../gateway/repo-rooms.mjs'
+import { createGroupRunner, parseGroupHandoffTail, buildSlimMemberPrompt } from '../gateway/runner.mjs'
 import {openDb} from '../gateway/db.mjs'
 import {createMcp} from '../gateway/mcp-server.mjs'
 test('MCP delegation, duplicate and hop guard',async t=>{
@@ -14,4 +22,178 @@ test('MCP delegation, duplicate and hop guard',async t=>{
   await assert.rejects(ask(ids[0],ids[2]))
   await ask(ids[2],ids[0])
   await assert.rejects(ask(ids[0],ids[1]))
+})
+
+function tempDir(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'group-mcp-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+async function stdio(dir, requests) {
+  const entry = fileURLToPath(new URL('../gateway/mcp-server.mjs', import.meta.url))
+  const child = spawn(process.execPath, [entry], {
+    env: { ...process.env, TEAM_GATEWAY_DIR: dir }, windowsHide: true, timeout: 10000,
+  })
+  let output = ''
+  child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk })
+  const closed = new Promise((resolve, reject) => {
+    child.once('error', reject)
+    child.once('close', resolve)
+  })
+  child.stdin.end(requests.map((request, i) => JSON.stringify({ jsonrpc: '2.0', id: i + 1, ...request })).join('\n') + '\n')
+  assert.equal(await closed, 0)
+  return output.trim().split('\n').map(line => JSON.parse(line).result)
+}
+
+test('stdio tools/list schema and /mcp controlled business errors reach tools/call as isError', async t => {
+  const root = tempDir(t)
+  const dir = join(root, 'gateway')
+  const gateway = await startGateway({ root, dir, groupDir: join(root, 'rooms'), port: 0, chrome: false,
+    callback: {}, agyOptions: { transport: 'stream-json', spawn() { throw Error('unexpected CLI') } } })
+  try {
+    const params = { name: 'group_handoff', arguments: { to: 'codex', task: 'test' } }
+    const [list, call] = await stdio(dir, [{ method: 'tools/list' }, { method: 'tools/call', params }])
+    const schema = list.tools.find(tool => tool.name === params.name).inputSchema
+    assert.deepEqual(schema.required, ['to', 'task'])
+    assert.deepEqual(schema.properties.to.enum, ['deepseek', 'gemini', 'codex', 'ds_intranet'])
+    assert.deepEqual(schema.properties.from.enum, ['deepseek', 'gemini', 'codex'])
+    assert.deepEqual(schema.properties.effort.enum, ['normal', 'high'])
+    for (const key of ['to', 'task', 'report', 'effort', 'from', 'room_id']) assert.equal(schema.properties[key].type, 'string')
+    const res = await fetch('http://127.0.0.1:' + gateway.port + '/mcp', { method: 'POST',
+      headers: { authorization: 'Bearer ' + gateway.token }, body: JSON.stringify(params) })
+    assert.equal(res.status, 400)
+    assert.equal(call.isError, true)
+    const error = JSON.parse(call.content[0].text)
+    assert.deepEqual(error, { ok: false, code: 'NO_ACTIVE_TURN', error: '当前没有进行中的群聊成员轮次，无法创建交接卡。' })
+    assert.deepEqual(await res.json(), error)
+    await assert.rejects(createMcp()('group_handoff', {}), { code: 'HANDOFF_UNAVAILABLE' })
+  } finally { await gateway.close() }
+})
+
+function fixture(t, count, respond) {
+  const dir = mkdtempSync(join(tmpdir(), 'mcp-turns-'))
+  const store = createGroupStore(dir)
+  const room = name => {
+    const { id } = store.createGroup({ name, anchorSessionId: 'anchor-' + name, cwd: dir })
+    store.updateGroup(id, { autoHandoff: false, autoSynthesis: false })
+    return id
+  }
+  const ready = Promise.withResolvers()
+  const gate = Promise.withResolvers()
+  let entered = 0
+  const call = id => async () => {
+    if (++entered === count) ready.resolve()
+    await gate.promise
+    return respond(id, entered)
+  }
+  const runner = createGroupRunner({ store, autoSeed: false, adapters: {
+    deepseek: { isAvailable: () => true, callLocal: call('deepseek') },
+    gemini: { isAvailable: () => true, call: call('gemini') },
+    codex: { isAvailable: () => true, call: call('codex') },
+  } })
+  t.after(async () => {
+    gate.resolve()
+    runner.stop()
+    await runner.waitIdle()
+    await store.flushAll()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const invoke = createMcp(null, null, null, { stageHandoff: runner.stageHandoff })
+  return { room, runner, start: (groupId, ...members) => runner.enqueueMessage({ groupId, text: '交接测试', override: { members } }),
+    messages: id => store.getGroupDetail(id).messages.filter(m => m.role === 'member'),
+    ready: ready.promise, finish: async () => { gate.resolve(); await runner.waitIdle() },
+    stage: args => invoke('group_handoff', { to: 'gemini', task: '复核', ...args }) }
+}
+
+test('staging validates before replacing, wins over legacy marker and expires with the turn', {timeout: 5000}, async t => {
+  const f = fixture(t, 1, () => ({ text: '正文\n<!-- GROUP_HANDOFF {"to":"codex","task":"旧任务"} -->' }))
+  const id = f.room('one')
+  await assert.rejects(f.stage(), { code: 'NO_ACTIVE_TURN' })
+  const {run} = await f.start(id, 'deepseek')
+  await f.ready
+  assert.deepEqual(await f.stage(), { ok: true, room_id: id, run_id: run.id, from: 'deepseek',
+    handoff: { to: 'gemini', task: '复核' }, replaced: false })
+  const next = await f.stage({ to: '出差 DS', task: ' 验证\n  环境 ', report: ' docs/r.md ', effort: 'high' })
+  assert.equal(next.replaced, true)
+  assert.deepEqual(next.handoff, { to: 'ds_intranet', task: '验证 环境', report: 'docs/r.md', effort: 'high' })
+  const sensitive = 'API_KEY=' + 'x'.repeat(20)
+  for (const [args, code] of [
+    [{ room_id: 'other' }, 'NO_ACTIVE_TURN'], [{ from: 'ghost' }, 'NO_ACTIVE_TURN'],
+    [{ to: 'ghost' }, 'INVALID_HANDOFF_TARGET'], [{ to: ' DeepSeek ' }, 'SELF_HANDOFF'],
+    [{ task: '  ' }, 'INVALID_HANDOFF_TASK'], [{ report: 42 }, 'INVALID_HANDOFF_REPORT'],
+    [{ report: 'x'.repeat(261) }, 'INVALID_HANDOFF_REPORT'], [{ effort: 'invalid' }, 'INVALID_HANDOFF_EFFORT'],
+    [{ task: 'x'.repeat(310) + ' ' + sensitive }, 'SENSITIVE_CONTENT'], [{ report: sensitive }, 'SENSITIVE_CONTENT'],
+  ]) await assert.rejects(f.stage(args), err => err.code === code && !err.message.includes(sensitive))
+  await f.finish()
+  assert.equal(f.messages(id)[0].text, '正文')
+  assert.deepEqual(f.messages(id)[0].handoff, next.handoff)
+  await assert.rejects(f.stage(), { code: 'NO_ACTIVE_TURN' })
+})
+
+test('parallel turns require selectors, including same member across rooms', {timeout: 5000}, async t => {
+  const f = fixture(t, 3, id => ({ text: id }))
+  const a = f.room('one'), b = f.room('two')
+  await f.start(a, 'deepseek', 'gemini')
+  await f.start(b, 'deepseek')
+  await f.ready
+  for (const args of [{}, { room_id: a }, { from: 'DeepSeek' }])
+    await assert.rejects(f.stage(args), { code: 'AMBIGUOUS_TURN' })
+  await f.stage({ from: 'Gemini', room_id: a, to: 'GPT', task: 'first' })
+  await f.stage({ from_member_id: 'DeepSeek', roomId: b, task: 'second' })
+  await f.finish()
+  assert.equal(f.messages(a).find(m => m.memberId === 'deepseek').handoff, undefined)
+  assert.deepEqual(f.messages(a).find(m => m.memberId === 'gemini').handoff, { to: 'codex', task: 'first' })
+  assert.deepEqual(f.messages(b)[0].handoff, { to: 'gemini', task: 'second' })
+  await assert.rejects(f.stage(), { code: 'NO_ACTIVE_TURN' })
+})
+
+for (const mode of ['cancel', 'failure']) test(mode + ' discards pending handoff without affecting the next turn', {timeout: 5000}, async t => {
+  const f = fixture(t, 1, (id, n) => {
+    if (n === 1 && mode === 'failure') throw Error('simulated')
+    return { text: '完成' }
+  })
+  const id = f.room('discard')
+  await f.start(id, 'deepseek')
+  await f.ready
+  await f.stage()
+  if (mode === 'cancel') await f.runner.cancelGroupRun(id)
+  await f.finish()
+  await assert.rejects(f.stage(), { code: 'NO_ACTIVE_TURN' })
+  await f.start(id, 'deepseek')
+  await f.runner.waitIdle()
+  assert.equal(f.messages(id).at(-1).text, '完成')
+  assert.ok(f.messages(id).every(m => !m.handoff))
+})
+
+test('legacy tails normalize aliases, truncate safely and reject sensitive content without echoing it', () => {
+  const group = { members: [{ id: 'deepseek' }, { id: 'gemini' }, { id: 'ds_intranet' }, { id: 'codex', displayName: '工程师' }] }
+  const parse = args => parseGroupHandoffTail('正文\n<!-- GROUP_HANDOFF ' + JSON.stringify({ task: '交接', ...args }) + ' -->',
+    { group, memberId: 'deepseek', activeCodes: ['sample-code'] })
+  for (const [to, target] of [['Gemini', 'gemini'], ['ChatGPT', 'codex'], ['工程师', 'codex'], [' gPt ', 'codex'],
+    ['出差 DS', 'ds_intranet'], ['出差DS', 'ds_intranet'], ['内网', 'ds_intranet'], ['内网DS', 'ds_intranet']]) {
+    assert.deepEqual(parse({to, task: '长'.repeat(301), report: 'a'.repeat(261), effort: 'medium'}).handoff,
+      { to: target, task: '长'.repeat(299) + '…', effort: 'medium' })
+  }
+  assert.equal(parse({to:'codex', task: 'a'.repeat(298) + '😀a'}).handoff.task, 'a'.repeat(298) + '…')
+  assert.deepEqual(parse({to:'codex', report: 1, effort: 'low'}).handoff, {to:'codex', task:'交接', effort:'low'})
+  for (const args of [{task:'sample-code'}, {report:'x'.repeat(261) + 'sample-code'}])
+    assert.deepEqual(parse({to:'codex', ...args}), {text:'正文', handoff:null, matched:true, error:'SENSITIVE_CONTENT'})
+  assert.deepEqual(parseGroupHandoffTail('正文<!-- GROUP_HANDOFF {broken} -->'),
+    {text:'正文', handoff:null, matched:true, error:'INVALID_HANDOFF_JSON'})
+  group.members[3].enabled = false
+  assert.equal(parse({to:'ChatGPT'}).error, 'INVALID_HANDOFF_TARGET')
+})
+
+test('only intranet prompts retain the handoff marker', () => {
+  const prompt = (id, channel) => buildSlimMemberPrompt({group:{id:'test', name:'群'}, member:{id}, channel, includeConfig:true})
+  for (const id of ['deepseek','gemini','codex']) {
+    const text = prompt(id)
+    assert.ok(text.includes('room=test | me=' + id) && text.includes('MCP 工具 group_handoff'))
+    assert.ok(!text.includes('GROUP_HANDOFF') && text.includes('严禁交给 deepseek'))
+  }
+  for (const text of [prompt('ds_intranet'), prompt('deepseek','intranet')]) {
+    assert.ok(text.includes('<!-- GROUP_HANDOFF') && text.includes('deepseek/gemini/codex'))
+    assert.ok(!text.includes('group_handoff'))
+  }
 })

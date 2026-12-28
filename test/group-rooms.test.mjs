@@ -98,11 +98,12 @@ test('rooms layout migrates legacy groups once, preserves data/bindings/memories
   assert.equal(detail.runs[0].id, 'run-old')
   assert.equal(rooms.getGroupMeta(g.id).cwd, wd)
 
+  // Finish migration writes before reopening the same index in this process.
+  await rooms.flushAll()
   // Idempotent reopen: no second migration, no copied second group.
   const again = createGroupStore(ec, { layout: 'rooms' })
   assert.equal(again.listGroupSummaries().length, 1)
   assert.equal(again.getGroupMeta(g.id).hubSessionId, undefined)
-  await rooms.flushAll()
   await again.flushAll()
 })
 

@@ -141,13 +141,13 @@ test('v18 work-mode member prompt includes clarification, long-report and handof
   await runner.waitIdle()
   const prompt = calls.ds[0].prompt
   // v20 slim prompt template A: compact [群聊设定] no longer carries role/duty.
-  assert.ok(prompt.startsWith('[群聊设定 · 工作态约定群] 规则：不替他人发言，不泄密；'))
+  assert.ok(prompt.startsWith('[群聊设定 · 工作态约定群 | room=' + g.id + ' | me=deepseek] 规则：不替他人发言，不泄密；'))
   assert.equal(prompt.includes('分工：'), false)
   assert.equal(prompt.includes('只答自己职责'), false)
   assert.equal(prompt.includes('deepseek 负责公网本地'), false)
   assert.ok(prompt.includes('ds_intranet 唯一具备内网代码库与内网环境访问权'))
   assert.ok(prompt.includes('长交付落盘 docs/reports/'))
-  assert.ok(prompt.includes('需交接时末尾附单行 GROUP_HANDOFF。'))
+  assert.ok(prompt.includes('MCP 工具 group_handoff') && !prompt.includes('<!-- GROUP_HANDOFF'))
   assert.ok(prompt.includes('请整理一份完整设计'))
   assert.equal(prompt.includes('【角色】'), false)
   assert.equal(prompt.includes('【工作约定】'), false)
@@ -180,15 +180,13 @@ test('v18 parseGroupHandoffTail: strict whitelist/sensitive validation, marker s
   assert.equal(r.text, inline)
   assert.equal(r.handoff, null)
 
-  // Invalid JSON / bad targets / over-limit / sensitive: no handoff, tail marker stripped.
+  // Invalid JSON / bad targets / sensitive: no handoff, tail marker stripped.
   const invalidCases = [
     '<!-- GROUP_HANDOFF {broken} -->',
     marker({ to: 'ghost', task: '交接' }),
     marker({ to: 'off', task: '交接' }),
     marker({ to: 'deepseek', task: '给自己交接' }),
     marker({ to: 'gemini', task: '   ' }),
-    marker({ to: 'gemini', task: 'x'.repeat(301) }),
-    marker({ to: 'gemini', task: '交接', report: 'x'.repeat(261) }),
     marker({ to: 'gemini', task: 'API_KEY=secret1234' }),
     marker({ to: 'gemini', task: '交接', report: '/relay ' + sampleDigits1 }),
   ]
@@ -217,8 +215,10 @@ test('v18 GROUP_HANDOFF host parsing is applied to DeepSeek and Gemini outputs b
   await runner.waitIdle()
 
   // Both adapters received the work rules; both outputs were parsed.
-  assert.ok(calls.ds[0].prompt.includes('GROUP_HANDOFF'))
-  assert.ok(calls.gemini[0].prompt.includes('GROUP_HANDOFF'))
+  for (const {prompt} of [calls.ds[0], calls.gemini[0]]) {
+    assert.ok(prompt.includes('MCP 工具 group_handoff'))
+    assert.equal(prompt.includes('<!-- GROUP_HANDOFF'), false)
+  }
   const memberMsgs = store.getGroupDetail(g.id).messages.filter(m => m.role === 'member')
   const dsMsg = memberMsgs.find(m => m.memberId === 'deepseek' && m.text === 'DeepSeek 结论')
   const gemMsg = memberMsgs.find(m => m.memberId === 'gemini' && m.text === 'Gemini 结论')

@@ -255,3 +255,20 @@ test('intranet activity and approval use independent employee id', async t => {
     assert.equal(data.ds_intranet.pendingApproval,status === 'pending_approval')
   }
 })
+
+test('staged MCP card without a text marker is saved and dispatched through the existing countdown', async t => {
+  const f = setup(t, { deepseek: async () => {
+    f.runner.stageHandoff({ to: 'ChatGPT', task: '复核代码', report: 'docs/check.md', effort: 'high' })
+    return { text: '代码已完成。' }
+  } })
+  await f.start()
+  const card = f.cards()[0]
+  assert.equal(card.text, '代码已完成。')
+  assert.deepEqual(card.handoff, { to: 'codex', task: '复核代码', report: 'docs/check.md', effort: 'high' })
+  f.clock.advance(5000)
+  await until(() => f.cards()[0].autoHandoff.state === 'dispatched')
+  await f.runner.waitIdle()
+  assert.deepEqual(f.calls.map(c => c.provider), ['deepseek', 'codex'])
+  assert.ok(f.calls[1].prompt.includes('复核代码') && f.calls[1].prompt.includes('docs/check.md'))
+  assert.equal(f.detail().runs.at(-1).origin, 'auto-handoff')
+})
