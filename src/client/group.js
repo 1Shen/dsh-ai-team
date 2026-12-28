@@ -8,10 +8,10 @@ const useEffect = React.useEffect
 const useRef = React.useRef
 import { CODEX_DEFAULT_SANDBOX, CODEX_SANDBOX_LABEL_KEYS, CODEX_SANDBOX_MODES, EMPLOYEE_LIST_URL, EMPLOYEE_SAVE_URL, GROUP_CITED_MAX, GROUP_DEFAULT_INTRANET_KEYWORDS, GROUP_MAX_TEXT_CHARS, ID, PERSONA_LIST_URL } from './i18n.js'
 import { copyText, formatRemoteCountdown, getJsonSameOrigin, groupActiveBusyMembers, groupActiveRunsOf, groupCallModeKey, groupDrafts, groupMakeRequestId, groupMemberAvatarKind, groupMemberDmEmployee, groupMemberMentionAliases, groupModelMembers, groupNormalizeEffortChoice, groupParseList, groupPreviewRoute, groupProviderAllowedChannels, groupProviderDefaultChannel, groupProviderLabel, groupRouteErrorKey, groupRouteReasonArray, groupRunHasMemberMessage, groupRunHasSynthesisMessage, groupStatusKey, groupSynthesisExecutorOf, groupSynthesisRoleName, groupUpdateCitations, isGroupSynthesisRoleName, postJsonRemote, remoteErrorText, useNow } from './api.js'
-import { Avatar, CollapsibleText, EC_SEND_SVG, EcErrorBoundary, Spinner, resizeNativeTextarea, revealErrorText, revealPath } from './primitives.js'
+import { Avatar, MessageAttachments, CollapsibleText, EC_SEND_SVG, EcErrorBoundary, Spinner, resizeNativeTextarea, revealErrorText, revealPath } from './primitives.js'
 import { GroupGlyph, WebBridge, WorkspaceShell } from './navigation.js'
 import { EcVoiceButton } from './voice.js'
-import { SharedComposerShell } from './composer-shell.js'
+import { SharedComposerShell, useAttachmentDraft } from './composer-shell.js'
 
 export function GroupRunPill(props) {
   const t = props.t
@@ -461,7 +461,7 @@ export function GroupMessageItem(props) {
     const cleanup = msg.cleanup && msg.cleanup.changed === true && typeof msg.modelText === 'string' && msg.modelText !== text ? msg.cleanup : null
     return h('div', { className: 'ec-user-row ec-group-user-row' },
       h('div', { className: 'ec-group-user-col' },
-        h('div', { className: 'ec-user-bubble ec-group-user-bubble' }, h(CollapsibleText, { t: t, text: text, className: 'ec-group-msg-text', mentionMembers: (props.group && Array.isArray(props.group.members)) ? props.group.members : [], revealContext: revealContext })),
+        h('div', { className: 'ec-user-bubble ec-group-user-bubble' }, h(MessageAttachments, { attachments: msg.attachments }), h(CollapsibleText, { t: t, text: text, className: 'ec-group-msg-text', mentionMembers: (props.group && Array.isArray(props.group.members)) ? props.group.members : [], revealContext: revealContext })),
         cleanup ? h('div', { className: 'ec-group-cleanup' },
           h('button', {
             type: 'button', className: 'ec-link ec-group-cleanup-badge', 'aria-expanded': cleanupOpen ? 'true' : 'false',
@@ -662,12 +662,14 @@ export function GroupComposer(props) {
 
   const allModelMembers = groupModelMembers(group)
   const enabledMembers = allModelMembers.filter(function (m) { return m && m.enabled !== false })
+  const media = useAttachmentDraft(groupId)
   const autoRoute = groupPreviewRoute(group, draft)
   const calledIds = autoRoute.called || []
   const overLimit = draft.length > GROUP_MAX_TEXT_CHARS
   let routeErrorText = ''
   if (autoRoute.error) routeErrorText = t(groupRouteErrorKey(autoRoute.error))
   const canSend = !!groupId && !sending && !overLimit && draft.trim().length > 0 && !routeErrorText && calledIds.length > 0
+    || !!groupId && !sending && !overLimit && media.list.length > 0 && !routeErrorText && calledIds.length > 0
   const mentionItems = mention ? groupMentionCandidates(enabledMembers, mention.query, t) : []
   const mentionActive = mention && mentionItems.length ? Math.min(Math.max(0, mention.index | 0), mentionItems.length - 1) : -1
   const groupVoiceDisabled = !groupId || sending
@@ -689,6 +691,7 @@ export function GroupComposer(props) {
   }
   const buildSendPayload = function (text, gid) {
     const payload = { group_id: gid, text: text, request_id: groupMakeRequestId() }
+    if (media.list.length) payload.attachments = media.list
     if (useRawText) payload.useRawText = true
     const cited = Array.isArray(props.citedMessages) ? props.citedMessages.filter(function (x) { return x && typeof x.id === 'string' && x.id }) : []
     if (cited.length) payload.quotedMessageIds = cited.map(function (x) { return x.id })
@@ -700,6 +703,7 @@ export function GroupComposer(props) {
     setSending(true)
     setError('')
     Promise.resolve().then(function () { return props.onSend(payload) }).then(function () {
+      media.clear()
       if (groupDrafts.get(gid) === text) groupDrafts.delete(gid)
       if (seqRef.current !== seq || groupRef.current !== gid) return
       sendingRef.current = false
@@ -728,6 +732,7 @@ export function GroupComposer(props) {
     doSend(buildSendPayload(text, gid), text, gid, seq)
   }
   const submit = function () {
+    if (media.pending) return
     if (!canSend) return
     if (opLockRef.current || sendingRef.current) return
     // Unmentioned messages call every enabled local member: confirm before sending.
@@ -738,6 +743,7 @@ export function GroupComposer(props) {
     doSubmit()
   }
   const confirmAllSend = function () {
+    if (media.pending || !canSend) return
     if (!pendingConfirm || opLockRef.current || sendingRef.current) return
     setPendingConfirm(null)
     doSubmit()
@@ -813,12 +819,12 @@ export function GroupComposer(props) {
   return SharedComposerShell({
     t: t,
     wrapClassName: 'ec-composer-wrap ec-native-composer ec-group-composer',
-    dataNative: 'group',
+    dataNative: 'group', media, insertText: insertGroupVoiceText,
     // Sending without an explicit @member calls everyone enabled: confirm first.
     top: [
       pendingConfirm ? h('div', { className: 'ec-group-confirm-all', role: 'alertdialog', 'aria-label': t('groupConfirmAllLabel') },
         h('span', { className: 'ec-group-confirm-all-text' }, t('groupConfirmAllText', { names: pendingConfirm.calledNames.join('、') })),
-        h('button', { type: 'button', className: 'ec-btn ec-btn--primary ec-group-confirm-all-send', disabled: sending, onClick: confirmAllSend }, t('groupConfirmAllSend')),
+        h('button', { type: 'button', className: 'ec-btn ec-btn--primary ec-group-confirm-all-send', disabled: !canSend || media.pending, onClick: confirmAllSend }, t('groupConfirmAllSend')),
         h('button', { type: 'button', className: 'ec-btn ec-group-confirm-all-cancel', disabled: sending, onClick: cancelConfirmAll }, t('groupConfirmAllCancel'))) : null,
       citedMessages.length ? h('div', { className: 'ec-group-citations' },
         h('span', { className: 'ec-note ec-group-citations-label' }, t('groupCitationHint')),
@@ -898,7 +904,7 @@ export function GroupComposer(props) {
           onChange: function (e) { setUseRawText(!!(e && e.target && e.target.checked)) },
         }), h('span', null, t('groupVoiceRawToggle'))),
       h(EcVoiceButton, { t: t, sessionId: groupId, disabled: groupVoiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertGroupVoiceText, onActiveChange: setVoiceActive }),
-      h('button', { type: 'button', className: 'ec-send-btn ec-native-primary', title: sendTitle, 'aria-label': sendTitle, 'aria-busy': sending ? 'true' : undefined, disabled: !canSend, onClick: submit }, EC_SEND_SVG),
+      h('button', { type: 'button', className: 'ec-send-btn ec-native-primary', title: sendTitle, 'aria-label': sendTitle, 'aria-busy': sending ? 'true' : undefined, disabled: !canSend || media.pending, onClick: submit }, EC_SEND_SVG),
     ],
   })
 }

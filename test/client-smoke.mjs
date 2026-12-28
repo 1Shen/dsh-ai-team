@@ -19,6 +19,7 @@ const srcPath = path.resolve(here, '..', 'dist', 'client.js')
 let src = fs.readFileSync(srcPath, 'utf8').replace(/\r\n/g, '\n')
 
 const exportNames = [
+  'GroupMemberPanel', 'MessageAttachments', 'ImageLightbox',
   'visibleDmText', 'MemoryRepoDrawer',
   'EmployeeCenterPage', 'EmployeeRail', 'MobileStrip', 'RoomModeBar', 'roomIdForAnchor', 'normalizeRoomMode', 'SessionsPane', 'ChatHeader', 'BusyBanner',
   'ToolDetail', 'ToolGroup', 'GeminiTurnBlock', 'GeminiEmpty', 'StreamSkeleton', 'MessageStream',
@@ -94,6 +95,7 @@ function makeFakeDomEl() {
       const max = Math.max(0, this.scrollHeight - this.clientHeight)
       this.scrollTop = Math.max(0, Math.min(top, max))
     },
+    showModal() { this.open = true }, close() { this.open = false },
     focus: function () {}, blur: function () {},
     addEventListener: function () {}, removeEventListener: function () {},
     setAttribute: function (k, v) { this.attrs[k] = v }, removeAttribute: function (k) { delete this.attrs[k] },
@@ -4954,6 +4956,126 @@ await (async function () {
   const titleText = treeText(host.output)
   check2('waveA T1/T2 distribution drawer: title 群设置, autoHandoff on by default, legacy 7-hop echoed with [3,5,8,10] options', !!hopSelect && hopSelect.props.value === 7 && opts.join(',') === '7,3,5,8,10' && !!autoBox && autoBox.props.checked === true && titleText.indexOf('群设置') >= 0 && titleText.indexOf('分工') === -1)
   host.unmount()
+})()
+
+// Wave B: exercise real component hooks with only the clipboard and HTTP mocked.
+await (async () => {
+  const cls = (host, name) => findOne(host.output, el => el.props.className?.split(' ').includes(name))
+  const ta = host => findOne(host.output, el => el.type === 'textarea')
+  const btn = (host, label) => findOne(host.output, el => el.type === 'button' && textOf(el) === label)
+  const group = { ...fourGroup, id:'wave-b', members: [...fourGroup.members, {id:'codex', provider:'codex', displayName:'ChatGPT', enabled:false}] }
+  const workspace = mountManual(T.GroupWorkspace, gWorkspaceProps({ group }))
+  const toggle = () => { cls({output:workspace.output.props.topbar}, 'ec-group-members-toggle').props.onClick(); workspace.flush() }
+  toggle()
+  check2('waveB hide member panel and save preference', !findOne(workspace.output, el => el.type === T.GroupMemberPanel)
+    && storageMap.get('ec.group.members.open.v1') === 'false')
+  toggle()
+  const panelProps = findOne(workspace.output, el => el.type === T.GroupMemberPanel).props
+  const actions = []
+  const panel = mountManual(T.GroupMemberPanel, { ...panelProps, busy:new Set(['gemini']),
+    cooldowns:{deepseek:{status:'resting',resetAt:gFutureIso}},
+    onOpenMemberDm: id => actions.push(id), onToggleMemberEnabled: async (id, enabled) => actions.push([id, enabled]) })
+  const rows = findEls(panel.output, el => el.props.className === 'ec-qq-member-row')
+  check2('waveB busy first, resting time and disabled last', rows.length === 4 && textOf(rows[0]).includes('回复中')
+    && rows[2].props.title.includes('休假') && rows[3].props.title === '已停用')
+  btn(panel, '@').props.onClick()
+  workspace.flush()
+  const composerProps = findOne(workspace.output, el => el.type === T.GroupComposer).props
+  const draft = mountManual(T.GroupComposer, {...composerProps,fillDraft:{seq:10,text:'hello'}})
+  draft.update(composerProps)
+  check2('waveB mention appends without losing draft', ta(draft).props.value === 'hello @Gemini ')
+  const open = () => { findOne(rows[0], el => el.type === 'button').props.onClick(); panel.flush() }
+  open()
+  await btn(panel, '本群停用').props.onClick()
+  panel.flush()
+  btn(panel, '进入私聊').props.onClick()
+  panel.flush()
+  check2('waveB member card toggles and opens correct DM', JSON.stringify(actions) === '[["gemini",false],"gemini"]' && !cls(panel,'ec-qq-member-card'))
+  open()
+  for (const listener of [...documentStub._listeners.keydown]) listener({key:'Escape'})
+  panel.flush()
+  check2('waveB Escape closes member card', !cls(panel,'ec-qq-member-card'))
+  panel.unmount(); workspace.unmount(); draft.unmount()
+
+  const file = { name:'photo.png',type:'image/png',size:8 }
+  const attachment = { name:file.name,kind:'image',roomKey:'room',fileName:'12345678.png',url:'/agy-panel/api/attachments/room/12345678.png' }
+  const oldReader = globalThis.FileReader
+  const oldFetch = globalThis.fetch
+  const uploads = []
+  globalThis.FileReader = class {
+    readAsDataURL() { this.result = 'data:image/png;base64,iVBORw0KGgo='; this.onload() }
+  }
+  globalThis.fetch = async (url, init) => {
+    uploads.push([url, JSON.parse(init.body)])
+    return vmJsonResponse(200, {ok:true,attachment})
+  }
+  function paste(host) {
+    let stopped = false
+    ta(host).props.onPaste({clipboardData:{items:[{kind:'file',getAsFile:()=>file}]},preventDefault(){stopped=true}})
+    host.flush()
+    return stopped
+  }
+  try {
+    for (const Component of [T.ComposerBox,T.CodexComposer,T.GroupComposer]) {
+      const sent = []
+      const host = mountManual(Component, { ...v9ComposerProps, group:{...group,id:'wave-b-images'}, draft:'', models:[],
+        onSend: async payload => { sent.push(payload); return {ok:true} } })
+      const key = Component.name
+      const send = () => cls(host,'ec-send-btn')
+      check2('waveB paste blocks premature send '+key, paste(host) && !!cls(host,'ec-composer-attachments') && send().props.disabled)
+      await settle(0); host.flush()
+      check2('waveB upload preview enables image-only '+key, !send().props.disabled && !!findOne(host.output,el=>el.props.src===attachment.url))
+      send().props.onClick(); host.flush()
+      if (Component === T.GroupComposer) cls(host, 'ec-group-confirm-all-send').props.onClick()
+      await settle(0); host.flush()
+      const list = sent[0]?.attachments || sent[0]
+      check2('waveB sends and clears '+key, sent.length === 1 && list?.[0]?.url === attachment.url && !cls(host,'ec-composer-attachments'))
+      host.unmount()
+    }
+    check2('waveB upload endpoint and base64 encoding', uploads.length===3 && uploads.every(([url,p]) => url==='/agy-panel/api/attachments/upload' && p.dataBase64==='iVBORw0KGgo='))
+    const remote = mountManual(T.RemoteComposer, {...v9ComposerProps,draft:''})
+    check2('waveB intranet intercepts image paste without upload or picker', paste(remote) && treeText(remote.output).includes('出差 DS 仅支持文字') && !cls(remote,'ec-attach-btn'))
+    cls(remote,'ec-native-card').props.onDrop({preventDefault(){},dataTransfer:{files:[file]}})
+    await settle(0); remote.flush()
+    check2('waveB intranet blocks image drop', uploads.length === 3 && !cls(remote,'ec-composer-attachments'))
+    remote.unmount()
+    let value = ''
+    const props = {...v9ComposerProps,draft:'ab',setDraft:v=>{ value=v }}
+    const host = mountManual(T.ComposerBox,props)
+    let intercepted = false
+    ta(host).props.onPaste({clipboardData:{items:[{kind:'string'}]},preventDefault(){intercepted=true}})
+    ta(host).props.ref.current = {selectionStart:1,selectionEnd:1,focus(){}}
+    const drop = files => cls(host,'ec-native-card').props.onDrop({preventDefault(){},dataTransfer:{files}})
+    drop([{type:'application/pdf',path:'C:\\my file.pdf'}])
+    check2('waveB native text paste and file path at caret', !intercepted && value==='a\x60C:\\my file.pdf\x60b')
+    drop(Array(7).fill(file)); host.flush()
+    check2('waveB six-image limit', treeText(host.output).includes('6 张'))
+    drop([{...file,size:10485761}]); host.flush()
+    check2('waveB size limit before upload', treeText(host.output).includes('10 MiB') && uploads.length===3)
+    drop([file]); await settle(0); host.flush()
+    host.update({...props, onSend:async () => null})
+    cls(host,'ec-send-btn').props.onClick()
+    await settle(0); host.flush()
+    check2('waveB failed send retains uploaded image for retry', !!cls(host,'ec-composer-attachments'))
+    findOne(host.output,el=>el.props['aria-label']==='移除图片').props.onClick(); host.flush()
+    check2('waveB remove pending image', !cls(host,'ec-composer-attachments'))
+    paste(host)
+    host.update({...props,sessionId:'other'})
+    await settle(0); host.flush()
+    check2('waveB session switch discards pending upload', !cls(host,'ec-composer-attachments'))
+    host.unmount()
+  } finally { globalThis.fetch=oldFetch; globalThis.FileReader=oldReader }
+  const turn = {...turnDone, user_text:'', attachments:[attachment]}
+  for (const Component of [T.GroupMessageItem,T.GeminiTurnBlock,T.CodexTurnBlock]) {
+    const bubble = capture(h(Component,{t,turn,group,msg:{role:'user',text:'',attachments:[attachment]}}))
+    check2('waveB image bubble '+Component.name,bubble.hosts.some(el=>el.props.className==='ec-msg-att-img' && el.props.src===attachment.url))
+  }
+  const strip = mountManual(T.MessageAttachments,{attachments:[attachment]})
+  cls(strip,'ec-msg-att-btn').props.onClick(); strip.flush()
+  const box = mountManual(T.ImageLightbox,findOne(strip.output,el=>el.type===T.ImageLightbox).props)
+  cls(box,'ec-img-lightbox').props.onCancel(); strip.flush()
+  check2('waveB native lightbox cancel closes preview', !findOne(strip.output,el=>el.type===T.ImageLightbox))
+  box.unmount(); strip.unmount()
 })()
 
 const lines = []

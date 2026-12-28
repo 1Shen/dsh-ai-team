@@ -5,7 +5,7 @@ const useEffect = React.useEffect
 const useRef = React.useRef
 import { STARTERS } from './i18n.js'
 import { asDate, dayKeyOf, dayLabelOf, fmtClock, fmtNumber, fmtSecs, modelDisplay, parseGroupSyncPrompt, totalTokensOf } from './api.js'
-import { Avatar, CollapsibleText, Spinner, ToolGroup, visibleDmText } from './primitives.js'
+import { Avatar, MessageAttachments, CollapsibleText, Spinner, ToolGroup, visibleDmText } from './primitives.js'
 
 export function privateTurns(turns) {
   return (Array.isArray(turns) ? turns : []).filter(turn =>
@@ -21,7 +21,7 @@ export function SharedTurnBubble(props) {
   const avatarTag = props.avatarTag || 'div'
   return h(React.Fragment, null,
     h('div', { key: 'user', className: props.userRowClassName || 'ec-user-row' },
-      h('div', { className: props.userBubbleClassName || 'ec-user-bubble' }, props.userContent)),
+      h('div', { className: props.userBubbleClassName || 'ec-user-bubble' }, props.userContent, h(MessageAttachments, props))),
     h('div', assistantProps,
       h(avatarTag, { className: 'ec-assistant-av' }, h(Avatar, { kind: props.avatarKind, size: 28, alt: props.avatarAlt })),
       h('div', { className: props.assistantBodyClassName || 'ec-assistant-body' }, props.children)))
@@ -176,6 +176,7 @@ export function GeminiTurnBlock(props) {
   }
   const userBubble = rawUserText
   return SharedTurnBubble({
+    attachments: turn.attachments,
     userContent: [turn.source === 'command' ? h('span', { className: 'ec-source-tag' }, t('sourceCommand')) : null, userBubble],
     avatarKind: 'gemini',
     avatarAlt: 'Gemini',
@@ -275,6 +276,7 @@ export function GroupProcessPanel(props) {
       if (foot.length) body.push(h('div', { key: 'foot', className: 'ec-foot' }, foot.join(' · ')))
       return h('div', { key: turn.turn_id || turn.id || ('gp-' + idx), className: 'ec-group-process-card', 'data-turn-status': status },
         SharedTurnBubble({
+          attachments: turn.attachments,
           userContent: [h('span', { key: 'tag', className: 'ec-source-tag' }, '群聊'), cleanGroupTurnPrompt(turn.user_text)],
           avatarKind: avatarKind,
           avatarAlt: avatarAlt,

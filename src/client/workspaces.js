@@ -8,7 +8,7 @@ import { asDate, baseName, copyText, dayKeyOf, dayLabelOf, fmtClock, fmtNumber, 
 import { Avatar, CollapsibleText, EC_SEND_SVG, EC_STOP_SVG, EcErrorBoundary, GeminiStatsDock, MemberStatsDock, PanelStatusDot, Spinner, ToolGroup, formatCompactTokens, geminiComposerMetrics, resizeNativeTextarea } from './primitives.js'
 import { BusyBanner, ChatHeader, WorkspaceShell, WorkspaceTopBar } from './navigation.js'
 import { GroupProcessPanel, MessageStream, SharedTurnBubble, SharedTurnStream, privateTurns } from './turn-stream.js'
-import { SharedComposerShell } from './composer-shell.js'
+import { SharedComposerShell, useAttachmentDraft } from './composer-shell.js'
 import { EcVoiceButton } from './voice.js'
 import { RemoteRecordsDrawer } from './drawers.js'
 
@@ -29,7 +29,8 @@ export function ComposerBox(props) {
   const sending = !!props.sending
   const awaitingHere = !!props.awaitingHere
   const stopping = !!props.stopping
-  const canSend = hasSession && !runningHere && !busyOther && !sending && !awaitingHere && !overLimit && draft.trim().length > 0
+  const media = useAttachmentDraft('gemini-' + props.sessionId)
+  const canSend = hasSession && !runningHere && !busyOther && !sending && !awaitingHere && !overLimit && !media.pending && (draft.trim().length > 0 || media.list.length > 0)
   useEffect(function () {
     resizeNativeTextarea(taRef.current, draft)
   }, [draft])
@@ -40,7 +41,8 @@ export function ComposerBox(props) {
   }, [focusTick])
   const submit = function () {
     if (!canSend) return
-    props.onSend()
+    if (!media.list.length) return props.onSend()
+    Promise.resolve(props.onSend(media.list)).then(ok => { if (ok) media.clear() })
   }
   const onKeyDown = function (e) {
     if (e.key !== 'Enter') return
@@ -79,7 +81,7 @@ export function ComposerBox(props) {
   return SharedComposerShell({
     t: t,
     wrapClassName: 'ec-composer-wrap ec-native-composer',
-    dataNative: 'gemini',
+    dataNative: 'gemini', media, insertText: insertVoiceText,
     error: props.error,
     showDismiss: true,
     onDismissError: props.onDismissError,
@@ -572,6 +574,7 @@ export function CodexTurnBlock(props) {
   if (turn.sandbox) foot.push(String(turn.sandbox))
   if (foot.length) body.push(h('div', { key: 'foot', className: 'ec-foot' }, foot.join(' · ')))
   return SharedTurnBubble({
+    attachments: turn.attachments,
     userContent: userText,
     assistantClassName: 'ec-assistant ec-codex-assistant',
     turnStatus: status || undefined,
@@ -663,13 +666,19 @@ export function CodexComposer(props) {
   const sending = !!props.sending
   const awaitingHere = !!props.awaitingHere
   const stopping = !!props.stopping
-  const canSend = hasSession && !runningHere && !sending && !awaitingHere && !stopping && !overLimit && draft.trim().length > 0
+  const media = useAttachmentDraft('codex-' + props.sessionId)
+  const canSend = hasSession && !runningHere && !sending && !awaitingHere && !stopping && !overLimit && !media.pending && (draft.trim().length > 0 || media.list.length > 0)
   useEffect(function () {
     resizeNativeTextarea(taRef.current, draft)
   }, [draft])
   const submit = function () {
     if (!canSend) return
     if (typeof props.onSend !== 'function') return
+    if (media.list.length) {
+      const payload = { text: draft, model: props.model || '', effort: props.effort || '', sandbox: props.sandbox || CODEX_DEFAULT_SANDBOX, attachments: media.list }
+      Promise.resolve(props.onSend(payload)).then(ok => { if (ok) media.clear() })
+      return
+    }
     props.onSend({ text: draft, model: props.model || '', effort: props.effort || '', sandbox: props.sandbox || CODEX_DEFAULT_SANDBOX })
   }
   const onKeyDown = function (e) {
@@ -728,7 +737,7 @@ export function CodexComposer(props) {
   return SharedComposerShell({
     t: t,
     wrapClassName: 'ec-composer-wrap ec-native-composer ec-codex-composer',
-    dataNative: 'codex',
+    dataNative: 'codex', media, insertText: insertVoiceText,
     error: errorText,
     showDismiss: showDismiss,
     onDismissError: props.onDismissError,
@@ -1216,7 +1225,7 @@ export function RemoteComposer(props) {
   return SharedComposerShell({
     t: t,
     wrapClassName: 'ec-composer-wrap ec-native-composer ec-remote-composer',
-    dataNative: 'intranet',
+    dataNative: 'intranet', attachmentsDisabled: true, media: useAttachmentDraft(props.sessionId), insertText: insertRemoteVoiceText,
     top: h('div', { className: 'ec-remote-composer-top' },
       h('span', { className: 'ec-remote-workspace-label', title: props.workspaceTitle || '' },
         t('remoteComposerWorkspace', { name: props.workspaceName || t('remoteComposerNoWorkspace') })),

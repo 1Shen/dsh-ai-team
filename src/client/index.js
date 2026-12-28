@@ -943,13 +943,14 @@ export function EmployeeCenterPage(props) {
     if (codexSendingFor === sid || codexStoppingFor === sid) return Promise.resolve(null)
     const opts = payload && typeof payload === 'object' ? payload : {}
     const text = typeof opts.text === 'string' ? opts.text : (codexDraftsRef.current.get(sid) || '')
-    if (!text.trim()) return Promise.resolve(null)
+    if (!text.trim() && !opts.attachments?.length) return Promise.resolve(null)
     if (text.length > MAX_MESSAGE_CHARS) {
       setCodexComposerError({ sessionId: sid, text: t('tooLong') })
       return Promise.resolve(null)
     }
     if (codexRunningHere) return Promise.resolve(null)
     const body = { dsh_session_id: sid, text: text, sandbox: typeof opts.sandbox === 'string' && opts.sandbox ? opts.sandbox : CODEX_DEFAULT_SANDBOX }
+    if (opts.attachments?.length) body.attachments = opts.attachments
     if (typeof opts.model === 'string' && opts.model) body.model = opts.model
     if (typeof opts.effort === 'string' && opts.effort) body.effort = opts.effort
     const beforeCount = codexSnap.data && Array.isArray(codexSnap.data.turns) ? codexSnap.data.turns.length : 0
@@ -1136,13 +1137,13 @@ export function EmployeeCenterPage(props) {
       if (!canCopy) fallbackNotice(t('handoffFailedBoth'))
     })
   }
-  const sendMessage = function () {
+  const sendMessage = function (attachments) {
     const sid = selectedId
     if (!sid) return
     if (sendingFor === sid || (awaiting && awaiting.sessionId === sid) || stoppingFor === sid) return
     if (busyOther || runningHere) return
     const text = draftsRef.current.get(sid) || ''
-    if (!text.trim()) return
+    if (!text.trim() && !attachments?.length) return
     if (text.length > MAX_MESSAGE_CHARS) {
       setComposerError({ sessionId: sid, text: t('tooLong') })
       return
@@ -1152,13 +1153,16 @@ export function EmployeeCenterPage(props) {
     const sentAt = Date.now()
     setSendingFor(sid)
     setComposerError(null)
-    postJson('/agy-panel/api/gemini/send', { dsh_session_id: sid, text: text, model: model }).then(function () {
+    const body = { dsh_session_id: sid, text: text, model: model }
+    if (attachments?.length) body.attachments = attachments
+    return postJson('/agy-panel/api/gemini/send', body).then(function () {
       if ((draftsRef.current.get(sid) || '') === text) draftsRef.current.delete(sid)
       setDraftTick(function (v) { return v + 1 })
       setAwaiting({ sessionId: sid, beforeCount: beforeCount, beforeLastTurnId: beforeLastTurnId, sentAt: sentAt })
       setSendingFor(function (cur) { return cur === sid ? '' : cur })
       refreshSummary()
       snap.reload()
+      return true
     }).catch(function (e) {
       setSendingFor(function (cur) { return cur === sid ? '' : cur })
       setComposerError({ sessionId: sid, text: friendlyError(t, e, 'sendFailed') })
@@ -2377,3 +2381,4 @@ export * from './workspaces.js'
 export * from './deepseek-embed.js'
 export * from './drawers.js'
 export * from './group.js'
+export * from './member-panel.js'

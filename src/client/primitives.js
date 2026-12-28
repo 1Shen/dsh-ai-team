@@ -1088,3 +1088,29 @@ export function restingBadge(state) {
   return h('span', { className:'ec-group-tag', title:hint, 'aria-label':hint },
     h('span', { style:{color:'#d97706'} }, '●'), ' 休假中')
 }
+
+export function MessageAttachments({ attachments }) {
+  const [selected, select] = useState(null)
+  if (!Array.isArray(attachments)) return null
+  const images = attachments.filter(a => /^\/agy-panel\/api\/attachments\/[A-Za-z0-9._-]{1,80}\/[a-z0-9-]{8,64}\.(png|jpg|webp|gif)$/.test(a?.url))
+  if (!images.length) return null
+  return h('div', { className: 'ec-msg-attachments' },
+    images.map((image, i) => h('button', {
+      key: i, type: 'button', className: 'ec-msg-att-btn', title: '查看大图', onClick: () => select(image),
+    }, h('img', { className: 'ec-msg-att-img', loading: 'lazy', src: image.url, alt: image.name || '图片' }))),
+    selected ? h(ImageLightbox, { image: selected, onClose: () => select(null) }) : null)
+}
+
+export function ImageLightbox({ image, onClose }) {
+  const dialog = React.useRef(null)
+  useEffect(() => {
+    const el = dialog.current
+    el?.showModal()
+    return () => el?.close()
+  }, [])
+  return h('dialog', {
+    className: 'ec-img-lightbox', ref: dialog, 'aria-label': '图片预览', onCancel: onClose,
+    onClick: e => { if (e.target === e.currentTarget) onClose() },
+  }, h('img', { src: image.url, alt: image.name || '图片' }),
+  h('button', { type: 'button', className: 'ec-btn', 'aria-label': '关闭预览', onClick: onClose }, '×'))
+}
