@@ -4,7 +4,7 @@ import {meta,saveDm} from './db.mjs'
 import {randomUUID} from 'node:crypto'
 import {SESSION_ID_RE,MODEL_ID_RE} from './http.mjs'
 
-export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,assets,loadGroupHistory=null,loadGroupSessionId=null}) {
+export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,assets,loadGroupHistory=null,loadGroupSessionId=null,adoptSession=null}) {
   const loaded=meta(db,'dm:gemini')
   const state={
     bindings:loaded?.bindings && typeof loaded.bindings==='object' ? loaded.bindings : {},
@@ -42,9 +42,26 @@ export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,as
     if(e.name){item.name=e.name;item.display_name=e.name}
     if(e.type==='tool_result'){item.state=e.ok===false?'error':'done';if(e.summary)item.summary=String(e.summary).slice(0,512)}
   }
+  function syncAdoptedBinding(sid,roomId='',shouldPersist=false){
+    const key='dm:'+sid
+    const adopted=adoptSession?.(sid,roomId)||loadGroupSessionId?.(sid)||null
+    if(!adopted)return state.bindings[key]?.conversation_id||state.groupSessions[key]||null
+    let changed=false
+    if(state.bindings[key]?.conversation_id!==adopted){
+      state.bindings[key]={...(state.bindings[key]||{}),conversation_id:adopted,updated_at:new Date().toISOString()}
+      changed=true
+    }
+    if(state.groupSessions[key]!==adopted){
+      state.groupSessions[key]=adopted
+      changed=true
+    }
+    if(changed&&shouldPersist){try{persist()}catch{}}
+    return adopted
+  }
   function beginGroupTurn(anchor,{roomId='',runId='',attachments:media,userText='',model=''}={}){
     if(!anchor||!SESSION_ID_RE.test(anchor))return null
     const key='dm:'+anchor
+    syncAdoptedBinding(anchor,roomId,false)
     const turn={attachments:media,turn_id:'gt-'+randomUUID(),source:'group',group_id:roomId,run_id:runId||'',user_text:String(userText||'').slice(0,1200),
       response:'',thinkingText:'',timeline:[],status:'running',model:model||null,started_at:new Date().toISOString()}
     const prev=Array.isArray(state.groupTurns[key])?state.groupTurns[key]:[]
@@ -59,14 +76,17 @@ export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,as
     const turn=(Array.isArray(state.groupTurns[key])?state.groupTurns[key]:[]).find(x=>x&&x.turn_id===turnId)
     if(turn)applyEvent(turn,e)
   }
-  function finishGroupTurn(anchor,turnId,{status='completed',text='',usage=null,sessionId='',error=null}={}){
+  function finishGroupTurn(anchor,turnId,{status='completed',text='',model='',usage=null,sessionId='',error=null}={}){
     if(!anchor||!turnId)return
     const key='dm:'+anchor
     const turn=(Array.isArray(state.groupTurns[key])?state.groupTurns[key]:[]).find(x=>x&&x.turn_id===turnId)
     if(!turn)return
     turn.status=status
     if(text)turn.response=text
-    if(sessionId)state.groupSessions[key]=sessionId
+    if(sessionId){
+      state.groupSessions[key]=sessionId
+      state.bindings[key]={...(state.bindings[key]||{}),conversation_id:sessionId,...(model?{model}:{}),...(usage?{usage}:{}),updated_at:new Date().toISOString()}
+    }
     if(usage)turn.usage=usage
     if(error)turn.error=error
     turn.finished_at=new Date().toISOString()
@@ -116,26 +136,31 @@ export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,as
     const binding=state.bindings[key] || null
     if(!post && url.pathname.endsWith('/snapshot')){
       const info=await resolve(sid)
+      const unifiedId=syncAdoptedBinding(sid,'',true)
+      const curBinding=state.bindings[key] || (unifiedId ? {conversation_id:unifiedId} : null)
       const running=active.get(key)
       const gRunning=groupActive.get(key)||null
       const gList=mergedGroupTurns(sid,key)
       const failed=turns.at(-1)?.status==='failed'
       const busy=Boolean(running||gRunning)
-      return Response.json({ok:true,version:1,generated_at:new Date().toISOString(),session:{...info,id:sid},binding,
-        status:{state:busy?'thinking':failed?'failed':'idle',label:running?'思考中':gRunning?'群聊执行中':failed?'失败':'空闲',model:binding?.model},
-        group_conversation_id:loadGroupSessionId?.(sid)||state.groupSessions[key]||null,
+      return Response.json({ok:true,version:1,generated_at:new Date().toISOString(),session:{...info,id:sid},binding:curBinding,
+        status:{state:busy?'thinking':failed?'failed':'idle',label:running?'思考中':gRunning?'群聊执行中':failed?'失败':'空闲',model:curBinding?.model},
+        group_conversation_id:unifiedId,
         active_turn:running || null,active_group_turn:gRunning,group_running:Boolean(gRunning),group_turns:gList,
         turns,jobs:[],jobs_total:0,jobs_truncated:false,turn_error:null})
     }
     if(!post)return fail(404,'NOT_FOUND','接口不存在')
     if(url.pathname.endsWith('/cancel')){
-      agy.cancel(callerKey)
-      return Response.json({ok:true,cancelled:active.has(key)})
+      const cancelled=active.has(key)
+      if(cancelled)agy.cancel(callerKey)
+      return Response.json({ok:true,cancelled})
     }
-    if(active.has(key))return fail(409,'RELAY_BUSY','Gemini 正忙')
+    if(active.has(key)||groupActive.has(key))return fail(409,'RELAY_BUSY','Gemini 正忙')
     if(url.pathname.endsWith('/new')){
+      adoptSession?.(sid)
       agy.reset(callerKey)
       delete state.bindings[key]
+      delete state.groupSessions[key]
       state.turns[key]=[]
       persist()
       return Response.json({ok:true,reset:true})
@@ -150,17 +175,21 @@ export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,as
     if(body.model && !MODEL_ID_RE.test(body.model))return fail(400,'INVALID_MODEL','模型无效')
     const info=await resolve(sid)
     if(!info?.cwd)return fail(400,'SESSION_UNAVAILABLE','工作目录不可用')
-    if(active.has(key))return fail(409,'RELAY_BUSY','Gemini 正忙')
+    if(active.has(key)||groupActive.has(key))return fail(409,'RELAY_BUSY','Gemini 正忙')
+    syncAdoptedBinding(sid,'',false)
+    const curBinding=state.bindings[key] || binding
     const t={...(media.publicList.length?{attachments:media.publicList}:{}),turn_id:randomUUID(),user_text:body.text,response:'',thinkingText:'',timeline:[],status:'running',started_at:new Date().toISOString(),source:'employee-center'}
     active.set(key,t)
     turns.push(t)
     state.turns[key]=turns
     persist()
-    void agy.call({callerKey,cwd:info.cwd,model:body.model || binding?.model,images:media.imagePaths,prompt:withFiles(body.text.trim()?body.text:attachmentPrompt(media.publicList),media.filePaths),
-      reloadPrefix:()=>prefix('gemini'),prefix:binding?.conversation_id?'':prefix('gemini'),onEvent:e=>applyEvent(t,e)}).then(result=>{
+    void agy.call({callerKey,cwd:info.cwd,model:body.model || curBinding?.model,images:media.imagePaths,prompt:withFiles(body.text.trim()?body.text:attachmentPrompt(media.publicList),media.filePaths),
+      reloadPrefix:()=>prefix('gemini'),prefix:curBinding?.conversation_id?'':prefix('gemini'),onEvent:e=>applyEvent(t,e)}).then(result=>{
         Object.assign(t,{status:'completed',response:result.text,usage:result.usage})
-        state.bindings[key]={conversation_id:result.sessionId,last_turn_id:t.turn_id,model:body.model || binding?.model,
-          turn_ids:turns.map(x=>x.turn_id),updated_at:new Date().toISOString()}
+        const nextId=result.sessionId || state.bindings[key]?.conversation_id || ''
+        state.bindings[key]={...(state.bindings[key]||{}),...(nextId?{conversation_id:nextId}:{}),last_turn_id:t.turn_id,model:body.model || curBinding?.model,
+          turn_ids:turns.map(x=>x.turn_id),...(result.usage?{usage:result.usage}:{}),updated_at:new Date().toISOString()}
+        if(nextId)state.groupSessions[key]=nextId
         complete({memberId:'gemini',sourceKey:'dm:gemini:'+sid,turnId:t.turn_id,userText:t.user_text,assistantText:t.response})
       }).catch(err=>{
         if(isQuotaExhaustedError(err))void cooldown?.reportQuotaError({memberId:'gemini',provider:'gemini',err}).catch(()=>{})

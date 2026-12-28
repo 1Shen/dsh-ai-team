@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { openDb } from '../gateway/db.mjs'
+import { openDb, session } from '../gateway/db.mjs'
 import { geminiDm } from '../gateway/gemini-dm.mjs'
-import { groupGemini } from '../gateway/server.mjs'
+import { adoptGeminiSession, groupGemini } from '../gateway/server.mjs'
 import { createCodexPanelHost, createCodexPanelResource } from '../gateway/codex-panel.mjs'
 import { buildExecArgs } from '../gateway/adapters/codex-adapter.mjs'
 import { createGroupStore } from '../gateway/repo-rooms.mjs'
@@ -75,6 +75,7 @@ test('groupGemini streams live group tool/thought/text progress to Gemini DM sna
     assert.equal(end.group_running, false)
     assert.equal(end.active_group_turn, null)
     assert.equal(end.group_conversation_id, 'gem-s1')
+    assert.equal(end.binding?.conversation_id, 'gem-s1')
     assert.equal(end.group_turns[0].usage.total_tokens, 120)
     assert.equal(end.group_turns.length, 1)
     assert.equal(end.group_turns[0].status, 'completed')
@@ -217,9 +218,84 @@ test('geminiDm persists groupTurns across restart, recovers running turns, backf
     assert.equal(snap.group_turns.length, 3)
     assert.equal(snap.group_turns[0].response, '历史回复')
     assert.equal(snap.group_conversation_id, 'from-sql')
+    assert.equal(snap.binding?.conversation_id, 'from-sql')
     assert.equal(snap.group_turns[1].usage.inputTokens,17)
     assert.equal(snap.group_turns[1].response, '第一答')
     assert.equal(snap.group_turns[2].status, 'failed', 'interrupted running turn recovered on restart')
+  } finally {
+    db.close()
+  }
+})
+
+test('Gemini group and DM share one unified callerKey, enforce mutual exclusion and seamlessly adopt legacy group sessions', async () => {
+  const db = openDb(':memory:')
+  try {
+    // Seed a legacy pre-unification group session in SQLite
+    session(db, 'group:r-unified:gemini', 'gemini', 'r-unified:group', 'conv-legacy-ops', { cwd: process.cwd(), model: 'gemini-4-neon-high' }, true)
+
+    const calls = []
+    let cancelledKeys = []
+    let releaseGroup
+    const groupGate = new Promise((r) => { releaseGroup = r })
+    const fakeAgy = {
+      async call(opts) {
+        calls.push({ callerKey: opts.callerKey, prefix: opts.prefix, prompt: opts.prompt })
+        if (calls.length === 1) await groupGate
+        const row = db.prepare('SELECT external_session_id FROM sessions WHERE key=?').get(opts.callerKey)
+        return { text: 'reply-' + calls.length, sessionId: row?.external_session_id || 'conv-new', usage: { total_tokens: 50 } }
+      },
+      cancel(key) { cancelledKeys.push(key) },
+      reset(key) { db.prepare('DELETE FROM sessions WHERE key=?').run(key) },
+    }
+    const adopt = (anchor, roomId = '') => adoptGeminiSession(db, anchor, roomId || 'r-unified')
+    const dm = geminiDm({
+      db, agy: fakeAgy,
+      resolve: async (id) => ({ id, cwd: process.cwd(), title: 'ops' }),
+      prefix: () => '[个人人设]',
+      cooldown: null,
+      complete: () => {},
+      adoptSession: adopt,
+      loadGroupSessionId: (sid) => adopt(sid),
+      assets: async () => new Response('ok'),
+    })
+    const wrapped = groupGemini(fakeAgy, dm, { adoptSession: adopt })
+
+    // 1. Group turn adopts legacy session into dm:<anchor>:gemini and deletes legacy group key
+    const groupPending = wrapped.call({ callerKey: 'anchor-ops', roomId: 'r-unified', cwd: process.cwd(), prompt: '群聊首问' })
+    await new Promise((r) => setTimeout(r, 15))
+    assert.equal(calls[0].callerKey, 'dm:anchor-ops:gemini')
+    assert.equal(db.prepare('SELECT external_session_id FROM sessions WHERE key=?').get('dm:anchor-ops:gemini')?.external_session_id, 'conv-legacy-ops')
+    assert.equal(db.prepare('SELECT key FROM sessions WHERE key=?').get('group:r-unified:gemini'), undefined)
+
+    // 2. While group turn is running, DM send & new are blocked (409), and DM cancel never aborts the group turn
+    const busySend = await dm.route(makeReq('POST', '/api/send', { dsh_session_id: 'anchor-ops', text: '私聊插队' }))
+    assert.equal(busySend.status, 409)
+    const busyNew = await dm.route(makeReq('POST', '/api/new', { dsh_session_id: 'anchor-ops' }))
+    assert.equal(busyNew.status, 409)
+    const dmCancel = await dm.route(makeReq('POST', '/api/cancel', { dsh_session_id: 'anchor-ops' }))
+    assert.equal((await dmCancel.json()).cancelled, false)
+    assert.deepEqual(cancelledKeys, [])
+
+    releaseGroup()
+    await groupPending
+
+    // 3. Subsequent DM send reuses the exact same unified callerKey + conversation_id without re-injecting DM prefix
+    const dmSend = await dm.route(makeReq('POST', '/api/send', { dsh_session_id: 'anchor-ops', text: '私聊续聊' }))
+    assert.equal(dmSend.status, 200)
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(calls[1].callerKey, 'dm:anchor-ops:gemini')
+    assert.equal(calls[1].prefix, '')
+
+    const snap = await (await dm.route(makeReq('GET', '/api/snapshot?dsh_session_id=anchor-ops'))).json()
+    assert.equal(snap.binding?.conversation_id, 'conv-legacy-ops')
+    assert.equal(snap.group_conversation_id, 'conv-legacy-ops')
+
+    // 4. DM /new resets the unified session cleanly
+    const resetRes = await dm.route(makeReq('POST', '/api/new', { dsh_session_id: 'anchor-ops' }))
+    assert.equal(resetRes.status, 200)
+    const afterReset = await (await dm.route(makeReq('GET', '/api/snapshot?dsh_session_id=anchor-ops'))).json()
+    assert.equal(afterReset.binding, null)
+    assert.equal(afterReset.group_conversation_id, null)
   } finally {
     db.close()
   }

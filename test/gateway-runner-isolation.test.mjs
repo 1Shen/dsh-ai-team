@@ -55,7 +55,7 @@ test('cancelGroupRun targets the running gateway Gemini key',{timeout:5000},asyn
   const runner=createGroupRunner({store,autoSeed:false,adapters:{gemini}})
   t.after(()=>{runner.stop();db.close();fs.rmSync(dir,{recursive:true,force:true})})
   await runner.enqueueMessage({groupId:g.id,text:'@Gemini hello'})
-  assert.equal(await started.promise,'group:'+g.id+':gemini')
+  assert.equal(await started.promise,'dm:'+g.anchorSessionId+':gemini')
   await runner.cancelGroupRun(g.id)
   await runner.waitIdle()
   assert.equal(cancelled,await started.promise)

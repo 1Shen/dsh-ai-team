@@ -7,7 +7,7 @@ import path from 'node:path'
 import {pathToFileURL,fileURLToPath} from 'node:url'
 import {execFileSync} from 'node:child_process'
 import {timingSafeEqual,randomBytes} from 'node:crypto'
-import {openDb} from './db.mjs'
+import {openDb,session,transaction} from './db.mjs'
 import {migrate} from './migrate.mjs'
 import {createBus} from './event-bus.mjs'
 import {hostAdapter} from './adapters/dsh-adapter.mjs'
@@ -107,25 +107,54 @@ async function runtimeHealthy(file) {
   } catch {return false}
 }
 
-export function groupGemini(agy,dm){
-  const key=id=>'group:'+id+':gemini'
+export function adoptGeminiSession(db,anchor,roomId=''){
+  if(!db||!anchor)return null
+  const dmKey='dm:'+anchor+':gemini'
+  const dmRow=db.prepare('SELECT * FROM sessions WHERE key=?').get(dmKey)
+  const grpKey=roomId?'group:'+roomId+':gemini':''
+  const grpRow=grpKey?db.prepare('SELECT * FROM sessions WHERE key=?').get(grpKey):null
+  if(grpRow?.external_session_id){
+    const adoptLegacy=!dmRow?.external_session_id || String(grpRow.updated_at||'')>String(dmRow.updated_at||'')
+    transaction(db,()=>{
+      if(adoptLegacy){
+        let usage={}
+        try{usage=JSON.parse(grpRow.usage_json||'{}')}catch{usage={}}
+        session(db,dmKey,'gemini',dmKey,grpRow.external_session_id,{
+          cwd:grpRow.cwd||dmRow?.cwd||'',
+          model:grpRow.model||dmRow?.model||'',
+          effort:grpRow.effort||dmRow?.effort||'',
+          sandbox:grpRow.sandbox||dmRow?.sandbox||'',
+          usage,
+        },Boolean(grpRow.prefix_injected||grpRow.external_session_id))
+      }
+      db.prepare('DELETE FROM sessions WHERE key=?').run(grpKey)
+    })
+    return adoptLegacy?grpRow.external_session_id:dmRow.external_session_id
+  }
+  return dmRow?.external_session_id||null
+}
+
+export function groupGemini(agy,dm,{adoptSession=null}={}){
+  const key=(anchor,id)=>anchor?'dm:'+anchor+':gemini':'group:'+id+':gemini'
   return {...agy,call(data){
-    if(dm.peek(data.callerKey).running)throw Object.assign(Error(EMPLOYEE_BUSY_MESSAGES.gemini),{code:'EMPLOYEE_BUSY_IN_DM'})
-    const anchor=data.callerKey
+    const anchor=typeof data.callerKey==='string'?data.callerKey:''
+    if(anchor&&dm.peek(anchor).running)throw Object.assign(Error(EMPLOYEE_BUSY_MESSAGES.gemini),{code:'EMPLOYEE_BUSY_IN_DM'})
+    if(anchor&&data.roomId)adoptSession?.(anchor,data.roomId)
     const gTurnId=dm.beginGroupTurn?.(anchor,{roomId:data.roomId,runId:data.runId||'',attachments:data.attachments,userText:data.displayPrompt??data.prompt,model:data.model})
     const prevOnEvent=data.onEvent
-    return Promise.resolve(agy.call({...data,callerKey:key(data.roomId),reloadPrefix:undefined,onEvent:e=>{
+    return Promise.resolve(agy.call({...data,callerKey:key(anchor,data.roomId),reloadPrefix:undefined,onEvent:e=>{
       if(gTurnId)dm.pushGroupEvent?.(anchor,gTurnId,e)
       prevOnEvent?.(e)
     }})).then(res=>{
-      if(gTurnId)dm.finishGroupTurn?.(anchor,gTurnId,{status:'completed',text:res?.text||'',sessionId:res?.sessionId,usage:res?.usage||null})
+      if(gTurnId)dm.finishGroupTurn?.(anchor,gTurnId,{status:'completed',text:res?.text||'',sessionId:res?.sessionId,model:data.model,usage:res?.usage||null})
       return res
     },err=>{
       if(gTurnId)dm.finishGroupTurn?.(anchor,gTurnId,{status:err?.name==='AbortError'?'cancelled':'failed',error:err?.message||'Gemini 调用未完成'})
       throw err
     })
   },cancel(anchor,opts){
-    return agy.cancel(key(opts.groupId),opts)
+    if(anchor&&dm.peek?.(anchor)?.running)return {flagged:false,foreign:true}
+    return agy.cancel(key(anchor,opts?.groupId),opts)
   }}
 }
 
@@ -185,9 +214,9 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
       if(member)store.appendMessage(event.groupId,{role:'member',memberId:event.memberId,displayName:member.displayName,
         text:event.messageText,channelId:'group',meta:{kind:'quota_notice',event:event.type,resetAt:event.resetAt}})
     }})
-  const loadGeminiGroupSessionId=anchor=>{
-    const room=store.listGroupSummaries().find(g=>g.anchorSessionId===anchor)
-    return room && db.prepare('SELECT external_session_id FROM sessions WHERE key=?').get('group:'+room.id+':gemini')?.external_session_id
+  const resolveGeminiSession=(anchor,roomId='')=>{
+    const rid=roomId||store.listGroupSummaries().find(g=>g?.anchorSessionId===anchor)?.id||''
+    return adoptGeminiSession(db,anchor,rid)
   }
   const loadGeminiGroupHistory=anchor=>{
     const room=store.listGroupSummaries().find(g=>g && g.anchorSessionId===anchor)
@@ -206,10 +235,11 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
       started_at:m.createdAt||null,finished_at:m.createdAt||null,
     }))
   }
-  const dm=geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete:distiller.recordTurn,loadGroupHistory:loadGeminiGroupHistory,loadGroupSessionId:loadGeminiGroupSessionId,
+  const dm=geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete:distiller.recordTurn,loadGroupHistory:loadGeminiGroupHistory,
+    adoptSession:resolveGeminiSession,loadGroupSessionId:anchor=>resolveGeminiSession(anchor),
     assets:createResource(createBridgeStore(path.join(root,'agy-bridge')),server,{assetsDir:fileURLToPath(new URL('../assets',import.meta.url))})})
   const runner=createGroupRunner({attachments,store,distiller,db,cooldown,codexPanel:panel,autoSeed:false,
-    adapters:{deepseek,relay,codex,gemini:groupGemini(agy,dm)},
+    adapters:{deepseek,relay,codex,gemini:groupGemini(agy,dm,{adoptSession:resolveGeminiSession})},
     createHub:async cwd=>host('/session/create',{cwd:cwd?.cwd || cwd}),
     resolveDefaultCwd:async()=>(await host('/session/default-cwd',{})).cwd})
   const web=createGeminiWebBridge({store,dir:groupDir,pluginVersion:'0.26.0'})

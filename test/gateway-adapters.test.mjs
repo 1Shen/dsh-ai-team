@@ -52,7 +52,7 @@ test('ACP reuse and cancel, handshake fallback and codex binding',async t=>{
   const pending=agy.call(data)
   agy.cancel('test')
   await assert.rejects(pending,{name:'AbortError'})
-  session(db,'group:r:gemini','gemini','r','expired')
+  session(db,'dm:test:gemini','gemini','dm:test:gemini','expired')
   const group=groupGemini(agy,{peek:()=>({running:false})})
   await group.call({...data,roomId:'r',prefix:'',reloadPrefix:()=>'[个人人设]'})
   assert.equal(inputs.at(-1),'question')
