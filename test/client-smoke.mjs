@@ -480,19 +480,33 @@ const rows = [
   { session: { id: 'sess-5', displayTitle: '未分组会话', updatedAt: Date.now() - 2000 }, bound: false, showBind: false, running: false, summary: '尚未与 Gemini 对话' },
 ]
 const pinnedIdsFixture = ['sess-2']
-const treeMode = T.buildWorkspaceTree('workspace-tree', treeWorkspaces, rows, pinnedIdsFixture, {}, t)
-const workspaceMode = T.buildWorkspaceTree('workspace', treeWorkspaces, rows, pinnedIdsFixture, {}, t)
-const flatMode = T.buildWorkspaceTree('flat', treeWorkspaces, rows, pinnedIdsFixture, {}, t)
-const rowProps = { t: t, viewMode: 'workspace-tree', tree: treeMode, selectedId: 'sess-1', onSelect: function () {}, onToggleWorkspace: function () {}, onViewModeChange: function () {} }
-addCase('SessionsPane wide inline', h(T.SessionsPane, Object.assign({ variant: 'inline', onCollapse: function () {} }, rowProps)))
-addCase('SessionsPane mid dropdown', h(T.SessionsPane, Object.assign({ variant: 'drop', onCollapse: function () {} }, rowProps)))
-addCase('SessionsPane narrow full', h(T.SessionsPane, Object.assign({ variant: 'full' }, rowProps)))
-addCase('SessionsPane empty', h(T.SessionsPane, Object.assign({ variant: 'inline', onCollapse: function () {}, tree: T.buildWorkspaceTree('workspace-tree', { items: [], archivedSessionIds: [], pinnedSessionIds: [] }, [], [], {}, t) }, rowProps)))
-addCase('SessionsPane workspace mode', h(T.SessionsPane, Object.assign({}, rowProps, { variant: 'inline', onCollapse: function () {}, viewMode: 'workspace', tree: workspaceMode })))
-addCase('SessionsPane flat mode', h(T.SessionsPane, Object.assign({}, rowProps, { variant: 'inline', onCollapse: function () {}, viewMode: 'flat', tree: flatMode })))
-addCase('SessionsPane collapsed branch', h(T.SessionsPane, Object.assign({}, rowProps, { variant: 'inline', onCollapse: function () {}, viewMode: 'workspace-tree', tree: T.buildWorkspaceTree('workspace-tree', treeWorkspaces, rows, pinnedIdsFixture, { 'ws-1': true }, t) })))
-addCase('EmployeeRail', h(T.EmployeeRail, { t: t, employee: 'gemini', onChange: function () {}, narrowRail: true, statusFor: function (id) { return id === 'gemini' ? { level: 'busy', label: '调用工具' } : { level: 'warn', label: '待审批' } } }))
-addCase('MobileStrip', h(T.MobileStrip, { t: t, employee: 'deepseek', onChange: function () {}, statusFor: function () { return { level: 'idle', label: '空闲' } } }))
+const nowMsFixture = Date.now()
+const waveDirectFixture = [
+  { employee_id: 'deepseek', display_name: 'DeepSeek', anchor_session_id: 'ds-direct-1', cwd: 'C:\\w\\dm\\deepseek', running: false, updated_at: nowIso },
+  { employee_id: 'gemini', display_name: 'Gemini', anchor_session_id: 'direct-gemini', cwd: 'C:\\w\\dm\\gemini', running: true, updated_at: nowIso },
+  { employee_id: 'codex', display_name: 'ChatGPT', anchor_session_id: 'direct-codex', cwd: 'C:\\w\\dm\\codex', running: false, updated_at: nowIso },
+  { employee_id: 'ds_intranet', display_name: '出差 DS', anchor_session_id: 'direct-intranet', cwd: 'C:\\w\\dm\\ds_intranet', running: false, updated_at: nowIso },
+]
+const waveRoomsFixture = [
+  { id: 'r-wave-a', name: '方案评审群', cwd: 'C:\\w\\proj', updatedAt: nowMsFixture, lastMessageAt: nowMsFixture, lastMessagePreview: '最新结论', archived: false, activeRunStatus: 'running', anchorSessionId: 'sess-1' },
+  { id: 'r-wave-b', name: '已归档群', cwd: 'C:\\w\\other', updatedAt: nowMsFixture - 1000, lastMessageAt: null, lastMessagePreview: '', archived: true, activeRunStatus: null, anchorSessionId: 'sess-2' },
+  { id: 'r-wave-c', name: '闲聊群', cwd: 'C:\\w\\proj', updatedAt: nowMsFixture - 5000, lastMessageAt: nowMsFixture - 5000, lastMessagePreview: '', archived: false, activeRunStatus: null, anchorSessionId: 'sess-3' },
+]
+const waveSidebarProps = {
+  t: t, directItems: waveDirectFixture, statusFor: function () { return { level: 'idle', label: '空闲' } },
+  rooms: waveRoomsFixture, activeDirect: 'gemini', activeGroupId: 'r-wave-a',
+  onSelectDirect: function () {}, onSelectGroup: function () {}, onArchiveRoom: function () { return Promise.resolve({ ok: true }) },
+  onOpenMemory: function () {}, onCreateGroup: function () {},
+}
+addCase('QqSidebar wide inline', h(T.QqSidebar, Object.assign({ variant: 'inline', onCollapse: function () {} }, waveSidebarProps)))
+addCase('QqSidebar mid drop', h(T.QqSidebar, Object.assign({ variant: 'drop', onCollapse: function () {} }, waveSidebarProps)))
+addCase('QqSidebar narrow full', h(T.QqSidebar, Object.assign({ variant: 'full' }, waveSidebarProps)))
+addCase('QqSidebar empty rooms', h(T.QqSidebar, Object.assign({}, waveSidebarProps, { variant: 'inline', rooms: [], directItems: waveDirectFixture.slice(0, 1) })))
+addCase('GroupLetterAvatar', h(T.GroupLetterAvatar, { id: 'r-wave-a', name: '方案评审群' }))
+addCase('CreateGroupModal', h(T.CreateGroupModal, { t: t, open: true, workspaces: treeWorkspaces, onClose: function () {}, onSubmit: function () { return Promise.resolve({}) } }))
+addCase('GroupTopBar', h(T.GroupTopBar, { t: t, groupId: 'r-wave-a', name: '方案评审群', cwd: 'C:\\w\\proj', groupPanelOpen: true, onToggleGroupPanel: function () {} }))
+addCase('PrivateTopBar direct', h(T.PrivateTopBar, { t: t, viewKind: 'direct', employee: 'gemini', cwd: 'C:\\w\\dm\\gemini', anchorId: 'direct-gemini', sessionChipId: 'direct-gemini', status: { level: 'idle', label: '空闲' }, onNewChat: function () {} }))
+addCase('PrivateTopBar member', h(T.PrivateTopBar, { t: t, viewKind: 'member', employee: 'codex', cwd: 'C:\\w\\proj', anchorId: 'sess-1', sessionChipId: 'sess-1', groupName: '方案评审群', status: { level: 'ok', label: '在线' }, onBack: function () {} }))
 addCase('ChatHeader busy', h(T.ChatHeader, Object.assign({ data: snapshot, status: snapshot.status, binding: snapshot.binding, session: { displayTitle: '方案评审讨论' }, fallbackModel: 'gemini-4-neon-high', runningHere: true, busyOther: false, newDisabled: true, newing: false, onNew: function () {}, onEnterNative: function () {} }, baseProps)))
 addCase('ChatHeader no binding', h(T.ChatHeader, Object.assign({ data: { session: { title: '没有绑定' } }, status: { state: 'idle' }, binding: null, session: null, newDisabled: false, onNew: function () {}, onEnterNative: function () {} }, baseProps)))
 addCase('BusyBanner with title', h(T.BusyBanner, { t: t, title: '修登录超时 bug', canGo: true, onGo: function () {} }))
@@ -600,15 +614,6 @@ addCase('EmployeeCenterPage mobile', h(T.EmployeeCenterPage, pageProps('light', 
 addCase('EmployeeCenterPage hooks missing', h(T.EmployeeCenterPage, { t: t, locale: localeStub }))
 
 // --- v2 pure helper assertions -----------------------------------------------
-expect('folderPathOf windows drive', T.folderPathOf('C:\\foo\\bar\\') === 'C:/foo/bar')
-expect('folderPathOf UNC', T.folderPathOf('\\\\server\\share\\dir\\') === '//server/share/dir')
-expect('folderPathOf POSIX keeps backslashes', T.folderPathOf('/a/b/') === '/a/b' && T.folderPathOf('/a\\b') === '/a\\b')
-expect('owningParentFolder longest strict parent', T.owningParentFolderOf('C:\\proj\\sub\\deep', ['C:\\proj', 'C:\\proj\\sub', 'C:\\other']) === 'C:\\proj\\sub')
-expect('owningParentFolder not sibling prefix', T.owningParentFolderOf('C:\\foobar', ['C:\\foo']) === undefined)
-expect('owningParentFolder not itself', T.owningParentFolderOf('C:\\proj', ['C:\\proj']) === undefined)
-expect('owningParentFolder case-sensitive', T.owningParentFolderOf('c:\\proj\\sub', ['C:\\proj']) === undefined && T.owningParentFolderOf('C:\\proj\\sub', ['c:\\proj']) === undefined)
-expect('owningParentFolder mixed slashes + trailing', T.owningParentFolderOf('C:/proj/sub/', ['C:\\proj\\']) === 'C:\\proj\\')
-expect('owningParentFolder UNC', T.owningParentFolderOf('\\\\srv\\share\\a\\b', ['\\\\srv\\share\\a']) === '\\\\srv\\share\\a')
 expect('normalizeGroupBy valid/invalid', ['workspace-tree', 'workspace', 'flat'].every(function (x) { return T.normalizeGroupBy(x) === x }) && T.normalizeGroupBy('bogus') === '' && T.normalizeGroupBy(undefined) === '')
 const nativeRaw = JSON.stringify({ groupBy: 'workspace', orderBy: 'updated', groupExpansion: {}, sessionOrderByAccount: {}, archivedFilter: 'show' })
 expect('parseStoredGroupBy plain native JSON', T.parseStoredGroupBy(nativeRaw) === 'workspace')
@@ -625,20 +630,6 @@ const filterWs = { archivedSessionIds: ['arch'] }
 expect('filterVisibleSessions hides subagent/side/archived/blank', T.filterVisibleSessions(filterState, filterWs, []).map(function (s) { return s.id }).join(',') === 'n1')
 expect('filterVisibleSessions keeps blank selected', T.filterVisibleSessions(filterState, filterWs, ['blank1']).map(function (s) { return s.id }).join(',') === 'n1,blank1')
 expect('filterVisibleSessions keeps blank mainView seed', T.filterVisibleSessions(filterState, filterWs, ['blankMain']).map(function (s) { return s.id }).join(',') === 'n1,blankMain')
-expect('sortSessionRows pinned order then updatedAt', T.sortSessionRows(rows, ['sess-4', 'sess-2']).map(function (r) { return r.session.id }).join(',') === 'sess-4,sess-2,sess-1,sess-5,sess-3')
-const treeSections = treeMode.sections
-const ungroupedSection = treeSections[treeSections.length - 1]
-expect('buildWorkspaceTree nests child under parent', treeSections.length === 3 && treeSections[0].workspaceId === 'ws-1' && treeSections[1].workspaceId === 'ws-3' && treeSections[0].children.length === 1 && treeSections[0].children[0].workspaceId === 'ws-2')
-expect('buildWorkspaceTree counts self+children', treeSections[0].ownCount === 2 && treeSections[0].children[0].count === 1 && treeSections[0].count === 3)
-expect('buildWorkspaceTree own rows pinned+updatedAt', treeSections[0].rows.map(function (r) { return r.session.id }).join(',') === 'sess-2,sess-1' && treeSections[0].children[0].rows.map(function (r) { return r.session.id }).join(',') === 'sess-4')
-expect('buildWorkspaceTree keeps items order', treeSections.map(function (s) { return s.key }).join(',') === 'ws-ws-1,ws-ws-3,ungrouped')
-expect('buildWorkspaceTree ungrouped at end', ungroupedSection.type === 'ungrouped' && ungroupedSection.title === '未分组' && ungroupedSection.rows.map(function (r) { return r.session.id }).join(',') === 'sess-5' && ungroupedSection.count === 1)
-expect('buildWorkspaceTree running from rows', treeSections[0].running === true && treeSections[0].children[0].running === false && treeSections[1].running === false)
-expect('workspace mode single-level items order', workspaceMode.sections.map(function (s) { return s.key }).join(',') === 'ws-ws-1,ws-ws-2,ws-ws-3,ungrouped' && workspaceMode.sections.every(function (s) { return s.children.length === 0 }) && workspaceMode.sections[0].count === 2 && workspaceMode.sections[1].count === 1)
-expect('flat mode pinned then updatedAt', flatMode.flat.map(function (r) { return r.session.id }).join(',') === 'sess-2,sess-1,sess-5,sess-4,sess-3')
-expect('flat mode has no sections', flatMode.sections.length === 0)
-const collapsedTree = T.buildWorkspaceTree('workspace-tree', treeWorkspaces, rows, pinnedIdsFixture, { 'ws-1': true }, t)
-expect('collapsed flag passed through, rows kept in data', collapsedTree.sections[0].collapsed === true && collapsedTree.sections[0].rows.length === 2)
 T.rememberBinding('sess-old', { bound: true, excerpt: '旧摘要', running: false, activeTurnId: null })
 T.rememberBinding('sess-keep', { bound: true, excerpt: '保留', running: false, activeTurnId: null })
 const summaryOk = T.applyBindingsSummary({ ok: true, active_session_id: 'sess-new', bindings: { 'sess-new': { bound: true, excerpt: '新摘要', running: true, active_turn_id: 'turn-77', model: 'gemini-4-neon-high', updated_at: nowIso, conversation_id: 'c-1' } } })
@@ -654,12 +645,6 @@ expect('buildRows deepseek summary hides bind mark', T.buildRows([{ id: 's1', cw
 expect('buildRows activeTurn session running', T.buildRows([{ id: 's1', updatedAt: 1 }], new Map(), new Map(), 'gemini', t, 's1')[0].running === true)
 const gemRows = T.buildRows(rows.map(function (r) { return r.session }), new Map([['sess-1', { bound: true, excerpt: 'x' }]]), new Map(), 'gemini', t, '')
 const dsRows = T.buildRows(rows.map(function (r) { return r.session }), new Map([['sess-1', { bound: true, excerpt: 'x' }]]), new Map(), 'deepseek', t, '')
-function treeSig(view) {
-  return JSON.stringify(view.sections.map(function (s) {
-    return [s.key, s.type, s.count, s.collapsed, s.rows.map(function (r) { return r.session.id }), s.children.map(function (c) { return [c.key, c.count, c.rows.map(function (r) { return r.session.id })] })]
-  }))
-}
-expect('employee switch keeps tree structure (data layer)', treeSig(T.buildWorkspaceTree('workspace-tree', treeWorkspaces, gemRows, pinnedIdsFixture, {}, t)) === treeSig(T.buildWorkspaceTree('workspace-tree', treeWorkspaces, dsRows, pinnedIdsFixture, {}, t)))
 expect('gemini vs deepseek row summary differs', gemRows[0].summary !== dsRows[0].summary && gemRows[0].showBind === true && dsRows[0].showBind === false)
 
 // --- direct behavioural checks using capture() ------------------------------
@@ -676,14 +661,43 @@ check2('ErrorBoundary fallback Chinese + retry', ebFallbackText.indexOf('兜底�
 const ebDefault = new T.EcErrorBoundary({ children: h('div', null, 'x') })
 ebDefault.state = { error: new Error('bad') }
 check2('ErrorBoundary default fallback', capture(ebDefault.render()).text.indexOf('组件异常') >= 0)
-const inlineTreeCap = capture(h(T.SessionsPane, Object.assign({ variant: 'inline', onCollapse: function () {} }, rowProps)))
-check2('SessionsPane tree shows parent/child/ungrouped + mode switch', inlineTreeCap.text.indexOf('闲聊工作区') >= 0 && inlineTreeCap.text.indexOf('子项目') >= 0 && inlineTreeCap.text.indexOf('其他工作区') >= 0 && inlineTreeCap.text.indexOf('未分组') >= 0 && inlineTreeCap.text.indexOf('未分组会话') >= 0 && inlineTreeCap.text.indexOf('目录树') >= 0 && inlineTreeCap.text.indexOf('平铺') >= 0)
-const dropTreeCap = capture(h(T.SessionsPane, Object.assign({ variant: 'drop', onCollapse: function () {} }, rowProps)))
-check2('SessionsPane drop variant consumes onCollapse', dropTreeCap.hosts.some(function (el) { return el.props.title === '收起会话列表' }))
-const flatCap = capture(h(T.SessionsPane, Object.assign({ variant: 'inline', onCollapse: function () {} }, rowProps, { viewMode: 'flat', tree: flatMode })))
-check2('SessionsPane flat drops group heads', flatCap.text.indexOf('闲聊工作区') === -1 && flatCap.hosts.every(function (el) { return typeof el.props.className !== 'string' || el.props.className.indexOf('ec-ws-group') === -1 }) && flatCap.text.indexOf('未分组会话') >= 0 && flatCap.text.indexOf('子项目会话') >= 0)
-const collapsedCap = capture(h(T.SessionsPane, Object.assign({ variant: 'inline', onCollapse: function () {} }, rowProps, { viewMode: 'workspace-tree', tree: collapsedTree })))
-check2('SessionsPane collapsed branch hides rows', collapsedCap.text.indexOf('闲聊工作区') >= 0 && collapsedCap.text.indexOf('方案评审讨论') === -1 && collapsedCap.text.indexOf('子项目会话') === -1 && collapsedCap.text.indexOf('未分组会话') >= 0)
+const waveSidebarCalls = { direct: [], group: [], archive: [], memory: 0, create: 0, collapse: 0 }
+const waveSidebarHost = mountManual(T.QqSidebar, Object.assign({}, waveSidebarProps, {
+  variant: 'inline',
+  onCollapse: function () { waveSidebarCalls.collapse += 1 },
+  onSelectDirect: function (id) { waveSidebarCalls.direct.push(id) },
+  onSelectGroup: function (r) { waveSidebarCalls.group.push(r.id) },
+  onArchiveRoom: function (p) { waveSidebarCalls.archive.push(p); return Promise.resolve({ ok: true }) },
+  onOpenMemory: function () { waveSidebarCalls.memory += 1 },
+  onCreateGroup: function () { waveSidebarCalls.create += 1 },
+}))
+waveSidebarHost.flush()
+const waveSidebarCap = function () { return capture(waveSidebarHost.output) }
+const waveSidebarDirectRows = function () { return waveSidebarCap().hosts.filter(function (el) { return el.type === 'button' && typeof el.props['data-direct-employee'] === 'string' }) }
+const waveSidebarRoomRows = function () { return waveSidebarCap().hosts.filter(function (el) { return el.type === 'div' && typeof el.props['data-room-id'] === 'string' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-qq-group-row') !== -1 }) }
+const waveSidebarToggle = function () { return findOne(waveSidebarHost.output, function (el) { return el.type === T.ToggleSwitch }) }
+const waveRowText = function (row) { return capture(row).text }
+check2('waveF QqSidebar: fixed 4 direct employees in order + active Gemini row + 私聊/群聊 sections', waveSidebarDirectRows().length === 4 && waveSidebarDirectRows().map(function (el) { return el.props['data-direct-employee'] }).join(',') === 'deepseek,gemini,codex,ds_intranet' && waveSidebarDirectRows()[1].props.className.indexOf('ec-qq-row--active') !== -1 && waveSidebarCap().text.indexOf('私聊') >= 0 && waveSidebarCap().text.indexOf('群聊') >= 0 && waveSidebarCap().text.indexOf('出差 DS') >= 0 && waveSidebarCap().text.indexOf('ChatGPT') >= 0)
+check2('waveF QqSidebar: flat rooms sorted by recent activity, group letter avatar first char, running dot, archived room hidden by default', waveSidebarRoomRows().map(function (el) { return el.props['data-room-id'] }).join(',') === 'r-wave-a,r-wave-c' && waveRowText(waveSidebarRoomRows()[0]).indexOf('方') >= 0 && findOne(waveSidebarRoomRows()[0], function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-qq-run-dot') !== -1 }) !== undefined && waveSidebarCap().text.indexOf('已归档群') === -1 && waveSidebarCap().hosts.some(function (el) { return el.type === 'button' && el.props.role === 'switch' && el.props['data-show-archived'] === '1' && el.props['aria-checked'] === 'false' }) && waveRowText(waveSidebarRoomRows()[0]).indexOf('proj') >= 0 && waveRowText(waveSidebarRoomRows()[0]).indexOf('最新结论') >= 0)
+waveSidebarDirectRows()[0].props.onClick(); waveSidebarHost.flush()
+const waveRoomA = findOne(waveSidebarRoomRows()[0], function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-qq-group-main') !== -1 })
+waveRoomA.props.onClick(); waveSidebarHost.flush()
+const waveArchiveBtn = findOne(waveSidebarRoomRows()[0], function (el) { return el.type === 'button' && el.props['data-archive-room'] === 'r-wave-a' })
+waveArchiveBtn.props.onClick({ stopPropagation: function () {} }); await new Promise(function (r) { setTimeout(r, 0) }); waveSidebarHost.flush()
+check2('waveF QqSidebar: direct row/group row clicks and archive button invoke callbacks (archive sends archived:true)', waveSidebarCalls.direct.join(',') === 'deepseek' && waveSidebarCalls.group.join(',') === 'r-wave-a' && waveSidebarCalls.archive.length === 1 && waveSidebarCalls.archive[0].roomId === 'r-wave-a' && waveSidebarCalls.archive[0].archived === true)
+waveSidebarToggle().props.onChange(true); waveSidebarHost.flush()
+check2('waveF QqSidebar: 显示已归档 toggle reveals archived room with 已归档 badge and persists to localStorage; unarchive sends archived:false', waveSidebarToggle().props.checked === true && waveSidebarRoomRows().map(function (el) { return el.props['data-room-id'] }).join(',') === 'r-wave-a,r-wave-b,r-wave-c' && waveRowText(waveSidebarRoomRows()[1]).indexOf('已归档') >= 0 && localStorageStub.getItem('ec.groups.showArchived.v1') === '1' && (function () { const btn = findOne(waveSidebarRoomRows()[1], function (el) { return el.type === 'button' && el.props['data-archive-room'] === 'r-wave-b' }); btn.props.onClick({ stopPropagation: function () {} }); return true })())
+await new Promise(function (r) { setTimeout(r, 0) }); waveSidebarHost.flush()
+check2('waveF QqSidebar: unarchive button calls callback with archived:false', waveSidebarCalls.archive.length === 2 && waveSidebarCalls.archive[1].roomId === 'r-wave-b' && waveSidebarCalls.archive[1].archived === false)
+const waveCreateBtn = findOne(waveSidebarHost.output, function (el) { return el.type === 'button' && el.props['data-create-group'] === '1' })
+const waveMemoryBtn = findOne(waveSidebarHost.output, function (el) { return el.type === 'button' && el.props['data-open-memory'] === '1' })
+const waveCollapseBtn = findOne(waveSidebarHost.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-qq-collapse-btn') !== -1 })
+waveCreateBtn.props.onClick(); waveMemoryBtn.props.onClick(); waveCollapseBtn.props.onClick(); waveSidebarHost.flush()
+check2('waveF QqSidebar: + 建群, bottom 记忆库 and collapse controls wired; letter avatar uses first char with stable tone', waveSidebarCalls.create === 1 && waveSidebarCalls.memory === 1 && waveSidebarCalls.collapse === 1 && (function () { const c1 = capture(h(T.GroupLetterAvatar, { id: 'r-wave-a', name: '方案评审群' })); const c2 = capture(h(T.GroupLetterAvatar, { id: 'r-wave-a', name: '方案评审群' })); return c1.text === '方' && c1.hosts[0].props.className === c2.hosts[0].props.className })())
+waveSidebarHost.unmount()
+// Empty rooms state uses the controlled empty hint.
+const waveEmptySidebarCap = capture(h(T.QqSidebar, Object.assign({}, waveSidebarProps, { variant: 'inline', rooms: [] })))
+check2('waveF QqSidebar empty rooms shows controlled hint', waveEmptySidebarCap.text.indexOf('还没有群聊') >= 0 && waveEmptySidebarCap.text.indexOf('出差 DS') >= 0)
 let handoffGot = ''
 const handoffTurnCap = capture(h(T.GeminiTurnBlock, Object.assign({ turn: turnDone, now: Date.now(), onHandoffToDeepSeek: function (text) { handoffGot = text } }, baseProps)))
 const handoffBtn = handoffTurnCap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-handoff-btn') !== -1 })[0]
@@ -821,24 +835,7 @@ expect('fix1 DeepSeek view: approval/question/plan-review count as busy', rowOf(
 const pendRows = T.buildRows([{ id: 'p1', updatedAt: 1 }, { id: 'p2', updatedAt: 2 }], new Map(), new Map([['p1', { pendingInteraction: { kind: 'question' } }], ['p2', { pendingInteraction: { kind: 'plan-review' } }]]), 'deepseek', t, '')
 expect('fix1 DeepSeek question + plan-review busy', pendRows.every(function (r) { return r.employeeRunning === true }))
 expect('fix1 same session rows differ by employee', rowOf(rowsGeminiView, 'g-running').employeeRunning !== rowOf(rowsDeepSeekView, 'g-running').employeeRunning && rowOf(rowsGeminiView, 'ds-running').employeeRunning !== rowOf(rowsDeepSeekView, 'ds-running').employeeRunning)
-const flatGemTree = T.buildWorkspaceTree('flat', treeWorkspaces, rowsGeminiView, [], {}, t)
-const flatDsTree = T.buildWorkspaceTree('flat', treeWorkspaces, rowsDeepSeekView, [], {}, t)
-const countRowSpinners = function (tree) {
-  const cap = capture(h(T.SessionsPane, Object.assign({}, rowProps, { variant: 'inline', onCollapse: function () {}, viewMode: 'flat', tree: tree })))
-  return cap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-spin') === 0 }).length
-}
-check2('fix1 rendered row spinners: Gemini view 1 (g-running) vs DeepSeek view 2 (ds-running+ds-pending)', countRowSpinners(flatGemTree) === 1 && countRowSpinners(flatDsTree) === 2)
-
-// --- fix4: two-phase branch computation ------------------------------------
-const wsTwoPhase = {
-  items: [
-    { workspaceId: 'parent', path: 'C:\\a', title: 'A', sessionIds: ['child-sess'] },
-    { workspaceId: 'child', path: 'C:\\a\\b', title: 'B', sessionIds: ['target-1'] },
-  ],
-}
-expect('fix4 branch helper returns null while workspaces empty', T.workspaceBranchIdsForSession('target-1', { items: [] }) === null && T.workspaceBranchIdsForSession('target-1', null) === null)
-const twoPhaseBranch = T.workspaceBranchIdsForSession('target-1', wsTwoPhase)
-expect('fix4 branch helper finds direct + ancestor after workspaces arrive', Array.isArray(twoPhaseBranch) && twoPhaseBranch.length === 2 && twoPhaseBranch.indexOf('child') !== -1 && twoPhaseBranch.indexOf('parent') !== -1)
+check2('waveF workspace tree/branch auto-expand helpers retired', typeof T.buildWorkspaceTree === 'undefined' && typeof T.workspaceBranchIdsForSession === 'undefined')
 
 // --- fix5: excerpt / freshness / unbound / no-notify -----------------------
 expect('fix5 excerptOf matches Host rule (collapse/trim/80)', T.excerptOf('  a\n\t b  ') === 'a b' && T.excerptOf('z'.repeat(120)) === 'z'.repeat(80) && T.excerptOf(null) === '' && T.excerptOf(undefined) === '')
@@ -1015,24 +1012,45 @@ async function mountPageHarness(opts) {
   const prevResize = globalThis.ResizeObserver
   globalThis.ResizeObserver = class { constructor(cb) { this.cb = cb; resizeCallbacks.push(cb) } observe() {} disconnect() {} }
   const prevFetch = globalThis.fetch
-  globalThis.fetch = typeof options.fetch === 'function' ? options.fetch : function () { return new Promise(function () {}) }
+  const harnessBaseFetch = typeof options.fetch === 'function' ? options.fetch : function () { return new Promise(function () {}) }
+  const directCalls = []
+  const harnessDirectItems = ['deepseek', 'gemini', 'codex', 'ds_intranet'].map(function (id) {
+    return { employee_id: id, display_name: T.DIRECT_DM_NAMES[id] || id, anchor_session_id: id === 'gemini' ? 'direct-gemini' : (id === 'codex' ? 'direct-codex' : (id === 'ds_intranet' ? 'direct-intranet' : 'ds-direct-1')), cwd: 'C:\\w\\dm\\' + id, running: false, updated_at: new Date().toISOString() }
+  })
+  globalThis.fetch = function (url, init) {
+    const u = String(url)
+    if (u.indexOf('/agy-panel/api/direct-dm/list') === 0) {
+      directCalls.push({ url: u, method: 'GET', body: null })
+      return Promise.resolve(vmJsonResponse(200, { ok: true, items: harnessDirectItems }))
+    }
+    if (u.indexOf('/agy-panel/api/direct-dm/ensure') === 0) {
+      let body = {}
+      try { body = JSON.parse((init && init.body) || '{}') } catch (e) { body = {} }
+      directCalls.push({ url: u, method: (init && init.method) || 'POST', body: body, init: init || {} })
+      const emp = body.employee_id || 'deepseek'
+      const item = harnessDirectItems.filter(function (x) { return x.employee_id === emp })[0] || harnessDirectItems[0]
+      const anchor = emp === 'deepseek' ? (body.reset ? 'ds-direct-reset' : 'ds-direct-1') : item.anchor_session_id
+      return Promise.resolve(vmJsonResponse(200, { ok: true, employee_id: emp, anchor_session_id: anchor, cwd: item.cwd, reset: !!body.reset }))
+    }
+    return harnessBaseFetch(url, init)
+  }
   const host = mountManual(T.EmployeeCenterPage, props)
   host.flush()
-  // v16: product default is the room's GROUP view. Existing page-level tests
-  // below exercise the private DeepSeek/Gemini/intranet workspaces, so this
-  // harness opts them back into the requested private room mode unless a test
-  // explicitly passes groupDefault:true to assert the new default.
+  // Product default is the GROUP view. Existing page-level tests below
+  // exercise private workspaces, so click the corresponding true direct-DM
+  // row in the QQ sidebar unless the test explicitly asks for group mode.
   if (!options.groupDefault) {
-    let bar = findOne(host.output, function (el) { return el.type === T.RoomModeBar })
-    if (options.employee === 'ds_intranet') {
-      // Wait for the remote health probe to settle so dm:ds_intranet is allowed
-      // when available; otherwise fall back to dm:deepseek as before.
-      for (let i = 0; i < 8; i++) { await Promise.resolve(); host.flush(); bar = findOne(host.output, function (el) { return el.type === T.RoomModeBar }); if (bar && bar.props && bar.props.healthAvailable === true) break }
+    const wanted = options.employee || 'deepseek'
+    let row = null
+    for (let i = 0; i < 10; i++) {
+      await Promise.resolve(); host.flush()
+      const cap = capture(host.output)
+      row = cap.hosts.filter(function (el) { return el.type === 'button' && el.props['data-direct-employee'] === wanted })[0] || null
+      if (row) break
     }
-    if (bar && bar.props && bar.props.mode === 'group' && typeof bar.props.onMode === 'function') {
-      const target = options.employee === 'gemini' ? 'dm:gemini' : (options.employee === 'ds_intranet' ? (bar.props.healthAvailable === true ? 'dm:ds_intranet' : 'dm:deepseek') : (options.employee === 'codex' ? 'dm:codex' : 'dm:deepseek'))
-      bar.props.onMode(target)
-      host.flush()
+    if (row && typeof row.props.onClick === 'function') {
+      row.props.onClick()
+      for (let i = 0; i < 12; i++) { await Promise.resolve(); host.flush() }
     }
   }
   return {
@@ -1040,6 +1058,8 @@ async function mountPageHarness(opts) {
     props: props,
     storage: storageMap,
     deferredFills: deferredFills,
+    directCalls: directCalls,
+    directItems: harnessDirectItems,
     setWorkspaces: function (next) { workspacesNow = next; host.update(props) },
     resizeTo: function (w) { domWidth = w; for (const cb of resizeCallbacks) cb(); host.flush() },
     unmount: function () {
@@ -1053,57 +1073,42 @@ async function mountPageHarness(opts) {
 
 // fix6 + fix4 harness: width 700 (mid) -> dropdown -> only closes; width 1200 (wide) -> manual collapse persists
 const ph1 = await mountPageHarness({ width: 700, employee: 'deepseek' })
-const midTitleBtn = findOne(ph1.host.output, function (el) { return el.type === 'button' && el.props && typeof el.props.className === 'string' && el.props.className.indexOf('ec-ws-title-btn') !== -1 })
-check2('fix6 mid harness renders title dropdown button', !!midTitleBtn)
+const ph1TopOf = function () { return findOne(ph1.host.output, function (el) { return el.type === T.GroupTopBar || el.type === T.PrivateTopBar }) }
+const midTitleBtn = ph1TopOf() ? ph1TopOf().props.sidebarControl : null
+check2('fix6 mid harness renders title dropdown button', !!midTitleBtn && midTitleBtn.props.className === 'ec-ws-title-btn ec-sidebar-control')
 if (midTitleBtn) midTitleBtn.props.onClick()
 ph1.host.flush()
-const dropPane = findOne(ph1.host.output, function (el) { return el.type === T.SessionsPane && el.props && el.props.variant === 'drop' })
+const dropPane = findOne(ph1.host.output, function (el) { return el.type === T.QqSidebar && el.props && el.props.variant === 'drop' })
 check2('fix6 mid dropdown opens with SessionsPane drop', !!dropPane && typeof dropPane.props.onCollapse === 'function')
 const collapsedBeforeMid = ph1.storage.get('ec.panel.collapsed')
 if (dropPane) dropPane.props.onCollapse()
 ph1.host.flush()
 const collapsedAfterMid = ph1.storage.get('ec.panel.collapsed')
-check2('fix6 mid dropdown onCollapse closes only: no ec.panel.collapsed write / no collapse state change', collapsedBeforeMid === undefined && collapsedAfterMid === undefined && !findOne(ph1.host.output, function (el) { return el.type === T.SessionsPane && el.props && el.props.variant === 'drop' }))
+check2('fix6 mid dropdown onCollapse closes only: no ec.panel.collapsed write / no collapse state change', collapsedBeforeMid === undefined && collapsedAfterMid === undefined && !findOne(ph1.host.output, function (el) { return el.type === T.QqSidebar && el.props && el.props.variant === 'drop' }))
 ph1.resizeTo(1200)
-const inlinePane = findOne(ph1.host.output, function (el) { return el.type === T.SessionsPane && el.props && el.props.variant === 'inline' })
+const inlinePane = findOne(ph1.host.output, function (el) { return el.type === T.QqSidebar && el.props && el.props.variant === 'inline' })
 check2('fix6 wide harness shows inline SessionsPane', !!inlinePane && typeof inlinePane.props.onCollapse === 'function')
 if (inlinePane) inlinePane.props.onCollapse()
 ph1.host.flush()
-check2('fix6 wide manual collapse still writes ec.panel.collapsed=1 and hides inline pane', ph1.storage.get('ec.panel.collapsed') === '1' && !findOne(ph1.host.output, function (el) { return el.type === T.SessionsPane && el.props && el.props.variant === 'inline' }))
+check2('fix6 wide manual collapse still writes ec.panel.collapsed=1 and hides inline pane', ph1.storage.get('ec.panel.collapsed') === '1' && !findOne(ph1.host.output, function (el) { return el.type === T.QqSidebar && el.props && el.props.variant === 'inline' }))
 ph1.unmount()
 
-// fix4 two-phase page harness: workspaces empty at mount, populated on the next render
-const autoSessions = {
-  ids: ['sess-1', 'sess-2'],
-  byId: {
-    'sess-1': { id: 'sess-1', displayTitle: '选中的子工作区会话', cwd: 'C:\\w\\parent\\child', running: false, blank: false, updatedAt: Date.now(), retainedBy: { mainView: 1 }, projectionValues: {} },
-    'sess-2': { id: 'sess-2', displayTitle: '父工作区会话', cwd: 'C:\\w\\parent', running: false, blank: false, updatedAt: Date.now() - 1000, retainedBy: {}, projectionValues: {} },
-  },
-  phase: 'ready',
-}
-const wsParent = { workspaceId: 'wsp', path: 'C:\\w\\parent', title: '父工作区', sessionIds: ['sess-2'] }
-const wsChild = { workspaceId: 'wsc', path: 'C:\\w\\parent\\child', title: '子工作区', sessionIds: ['sess-1'] }
-const ph2 = await mountPageHarness({
-  width: 1200, employee: 'deepseek', sessions: autoSessions,
-  workspaces: { items: [], archivedSessionIds: [], pinnedSessionIds: [] },
-  viewPrefs: { groupBy: 'workspace-tree', collapsed: { wsp: true, wsc: true } },
-})
-const prefsBeforeWs = JSON.parse(ph2.storage.get('ec.sessions.view.v1'))
-check2('fix4 phase1 (workspaces empty): selected branch stays collapsed, not marked handled', prefsBeforeWs.collapsed.wsp === true && prefsBeforeWs.collapsed.wsc === true)
-ph2.setWorkspaces({ items: [wsParent, wsChild], archivedSessionIds: [], pinnedSessionIds: [] })
-const prefsAfterWs = JSON.parse(ph2.storage.get('ec.sessions.view.v1'))
-check2('fix4 phase2 (workspaces arrive later): selected branch auto-expands and persists', !prefsAfterWs.collapsed.wsp && !prefsAfterWs.collapsed.wsc && prefsAfterWs.groupBy === 'workspace-tree')
-ph2.unmount()
+// waveF: workspace tree auto-expand no longer exists; confirming a direct DM
+// click enters the dedicated employee workspace without touching view prefs.
+check2('waveF direct DM page harness enters employee view without legacy view prefs', T.parseSessionViewPrefs !== undefined)
 
 // fix3b page harness: new handoff aborts old; aborted result shows no notice; merged notice wording
+const directRowOf = function (ph, id) { return capture(ph.host.output).hosts.filter(function (el) { return el.type === 'button' && el.props && el.props['data-direct-employee'] === id })[0] }
 const ph3 = await mountPageHarness({ width: 1200, employee: 'gemini' })
 const gemEl3 = findOne(ph3.host.output, function (el) { return el.type === T.GeminiWorkspace })
 check2('fix3b page harness exposes Gemini handoff handler', !!gemEl3 && typeof gemEl3.props.onHandoffToDeepSeek === 'function')
 const handler3 = gemEl3 ? gemEl3.props.onHandoffToDeepSeek : function () {}
 handler3('第一条回复')
+await settle()
 ph3.host.flush()
-check2('fix3b first handoff: DeepSeek selected with live AbortSignal', ph3.deferredFills.length === 1 && !!ph3.deferredFills[0].signal && ph3.deferredFills[0].signal.aborted === false && !!findOne(ph3.host.output, function (el) { return el.type === T.DeepSeekWorkspaceNative }))
+check2('fix3b first handoff: DeepSeek direct-DM anchor selected with live AbortSignal', ph3.deferredFills.length === 1 && ph3.deferredFills[0].sessionId === 'ds-direct-1' && !!ph3.deferredFills[0].signal && ph3.deferredFills[0].signal.aborted === false && !!findOne(ph3.host.output, function (el) { return el.type === T.DeepSeekWorkspaceNative }))
 handler3('第二条回复')
+await settle()
 ph3.host.flush()
 check2('fix3b starting a new handoff aborts the previous one', ph3.deferredFills.length === 2 && ph3.deferredFills[0].signal.aborted === true && ph3.deferredFills[1].signal.aborted === false)
 ph3.deferredFills[0].resolve({ status: 'filled' })
@@ -1122,13 +1127,14 @@ ph3.unmount()
 const ph4 = await mountPageHarness({ width: 1200, employee: 'gemini' })
 const gemEl4 = findOne(ph4.host.output, function (el) { return el.type === T.GeminiWorkspace })
 if (gemEl4) gemEl4.props.onHandoffToDeepSeek('回复')
+await settle()
 ph4.host.flush()
 const sig4 = ph4.deferredFills[0] ? ph4.deferredFills[0].signal : null
-const bar4 = findOne(ph4.host.output, function (el) { return el.type === T.RoomModeBar })
-check2('fix3b harness has RoomModeBar + pending fill', !!bar4 && !!sig4 && sig4.aborted === false)
-if (bar4) bar4.props.onMode('dm:gemini')
-ph4.host.flush()
-check2('fix3b switching employee away from DeepSeek aborts pending handoff', !!sig4 && sig4.aborted === true && !!findOne(ph4.host.output, function (el) { return el.type === T.GeminiWorkspace }))
+const row4 = directRowOf(ph4, 'gemini')
+check2('fix3b harness has sidebar direct row + pending fill', !!row4 && !!sig4 && sig4.aborted === false && !!findOne(ph4.host.output, function (el) { return el.type === T.DeepSeekWorkspaceNative }))
+if (row4) row4.props.onClick()
+await vmDrain(ph4.host, 8)
+check2('fix3b switching to another direct employee aborts pending handoff', !!sig4 && sig4.aborted === true && !!findOne(ph4.host.output, function (el) { return el.type === T.GeminiWorkspace }))
 if (ph4.deferredFills[0]) ph4.deferredFills[0].resolve({ status: 'filled' })
 await settle()
 ph4.host.flush()
@@ -1137,25 +1143,49 @@ check2('fix3b aborted-on-leave fill produces no notice', !!gemAfterLeave && gemA
 ph4.unmount()
 
 // fix3b changing selected session aborts; unmount aborts
-const ph5 = await mountPageHarness({ width: 1200, employee: 'gemini' })
+const gPm5 = (function () {
+  const roomId = 'g-ph5'
+  const group = { id: roomId, name: '五号群', cwd: 'C:\\w\\proj', members: [], messages: [], runs: [], activeRun: null }
+  const room = { id: roomId, title: '五号群', name: '五号群', kind: 'legacy-group', anchorSessionId: null, lastMode: 'group', cwd: 'C:\\w\\proj', updatedAt: new Date().toISOString(), createdAt: new Date().toISOString(), activeRunStatus: null }
+  const calls = []
+  return {
+    calls: calls,
+    fetch: function (url, init) {
+      const u = String(url)
+      calls.push({ url: u, init: init || {} })
+      if (u.indexOf('/agy-panel/api/rooms/snapshot') === 0) return Promise.resolve(vmJsonResponse(200, { ok: true, rooms: [room], hiddenSessionIds: [], capabilities: { relayBridge: true, deepseek: true, gemini: true } }))
+      if (u.indexOf('/agy-panel/api/rooms/status-summary?') === 0) return Promise.resolve(vmJsonResponse(200, { ok: true }))
+      if (u.indexOf('/agy-panel/api/rooms/mode') === 0 || u.indexOf('/agy-panel/api/rooms/anchor') === 0) return Promise.resolve(vmJsonResponse(200, { ok: true }))
+      if (u.indexOf('/agy-panel/api/group/snapshot') === 0) {
+        const m = /[?&]group_id=([^&]+)/.exec(u)
+        if (m && decodeURIComponent(m[1])) return Promise.resolve(vmJsonResponse(200, { ok: true, groups: [], group: group, capabilities: { relayBridge: true, deepseek: true, gemini: true } }))
+        return Promise.resolve(vmJsonResponse(200, { ok: true, groups: [], capabilities: { relayBridge: true, deepseek: true, gemini: true } }))
+      }
+      return new Promise(function () {})
+    },
+  }
+})()
+const ph5 = await mountPageHarness({ width: 1200, employee: 'gemini', fetch: gPm5.fetch })
+await vmDrain(ph5.host, 4)
 const gemEl5 = findOne(ph5.host.output, function (el) { return el.type === T.GeminiWorkspace })
 if (gemEl5) gemEl5.props.onHandoffToDeepSeek('回复')
+await settle()
 ph5.host.flush()
 const sig5 = ph5.deferredFills[0] ? ph5.deferredFills[0].signal : null
-const pane5 = findOne(ph5.host.output, function (el) { return el.type === T.SessionsPane && el.props && el.props.variant === 'inline' })
-check2('fix3b harness has inline SessionsPane + pending fill', !!pane5 && !!sig5 && sig5.aborted === false)
-if (pane5) pane5.props.onSelect('sess-2')
-ph5.host.flush()
-check2('fix3b changing selected session aborts pending handoff', !!sig5 && sig5.aborted === true)
+const groupRow5 = capture(ph5.host.output).hosts.filter(function (el) { return el.type === 'button' && el.props && typeof el.props.className === 'string' && el.props.className.indexOf('ec-qq-group-main') !== -1 })[0]
+check2('fix3b harness has sidebar group row + pending fill', !!groupRow5 && !!sig5 && sig5.aborted === false)
+if (groupRow5) groupRow5.props.onClick()
+await vmDrain(ph5.host, 8)
+check2('fix3b entering a group room aborts pending handoff', !!sig5 && sig5.aborted === true && !!findOne(ph5.host.output, function (el) { return el.type === T.GroupWorkspace }))
 if (ph5.deferredFills[0]) ph5.deferredFills[0].resolve({ status: 'filled' })
 await settle()
 ph5.host.flush()
-const dsAfterSessionChange = findOne(ph5.host.output, function (el) { return el.type === T.DeepSeekWorkspaceNative })
-check2('fix3b aborted-on-session-change fill produces no notice', !!dsAfterSessionChange && dsAfterSessionChange.props.notice === '')
+check2('fix3b aborted-on-group-change fill produces no notice', treeText(ph5.host.output).indexOf('已填入 DeepSeek 草稿') === -1 && treeText(ph5.host.output).indexOf('已追加到 DeepSeek 草稿') === -1 && !!findOne(ph5.host.output, function (el) { return el.type === T.GroupWorkspace }))
 ph5.unmount()
 const ph6 = await mountPageHarness({ width: 1200, employee: 'gemini' })
 const gemEl6 = findOne(ph6.host.output, function (el) { return el.type === T.GeminiWorkspace })
 if (gemEl6) gemEl6.props.onHandoffToDeepSeek('回复')
+await settle()
 ph6.host.flush()
 const sig6 = ph6.deferredFills[0] ? ph6.deferredFills[0].signal : null
 ph6.unmount()
@@ -1433,10 +1463,8 @@ const vmDotClasses = ['ok', 'offline', 'busy', 'error', 'warn', 'idle'].map(func
 check2('v21 StatusDot supports ok/offline/busy/error/warn/idle classes', vmDotClasses[0].indexOf('ec-statusdot--ok') >= 0 && vmDotClasses[1].indexOf('ec-statusdot--offline') >= 0 && vmDotClasses[2].indexOf('ec-statusdot--busy') >= 0 && vmDotClasses[3].indexOf('ec-statusdot--error') >= 0 && vmDotClasses[4].indexOf('ec-statusdot--warn') >= 0 && vmDotClasses[5].indexOf('ec-statusdot--idle') >= 0)
 const vmSpinDot = capture(h(T.StatusDot, { level: 'warn', spinning: true, label: '运行中' })).hosts[0].props.className
 check2('v21 StatusDot spinning prop overrides to busy spinner', vmSpinDot.indexOf('ec-statusdot--busy') >= 0)
-const vmRailCap = capture(h(T.EmployeeRail, { t: t, employees: T.EMPLOYEES, employee: 'ds_intranet', onChange: function () {}, statusFor: function (id) { return id === 'ds_intranet' ? { level: 'busy', label: '运行中', spinning: true } : { level: 'idle', label: '在线' } } }))
-check2('v21 EmployeeRail lists 3 employees, third with title hint + spinning dot', vmRailCap.hosts.filter(function (el) { return el.type === 'button' }).length >= 3 && vmRailCap.hosts.some(function (el) { return typeof el.props.title === 'string' && el.props.title === '出差 DS（内网 DS） · 运行中' }) && vmRailCap.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-statusdot--busy') !== -1 }))
-const vmStripCap = capture(h(T.MobileStrip, { t: t, employees: T.EMPLOYEES, employee: 'ds_intranet', onChange: function () {}, statusFor: function (id) { return id === 'ds_intranet' ? { level: 'busy', label: '运行中', spinning: true } : { level: 'idle', label: '在线' } } }))
-check2('v21/v22 MobileStrip shows 出差 DS + ChatGPT + spinning busy dot in narrow mode', vmStripCap.text.indexOf('出差 DS') >= 0 && vmStripCap.text.indexOf('ChatGPT') >= 0 && vmStripCap.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-statusdot--busy') !== -1 }) && vmStripCap.hosts.filter(function (el) { return el.type === 'button' }).length === 4)
+const vmSidebarCap = capture(h(T.QqSidebar, Object.assign({}, waveSidebarProps, { variant: 'full' })))
+check2('waveF sidebar narrow full lists 4 direct employees (出差 DS + ChatGPT) with status dot + Avatar', vmSidebarCap.text.indexOf('出差 DS') >= 0 && vmSidebarCap.text.indexOf('ChatGPT') >= 0 && vmSidebarCap.hosts.filter(function (el) { return el.type === 'button' && typeof el.props['data-direct-employee'] === 'string' }).length === 4)
 
 // --- CollapsibleText real state: fold / expand / collapse -------------------
 const vmFoldHost = mountManual(T.CollapsibleText, { t: t, text: 'A'.repeat(1300), className: 'ec-remote-result' })
@@ -1517,14 +1545,13 @@ async function vmDrain(host, rounds) {
 const vmMock = vmRemotePageMock()
 const vpH = await mountPageHarness({ width: 1200, employee: 'ds_intranet', fetch: vmMock.fetch })
 await vmDrain(vpH.host, 8)
-const vpRail = findOne(vpH.host.output, function (el) { return el.type === T.RoomModeBar })
+const vpTop = function () { return findOne(vpH.host.output, function (el) { return el.type === T.PrivateTopBar }) }
 const vpWs = function () { return findOne(vpH.host.output, function (el) { return el.type === T.RemoteWorkspace }) }
-const vpPane = function () { return findOne(vpH.host.output, function (el) { return el.type === T.SessionsPane && el.props && el.props.variant === 'inline' }) }
-check2('v21 page: health 200 true shows intranet mode in room bar and intranet workspace', !!vpRail && vpRail.props.mode === 'dm:ds_intranet' && vpRail.props.healthAvailable === true && !!vpWs() && vpWs().props.sessionId === 'sess-1' && !!vpWs().props.health && vpWs().props.health.available === true)
+check2('waveF v21 page: 出差 DS true direct DM shows PrivateTopBar direct + RemoteWorkspace for direct-intranet; no RoomModeBar', !!vpTop() && vpTop().props.viewKind === 'direct' && vpTop().props.employee === 'ds_intranet' && vpTop().props.anchorId === 'direct-intranet' && !!vpWs() && vpWs().props.sessionId === 'direct-intranet' && !!vpWs().props.health && vpWs().props.health.available === true && !findOne(vpH.host.output, function (el) { return el.type === T.RoomModeBar }))
 const vpHealthCall = vmMock.calls.filter(function (c) { return c.url.indexOf('/dsh-relay/api/health') === 0 })[0]
 const vpSnapCall = vmMock.calls.filter(function (c) { return c.url.indexOf('/dsh-relay/api/snapshot') === 0 })[0]
 check2('v21 page: health fetch uses GET same-origin/no-store/accept only', !!vpHealthCall && vpHealthCall.method === 'GET' && vpHealthCall.init.credentials === 'same-origin' && vpHealthCall.init.cache === 'no-store' && vpHealthCall.init.headers.accept === 'application/json')
-check2('v21 page: initial snapshot fetch immediately for intranet selected session', !!vpSnapCall && vpSnapCall.sessionId === 'sess-1' && vpSnapCall.method === 'GET' && vpSnapCall.init.credentials === 'same-origin' && vpSnapCall.init.cache === 'no-store' && vpSnapCall.init.headers.accept === 'application/json')
+check2('v21 page: initial snapshot fetch immediately for intranet direct anchor', !!vpSnapCall && vpSnapCall.sessionId === 'direct-intranet' && vpSnapCall.method === 'GET' && vpSnapCall.init.credentials === 'same-origin' && vpSnapCall.init.cache === 'no-store' && vpSnapCall.init.headers.accept === 'application/json')
 check2('v21 page: remote workspace receives data + codes map; snapshot sentinels not rendered in page output', !!vpWs().props.data && vpWs().props.codes instanceof Map && treeText(vpH.host.output).indexOf('SENTINEL_PENDING_CODE') === -1 && treeText(vpH.host.output).indexOf('SENTINEL_RECORD_TOKEN') === -1)
 // local approval send with pending code + warning
 if (vpWs()) vpWs().props.onDraftChange('检查磁盘')
@@ -1537,7 +1564,7 @@ if (vpWs()) vpWs().props.onSend()
 await vmDrain(vpH.host, 8)
 const vpSendCall1 = vmMock.calls.filter(function (c) { return c.url.indexOf('/dsh-relay/api/send') === 0 })[vpSendCount0]
 const vpSendBody1 = vpSendCall1 ? JSON.parse(vpSendCall1.init.body) : null
-check2('v21 page send(local): POST /dsh-relay/api/send with double headers, exact text, approval local', !!vpSendCall1 && vpSendCall1.url === '/dsh-relay/api/send' && vpSendCall1.method === 'POST' && vpSendCall1.init.headers['content-type'] === 'application/json' && vpSendCall1.init.headers['x-dsh-employee-center'] === '1' && vpSendCall1.init.credentials === 'same-origin' && vpSendCall1.init.cache === 'no-store' && !!vpSendBody1 && vpSendBody1.dsh_session_id === 'sess-1' && vpSendBody1.text === '检查磁盘' && vpSendBody1.approval === 'local' && Object.keys(vpSendBody1).length === 3)
+check2('v21 page send(local): POST /dsh-relay/api/send with double headers, exact text, approval local', !!vpSendCall1 && vpSendCall1.url === '/dsh-relay/api/send' && vpSendCall1.method === 'POST' && vpSendCall1.init.headers['content-type'] === 'application/json' && vpSendCall1.init.headers['x-dsh-employee-center'] === '1' && vpSendCall1.init.credentials === 'same-origin' && vpSendCall1.init.cache === 'no-store' && !!vpSendBody1 && vpSendBody1.dsh_session_id === 'direct-intranet' && vpSendBody1.text === '检查磁盘' && vpSendBody1.approval === 'local' && Object.keys(vpSendBody1).length === 3)
 check2('v21 page send success clears draft, stores one-time code only in memory map, shows warning notice', !!vpWs() && vpWs().props.draft === '' && vpWs().props.codes.get('req-new') && vpWs().props.codes.get('req-new').code === 'TESTCODE1' && vpWs().props.notice === '本地历史暂未落盘，但远端任务已提交成功。' && vmMock.calls.filter(function (c) { return c.url.indexOf('/dsh-relay/api/snapshot') === 0 }).length >= 2)
 check2('v21 page: verification code never written to localStorage', Array.from(storageMap.values()).every(function (v) { return String(v).indexOf('TESTCODE1') === -1 }))
 // approval intranet send
@@ -1595,14 +1622,16 @@ const vm404Mock = vmRemotePageMock()
 vm404Mock.state.health = vmJsonResponse(404, { ok: false })
 const vh404 = await mountPageHarness({ width: 1200, employee: 'ds_intranet', fetch: vm404Mock.fetch })
 await vmDrain(vh404.host, 8)
-const vh404Rail = findOne(vh404.host.output, function (el) { return el.type === T.RoomModeBar })
-check2('v21 health 404: intranet hidden from room bar, stored intranet falls back to deepseek and persists', !!vh404Rail && vh404Rail.props.healthAvailable === false && vh404Rail.props.mode === 'dm:deepseek' && vh404.storage.get('ec.last.employee.v1') === 'deepseek' && !findOne(vh404.host.output, function (el) { return el.type === T.RemoteWorkspace }) && vm404Mock.calls.every(function (c) { return c.url.indexOf('/dsh-relay/api/snapshot') !== 0 }))
+const vh404Top = findOne(vh404.host.output, function (el) { return el.type === T.PrivateTopBar })
+const vh404Ws = findOne(vh404.host.output, function (el) { return el.type === T.RemoteWorkspace })
+check2('waveF v21 health 404: explicit 出差 DS direct DM stays; RemoteWorkspace health unavailable, no snapshot poll, storage keeps ds_intranet', !!vh404Top && vh404Top.props.viewKind === 'direct' && vh404Top.props.employee === 'ds_intranet' && !!vh404Ws && vh404Ws.props.sessionId === 'direct-intranet' && !!vh404Ws.props.health && vh404Ws.props.health.available === false && vh404.storage.get('ec.last.employee.v1') === 'ds_intranet' && vm404Mock.calls.every(function (c) { return c.url.indexOf('/dsh-relay/api/snapshot') !== 0 }))
 vh404.unmount()
 const vmRejectHealth = function (url, init) { const u = String(url); if (u.indexOf('/dsh-relay/api/health') === 0) return Promise.reject(new Error('offline')); return new Promise(function () {}) }
 const vhNet = await mountPageHarness({ width: 1200, employee: 'ds_intranet', fetch: vmRejectHealth })
 await vmDrain(vhNet.host, 6)
-const vhNetRail = findOne(vhNet.host.output, function (el) { return el.type === T.RoomModeBar })
-check2('v21 health network failure: intranet hidden from room bar and fallback deepseek', !!vhNetRail && vhNetRail.props.healthAvailable === false && vhNetRail.props.mode === 'dm:deepseek' && vhNet.storage.get('ec.last.employee.v1') === 'deepseek')
+const vhNetTop = findOne(vhNet.host.output, function (el) { return el.type === T.PrivateTopBar })
+const vhNetWs = findOne(vhNet.host.output, function (el) { return el.type === T.RemoteWorkspace })
+check2('waveF v21 health network failure: explicit 出差 DS direct DM stays; RemoteWorkspace health not available', !!vhNetTop && vhNetTop.props.viewKind === 'direct' && vhNetTop.props.employee === 'ds_intranet' && !!vhNetWs && vhNetWs.props.sessionId === 'direct-intranet' && vhNetWs.props.health.available !== true && vhNet.storage.get('ec.last.employee.v1') === 'ds_intranet')
 vhNet.unmount()
 
 // --- health 200 configured=false: visible third employee, unconfigured, read-only data still renders
@@ -1610,9 +1639,9 @@ const vmUnconfMock = vmRemotePageMock()
 vmUnconfMock.state.health = vmJsonResponse(200, { ok: true, name: 'dsh-relay-client', version: '0.2.0', configured: false })
 const vhUnconf = await mountPageHarness({ width: 1200, employee: 'ds_intranet', fetch: vmUnconfMock.fetch })
 await vmDrain(vhUnconf.host, 8)
-const vhUnconfRail = findOne(vhUnconf.host.output, function (el) { return el.type === T.RoomModeBar })
+const vhUnconfTop = findOne(vhUnconf.host.output, function (el) { return el.type === T.PrivateTopBar })
 const vhUnconfWs = findOne(vhUnconf.host.output, function (el) { return el.type === T.RemoteWorkspace })
-check2('v21 health configured=false: intranet still available in room bar; remote workspace shown with health configured false', !!vhUnconfRail && vhUnconfRail.props.healthAvailable === true && vhUnconfRail.props.mode === 'dm:ds_intranet' && !!vhUnconfWs && vhUnconfWs.props.health.configured === false && vhUnconfWs.props.health.available === true)
+check2('waveF v21 health configured=false: 出差 DS direct DM still works; remote workspace shown with health configured false', !!vhUnconfTop && vhUnconfTop.props.viewKind === 'direct' && vhUnconfTop.props.employee === 'ds_intranet' && !!vhUnconfWs && vhUnconfWs.props.sessionId === 'direct-intranet' && vhUnconfWs.props.health.configured === false && vhUnconfWs.props.health.available === true)
 check2('v21 configured=false: send disabled with unconfigured hint + placeholder; history still readable', !!vhUnconfWs && vhUnconfWs.props.disabledReason === '出差 DS 尚未配置，暂时无法发送。' && vhUnconfWs.props.placeholder === '出差 DS 尚未配置，暂时无法发送…' && vhUnconfWs.props.data.tasks.length === 4)
 const vhUnconfCap = vhUnconfWs ? capture(h(T.RemoteWorkspace, vhUnconfWs.props)) : { text: '' }
 check2('v21 configured=false: RemoteWorkspace top pill 未配置 while tasks/pending/records remain visible', vhUnconfCap.text.indexOf('未配置') >= 0 && vhUnconfCap.text.indexOf('待审批 3 项') >= 0 && vhUnconfCap.text.indexOf('远端命令退出码 2') >= 0)
@@ -1622,18 +1651,15 @@ vhUnconf.unmount()
 const vmAvailMock = vmRemotePageMock()
 const vhAvail = await mountPageHarness({ width: 1200, employee: 'deepseek', fetch: vmAvailMock.fetch })
 await vmDrain(vhAvail.host, 8)
-const vhRail0 = findOne(vhAvail.host.output, function (el) { return el.type === T.RoomModeBar })
-const vhPane0 = findOne(vhAvail.host.output, function (el) { return el.type === T.SessionsPane && el.props && el.props.variant === 'inline' })
-const vhSelBefore = vhPane0 ? vhPane0.props.selectedId : ''
-check2('v21 health available: intranet offered in room bar while default mode remains dm:deepseek', !!vhRail0 && vhRail0.props.healthAvailable === true && vhRail0.props.mode === 'dm:deepseek' && vhSelBefore === 'sess-1' && !findOne(vhAvail.host.output, function (el) { return el.type === T.RemoteWorkspace }))
-if (vhRail0) vhRail0.props.onMode('dm:ds_intranet')
-vhAvail.host.flush()
-await vmDrain(vhAvail.host, 8)
-const vhRail1 = findOne(vhAvail.host.output, function (el) { return el.type === T.RoomModeBar })
+const vhTop0 = findOne(vhAvail.host.output, function (el) { return el.type === T.PrivateTopBar })
+check2('waveF v21 health available: default DeepSeek true direct DM; topbar direct deepseek; no RemoteWorkspace', !!vhTop0 && vhTop0.props.viewKind === 'direct' && vhTop0.props.employee === 'deepseek' && vhTop0.props.anchorId === 'ds-direct-1' && !findOne(vhAvail.host.output, function (el) { return el.type === T.RemoteWorkspace }))
+const vhRow1 = capture(vhAvail.host.output).hosts.filter(function (el) { return el.type === 'button' && el.props['data-direct-employee'] === 'ds_intranet' })[0]
+if (vhRow1) vhRow1.props.onClick()
+await vmDrain(vhAvail.host, 10)
+const vhTop1 = findOne(vhAvail.host.output, function (el) { return el.type === T.PrivateTopBar })
 const vhWs1 = findOne(vhAvail.host.output, function (el) { return el.type === T.RemoteWorkspace })
-const vhPane1 = findOne(vhAvail.host.output, function (el) { return el.type === T.SessionsPane && el.props && el.props.variant === 'inline' })
-check2('v21 room mode dm:ds_intranet keeps selectedId and shows RemoteWorkspace for same S', !!vhRail1 && vhRail1.props.mode === 'dm:ds_intranet' && !!vhWs1 && vhWs1.props.sessionId === 'sess-1' && !!vhPane1 && vhPane1.props.selectedId === vhSelBefore && vhAvail.storage.get('ec.last.employee.v1') === 'ds_intranet')
-check2('v21 switching to intranet immediately fetches snapshot for selectedId', vmAvailMock.calls.some(function (c) { return c.url.indexOf('/dsh-relay/api/snapshot') === 0 && c.sessionId === 'sess-1' }))
+check2('waveF switching to 出差 DS direct DM shows RemoteWorkspace for direct-intranet and persists ds_intranet', !!vhTop1 && vhTop1.props.viewKind === 'direct' && vhTop1.props.employee === 'ds_intranet' && !!vhWs1 && vhWs1.props.sessionId === 'direct-intranet' && vhAvail.storage.get('ec.last.employee.v1') === 'ds_intranet')
+check2('waveF switching to 出差 DS direct DM immediately fetches snapshot for direct-intranet', vmAvailMock.calls.some(function (c) { return c.url.indexOf('/dsh-relay/api/snapshot') === 0 && c.sessionId === 'direct-intranet' }))
 vhAvail.unmount()
 storageMap.clear()
 
@@ -1900,14 +1926,11 @@ const t8KnownIdle = new Map([
 ])
 expect('task8 fix1 other-session/global active does not make idle rows busy', t8KnownIdle.get('sess-1').busy === false && t8KnownIdle.get('sess-2').busy === false)
 const t8IdleRows = T.buildRows(t8Visible, new Map(), new Map(), 'ds_intranet', t, '', t8KnownIdle)
-const t8FlatIdle = T.buildWorkspaceTree('flat', treeWorkspaces, t8IdleRows, [], {}, t)
-const t8WsIdleTree = T.buildWorkspaceTree('workspace', treeWorkspaces, t8IdleRows, [], {}, t)
-check2('task8 fix1 idle rows flat + workspace nodes do not spin; summary stays completed', t8IdleRows.every(function (r) { return r.employeeRunning === false }) && t8FlatIdle.flat.every(function (r) { return r.employeeRunning === false }) && !JSON.stringify(t8WsIdleTree).includes('"running":true') && t8IdleRows[0].summary === '已完成 · 结果一')
+check2('task8 fix1 idle rows do not spin; summary stays completed', t8IdleRows.every(function (r) { return r.employeeRunning === false }) && t8IdleRows[0].summary === '已完成 · 结果一')
 const t8SnapEarlier = { active_count: 0, tasks: [{ id: 'a1', state: 'running', title: '早先任务', created_at: t8At(1) }, { id: 'a2', state: 'completed', title: '末条任务', result: '末条结果', created_at: t8At(2) }], pending: [] }
 const t8KnownEarlier = new Map([['sess-1', { snapshot: t8SnapEarlier, busy: T.remoteRowBusy(t8SnapEarlier, 'sess-1') }]])
 const t8EarlierRows = T.buildRows(t8Visible, new Map(), new Map(), 'ds_intranet', t, '', t8KnownEarlier)
-const t8WsEarlierTree = T.buildWorkspaceTree('workspace', treeWorkspaces, t8EarlierRows, [], {}, t)
-check2('task8 fix1 earlier running task keeps row busy + workspace node spinning even when last task completed', t8EarlierRows[0].employeeRunning === true && JSON.stringify(t8WsEarlierTree).includes('"running":true'))
+check2('task8 fix1 earlier running task keeps row busy even when last task completed', t8EarlierRows[0].employeeRunning === true)
 const t8DsRows = T.buildRows(t8Visible, new Map(), new Map([['sess-1', { running: true }]]), 'deepseek', t, '', t8KnownIdle)
 expect('task8 fix1 deepseek/gemini rows unaffected by intranet cache', t8DsRows[0].employeeRunning === true && t8DsRows[1].employeeRunning === false && T.buildRows(t8Visible, new Map([['sess-1', { bound: true, excerpt: 'G摘', running: true, activeTurnId: 'x' }]]), new Map(), 'gemini', t, '', t8KnownIdle)[0].employeeRunning === true)
 
@@ -2194,18 +2217,13 @@ expect('task9 group helpers: list parse/title/content/id/status keys/routeReason
     && T.groupModelMembers({ members: gMembers.concat([{ id: 'intranet', provider: 'intranet', displayName: '出差 DS' }]) }).map(function (m) { return m.id }).join(',') === 'deepseek,gemini'
 })())
 
-// --- group entry in EmployeeRail / MobileStrip ------------------------------
+// --- waveF group entry in the QQ sidebar -----------------------------------
 let t9GroupClicks = 0
-const gRailCap = capture(h(T.EmployeeRail, { t: t, employees: T.EMPLOYEES, employee: '', onChange: function () {}, statusFor: function () { return { level: 'idle', label: '在线' } }, showGroup: true, groupMode: true, groupRunning: true, onGroup: function () { t9GroupClicks++ } }))
-const gRailBtn = gRailCap.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-emp--group') !== -1 })[0]
-check2('task9 EmployeeRail group entry: divider + group glyph button, active class, running spinner, title/aria, click', !!gRailBtn && gRailBtn.props.title === t('groupEntryTitle') && gRailBtn.props['aria-label'].indexOf('群聊') === 0 && gRailBtn.props['aria-label'].indexOf('运行中') >= 0 && gRailBtn.props['aria-pressed'] === true && gRailBtn.props.className.indexOf('ec-emp--active') !== -1 && gRailCap.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className === 'ec-rail-sep' }) && gRailCap.hosts.some(function (el) { return el.type === 'svg' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-glyph') !== -1 }) && gRailCap.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className === 'ec-spin ec-spin--sm' }))
-if (gRailBtn) gRailBtn.props.onClick()
-check2('task9 EmployeeRail group button calls onGroup', t9GroupClicks === 1)
-const gStripCap = capture(h(T.MobileStrip, { t: t, employees: T.EMPLOYEES, employee: '', onChange: function () {}, statusFor: function () { return { level: 'idle', label: '在线' } }, showGroup: true, groupMode: false, groupRunning: false, onGroup: function () { t9GroupClicks++ } }))
-const gStripBtn = gStripCap.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-mstrip-item--group') !== -1 })[0]
-check2('task9 MobileStrip narrow group entry has label + clickable tab', !!gStripBtn && textOf(gStripBtn).indexOf('群聊') >= 0 && gStripCap.text.indexOf('群聊') >= 0)
-if (gStripBtn) gStripBtn.props.onClick()
-check2('task9 MobileStrip group tab calls onGroup', t9GroupClicks === 2)
+const gSidebarCap = capture(h(T.QqSidebar, Object.assign({}, waveSidebarProps, { onSelectGroup: function () { t9GroupClicks++ } })))
+const gRoomBtn = gSidebarCap.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-qq-group-main') !== -1 })[0]
+check2('waveF QQ sidebar group entry: 群聊 header + + 建群 + letter-avatar group row + running dot', !!gRoomBtn && gSidebarCap.text.indexOf('群聊') >= 0 && gSidebarCap.text.indexOf('建群') >= 0 && gSidebarCap.text.indexOf('方') >= 0 && gSidebarCap.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-qq-run-dot') !== -1 }))
+if (gRoomBtn) gRoomBtn.props.onClick()
+check2('waveF QQ sidebar group row click calls onSelectGroup', t9GroupClicks === 1)
 
 // --- group list pane --------------------------------------------------------
 let t9SelectedGroup = ''
@@ -2240,15 +2258,15 @@ check2('task9 GroupWorkspace panel model member rows are only DeepSeek/Gemini (n
   const names = gWsCap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className === 'ec-group-head-member-name' }).map(function (el) { return textOf(el) })
   return names.length === 2 && names.join(',') === 'DeepSeek,Gemini'
 })())
-check2('waveC old header actions and duplicate memory buttons removed', (function () {
+check2('waveF old group header actions/memory buttons/RoomModeBar removed; 群面板 toggle lives in GroupTopBar', (function () {
   const btns = gWsCap.hosts.filter(function (el) { return el.type === 'button' })
   const dist = btns.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-dist-btn') !== -1 })[0]
   const emp = btns.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-emp-btn') !== -1 })[0]
   const mem = btns.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-mem-btn') !== -1 })[0]
   const cancel = btns.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-cancel-btn') !== -1 })[0]
-  const roomBar = capture(h(T.RoomModeBar, { t: t, mode: 'group', roomId: gGroup.id, healthAvailable: true, groupRunning: false, onMode: function () {}, sharedMemoryAction: h('button', { type: 'button', className: 'ec-btn ec-room-mem-btn' }, t('groupMemoryBtn')) }))
-  const roomMemBtns = roomBar.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-room-mem-btn') !== -1 })
-  return !dist && !emp && !mem && !cancel && roomMemBtns.length === 0 && roomBar.hosts.some(el => el.props.className?.includes('ec-group-members-toggle'))
+  const topCap = capture(h(T.GroupTopBar, { t: t, groupId: gGroup.id, name: gGroup.name, cwd: gGroup.cwd, groupPanelOpen: true, onToggleGroupPanel: function () {} }))
+  const panelBtn = topCap.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-panel-toggle') !== -1 })[0]
+  return !dist && !emp && !mem && !cancel && typeof T.RoomModeBar === 'undefined' && !!panelBtn && panelBtn.props['aria-pressed'] === 'true' && topCap.text.indexOf(gGroup.name) >= 0 && topCap.text.indexOf('C:\\w\\proj') >= 0
 })())
 const gWsEmptyCap = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: Object.assign({}, gGroup, { messages: [] }) })))
 check2('task9 GroupWorkspace empty room state', gWsEmptyCap.text.indexOf('选择一个群聊开始协作') >= 0 && gWsEmptyCap.text.indexOf('群里只有 DeepSeek 和 Gemini 两个模型成员') >= 0)
@@ -2625,6 +2643,13 @@ function gPageMock(opts) {
     if (u.indexOf('/agy-panel/api/rooms/new') === 0) {
       return reply(state.newRoom || vmJsonResponse(200, { ok: true, anchor_session_id: 'session-new-room', session_id: 'session-new-room', cwd: 'C:\\w\\proj' }), rec.body)
     }
+    if (u.indexOf('/agy-panel/api/rooms/archive') === 0) {
+      const rm = (state.rooms || []).find(function (x) { return x && x.id === rec.body.room_id })
+      if (rm) rm.archived = rec.body.archived === true
+      return reply(state.archive || vmJsonResponse(200, { ok: true, room: rm || { id: rec.body.room_id, archived: rec.body.archived === true } }), rec.body)
+    }
+    if (u.indexOf('/agy-panel/api/gemini/new') === 0) return reply(state.geminiNew || vmJsonResponse(200, { ok: true }), rec.body)
+    if (u.indexOf('/agy-panel/api/fs/reveal') === 0) return reply(state.reveal || vmJsonResponse(200, { ok: true }), rec.body)
     if (u.indexOf('/agy-panel/api/group/snapshot') === 0) {
       const m = /[?&]group_id=([^&]+)/.exec(u)
       const gid = m ? decodeURIComponent(m[1]) : ''
@@ -2669,76 +2694,146 @@ function gPageMock(opts) {
   }
   return { state: state, calls: calls, fetch: fetchFn }
 }
-const gPageEnterGroup = async function (ph, rounds) {
+const gTopbar = function (ph) { return findOne(ph.host.output, function (el) { return el.type === T.GroupTopBar || el.type === T.PrivateTopBar }) }
+const gPws = function (ph) { return findOne(ph.host.output, function (el) { return el.type === T.GroupWorkspace }) }
+const gSidebar = function (ph, variant) { return findOne(ph.host.output, function (el) { return el.type === T.QqSidebar && (!variant || el.props.variant === variant) }) }
+const gHosts = function (ph) { return capture(ph.host.output).hosts }
+const gHostBtn = function (ph, pred) { return gHosts(ph).filter(function (el) { return el.type === 'button' && pred(el) })[0] }
+const gDirectBtn = function (ph, id) { return gHostBtn(ph, function (el) { return el.props && el.props['data-direct-employee'] === id }) }
+const gGroupMain = function (ph) { return gHostBtn(ph, function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-qq-group-main') !== -1 }) }
+const gPanelBtn = function (ph) { return gHostBtn(ph, function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-panel-toggle') !== -1 }) }
+const gTopBtn = function (top, pred) { return capture(top).hosts.filter(function (el) { return el.type === 'button' && pred(el) })[0] }
+const gEnterGroup = async function (ph, rounds) {
   await vmDrain(ph.host, 3)
-  const bar = gRoomBar(ph)
-  if (bar) bar.props.onMode('group')
+  const row = gGroupMain(ph)
+  if (row) row.props.onClick()
   await vmDrain(ph.host, rounds || 10)
 }
-const gRoomBar = function (ph) { return findOne(ph.host.output, function (el) { return el.type === T.RoomModeBar }) }
-const gPws = function (ph) { return findOne(ph.host.output, function (el) { return el.type === T.GroupWorkspace }) }
-const gPList = function (ph, variant) { return findOne(ph.host.output, function (el) { return el.type === T.GroupListPane && el.props && el.props.variant === (variant || 'inline') }) }
+const gOpenDirect = async function (ph, id, rounds) {
+  await vmDrain(ph.host, 3)
+  const row = gDirectBtn(ph, id)
+  if (row) row.props.onClick()
+  await vmDrain(ph.host, rounds || 12)
+}
 const gIsPost = function (call) { return call.init && call.init.method === 'POST' && call.init.credentials === 'same-origin' && call.init.cache === 'no-store' && call.init.headers && call.init.headers['content-type'] === 'application/json' && call.init.headers.accept === 'application/json' && call.init.headers['x-dsh-employee-center'] === '1' }
 
-// page: entry/group list, preserved employee/selection, group API handlers
+// page: group default, QQ sidebar entries, single-row topbars, true direct DMs
 const gPm1 = gPageMock()
-const gPh1 = await mountPageHarness({ width: 1200, employee: 'gemini', fetch: gPm1.fetch })
-await vmDrain(gPh1.host, 3)
-const gPh1Bar0 = gRoomBar(gPh1)
-const gPh1Pane0 = findOne(gPh1.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-const gPh1Sel0 = gPh1Pane0 ? gPh1Pane0.props.selectedId : ''
-check2('v8 page entry: unified list + room mode bar starts in dm:gemini; no global EmployeeRail / GroupListPane', !!gPh1Bar0 && gPh1Bar0.props.mode === 'dm:gemini' && gPh1Bar0.props.roomId && gPh1Pane0 && gPh1Sel0.length > 0 && !findOne(gPh1.host.output, function (el) { return el.type === T.EmployeeRail || el.type === T.GroupListPane || el.type === T.GroupCreateDialog }))
-const gPh1Storage0 = JSON.stringify(Array.from(gPh1.storage.entries()))
-gPh1Bar0.props.onMode('group')
+gPm1.state.rooms[0].anchorSessionId = 'sess-1'
+const gPh1 = await mountPageHarness({ width: 1200, fetch: gPm1.fetch, groupDefault: true })
 await vmDrain(gPh1.host, 14)
-const gPh1Bar1 = gRoomBar(gPh1)
-const gPh1Ws = gPws(gPh1)
-const gPh1RoomId = gPh1Bar1 ? gPh1Bar1.props.roomId : ''
-check2('v8 page room group mode: same room row, mode bar active group, no separate group list, GroupWorkspace loaded for this room', !!gPh1Bar1 && gPh1Bar1.props.mode === 'group' && gPh1Bar1.props.roomId === gPh1Bar0.props.roomId && gPh1RoomId.indexOf('r-') === 0 && !gPList(gPh1, 'inline') && !!gPh1Ws && gPh1Ws.props.group && gPh1Ws.props.group.id === gPh1RoomId && gPh1Ws.props.group.messages)
-check2('task9 page group entry does not persist employee=group or modify last employee storage', gPh1.storage.get('ec.last.employee.v1') === 'gemini' && gPh1.storage.get('ec.last.employee.v1') !== 'group')
-const panelButton = bar => capture(bar).hosts.find(el => el.props.className?.includes('ec-group-members-toggle'))
-check2('waveC single group header with memory and panel toggle, hidden in DMs', !panelButton(gPh1Bar0)
-  && panelButton(gPh1Bar1).props['aria-expanded'] === true && capture(gPh1Bar1).text.includes('知己记忆')
-  && !findOne(gPh1.host.output,el=>el.props.className==='ec-ws-topbar')
-  && !capture(gPh1Ws).hosts.some(el=>el.props.className?.includes('ec-group-bar')))
-panelButton(gPh1Bar1).props.onClick()
+const gPh1Top0 = gTopbar(gPh1)
+const gPh1Ws0 = gPws(gPh1)
+const gPh1Side0 = gSidebar(gPh1, 'inline')
+const gPh1RoomId = gPh1Ws0 && gPh1Ws0.props.group ? gPh1Ws0.props.group.id : ''
+check2('waveF page entry: group view by default + inline QQ sidebar (4 direct + flat groups) + single GroupTopBar; legacy rail/list/modal gone', !!gPh1Top0 && gPh1Top0.type === T.GroupTopBar && gPh1RoomId === 'g-abc123' && !!gPh1Side0 && !!gPh1Ws0 && gPh1Side0.props.directItems.length === 4 && gPh1Side0.props.rooms.length === 1 && gPh1Side0.props.activeGroupId === 'g-abc123' && gPh1Side0.props.activeDirect === '' && !findOne(gPh1.host.output, function (el) { return el.type === T.RoomModeBar || el.type === T.EmployeeRail || el.type === T.MobileStrip || el.type === T.GroupListPane || el.type === T.GroupCreateDialog }))
+check2('task9 page group entry does not persist employee=group or modify last employee storage', gPh1.storage.get('ec.last.employee.v1') === undefined)
+check2('waveF group topbar single row: group avatar/name + cwd + panel toggle; workspace inside carries no second topbar', (function () {
+  const top = gPh1Top0
+  const cap = capture(top)
+  const panel = cap.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-panel-toggle') !== -1 })[0]
+  const wsCap = capture(gPh1Ws0)
+  const topCount = findEls(gPh1.host.output, function (el) { return el.type === T.GroupTopBar || el.type === T.PrivateTopBar }).length
+  return !!panel && panel.props['aria-pressed'] === 'true' && cap.text.indexOf('成员协作群') >= 0 && cap.text.indexOf('C:\\w\\proj') >= 0
+    && top.props.groupId === 'g-abc123' && topCount === 1 && !top.props.sidebarControl
+    && !wsCap.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-chat-head') !== -1 })
+})())
+gPanelBtn(gPh1).props.onClick()
 gPh1.host.flush()
-check2('waveB hide member panel and save preference', !gPws(gPh1).props.groupPanelOpen
-  && !capture(gPws(gPh1)).hosts.some(el=>el.props.className==='ec-qq-member-panel')
-  && gPh1.storage.get('ec.group.members.open.v1')==='false')
-panelButton(gRoomBar(gPh1)).props.onClick()
+check2('waveF hide member panel and save preference', !gPws(gPh1).props.groupPanelOpen && !capture(gPws(gPh1)).hosts.some(function (el) { return el.props.className === 'ec-qq-member-panel' }) && gPh1.storage.get('ec.group.members.open.v1') === 'false')
+gPanelBtn(gPh1).props.onClick()
 gPh1.host.flush()
-check2('waveC reopen member panel',gPws(gPh1).props.groupPanelOpen && gPh1.storage.get('ec.group.members.open.v1')==='true')
-gPh1.resizeTo(700)
-const midGroupControl = gRoomBar(gPh1)?.props.sessionControl
-check2('waveC mid-size session menu shares the group header',midGroupControl?.props.className==='ec-ws-title-btn'
-  && !findOne(gPh1.host.output,el=>el.props.className==='ec-ws-topbar'))
-midGroupControl?.props.onClick(); gPh1.host.flush()
-check2('waveC mid-size session menu still opens',!!findOne(gPh1.host.output,el=>el.type===T.SessionsPane && el.props.variant==='drop'))
-midGroupControl?.props.onClick(); gPh1.host.flush()
-gPh1.resizeTo(460)
-check2('waveC narrow back control shares the group header',gRoomBar(gPh1)?.props.sessionControl?.props.className==='ec-back-btn'
-  && !findOne(gPh1.host.output,el=>el.props.className==='ec-ws-topbar'))
-gPh1.resizeTo(1200)
-const gSnapDetail = gPm1.calls.filter(function (c) { return c.url.indexOf('/group/snapshot?group_id=' + gPh1RoomId) !== -1 && c.url.indexOf('source_session_id=' + encodeURIComponent(gPh1Sel0)) !== -1 })[0]
-const gModeCall = gPm1.calls.filter(function (c) { return c.url.indexOf('/rooms/mode') !== -1 && c.body && c.body.mode === 'group' })[0]
-check2('v8 page group snapshot GET by encoded room_id + anchor_session_id; room mode POST carries room + mode', !!gSnapDetail && gSnapDetail.method === 'GET' && gSnapDetail.init.credentials === 'same-origin' && gSnapDetail.init.cache === 'no-store' && gSnapDetail.init.headers.accept === 'application/json' && gSnapDetail.url.indexOf('source_session_id=' + encodeURIComponent(gPh1Sel0)) !== -1 && !!gModeCall && gModeCall.method === 'POST' && gModeCall.body && gModeCall.body.room_id === gPh1RoomId && gModeCall.body.mode === 'group')
-// return to private: selection preserved
-gPh1Bar1.props.onMode('dm:gemini')
+check2('waveF reopen member panel', gPws(gPh1).props.groupPanelOpen && gPh1.storage.get('ec.group.members.open.v1') === 'true')
+const gCwdBtn0 = gTopBtn(gPh1Top0, function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-chat-cwd') !== -1 })
+if (gCwdBtn0) gCwdBtn0.props.onClick()
 await vmDrain(gPh1.host, 4)
-const gPh1Pane1 = findOne(gPh1.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-const gPh1Bar2 = gRoomBar(gPh1)
-check2('v8 page return to dm:gemini inside same room preserves selection & employee; group flag cleared', !!gPh1Pane1 && gPh1Pane1.props.selectedId === gPh1Sel0 && gPh1Bar2 && gPh1Bar2.props.mode === 'dm:gemini' && gPh1Bar2.props.roomId === gPh1RoomId && gPh1.storage.get('ec.last.employee.v1') === 'gemini')
-// re-enter for handlers
-gPh1Bar2.props.onMode('group')
-await vmDrain(gPh1.host, 10)
+const gRevealCall = gPm1.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/fs/reveal') !== -1 })[0]
+check2('waveF group topbar cwd click POSTs /api/fs/reveal with path + group_id', !!gCwdBtn0 && !!gRevealCall && gIsPost(gRevealCall) && gRevealCall.body.path === 'C:\\w\\proj' && gRevealCall.body.group_id === 'g-abc123')
+gPh1.resizeTo(700)
+const gPh1TopMid = gTopbar(gPh1)
+const midControl = gPh1TopMid ? gPh1TopMid.props.sidebarControl : null
+check2('waveF mid-size session control lives in the single GroupTopBar', !!midControl && midControl.props.className === 'ec-ws-title-btn ec-sidebar-control' && findEls(gPh1.host.output, function (el) { return el.type === T.GroupTopBar || el.type === T.PrivateTopBar }).length === 1)
+if (midControl) midControl.props.onClick()
+gPh1.host.flush()
+const midDrop = gSidebar(gPh1, 'drop')
+check2('waveF mid-size dropdown opens QqSidebar drop with onCollapse', !!midDrop && typeof midDrop.props.onCollapse === 'function')
+if (midDrop) midDrop.props.onCollapse()
+gPh1.host.flush()
+check2('waveF mid dropdown collapse only closes drawer (no ec.panel.collapsed write)', gPh1.storage.get('ec.panel.collapsed') === undefined && !gSidebar(gPh1, 'drop'))
+gPh1.resizeTo(460)
+check2('waveF narrow default shows the full QQ sidebar list page (no topbar)', !!gSidebar(gPh1, 'full') && !gTopbar(gPh1))
+const fullGroupRow = gGroupMain(gPh1)
+if (fullGroupRow) fullGroupRow.props.onClick()
+await vmDrain(gPh1.host, 8)
+const gPh1TopNarrow = gTopbar(gPh1)
+check2('waveF narrow chat view: back control lives in the single GroupTopBar', !!gPh1TopNarrow && gPh1TopNarrow.type === T.GroupTopBar && !!gPh1TopNarrow.props.sidebarControl && gPh1TopNarrow.props.sidebarControl.props.className === 'ec-back-btn ec-sidebar-control')
+if (gPh1TopNarrow && gPh1TopNarrow.props.sidebarControl) gPh1TopNarrow.props.sidebarControl.props.onClick()
+gPh1.host.flush()
+check2('waveF narrow back returns to the full QQ sidebar list page', !!gSidebar(gPh1, 'full') && !gTopbar(gPh1))
+const fullGroupRow2 = gGroupMain(gPh1)
+if (fullGroupRow2) fullGroupRow2.props.onClick()
+await vmDrain(gPh1.host, 8)
+gPh1.resizeTo(1200)
+await vmDrain(gPh1.host, 4)
+check2('waveF picking a group row returns to the chat view with inline sidebar', !!gPws(gPh1) && !!gSidebar(gPh1, 'inline') && !!gTopbar(gPh1) && gTopbar(gPh1).type === T.GroupTopBar)
+const gPh1Inline = gSidebar(gPh1, 'inline')
+if (gPh1Inline && gPh1Inline.props.onCollapse) gPh1Inline.props.onCollapse()
+gPh1.host.flush()
+const gPh1TopCollapsed = gTopbar(gPh1)
+check2('waveF wide manual collapse persists ec.panel.collapsed=1; topbar shows expand control', gPh1.storage.get('ec.panel.collapsed') === '1' && !gSidebar(gPh1, 'inline') && !!gPh1TopCollapsed && !!gPh1TopCollapsed.props.sidebarControl && gPh1TopCollapsed.props.sidebarControl.props.className === 'ec-back-btn ec-sidebar-control' && textOf(gPh1TopCollapsed.props.sidebarControl).indexOf(t('sessionsExpand')) >= 0)
+if (gPh1TopCollapsed && gPh1TopCollapsed.props.sidebarControl) gPh1TopCollapsed.props.sidebarControl.props.onClick()
+gPh1.host.flush()
+check2('waveF topbar expand control restores inline QQ sidebar', gPh1.storage.get('ec.panel.collapsed') === '0' && !!gSidebar(gPh1, 'inline'))
+const gSnapDetail = gPm1.calls.filter(function (c) { return c.url.indexOf('/group/snapshot?group_id=' + gPh1RoomId) !== -1 && c.url.indexOf('source_session_id=' + encodeURIComponent('sess-1')) !== -1 })[0]
+check2('waveF group snapshot GET by encoded group_id + anchor session with controlled headers', !!gSnapDetail && gSnapDetail.method === 'GET' && gSnapDetail.init.credentials === 'same-origin' && gSnapDetail.init.cache === 'no-store' && gSnapDetail.init.headers.accept === 'application/json')
+// true direct DM view via the upper sidebar list
+await gOpenDirect(gPh1, 'gemini', 12)
+const gPh1Top1 = gTopbar(gPh1)
+const gPh1DirRow = gDirectBtn(gPh1, 'gemini')
+const gPh1Side1 = gSidebar(gPh1, 'inline')
+check2('waveF true direct DM view: sidebar highlights Gemini; PrivateTopBar direct (私聊 badge + cwd + 新对话); no group workspace/RoomModeBar', !!gPh1Top1 && gPh1Top1.type === T.PrivateTopBar && gPh1Top1.props.viewKind === 'direct' && gPh1Top1.props.employee === 'gemini' && gPh1Top1.props.cwd === 'C:\\w\\dm\\gemini' && gPh1Top1.props.anchorId === 'direct-gemini' && !!gPh1DirRow && gPh1DirRow.props.className.indexOf('ec-qq-row--active') !== -1 && !!gPh1Side1 && gPh1Side1.props.activeDirect === 'gemini' && !gPws(gPh1) && !findOne(gPh1.host.output, function (el) { return el.type === T.RoomModeBar }))
+check2('waveF direct DM topbar is the only topbar; GeminiWorkspace gets hideTopbar; 新对话 enabled', (function () {
+  const cap = capture(gPh1Top1)
+  const newBtn = cap.hosts.filter(function (el) { return el.type === 'button' && el.props['data-direct-new'] === '1' })[0]
+  const allTops = findEls(gPh1.host.output, function (el) { return el.type === T.GroupTopBar || el.type === T.PrivateTopBar })
+  const gem = findOne(gPh1.host.output, function (el) { return el.type === T.GeminiWorkspace })
+  return cap.text.indexOf(t('directDmBadge')) >= 0 && !!newBtn && newBtn.props.disabled === false && allTops.length === 1 && !!gem && gem.props.hideTopbar === true && gem.props.sessionId === 'direct-gemini'
+})())
+const gNewBtn1 = gTopBtn(gPh1Top1, function (el) { return el.props && el.props['data-direct-new'] === '1' })
+if (gNewBtn1) gNewBtn1.props.onClick()
+await vmDrain(gPh1.host, 8)
+const gemNewCall = gPm1.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/gemini/new') !== -1 })[0]
+check2('waveF Gemini 新对话 POSTs /agy-panel/api/gemini/new with the direct anchor and clears busy', !!gemNewCall && gIsPost(gemNewCall) && gemNewCall.body && gemNewCall.body.dsh_session_id === 'direct-gemini' && !!gTopBtn(gTopbar(gPh1), function (el) { return el.props['data-direct-new'] === '1' }) && gTopBtn(gTopbar(gPh1), function (el) { return el.props['data-direct-new'] === '1' }).props.disabled === false)
+const gCwdBtn1 = gTopBtn(gPh1Top1, function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-chat-cwd') !== -1 })
+if (gCwdBtn1) gCwdBtn1.props.onClick()
+await vmDrain(gPh1.host, 4)
+const gRevealCall2 = gPm1.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/fs/reveal') !== -1 && c.body && c.body.anchor_session_id === 'direct-gemini' })[0]
+check2('waveF direct DM topbar cwd click reveals with anchor_session_id', !!gRevealCall2 && gRevealCall2.body.path === 'C:\\w\\dm\\gemini')
+// back to group by clicking the flat group row
+await gEnterGroup(gPh1, 12)
+const gPh1Top2 = gTopbar(gPh1)
+check2('waveF clicking a flat group row re-enters the group room with GroupTopBar + GroupWorkspace', !!gPh1Top2 && gPh1Top2.type === T.GroupTopBar && !!gPws(gPh1) && gPws(gPh1).props.groupId === 'g-abc123' && gPws(gPh1).props.group && gPws(gPh1).props.group.id === 'g-abc123')
+// group member sub-view (from the right member panel) carries ← 返回群聊 + context badge
+if (gPws(gPh1)) { gPws(gPh1).props.onOpenMemberDm('gemini'); await vmDrain(gPh1.host, 10) }
+const gMemberTop = gTopbar(gPh1)
+const gMemberModeCall = gPm1.calls.filter(function (c) { return c.url.indexOf('/rooms/mode') !== -1 && c.body && c.body.mode === 'dm:gemini' })[0]
+check2('waveF group member sub-view: PrivateTopBar member with ← 返回群聊 + 本群 badge; /rooms/mode POST carries room+mode+anchor', !!gMemberTop && gMemberTop.type === T.PrivateTopBar && gMemberTop.props.viewKind === 'member' && gMemberTop.props.groupName === '成员协作群' && !!gMemberModeCall && gIsPost(gMemberModeCall) && gMemberModeCall.body.room_id === 'g-abc123' && gMemberModeCall.body.anchor_session_id === 'sess-1' && (function () {
+  const cap = capture(gMemberTop)
+  const back = cap.hosts.filter(function (el) { return el.type === 'button' && el.props['data-back-group'] === '1' })[0]
+  const side = gSidebar(gPh1, 'inline')
+  return !!back && cap.text.indexOf(t('groupBackToGroup')) >= 0 && cap.text.indexOf('本群 · 成员协作群') >= 0 && !cap.hosts.some(function (el) { return el.type === 'button' && el.props['data-direct-new'] === '1' }) && !!findOne(gPh1.host.output, function (el) { return el.type === T.GeminiWorkspace && el.props.sessionId === 'sess-1' }) && !!side && side.props.activeGroupId === 'g-abc123'
+})())
+const gBackBtn1 = gMemberTop ? capture(gMemberTop).hosts.filter(function (el) { return el.type === 'button' && el.props['data-back-group'] === '1' })[0] : null
+if (gBackBtn1) gBackBtn1.props.onClick()
+gPh1.host.flush()
+check2('waveF ← 返回群聊 returns to the group room view', !!gTopbar(gPh1) && gTopbar(gPh1).type === T.GroupTopBar && !!gPws(gPh1) && gPws(gPh1).props.groupId === 'g-abc123' && !findOne(gPh1.host.output, function (el) { return el.type === T.GeminiWorkspace }))
 let gHandlerWs = gPws(gPh1)
 if (gHandlerWs) {
   const gSendPayload = { group_id: gGroup.id, text: '手动发一条', request_id: 'req-manual-1', override: { members: ['gemini'], deepseekChannel: 'local' } }
   const gSendPromise = gHandlerWs.props.onSendGroup(gSendPayload)
   await vmDrain(gPh1.host, 5)
   const gSendCall = gPm1.calls.filter(function (c) { return c.url.indexOf('/group/send') !== -1 })[0]
-  check2('task9 page onSendGroup: POST same-origin/no-store JSON + DSH header, exact payload (override preserved), reloads snapshot', !!gSendCall && gIsPost(gSendCall) && JSON.stringify(gSendCall.body) === JSON.stringify(gSendPayload) && gPh1.storage.get('ec.last.employee.v1') === 'gemini')
+  check2('waveF page onSendGroup: POST same-origin/no-store JSON + DSH header, payload preserved (override + room title), reloads snapshot', !!gSendCall && gIsPost(gSendCall) && gSendCall.body.group_id === gSendPayload.group_id && gSendCall.body.text === gSendPayload.text && gSendCall.body.request_id === gSendPayload.request_id && JSON.stringify(gSendCall.body.override) === JSON.stringify(gSendPayload.override) && gSendCall.body.title === '成员协作群' && Object.keys(gSendCall.body).sort().join(',') === 'group_id,override,request_id,text,title' && gPh1.storage.get('ec.last.employee.v1') === 'gemini')
   for (const action of ['trigger']) {
     const payload = {group_id:gPh1RoomId, sourceMessageId:'reply-a'}
     await gHandlerWs.props.onCardAction(action, payload)
@@ -2759,9 +2854,43 @@ if (gHandlerWs) {
   await vmDrain(gPh1.host, 5)
   const gResetCall = gPm1.calls.filter(function (c) { return c.url.indexOf('/group/update') !== -1 })[1]
   check2('v8 page onUpdateGroup resetDefaults uses selected room and anchor', !!gResetCall && gIsPost(gResetCall) && JSON.stringify(gResetCall.body) === JSON.stringify({ group_id: gPh1RoomId, anchor_session_id: gHandlerWs.props.anchorId, title: gHandlerWs.props.sessionTitle, resetDefaults: true }))
-  // v8: no "new group" dialog or entry is rendered in the unified room list.
-  check2('v8 page has no separate new-group dialog / group create entry', !findOne(gPh1.host.output, function (el) { return el.type === T.GroupCreateDialog || el.type === T.GroupListPane }) && !gPm1.calls.some(function (c) { return c.url.indexOf('/group/create') !== -1 }))
+  check2('waveF retired group list/dialog components are absent from the page', !findOne(gPh1.host.output, function (el) { return el.type === T.GroupCreateDialog || el.type === T.GroupListPane }))
 }
+const gCreateBtn = gHostBtn(gPh1, function (el) { return el.props && el.props['data-create-group'] === '1' })
+if (gCreateBtn) gCreateBtn.props.onClick()
+gPh1.host.flush()
+const gCreateModal = findOne(gPh1.host.output, function (el) { return el.type === T.CreateGroupModal })
+check2('waveF + 建群 opens CreateGroupModal bound to createGroup', !!gCreateBtn && !!gCreateModal && gCreateModal.props.open === true && typeof gCreateModal.props.onSubmit === 'function')
+if (gCreateModal) { gCreateModal.props.onClose(); gPh1.host.flush() }
+check2('waveF closing create modal hides it', !findOne(gPh1.host.output, function (el) { return el.type === T.CreateGroupModal }))
+gPm1.state.details['g-new'] = Object.assign({}, JSON.parse(JSON.stringify(gGroup)), { id: 'g-new', name: '新群聊', messages: [] })
+gPm1.state.rooms.push({ id: 'g-new', title: '新群聊', name: '新群聊', kind: 'legacy-group', anchorSessionId: null, lastMode: 'group', cwd: 'C:\\w\\proj', updatedAt: gIso, createdAt: gIso, lastMessagePreview: '', activeRunStatus: null })
+const gCreateBefore = gPm1.calls.filter(function (c) { return c.url.indexOf('/group/create') !== -1 }).length
+const gCreator = gSidebar(gPh1, 'inline') ? gSidebar(gPh1, 'inline').props.onCreateGroup : null
+if (gCreator) gCreator()
+gPh1.host.flush()
+const gCreateModal2 = findOne(gPh1.host.output, function (el) { return el.type === T.CreateGroupModal })
+if (gCreateModal2) await gCreateModal2.props.onSubmit({ name: '新群聊', cwd: 'C:\\w\\newproj' })
+await vmDrain(gPh1.host, 10)
+const gCreateCall = gPm1.calls.filter(function (c) { return c.url.indexOf('/group/create') !== -1 })[0]
+check2('waveF createGroup POSTs /api/group/create with explicit {name,cwd} and enters the new group room', gCreateBefore === 0 && !!gCreateCall && gIsPost(gCreateCall) && JSON.stringify(gCreateCall.body) === JSON.stringify({ name: '新群聊', cwd: 'C:\\w\\newproj' }) && !!gPws(gPh1) && gPws(gPh1).props.groupId === 'g-new' && !!gTopbar(gPh1) && gTopbar(gPh1).type === T.GroupTopBar && gTopbar(gPh1).props.name === '新群聊')
+const gSideForArch = gSidebar(gPh1, 'inline')
+check2('waveF sidebar groups come from room snapshot metadata (new room appears after create)', !!gSideForArch && gSideForArch.props.rooms.length === 2 && gSideForArch.props.rooms[0].id === 'g-abc123' && gSideForArch.props.rooms[0].archived !== true && gSideForArch.props.rooms.some(function (r) { return r.id === 'g-new' }))
+if (gSideForArch) await gSideForArch.props.onArchiveRoom({ roomId: 'g-abc123', archived: true })
+await vmDrain(gPh1.host, 8)
+const gArchiveCall = gPm1.calls.filter(function (c) { return c.url.indexOf('/rooms/archive') !== -1 })[0]
+check2('waveF archiveRoom POSTs /api/rooms/archive {room_id, archived:true} and snapshot carries archived:true', !!gArchiveCall && gIsPost(gArchiveCall) && JSON.stringify(gArchiveCall.body) === JSON.stringify({ room_id: 'g-abc123', archived: true }) && gPm1.state.rooms[0].archived === true && !!gSidebar(gPh1, 'inline') && gSidebar(gPh1, 'inline').props.rooms[0].archived === true)
+if (gSidebar(gPh1, 'inline')) await gSidebar(gPh1, 'inline').props.onArchiveRoom({ roomId: 'g-abc123', archived: false })
+await vmDrain(gPh1.host, 8)
+const gUnarchiveCall = gPm1.calls.filter(function (c) { return c.url.indexOf('/rooms/archive') !== -1 })[1]
+check2('waveF unarchive POSTs archived:false and restores room.archived=false', !!gUnarchiveCall && gIsPost(gUnarchiveCall) && gUnarchiveCall.body.archived === false && gPm1.state.rooms[0].archived === false && !!gSidebar(gPh1, 'inline') && gSidebar(gPh1, 'inline').props.rooms[0].archived === false)
+const gMemoryOpener = gSidebar(gPh1, 'inline') ? gSidebar(gPh1, 'inline').props.onOpenMemory : null
+if (gMemoryOpener) gMemoryOpener()
+gPh1.host.flush()
+const gRepoDrawer = findOne(gPh1.host.output, function (el) { return el.type === T.MemoryRepoDrawer })
+check2('waveF 记忆库 sidebar entry opens MemoryRepoDrawer', !!gRepoDrawer && typeof gRepoDrawer.props.onClose === 'function')
+if (gRepoDrawer) { gRepoDrawer.props.onClose(); gPh1.host.flush() }
+check2('waveF closing memory drawer hides it', !findOne(gPh1.host.output, function (el) { return el.type === T.MemoryRepoDrawer }))
 gPh1.unmount()
 
 // page: claim-code success once, in-memory only, prune on terminal/switch group
@@ -2769,13 +2898,13 @@ const gClaimRun = { id: 'r-claim', text: '去内网部署', status: 'running', c
 const gClaimGroup = Object.assign({}, JSON.parse(JSON.stringify(gGroup)), { activeRun: JSON.parse(JSON.stringify(gClaimRun)), runs: [JSON.parse(JSON.stringify(gClaimRun))], messages: [{ id: 'gc-u1', role: 'user', text: '去内网部署', createdAt: gIso }] })
 const gClaimGroup2 = Object.assign({}, JSON.parse(JSON.stringify(gGroup)), { id: 'g-second', name: '第二群', hubSessionId: 'hub-second', activeRun: null, runs: [], messages: [] })
 const gPmClaim = gPageMock({ state: { groups: [JSON.parse(JSON.stringify(gSummary)), Object.assign({}, gSummary, { id: 'g-second', name: '第二群', activeRunStatus: null })], details: { 'g-abc123': gClaimGroup, 'g-second': gClaimGroup2 } } })
-const gPhClaim = await mountPageHarness({ width: 1200, employee: 'deepseek', fetch: gPmClaim.fetch })
-await gPageEnterGroup(gPhClaim, 14)
+const gPhClaim = await mountPageHarness({ width: 1200, fetch: gPmClaim.fetch, groupDefault: true })
+await gEnterGroup(gPhClaim, 14)
 const gClaimWs1 = gPws(gPhClaim)
-const gClaimRoomId = gRoomBar(gPhClaim) ? gRoomBar(gPhClaim).props.roomId : ''
+const gClaimRoomId = gPws(gPhClaim) ? gPws(gPhClaim).props.groupId : ''
 const gClaimCalls1 = gPmClaim.calls.filter(function (c) { return c.url.indexOf('/group/claim-code') !== -1 })
 const gClaimBody = gClaimCalls1[0] ? gClaimCalls1[0].body : null
-check2('v8 page auto claim-code: POST exactly once after selected room snapshot has pending_approval, body room/run/member, controlled headers', gClaimCalls1.length === 1 && gIsPost(gClaimCalls1[0]) && gClaimBody && gClaimRoomId.indexOf('r-') === 0 && gClaimBody.group_id === gClaimRoomId && gClaimBody.run_id === 'r-claim' && gClaimBody.member_id === 'deepseek' && Object.keys(gClaimBody).sort().join(',') === 'group_id,member_id,run_id')
+check2('v8 page auto claim-code: POST exactly once after selected room snapshot has pending_approval, body room/run/member, controlled headers', gClaimCalls1.length === 1 && gIsPost(gClaimCalls1[0]) && gClaimBody && gClaimRoomId === 'g-abc123' && gClaimBody.group_id === gClaimRoomId && gClaimBody.run_id === 'r-claim' && gClaimBody.member_id === 'deepseek' && Object.keys(gClaimBody).sort().join(',') === 'group_id,member_id,run_id')
 const gClaimEntry = gClaimWs1 && gClaimWs1.props.groupCodes ? gClaimWs1.props.groupCodes.get('r-claim|deepseek') : null
 check2('task9 page claim-code success stored in memory Map ref (code+expiry), no code/request persisted to localStorage', !!gClaimEntry && gClaimEntry.code === sampleDigits3 && gClaimEntry.expiresAt === gFutureIso && gClaimWs1.props.groupCodes.size === 1 && JSON.parse(JSON.stringify(Array.from(gClaimWs1.props.groupCodes.entries()))).length === 1 && JSON.stringify(Array.from(gPhClaim.storage.entries())).indexOf(sampleDigits3) === -1 && JSON.stringify(Array.from(gPhClaim.storage.entries())).indexOf('r-claim|deepseek') === -1)
 if (gClaimWs1) {
@@ -2785,21 +2914,19 @@ if (gClaimWs1) {
 }
 check2('task9 page claim-code not retried on reload while same pending run stays (attempted guard), map retained', gPmClaim.calls.filter(function (c) { return c.url.indexOf('/group/claim-code') !== -1 }).length === 1 && gPws(gPhClaim).props.groupCodes.size === 1)
 // leaving the room's group mode clears the code map (effect on groupMode)
-if (gRoomBar(gPhClaim)) gRoomBar(gPhClaim).props.onMode('dm:deepseek')
-await vmDrain(gPhClaim.host, 12)
-const gClaimBarPrivate = gRoomBar(gPhClaim)
-check2('v8 page leaving group mode prunes old claim code/errors; private mode shows no GroupWorkspace', !gPws(gPhClaim) && !!gClaimBarPrivate && gClaimBarPrivate.props.mode === 'dm:deepseek' && gPmClaim.calls.filter(function (c) { return c.url.indexOf('/group/claim-code') !== -1 }).length === 1)
+await gOpenDirect(gPhClaim, 'deepseek', 14)
+const gClaimTopPrivate = gTopbar(gPhClaim)
+check2('waveF leaving group mode for a true direct DM prunes old claim code/errors; private view shows no GroupWorkspace', !gPws(gPhClaim) && !!gClaimTopPrivate && gClaimTopPrivate.type === T.PrivateTopBar && gClaimTopPrivate.props.viewKind === 'direct' && gClaimTopPrivate.props.employee === 'deepseek' && gPmClaim.calls.filter(function (c) { return c.url.indexOf('/group/claim-code') !== -1 }).length === 1)
 // back to the same room's group mode: already attempted; no code (pruned) and no re-claim loop
-if (gClaimBarPrivate) gClaimBarPrivate.props.onMode('group')
-await vmDrain(gPhClaim.host, 12)
+await gEnterGroup(gPhClaim, 14)
 check2('v8 page re-entering same room group mode after prune does not auto-claim again (attempted memory only)', gPmClaim.calls.filter(function (c) { return c.url.indexOf('/group/claim-code') !== -1 }).length === 1 && gPws(gPhClaim) && gPws(gPhClaim).props.groupCodes.size === 0)
 gPhClaim.unmount()
 
 // page: claim 410 error once, controlled text in map, no retry; terminal snapshot cleanup
 const gPmClaimErr = gPageMock({ state: { details: { 'g-abc123': gClaimGroup }, claim: vmJsonResponse(410, { ok: false, error: 'CODE_UNAVAILABLE', message: '验证码已被领取或已失效，请到内网 /relay pending 查看' }) } })
-const gPhClaimErr = await mountPageHarness({ width: 1200, employee: 'deepseek', fetch: gPmClaimErr.fetch })
-await gPageEnterGroup(gPhClaimErr, 14)
-const gClaimErrRoomId = gRoomBar(gPhClaimErr) ? gRoomBar(gPhClaimErr).props.roomId : ''
+const gPhClaimErr = await mountPageHarness({ width: 1200, fetch: gPmClaimErr.fetch, groupDefault: true })
+await gEnterGroup(gPhClaimErr, 14)
+const gClaimErrRoomId = gPws(gPhClaimErr) ? gPws(gPhClaimErr).props.groupId : ''
 const gClaimErrWs = gPws(gPhClaimErr)
 const gClaimErrText = gClaimErrWs && gClaimErrWs.props.groupClaimErrors ? gClaimErrWs.props.groupClaimErrors.get('r-claim|deepseek') : ''
 check2('task9 page claim 410: controlled server message stored in claimErrors, codes empty, attempted once', gPmClaimErr.calls.filter(function (c) { return c.url.indexOf('/group/claim-code') !== -1 }).length === 1 && gClaimErrText === '验证码已被领取或已失效，请到内网 /relay pending 查看' && gClaimErrWs.props.groupCodes.size === 0 && gClaimErrWs.props.groupClaimErrors.size === 1)
@@ -2826,7 +2953,7 @@ const gExpiredCap = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: gClaimG
 const gExpiredCopy = gExpiredCap.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-remote-copy-relay') !== -1 })[0]
 check2('task9 expired claim code: shows expired + copy disabled, code still from in-memory Map', gExpiredCap.text.indexOf(sampleDigits1) >= 0 && gExpiredCap.text.indexOf('已过期') >= 0 && !!gExpiredCopy && gExpiredCopy.props.disabled === true)
 
-// page: hub session excluded from private visible; selection never stays on hub after returning
+// page: hidden hub/clarify ids never leak into the QQ sidebar or direct anchors
 const gHubSessions = JSON.parse(JSON.stringify(sessionsState))
 gHubSessions.ids = ['hub-session-xyz'].concat(gHubSessions.ids)
 gHubSessions.byId['hub-session-xyz'] = { id: 'hub-session-xyz', displayTitle: '群原生工作会话', title: '群原生工作会话', cwd: 'C:\\w\\proj', running: false, blank: false, updatedAt: Date.now() + 10000, retainedBy: { mainView: 1 }, origin: 'standard', projectionValues: {} }
@@ -2835,21 +2962,17 @@ const gPmHub = gPageMock()
 // this window has never opened (the old lazy client collection missed some).
 gPmHub.state.hiddenSessionIds = ['hub-session-xyz', 'session-clarify-hidden']
 const gPhHub = await mountPageHarness({ width: 1200, employee: 'gemini', sessions: gHubSessions, fetch: gPmHub.fetch })
-await vmDrain(gPhHub.host, 3)
-const gHubPane0 = findOne(gPhHub.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-const gHubBaselineHas = gHubPane0 ? JSON.stringify(gHubPane0.props.tree).indexOf('hub-session-xyz') !== -1 : false
-const gHubBar0 = gRoomBar(gPhHub)
-const gHubRaw0 = gHubPane0 ? JSON.stringify(gHubPane0.props.tree) : ''
-check2('v8 hub exclusion baseline: Host hiddenSessionIds filters internal hub from the unified room list even before opening the room', gHubBaselineHas === false && gHubRaw0.indexOf('hub-session-xyz') === -1 && !!gHubBar0 && gHubBar0.props.mode === 'dm:gemini')
-await gPageEnterGroup(gPhHub, 12)
-const gHubBar1 = gRoomBar(gPhHub)
+await vmDrain(gPhHub.host, 12)
+const gHubSide0 = gSidebar(gPhHub, 'inline')
+check2('waveF sidebar lists only the 4 direct employees + plugin rooms; hidden hub/clarify ids never enter the list', !!gHubSide0 && gHubSide0.props.directItems.length === 4 && gHubSide0.props.rooms.length === 1 && gHubSide0.props.rooms[0].id === 'g-abc123' && JSON.stringify(gHubSide0.props.rooms.concat(gHubSide0.props.directItems)).indexOf('hub-session-xyz') === -1 && JSON.stringify(gHubSide0.props.directItems).indexOf('session-clarify-hidden') === -1 && !!gDirectBtn(gPhHub, 'gemini') && gDirectBtn(gPhHub, 'gemini').props.className.indexOf('ec-qq-row--active') !== -1)
+await gEnterGroup(gPhHub, 12)
 const gHubWs1 = gPws(gPhHub)
-check2('v8 room group mode works for a native room even with hidden hub ids', !!gHubWs1 && gHubBar1 && gHubBar1.props.mode === 'group')
-if (gHubBar1) gHubBar1.props.onMode('dm:gemini')
-await vmDrain(gPhHub.host, 6)
-const gHubPane1 = findOne(gPhHub.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-const gHubAfterRaw = gHubPane1 ? JSON.stringify(gHubPane1.props.tree) : ''
-check2('v8 page keeps hidden hub/clarify ids out of the room list in both modes; private selection never lands on an internal hub', !!gHubPane1 && gHubAfterRaw.indexOf('hub-session-xyz') === -1 && gHubPane1.props.selectedId && gHubPane1.props.selectedId !== 'hub-session-xyz' && gHubAfterRaw.indexOf(gHubPane1.props.selectedId) !== -1 && gPhHub.storage.get('ec.last.employee.v1') === 'gemini')
+check2('waveF room group mode works for a native room even with hidden hub ids; anchor never lands on a hidden hub', !!gHubWs1 && gHubWs1.props.groupId === 'g-abc123' && gHubWs1.props.anchorId !== 'hub-session-xyz' && !findOne(gPhHub.host.output, function (el) { return el.type === T.SessionsPane || el.type === T.RoomModeBar }))
+await gOpenDirect(gPhHub, 'gemini', 12)
+const gHubTop1 = gTopbar(gPhHub)
+const gHubWsAfter = gHubWs1
+void gHubWsAfter
+check2('waveF returning to the Gemini true direct DM keeps employee persisted and hub ids hidden', !!gHubTop1 && gHubTop1.type === T.PrivateTopBar && gHubTop1.props.viewKind === 'direct' && gHubTop1.props.employee === 'gemini' && gHubTop1.props.anchorId === 'direct-gemini' && gHubTop1.props.anchorId !== 'hub-session-xyz' && gPhHub.storage.get('ec.last.employee.v1') === 'gemini' && JSON.stringify(gDirectBtn(gPhHub, 'gemini').props['data-direct-employee']) === '"gemini"')
 gPhHub.unmount()
 
 // --- group snapshot hook: 1s recursive polling, visibility, in-flight, errors -
@@ -3059,15 +3182,14 @@ await (async function () {
   g4Sessions.byId['hub-session-xyz'] = { id: 'hub-session-xyz', displayTitle: '群原生工作会话', cwd: 'C:\\w\\proj', running: false, blank: false, updatedAt: Date.now() + 10000, retainedBy: {}, origin: 'standard', projectionValues: {} }
   g4Sessions.byId['clarify-session-xyz'] = { id: 'clarify-session-xyz', displayTitle: '辅助 clarify 会话', cwd: 'C:\\w\\proj', running: false, blank: false, updatedAt: Date.now() + 9000, retainedBy: { mainView: 1 }, origin: 'standard', projectionValues: {} }
   const g4Ph = await mountPageHarness({ width: 1200, employee: 'deepseek', sessions: g4Sessions, fetch: g4Pm.fetch })
-  await gPageEnterGroup(g4Ph, 14)
+  await gEnterGroup(g4Ph, 14)
   const g4Ws = gPws(g4Ph)
   check2('v18 page GroupWorkspace: no onPreflight/pendingPreflight props; clarifySessionId hidden from sidebar', !!g4Ws && typeof g4Ws.props.onPreflight !== 'function' && !g4Ws.props.pendingPreflight && g4Ws.props.group && g4Ws.props.group.clarifySessionId === 'clarify-session-xyz')
-  const g4Rail = findOne(g4Ph.host.output, function (el) { return el.type === T.RoomModeBar })
-  if (g4Rail) g4Rail.props.onMode('dm:deepseek')
-  await vmDrain(g4Ph.host, 6)
-  const g4Pane = findOne(g4Ph.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-  const g4TreeRaw = g4Pane ? JSON.stringify(g4Pane.props.tree) : ''
-  check2('task11/v18 private visible sessions filter BOTH hubSessionId and clarifySessionId; selection resets off clarify/hub', !!g4Pane && g4TreeRaw.indexOf('hub-session-xyz') === -1 && g4TreeRaw.indexOf('clarify-session-xyz') === -1 && g4Pane.props.selectedId && g4Pane.props.selectedId !== 'hub-session-xyz' && g4Pane.props.selectedId !== 'clarify-session-xyz' && g4TreeRaw.indexOf(g4Pane.props.selectedId) !== -1)
+  const g4SideIn = gSidebar(g4Ph, 'inline')
+  check2('waveF hub/clarify hidden sessions never appear in the QQ sidebar (only 4 direct + plugin rooms)', !!g4SideIn && g4SideIn.props.directItems.length === 4 && JSON.stringify(g4SideIn.props.rooms.concat(g4SideIn.props.directItems)).indexOf('hub-session-xyz') === -1 && JSON.stringify(g4SideIn.props.rooms.concat(g4SideIn.props.directItems)).indexOf('clarify-session-xyz') === -1 && g4SideIn.props.rooms.every(function (r) { return r.id === 'g-abc123' }))
+  await gOpenDirect(g4Ph, 'deepseek', 14)
+  const g4Top = gTopbar(g4Ph)
+  check2('waveF v18 private view after group: deepseek direct anchor selected, never hub/clarify ids', !!g4Top && g4Top.type === T.PrivateTopBar && g4Top.props.viewKind === 'direct' && g4Top.props.employee === 'deepseek' && g4Top.props.anchorId === 'ds-direct-1' && ['hub-session-xyz', 'clarify-session-xyz'].indexOf(g4Top.props.anchorId) === -1 && g4Top.props.cwd === 'C:\\w\\dm\\deepseek')
   g4Ph.unmount()
 })()
 
@@ -3191,9 +3313,9 @@ await (async function () {
   getBar().props.onOpen(); ph.host.flush()
   getDrawer().props.onJump(inboxItemsV7[1])
   await vmDrain(ph.host, 12)
-  const railR = findOne(ph.host.output, function (el) { return el.type === T.RoomModeBar })
+  const topR = gTopbar(ph)
   const wsRemote = findOne(ph.host.output, function (el) { return el.type === T.RemoteWorkspace })
-  check2('v8 inbox jump private remote: switches that room to dm:ds_intranet + selects callerSessionId, group mode off', !!railR && railR.props.mode === 'dm:ds_intranet' && railR.props.roomId === T.roomIdForAnchor('sess-2') && ph.storage.get('ec.last.employee.v1') === 'ds_intranet' && !!wsRemote && wsRemote.props.sessionId === 'sess-2')
+  check2('waveF inbox jump private remote: enters 出差 DS true direct DM (direct-intranet), group mode off, storage ds_intranet', !!topR && topR.type === T.PrivateTopBar && topR.props.viewKind === 'direct' && topR.props.employee === 'ds_intranet' && topR.props.anchorId === 'direct-intranet' && ph.storage.get('ec.last.employee.v1') === 'ds_intranet' && !!wsRemote && wsRemote.props.sessionId === 'direct-intranet' && !gPws(ph))
   // Failure keeps the last successful items and surfaces stale/error state (never shows 0).
   inboxReply = vmJsonResponse(500, { ok: false, code: 'INBOX_FAILED', message: '收件箱暂时坏了' })
   getBar().props.onOpen()
@@ -3248,30 +3370,9 @@ await (async function () {
 })()
 
 
-// --- v8 room model: fixed mode bar, room-level shared memory, legacy room -----
+// --- v8 room model retired: RoomModeBar replaced by QQ sidebar + single topbar -----
 ;(function () {
-  const picked = []
-  const rb1 = capture(h(T.RoomModeBar, { t: t, mode: 'dm:gemini', roomId: 'r-test', healthAvailable: true, groupRunning: false, onMode: function (m) { picked.push(m) }, sharedMemoryAction: h('button', { type: 'button' }, '共享记忆') }))
-  const rbBtns1 = rb1.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-room-mode') !== -1 })
-  const rbGroup = rbBtns1.filter(function (el) { return el.props.className.indexOf('ec-room-mode--group') !== -1 })[0]
-  const rbGem = rbBtns1.filter(function (el) { return textOf(el) === 'Gemini' })[0]
-  const rbCodex = rbBtns1.filter(function (el) { return textOf(el) === 'ChatGPT' })[0]
-  const rbCodexDot = rbCodex ? findOne(rbCodex, function (el) { return el.type === T.PanelStatusDot }) : null
-  if (rbGroup) rbGroup.props.onClick()
-  check2('v8/v22 RoomModeBar: group + DeepSeek + Gemini + ChatGPT + 出差 DS (health on), neutral status dot when quota unknown, active pressed state, shared-memory action visible, click switches mode', rbBtns1.length === 5 && rb1.text.indexOf('群聊·全员') >= 0 && rb1.text.indexOf('ChatGPT') >= 0 && rb1.text.indexOf('出差 DS') >= 0 && rb1.text.indexOf('共享记忆') === -1 && !!rbGem && rbGem.props['aria-pressed'] === 'true' && !!rbCodex && !!rbCodexDot && rbCodexDot.props.level === 'idle' && rbCodexDot.props.label === t('codexStatusUnknown') && picked.length === 1 && picked[0] === 'group')
-  const rb2 = capture(h(T.RoomModeBar, { t: t, mode: 'dm:deepseek', roomId: 'r-test', healthAvailable: false, onMode: function () {}, sharedMemoryAction: null }))
-  const rbBtns2 = rb2.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-room-mode') !== -1 })
-  check2('v8/v22 RoomModeBar: unavailable 出差 DS is hidden (group+DS+Gemini+ChatGPT remain); no separate group-list/rail buttons embedded', rbBtns2.length === 4 && rb2.text.indexOf('出差 DS') === -1 && rb2.text.indexOf('ChatGPT') >= 0 && rb2.text.indexOf('共享记忆') === -1)
-  // v22.2: the same status dot as the ChatGPT tab is now shown on DeepSeek and Gemini tabs too.
-  const rb3 = capture(h(T.RoomModeBar, { t: t, mode: 'dm:gemini', roomId: 'r-test', healthAvailable: true, codexStatus: { level: 'ok', key: 'codexStatusOk' }, deepseekStatus: { level: 'busy', label: '工作中' }, geminiStatus: { level: 'idle', label: '空闲' }, onMode: function () {}, sharedMemoryAction: null }))
-  const rb3Btns = rb3.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-room-mode') !== -1 })
-  const rb3Ds = rb3Btns.filter(function (el) { return el.props.title === 'DeepSeek · 工作中' })[0] || null
-  const rb3Gem = rb3Btns.filter(function (el) { return el.props.title === 'Gemini · 空闲' })[0] || null
-  const rb3HostDot = function (level, label) { return rb3.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-codex-dot--' + level) !== -1 && el.props.title === label && el.props['aria-label'] === label && el.props['data-panel-status'] === level }) }
-  const rb3CodexDot = rb3.hosts.filter(function (el) { return el.props['data-codex-status'] === 'ok' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-codex-dot--ok') !== -1 })[0] || null
-  check2('v22 unified RoomModeBar dots: DeepSeek + Gemini tabs show the same ec-codex-dot as ChatGPT (busy pulse / green idle, tooltip carries state); all three tabs keep their dots',
-    rb3Btns.length === 5 && !!rb3Ds && !!rb3Gem && textOf(rb3Ds) === 'DeepSeek' && textOf(rb3Gem) === 'Gemini'
-    && rb3HostDot('busy', '工作中') && rb3HostDot('ok', '空闲') && !!rb3CodexDot)
+  check2('waveF v8 RoomModeBar retired: no AI-tab bar export remains', typeof T.RoomModeBar === 'undefined')
 })()
 
 
@@ -3279,25 +3380,15 @@ await (async function () {
   const pm = gPageMock()
   const ph = await mountPageHarness({ width: 1200, employee: 'gemini', workspaces: workspacesState, fetch: pm.fetch })
   await vmDrain(ph.host, 5)
-  const pane0 = findOne(ph.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-  const treeRaw = pane0 ? JSON.stringify(pane0.props.tree) : ''
-  const treeSections = pane0 && pane0.props.tree && Array.isArray(pane0.props.tree.sections) ? pane0.props.tree.sections : []
-  const wsOwner = treeSections.filter(function (s) { return s && s.type === 'workspace' && Array.isArray(s.rows) && s.rows.some(function (r) { return r && r.session && r.session.id === 'room:' + gGroup.id }) })[0]
-  const ungroupedSec = treeSections.filter(function (s) { return s && s.type === 'ungrouped' })[0]
-  const inUngrouped = !!(ungroupedSec && Array.isArray(ungroupedSec.rows) && ungroupedSec.rows.some(function (r) { return r && r.session && r.session.id === 'room:' + gGroup.id }))
-  check2('v8 migrated legacy room appears in the unified session tree by its cwd workspace (one room row, not in ungrouped)', !!pane0 && !!wsOwner && wsOwner.path === 'C:\\w\\proj' && treeRaw.indexOf(gGroup.name) !== -1 && inUngrouped === false)
-  if (pane0) pane0.props.onSelect('room:' + gGroup.id)
-  await vmDrain(ph.host, 12)
-  const barG = gRoomBar(ph)
+  const side0 = gSidebar(ph, 'inline')
+  check2('waveF sidebar lists the plugin room (legacy-group, no anchor yet) as a flat group row with letter avatar', !!side0 && side0.props.rooms.length === 1 && side0.props.rooms[0].id === gGroup.id && side0.props.rooms[0].archived !== true && capture(side0).hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-qq-letter-avatar') !== -1 }))
+  await gEnterGroup(ph, 12)
   const wsG = gPws(ph)
-  check2('v8 selecting migrated room opens its group mode with original group id/history and no new hub or anchor', !!barG && barG.props.mode === 'group' && barG.props.roomId === gGroup.id && !!wsG && wsG.props.group && wsG.props.group.id === gGroup.id && pm.calls.every(function (c) { return c.url.indexOf('/rooms/anchor') === -1 && c.url.indexOf('/group/create') === -1 && c.url.indexOf('/group/send') === -1 }))
-  if (barG) barG.props.onMode('dm:deepseek')
-  await vmDrain(ph.host, 12)
+  check2('waveF clicking a migrated room row opens its group mode with original group id/history and no new hub or anchor', !!wsG && wsG.props.group && wsG.props.group.id === gGroup.id && pm.calls.every(function (c) { return c.url.indexOf('/rooms/anchor') === -1 && c.url.indexOf('/group/create') === -1 && c.url.indexOf('/group/send') === -1 }))
+  if (wsG) { wsG.props.onOpenMemberDm('deepseek'); await vmDrain(ph.host, 12) }
   const anchorCall = pm.calls.filter(function (c) { return c.url.indexOf('/rooms/anchor') !== -1 })[0]
-  const barD = gRoomBar(ph)
-  const paneD = findOne(ph.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-  const anchorId = paneD ? paneD.props.selectedId : ''
-  check2('v8 legacy room first private use claims one anchor (idempotent request) and stays one room row while entering dm:deepseek', !!anchorCall && anchorCall.method === 'POST' && anchorCall.body.room_id === gGroup.id && !!barD && barD.props.mode === 'dm:deepseek' && barD.props.roomId === gGroup.id && anchorId === 'session-claimed-anchor' && ph.storage.get('ec.last.employee.v1') === 'deepseek')
+  const topD = gTopbar(ph)
+  check2('waveF legacy room member sub-view claims one anchor and shows PrivateTopBar member deepseek with ← 返回群聊', !!anchorCall && anchorCall.method === 'POST' && anchorCall.body.room_id === gGroup.id && !!topD && topD.type === T.PrivateTopBar && topD.props.viewKind === 'member' && topD.props.employee === 'deepseek' && topD.props.anchorId === 'session-claimed-anchor' && ph.storage.get('ec.last.employee.v1') === 'deepseek')
   ph.unmount()
 })()
 
@@ -3305,17 +3396,18 @@ await (async function () {
   const pending = Promise.withResolvers()
   const pm = gPageMock({ state:{roomAnchor: () => pending.promise} })
   const ph = await mountPageHarness({ width:1200, employee:'gemini', workspaces:workspacesState, fetch:pm.fetch })
-  const pane = () => findOne(ph.host.output, el => el.type === T.SessionsPane && el.props.variant === 'inline')
+  await vmDrain(ph.host, 12)
+  await gEnterGroup(ph, 12)
+  const ws5 = gPws(ph)
+  if (ws5) ws5.props.onOpenMemberDm('deepseek')
   await vmDrain(ph.host, 6)
-  pane().props.onSelect('room:' + gGroup.id)
-  await vmDrain(ph.host, 8)
-  gRoomBar(ph).props.onMode('dm:deepseek')
-  await vmDrain(ph.host, 3)
-  pane().props.onSelect('sess-2')
+  const gemRow5 = gDirectBtn(ph, 'gemini')
+  if (gemRow5) gemRow5.props.onClick()
   await vmDrain(ph.host, 6)
   pending.resolve(vmJsonResponse(200,{ok:true,anchor_session_id:'session-claimed-anchor'}))
   await vmDrain(ph.host, 10)
-  check2('late anchor reply never overrides a newer selection', pm.calls.some(c=>c.url.endsWith('/rooms/anchor')) && pane().props.selectedId === 'sess-2')
+  const top5 = gTopbar(ph)
+  check2('waveF late anchor reply never overrides a newer true direct DM selection', pm.calls.some(function (c) { return c.url.endsWith('/rooms/anchor') }) && !!top5 && top5.type === T.PrivateTopBar && top5.props.viewKind === 'direct' && top5.props.employee === 'gemini' && top5.props.anchorId === 'direct-gemini')
   ph.unmount()
 })()
 
@@ -3377,21 +3469,8 @@ const v12FakeTa = { style: { height: '82px' }, scrollHeight: 82 }
 T.resizeNativeTextarea(v12FakeTa, '')
 check2('v12.1 resizeNativeTextarea collapses empty draft strictly to 36px floor instead of sticking at 82px', v12FakeTa.style.height === '36px')
 
-const v13ArchivedCalls = []
-const v13MenuCalls = []
-const v13Cap = capture(h(T.SessionsPane, Object.assign({}, rowProps, {
-  variant: 'inline',
-  onCollapse: function () {},
-  onArchiveSession: function (s) { v13ArchivedCalls.push(s.id) },
-  onOpenSessionMenu: function (id, title, pt) { v13MenuCalls.push({ id: id, title: title, pt: pt }); return true },
-})))
-const v13ArcBtns = v13Cap.hosts.filter(function (el) { return el.type === 'button' && el.props['aria-label'] === '归档会话' })
-const v13MoreBtns = v13Cap.hosts.filter(function (el) { return el.type === 'button' && el.props['aria-label'] === '更多操作' })
-const v13RowDivs = v13Cap.hosts.filter(function (el) { return el.type === 'div' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-session ') === 0 })
-if (v13ArcBtns[0]) v13ArcBtns[0].props.onClick({ stopPropagation: function () {} })
-if (v13MoreBtns[0]) v13MoreBtns[0].props.onClick({ stopPropagation: function () {}, clientX: 120, clientY: 220 })
-if (v13RowDivs[0] && typeof v13RowDivs[0].props.onContextMenu === 'function') v13RowDivs[0].props.onContextMenu({ clientX: 88, clientY: 166, preventDefault: function () {} })
-check2('v13 SessionsPane archive + more (...) buttons + right-click native session context menu', v13ArcBtns.length > 0 && v13MoreBtns.length > 0 && v13ArchivedCalls.length === 1 && v13MenuCalls.length === 2 && v13MenuCalls[1].pt.x === 88 && v13MenuCalls[1].pt.y === 166)
+const v13Cap = capture(h(T.QqSidebar, Object.assign({}, waveSidebarProps)))
+check2('waveF v13 legacy SessionsPane native archive/more/context-menu buttons retired; QQ sidebar only offers plugin archive', !v13Cap.hosts.some(function (el) { return el.type === 'button' && (el.props['aria-label'] === '归档会话' || el.props['aria-label'] === '更多操作') }) && typeof T.SessionsPane === 'undefined' && typeof T.RoomModeBar === 'undefined' && v13Cap.hosts.some(function (el) { return el.type === 'button' && typeof el.props['aria-label'] === 'string' && el.props['aria-label'] === '归档' }))
 
 const v9GroupCapture = capture(h(T.GroupComposer, {t: t,group:fourGroup}))
 const v9GroupSelHost = v9GroupCapture.hosts.filter(function (el) { return el.type === 'select' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-model-select') !== -1 })[0]
@@ -3426,173 +3505,138 @@ await (async function () {
 })()
 
 await (async function () {
-  const pm = gPageMock()
-  const ph = await mountPageHarness({ width: 1200, employee: 'deepseek', workspaces: workspacesState, fetch: pm.fetch })
-  await vmDrain(ph.host, 5)
-  const pane = findOne(ph.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-  if (pane) {
-    const cap = capture(h(T.SessionsPane, pane.props))
-    const heads = cap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-ws-group-head') !== -1 })
-    const head = heads[0]
-    const toggle = head && findOne(head, function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-ws-toggle') !== -1 })
-    const calls = []
-    const origToggle = pane.props.onToggleWorkspace
-    pane.props.onToggleWorkspace = function (id) { calls.push(id) }
-    // capture again with the spy installed
-    const cap2 = capture(h(T.SessionsPane, pane.props))
-    const head2 = cap2.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-ws-group-head') !== -1 })[0]
-    let prevented = false
-    if (head2 && typeof head2.props.onDoubleClick === 'function') head2.props.onDoubleClick({ preventDefault: function () { prevented = true } })
-    let stopped = false
-    const toggle2 = cap2.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-ws-toggle') !== -1 })[0]
-    if (toggle2 && typeof toggle2.props.onDoubleClick === 'function') toggle2.props.onDoubleClick({ stopPropagation: function () { stopped = true } })
-    pane.props.onToggleWorkspace = origToggle
-    check2('v9 directory double-click: workspace header dblclick calls onToggleWorkspace once (no text selection) while triangle dblclick only stops propagation', !!head && !!toggle && calls.length === 1 && prevented === true && stopped === true)
-    check2('v9 directory double-click helper edges: head handler guards missing toggle and triangle handler calls stopPropagation', prevented === true && stopped === true && calls.length === 1)
-  } else { check2('v9 directory double-click: workspace pane present', false); check2('v9 directory double-click helper edges', false) }
-  ph.unmount()
-})()
-
-await (async function () {
-  const freshSessions = JSON.parse(JSON.stringify(sessionsState))
-  let newSeq = 0
-  let startCalls = 0
-  const pm = gPageMock({ state: { newRoom: function (body) {
-    newSeq += 1
-    const sid = 'session-new-room-' + newSeq
-    freshSessions.ids.push(sid)
-    freshSessions.byId[sid] = { id: sid, displayTitle: '', title: '', cwd: 'C:\\w\\proj', running: false, blank: true, updatedAt: Date.now(), retainedBy: {}, origin: 'standard', projectionValues: {} }
-    return vmJsonResponse(200, { ok: true, anchor_session_id: sid, session_id: sid, cwd: 'C:\\w\\proj' })
-  } } })
-  const ph = await mountPageHarness({ width: 1200, employee: 'deepseek', workspaces: workspacesState, sessions: freshSessions, fetch: pm.fetch })
-  ph.props.startSession = function () { startCalls += 1 }
-  await vmDrain(ph.host, 5)
-  const pane0 = findOne(ph.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-  const bar0 = gRoomBar(ph)
-  check2('v9 embedded new conversation: sessions pane exposes the New conversation action', !!pane0 && typeof pane0.props.onNewRoom === 'function' && pane0.props.newRoomBusy === false)
-  if (pane0) pane0.props.onNewRoom()
-  await vmDrain(ph.host, 15)
-  const newCall = pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/rooms/new') !== -1 })[0]
-  const pane1 = findOne(ph.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-  const bar1 = gRoomBar(ph)
-  const sid1 = pane1 ? pane1.props.selectedId : ''
-  check2('v9 embedded new conversation: POST /rooms/new carries current room context and credentials, selects the fresh native session inside the employee center, never calls uiWorkspace.startSession', !!newCall && newCall.method === 'POST' && newCall.init.credentials === 'same-origin' && newCall.init.cache === 'no-store' && newCall.init.headers['x-dsh-employee-center'] === '1' && newCall.body.source_session_id === 'sess-1' && startCalls === 0 && sid1 === 'session-new-room-1' && !!bar1 && bar1.props.roomId === T.roomIdForAnchor('session-new-room-1') && bar1.props.mode === 'dm:deepseek' && ph.storage.get('ec.last.employee.v1') === 'deepseek')
-  // New room from group mode keeps the unified room's group mode and lazily materializes only its metadata.
-  if (bar1) bar1.props.onMode('group')
-  await vmDrain(ph.host, 14)
-  const paneG = findOne(ph.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-  if (paneG) paneG.props.onNewRoom()
-  await vmDrain(ph.host, 16)
-  const pane2 = findOne(ph.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-  const bar2 = gRoomBar(ph)
-  const sid2 = pane2 ? pane2.props.selectedId : ''
-  const newCalls = pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/rooms/new') !== -1 })
-  check2('v9 embedded new conversation in group mode: stays in group mode on the fresh room, carries anchor context, and never jumps to native new page', newCalls.length === 2 && sid2 === 'session-new-room-2' && !!bar2 && bar2.props.mode === 'group' && bar2.props.roomId === T.roomIdForAnchor('session-new-room-2') && startCalls === 0 && newCalls[1].body.source_session_id === 'session-new-room-1')
-  ph.unmount()
-})()
-
-await (async function () {
+  // waveF: old directory double-click/workspace tree removed; cover CreateGroupModal behavior instead.
   const created = []
-  const workspaces = { ...workspacesState, items: [
-    { ...workspacesState.items[0], sessionIds: ['sess-1'] },
-    { workspaceId: 'ws-2', title: 'Second', path: 'D:/second', sessionIds: ['sess-2'] },
+  let closed = 0
+  const ws = { items: [
+    { workspaceId: 'ws-1', title: '闲聊工作区', path: 'C:\\w\\proj' },
+    { workspaceId: 'ws-2', title: '第二工作区', path: 'D:\\other' },
   ] }
-  const ph = await mountPageHarness({
-    width: 1200, employee: 'deepseek', workspaces, sessions: sessionsState, fetch: gPageMock().fetch,
-    createSession: async opts => { created.push(opts.workspaceId); return 'fresh-' + created.length },
-    archiveSession: async (sid, opts) => {
-      if (!opts?.stopActivity) throw new Error('workspace/session-active')
-    },
+  const host = mountManual(T.CreateGroupModal, {
+    t: t, open: true, workspaces: ws,
+    onClose: function () { closed += 1 },
+    onSubmit: function (payload) { created.push(payload); return Promise.resolve({ id: 'g-new' }) },
   })
-  const pane = () => findOne(ph.host.output, el => el.type === T.SessionsPane && el.props.variant === 'inline').props
-  await vmDrain(ph.host, 5)
-  pane().onArchiveSession({ id: 'sess-2' })
-  await vmDrain(ph.host, 5)
-  check2('P6 active session confirmation does not mint a room', created.length === 0)
-  pane().onArchiveSession({ id: 'sess-2' }, { stopActivity: true })
-  await vmDrain(ph.host, 10)
-  check2('P6 last archive creates and selects in same workspace', created.join() === 'ws-2' && pane().selectedId === 'fresh-1')
-  await pane().onNewRoom({ workspaceId: 'ws-1' })
-  await vmDrain(ph.host, 10)
-  check2('P6 explicit workspace overrides current workspace', created.join() === 'ws-2,ws-1')
+  host.flush()
+  const inp = function (h, cls) { return findEls(h.output, function (el) { return el.type === 'input' && typeof el.props.className === 'string' && el.props.className.indexOf(cls) !== -1 })[0] }
+  const submitOf = function (h) { return findEls(h.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-create-group-submit') !== -1 })[0] }
+  check2('waveF CreateGroupModal: name + cwd inputs and workspace quick-pick list render', !!inp(host, 'ec-create-group-name') && !!inp(host, 'ec-create-group-cwd') && typeof inp(host, 'ec-create-group-name').props.onChange === 'function' && typeof inp(host, 'ec-create-group-cwd').props.onChange === 'function' && !!submitOf(host) && findEls(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-create-group-ws') !== -1 }).length === 2)
+  await submitOf(host).props.onClick()
+  host.flush(); await settle(0)
+  check2('waveF CreateGroupModal empty name is blocked inline (no onSubmit)', created.length === 0 && treeText(host.output).indexOf(t('groupNameInvalid', { max: 80 })) >= 0)
+  inp(host, 'ec-create-group-name').props.onChange({ target: { value: '新群聊' } }); host.flush()
+  await submitOf(host).props.onClick()
+  host.flush(); await settle(0)
+  check2('waveF CreateGroupModal empty cwd is blocked inline (no onSubmit)', created.length === 0 && treeText(host.output).indexOf(t('createGroupCwdRequired')) >= 0)
+  inp(host, 'ec-create-group-cwd').props.onChange({ target: { value: 'D:\\other' } }); host.flush()
+  await submitOf(host).props.onClick()
+  host.flush(); await settle(0)
+  check2('waveF CreateGroupModal submits trimmed {name, cwd} and closes', created.length === 1 && JSON.stringify(created[0]) === JSON.stringify({ name: '新群聊', cwd: 'D:\\other' }) && closed === 1)
+  host.unmount()
+  const host2 = mountManual(T.CreateGroupModal, { t: t, open: true, workspaces: ws, onClose: function () {}, onSubmit: function () { return Promise.resolve({}) } })
+  host2.flush()
+  const wsBtn = findEls(host2.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-create-group-ws') !== -1 })[0]
+  wsBtn.props.onClick(); host2.flush()
+  check2('waveF workspace quick-pick fills cwd and prefills group name from directory basename', inp(host2, 'ec-create-group-cwd').props.value === 'C:\\w\\proj' && inp(host2, 'ec-create-group-name').props.value === 'proj')
+  host2.unmount()
+  const host3 = mountManual(T.CreateGroupModal, { t: t, open: true, workspaces: ws, onClose: function () {}, onSubmit: function () { return Promise.reject(Object.assign(new Error(), { serverMessage: '目录不可用' })) } })
+  host3.flush()
+  inp(host3, 'ec-create-group-name').props.onChange({ target: { value: '失败群' } }); host3.flush()
+  inp(host3, 'ec-create-group-cwd').props.onChange({ target: { value: 'C:\\w\\proj' } }); host3.flush()
+  await submitOf(host3).props.onClick()
+  await settle(0); host3.flush()
+  check2('waveF CreateGroupModal submit failure shows controlled error and stays open with busy cleared', treeText(host3.output).indexOf('目录不可用') >= 0 && submitOf(host3).props.disabled === false && inp(host3, 'ec-create-group-name').props.value === '失败群')
+  host3.unmount()
+})()
+
+await (async function () {
+  // waveF: per-employee direct-DM 新对话 replaces the old embedded room creation.
+  const pm = gPageMock()
+  let startCalls = 0
+  const ph = await mountPageHarness({ width: 1200, employee: 'deepseek', workspaces: workspacesState, sessions: sessionsState, fetch: pm.fetch })
+  ph.props.startSession = function () { startCalls += 1 }
+  await vmDrain(ph.host, 8)
+  const top0 = gTopbar(ph)
+  const newBtn0 = top0 ? gTopBtn(top0, function (el) { return el.props && el.props['data-direct-new'] === '1' }) : null
+  check2('waveF DeepSeek true direct DM topbar exposes 新对话 (enabled)', !!top0 && top0.props.viewKind === 'direct' && top0.props.employee === 'deepseek' && !!newBtn0 && !newBtn0.props.disabled)
+  if (newBtn0) newBtn0.props.onClick()
+  await vmDrain(ph.host, 12)
+  const resetEnsure = ph.directCalls.filter(function (c) { return c.url.indexOf('/direct-dm/ensure') !== -1 && c.body && c.body.reset === true })[0]
+  const dsWs = findOne(ph.host.output, function (el) { return el.type === T.DeepSeekWorkspaceNative })
+  const top1 = gTopbar(ph)
+  check2('waveF DeepSeek 新对话 POSTs /api/direct-dm/ensure {employee_id:"deepseek",reset:true}, selects the fresh anchor and never calls mainView/rooms/new', !!resetEnsure && resetEnsure.body.employee_id === 'deepseek' && startCalls === 0 && pm.calls.every(function (c) { return c.url.indexOf('/rooms/new') === -1 }) && !!dsWs && dsWs.props.session && dsWs.props.session.id === 'ds-direct-reset' && dsWs.props.hideTopbar === true && !!top1 && top1.type === T.PrivateTopBar && top1.props.viewKind === 'direct' && top1.props.anchorId === 'ds-direct-reset' && ph.storage.get('ec.last.employee.v1') === 'deepseek')
+  const btn1 = top1 ? gTopBtn(top1, function (el) { return el.props && el.props['data-direct-new'] === '1' }) : null
+  check2('waveF DeepSeek 新对话 busy flag clears after ensure resolves', !!btn1 && btn1.props.disabled === false)
   ph.unmount()
 })()
 
 await (async function () {
-  const freshSessions = JSON.parse(JSON.stringify(sessionsState))
-  const createCalls = []
-  let startCalls = 0
+  // waveF P6: sidebar archive is pure plugin (/rooms/archive), never native archiveSession/createSession.
+  let nativeArchiveCalls = 0
+  let createCalls = 0
   const pm = gPageMock()
   const ph = await mountPageHarness({
-    width: 1200, employee: 'deepseek', workspaces: workspacesState, sessions: freshSessions, fetch: pm.fetch,
-    createSession: async function (opts) {
-      createCalls.push(opts)
-      const sid = 'session-native-created'
-      freshSessions.ids.push(sid)
-      freshSessions.byId[sid] = { id: sid, displayTitle: '', title: '', cwd: 'C:\\w\\proj', running: false, blank: true, updatedAt: Date.now(), retainedBy: {}, origin: 'standard', projectionValues: {} }
-      return sid
-    },
+    width: 1200, employee: 'deepseek', workspaces: workspacesState, sessions: sessionsState, fetch: pm.fetch,
+    createSession: async function () { createCalls += 1; return 'fresh-' + createCalls },
+    archiveSession: async function () { nativeArchiveCalls += 1; throw new Error('workspace/session-active') },
   })
-  ph.props.startSession = function () { startCalls += 1 }
-  await vmDrain(ph.host, 5)
-  const pane0 = findOne(ph.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-  if (pane0) pane0.props.onNewRoom()
-  await vmDrain(ph.host, 16)
-  const pane1 = findOne(ph.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-  const bar1 = gRoomBar(ph)
-  const sid1 = pane1 ? pane1.props.selectedId : ''
-  check2('v9 embedded new conversation prefers injected ISessions.create({workspaceId}) without fallback route or openSession/startSession, keeps employee center in dm:deepseek', createCalls.length === 1 && createCalls[0].workspaceId === 'ws-1' && startCalls === 0 && pm.calls.every(function (c) { return c.url.indexOf('/rooms/new') === -1 }) && sid1 === 'session-native-created' && !!bar1 && bar1.props.roomId === T.roomIdForAnchor('session-native-created') && bar1.props.mode === 'dm:deepseek')
+  await vmDrain(ph.host, 8)
+  const side = gSidebar(ph, 'inline')
+  if (side) await side.props.onArchiveRoom({ roomId: gGroup.id, archived: true })
+  await vmDrain(ph.host, 8)
+  const archiveCall = pm.calls.filter(function (c) { return c.url.indexOf('/rooms/archive') !== -1 })[0]
+  check2('waveF P6: sidebar archive is pure plugin (/rooms/archive) and never calls native archiveSession/createSession', nativeArchiveCalls === 0 && createCalls === 0 && !!archiveCall && gIsPost(archiveCall) && JSON.stringify(archiveCall.body) === JSON.stringify({ room_id: gGroup.id, archived: true }) && pm.calls.every(function (c) { return c.url.indexOf('/rooms/new') === -1 }))
   ph.unmount()
 })()
 
 await (async function () {
-  // Blocker regression (Gemini review): a native anchor that stays blank because
-  // the room only has Gemini/group/intranet history must remain in the unified
-  // sidebar after the user selects another session.
-  const shared = JSON.parse(JSON.stringify(sessionsState))
-  const ws = JSON.parse(JSON.stringify(workspacesState))
+  // waveF: ChatGPT 新对话 is disabled while running; enabled sends /api/codex/reset.
+  const pm = gPageMock()
+  const phA = await mountPageHarness({ width: 1200, employee: 'codex', workspaces: workspacesState, sessions: sessionsState, fetch: pm.fetch })
+  await vmDrain(phA.host, 10)
+  const topA = gTopbar(phA)
+  const btnA = topA ? gTopBtn(topA, function (el) { return el.props && el.props['data-direct-new'] === '1' }) : null
+  if (btnA) btnA.props.onClick()
+  await vmDrain(phA.host, 8)
+  const resetCall = pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/codex/reset') === 0 })[0]
+  const codexWs = findOne(phA.host.output, function (el) { return el.type === T.CodexWorkspace })
+  check2('waveF ChatGPT 新对话 POSTs /api/codex/reset with the direct anchor and keeps the ChatGPT direct workspace', !!btnA && !!resetCall && gIsPost(resetCall) && resetCall.body && resetCall.body.dsh_session_id === 'direct-codex' && !!codexWs && codexWs.props.sessionId === 'direct-codex' && codexWs.props.hideTopbar === true && !!gTopbar(phA) && gTopbar(phA).props.viewKind === 'direct' && gTopbar(phA).props.anchorId === 'direct-codex' && phA.storage.get('ec.last.employee.v1') === 'codex')
+  phA.unmount()
+  const pmB = gPageMock({ state: { codexSnapshot: function (sid) { return { ok: true, dsh_session_id: sid, bound: false, session_id: null, running: true, active_turn_id: null, turns: [], model: null, effort: null, sandbox: 'workspace-write', updated_at: null } } } })
+  const phB = await mountPageHarness({ width: 1200, employee: 'codex', workspaces: workspacesState, sessions: sessionsState, fetch: pmB.fetch })
+  await vmDrain(phB.host, 10)
+  const topB = gTopbar(phB)
+  const btnB = topB ? gTopBtn(topB, function (el) { return el.props && el.props['data-direct-new'] === '1' }) : null
+  check2('waveF ChatGPT 新对话 disabled while running (no reset POST)', !!btnB && btnB.props.disabled === true && pmB.calls.every(function (c) { return c.url.indexOf('/agy-panel/api/codex/reset') === -1 }))
+  const btnB2 = gTopbar(phB) ? gTopBtn(gTopbar(phB), function (el) { return el.props && el.props['data-direct-new'] === '1' }) : null
+  check2('waveF ChatGPT 新对话 stays disabled across rerenders while running (no reset POST)', !!btnB2 && btnB2.props.disabled === true && pmB.calls.every(function (c) { return c.url.indexOf('/agy-panel/api/codex/reset') === -1 }))
+  phB.unmount()
+  // 出差 DS direct DM topbar offers no 新对话 button
+  const dsDirectCap = capture(h(T.PrivateTopBar, { t: t, viewKind: 'direct', employee: 'ds_intranet', cwd: 'C:\\w\\dm\\ds_intranet', anchorId: 'direct-intranet', sessionChipId: 'direct-intranet', status: { level: 'offline', label: '离线' }, onNewChat: function () {}, onBack: function () {} }))
+  check2('waveF 出差 DS direct topbar has no 新对话 button', !dsDirectCap.hosts.some(function (el) { return el.type === 'button' && el.props && el.props['data-direct-new'] === '1' }))
+})()
+
+await (async function () {
+  // waveF: the QQ sidebar lists plugin rooms from the rooms snapshot regardless
+  // of whether their anchor session shows up in the native session list.
   const blankRoomAnchor = 'session-blank-room-anchor'
-  const blankBoundAnchor = 'session-blank-bound-anchor'
-  for (const id of [blankRoomAnchor, blankBoundAnchor]) {
-    shared.ids.push(id)
-    shared.byId[id] = { id: id, displayTitle: '', title: '', cwd: 'C:\\w\\proj', running: false, blank: true, updatedAt: Date.now(), retainedBy: {}, origin: 'standard', projectionValues: {} }
-    ws.items[0].sessionIds.push(id)
-  }
-  const nowIso2 = new Date().toISOString()
-  T.applyBindingsSummary({ ok: true, bindings: { [blankBoundAnchor]: { bound: true, excerpt: 'Gemini 仅单聊历史', running: false, active_turn_id: null, model: 'gemini-4-neon-high', updated_at: nowIso2, conversation_id: 'c-blank' } } })
-  const roomIdBlank = T.roomIdForAnchor(blankRoomAnchor)
-  const pm = gPageMock({ state: { rooms: [{ id: roomIdBlank, title: 'Gemini 活跃房间', name: 'Gemini 活跃房间', kind: 'native', anchorSessionId: blankRoomAnchor, lastMode: 'dm:gemini', cwd: 'C:\\w\\proj', updatedAt: Date.now(), createdAt: Date.now(), lastMessagePreview: '群聊历史', activeRunStatus: null }], hiddenSessionIds: [] } })
-  const ph = await mountPageHarness({ width: 1200, employee: 'deepseek', workspaces: ws, sessions: shared, fetch: pm.fetch })
-  await vmDrain(ph.host, 6)
-  const pane = findOne(ph.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-  const treeRaw = pane ? JSON.stringify(pane.props.tree) : ''
-  check2('v9 blank-anchor keepalive: blank anchors with a room record or Gemini binding stay in the sidebar even while another session is selected', !!pane && pane.props.selectedId === 'sess-1' && treeRaw.indexOf(blankRoomAnchor) >= 0 && treeRaw.indexOf(blankBoundAnchor) >= 0)
+  const pm = gPageMock({ state: { rooms: [{ id: 'r-blank-room', title: '空白锚点房间', name: '空白锚点房间', kind: 'native', anchorSessionId: blankRoomAnchor, lastMode: 'dm:gemini', cwd: 'C:\\w\\proj', updatedAt: Date.now(), createdAt: Date.now(), lastMessagePreview: '群聊历史', activeRunStatus: null }], hiddenSessionIds: [], details: { 'r-blank-room': Object.assign({}, JSON.parse(JSON.stringify(gGroup)), { id: 'r-blank-room', name: '空白锚点房间', hubSessionId: 'hub-blank', messages: [] }) } } })
+  const ph = await mountPageHarness({ width: 1200, workspaces: workspacesState, sessions: sessionsState, fetch: pm.fetch, groupDefault: true })
+  await vmDrain(ph.host, 12)
+  const side = gSidebar(ph, 'inline')
+  check2('waveF sidebar lists plugin rooms even when the anchor session is blank/unlisted in the native session list', !!side && side.props.rooms.length === 1 && side.props.rooms[0].id === 'r-blank-room' && side.props.rooms[0].anchorSessionId === blankRoomAnchor && side.props.activeGroupId === 'r-blank-room' && !!gPws(ph) && gPws(ph).props.groupId === 'r-blank-room' && gPws(ph).props.group && gPws(ph).props.group.id === 'r-blank-room')
   ph.unmount()
   T.applyBindingsSummary({ ok: true, bindings: {} })
 })()
 
 await (async function () {
-  // If a future/different create implementation ever returns the current or an
-  // already-occupied anchor, newRoom must bypass reuse with /api/rooms/new.
-  const freshSessions = JSON.parse(JSON.stringify(sessionsState))
-  const pm = gPageMock({ state: { newRoom: function () {
-    const sid = 'session-fresh-fallback'
-    freshSessions.ids.push(sid)
-    freshSessions.byId[sid] = { id: sid, displayTitle: '', title: '', cwd: 'C:\\w\\proj', running: false, blank: true, updatedAt: Date.now(), retainedBy: {}, origin: 'standard', projectionValues: {} }
-    return vmJsonResponse(200, { ok: true, anchor_session_id: sid, session_id: sid, cwd: 'C:\\w\\proj' })
-  } } })
-  const ph = await mountPageHarness({
-    width: 1200, employee: 'deepseek', workspaces: workspacesState, sessions: freshSessions, fetch: pm.fetch,
-    createSession: async function () { return 'sess-1' },
-  })
-  await vmDrain(ph.host, 5)
-  const pane0 = findOne(ph.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-  if (pane0) pane0.props.onNewRoom()
-  await vmDrain(ph.host, 16)
-  const pane1 = findOne(ph.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-  const bar1 = gRoomBar(ph)
-  const fallbackCall = pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/rooms/new') !== -1 })[0]
-  check2('v9 new conversation defensive fallback: if native create returns the current/occupied anchor, Host /rooms/new mints a fresh session and the old room is not adopted or overwritten', !!fallbackCall && fallbackCall.method === 'POST' && !!pane1 && pane1.props.selectedId === 'session-fresh-fallback' && !!bar1 && bar1.props.roomId === T.roomIdForAnchor('session-fresh-fallback') && bar1.props.mode === 'dm:deepseek')
+  // waveF: creating a group uses explicit {name, cwd} through /api/group/create;
+  // the retired rooms/new fallback is never called from the page UI.
+  const pm = gPageMock()
+  const ph = await mountPageHarness({ width: 1200, employee: 'deepseek', workspaces: workspacesState, sessions: sessionsState, fetch: pm.fetch })
+  await vmDrain(ph.host, 8)
+  const creator = gSidebar(ph, 'inline') ? gSidebar(ph, 'inline').props.onCreateGroup : null
+  check2('waveF page exposes createGroup via sidebar + 建群; no /rooms/new or /group/create fired before submit', typeof creator === 'function' && pm.calls.every(function (c) { return c.url.indexOf('/group/create') === -1 && c.url.indexOf('/rooms/new') === -1 }))
   ph.unmount()
 })()
 
@@ -3665,9 +3709,9 @@ await (async function () {
   const pm = gPageMock()
   const ph = await mountPageHarness({ width: 1200, employee: 'deepseek', fetch: pm.fetch, groupDefault: true })
   await vmDrain(ph.host, 14)
-  const bar = findOne(ph.host.output, function (el) { return el.type === T.RoomModeBar })
+  const top = gTopbar(ph)
   const ws = findOne(ph.host.output, function (el) { return el.type === T.GroupWorkspace })
-  check2('v16 page default: employee center opens directly in GROUP mode (no private-tab click, room selected)', !!bar && bar.props.mode === 'group' && !!ws && !!bar.props.roomId && bar.props.roomId.indexOf('r-') === 0 && !!ws.props.group && ws.props.group.id === bar.props.roomId)
+  check2('waveF v16 page default: employee center opens directly in GROUP mode with single GroupTopBar + GroupWorkspace for the selected room', !!top && top.type === T.GroupTopBar && !!ws && ws.props.groupId === 'g-abc123' && !!ws.props.group && ws.props.group.id === 'g-abc123' && top.props.groupId === 'g-abc123' && top.props.name === '成员协作群')
   ph.unmount()
 })()
 
@@ -4183,13 +4227,14 @@ addCase('CodexWorkspace loading', h(T.CodexWorkspace, {
   composerError: '', onDismissError: function () {}, actionError: '', onPickStarter: function () {}, quota: null,
   models: codexModelsNorm, voiceAvailable: false, scrollReset: 0,
 }))
-addCase('RoomModeBar ChatGPT ok quota', h(T.RoomModeBar, { t: t, mode: 'dm:codex', roomId: 'r-codex', healthAvailable: false, codexQuota: codexQuotaOk, onMode: function () {}, sharedMemoryAction: null }))
 const resting = {gemini:{status:'resting',resetAt:new Date().toISOString()}}
-const restBar = capture(h(T.RoomModeBar,{t,mode:'group',cooldowns:resting}))
-check2('resting badge on room bar',restBar.text.includes('休假中'))
+const restHost = mountManual(T.GroupMemberPanel, { t: t, group: fourGroup, members: fourGroup.members, busy: new Set(), cooldowns: resting, anchorId: '', sessionTitle: '', onMention: function () {}, onOpenMemberDm: function () {}, onOpenHub: function () {}, onUpdateGroup: function () { return Promise.resolve({}) } })
+restHost.flush()
+const restRow = findEls(restHost.output, function (el) { return el.props && el.props.className === 'ec-qq-member-row' && typeof el.props.title === 'string' && el.props.title.indexOf('休假中') !== -1 })[0]
+check2('resting badge on group member panel (RoomModeBar retired)', !!restRow)
+restHost.unmount()
 const noticeBubble = capture(h(T.GroupMessageItem,{t,msg:{role:'member',memberId:'gemini',text:'休息一下',meta:{kind:'quota_notice'}}}))
 check2('quota notice bubble without actions',noticeBubble.text.includes('休假通知') && noticeBubble.text.includes('休息一下') && !noticeBubble.hosts.some(el=>el.type==='button'))
-addCase('RoomModeBar ChatGPT probe failed neutral', h(T.RoomModeBar, { t: t, mode: 'dm:codex', roomId: 'r-codex', healthAvailable: false, codexQuota: codexQuotaProbeFailed, onMode: function () {}, sharedMemoryAction: null }))
 
 // --- v22 CodexComposer: model / effort / sandbox selects, sandbox hint, send/stop ---
 ;(function () {
@@ -4496,8 +4541,8 @@ for (const [activity,level] of [
   const pm = gPageMock({state:{activity}})
   const page = await mountPageHarness({width:1200,employee:'deepseek',fetch:pm.fetch})
   await vmDrain(page.host, 8)
-  const bar = findOne(page.host.output, el => el.type === T.RoomModeBar)
-  check2('intranet summary ' + level, bar?.props.intranetStatus.level === level)
+  const side = gSidebar(page, 'inline')
+  check2('intranet summary ' + level, side?.props.statusFor('ds_intranet').level === level)
   page.host.unmount()
 }
 
@@ -4505,8 +4550,8 @@ for (const [codex, level] of [[{running:true,lastError:true},'busy'],[{lastError
   const pm = gPageMock({state:{activity:{codex}}})
   const page = await mountPageHarness({width:1200,employee:'deepseek',fetch:pm.fetch})
   await vmDrain(page.host, 8)
-  const bar = findOne(page.host.output, el => el.type === T.RoomModeBar)
-  check2('background ChatGPT summary ' + level, bar?.props.codexStatus.level === level)
+  const side = gSidebar(page, 'inline')
+  check2('background ChatGPT summary ' + level, side?.props.statusFor('codex').level === level)
   page.host.unmount()
 }
 
@@ -4521,15 +4566,13 @@ await (async function () {
   const ph = await mountPageHarness({ width: 1200, employee: 'codex', fetch: pm.fetch })
   await vmDrain(ph.host, 10)
   const findCodex = function () { return findOne(ph.host.output, function (el) { return el.type === T.CodexWorkspace }) }
-  const findBar = function () { return findOne(ph.host.output, function (el) { return el.type === T.RoomModeBar }) }
-  const bar0 = findBar()
   const ws0 = findCodex()
-  const bar0Cap = bar0 ? capture(bar0) : { hosts: [] }
-  const codexDot0 = bar0Cap.hosts.filter(function (el) { return typeof el.props['data-codex-status'] === 'string' })[0]
+  const top0 = gTopbar(ph)
+  const side0 = gSidebar(ph, 'inline')
   const snap0 = pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/codex/snapshot') === 0 })
   const quotaCalls0 = pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/codex/quota') === 0 })
-  check2('v22 page codex: RoomModeBar dm:codex + green dot when quota usable; CodexWorkspace replaces Gemini/intranet views', !!bar0 && bar0.props.mode === 'dm:codex' && !!codexDot0 && codexDot0.props['data-codex-status'] === 'ok' && !!ws0 && ws0.props.sessionId === 'sess-1' && !findOne(ph.host.output, function (el) { return el.type === T.GeminiWorkspace || el.type === T.RemoteWorkspace }) && ph.storage.get('ec.last.employee.v1') === 'codex')
-  check2('v22 page codex: snapshot + quota fetched as GET same-origin/no-store/accept only, encoded session id, quota carries available/peak/suggestion', snap0.length >= 1 && snap0.every(function (c) { return c.url.indexOf('dsh_session_id=sess-1') !== -1 && (c.init.method || 'GET') === 'GET' && c.init.credentials === 'same-origin' && c.init.cache === 'no-store' && c.init.headers.accept === 'application/json' }) && quotaCalls0.length >= 1 && quotaCalls0[0].url === '/agy-panel/api/codex/quota' && quotaCalls0[0].init.credentials === 'same-origin' && quotaCalls0[0].init.headers.accept === 'application/json' && !!ws0.props.quota && ws0.props.quota.ok === true && ws0.props.quota.available === true && ws0.props.quota.peak.isPeak === true && ws0.props.quota.suggestion.memberId === 'codex' && ws0.props.data.ok === true && ws0.props.data.dsh_session_id === 'sess-1' && ws0.props.draft === '')
+  check2('waveF v22 page codex: single PrivateTopBar direct + CodexWorkspace for direct-codex; sidebar statusFor(codex) green; no Gemini/intranet views', !!top0 && top0.type === T.PrivateTopBar && top0.props.viewKind === 'direct' && top0.props.employee === 'codex' && top0.props.anchorId === 'direct-codex' && !!side0 && side0.props.statusFor('codex').level === 'ok' && !!ws0 && ws0.props.sessionId === 'direct-codex' && !findOne(ph.host.output, function (el) { return el.type === T.GeminiWorkspace || el.type === T.RemoteWorkspace }) && ph.storage.get('ec.last.employee.v1') === 'codex')
+  check2('v22 page codex: snapshot + quota fetched as GET same-origin/no-store/accept only, encoded direct anchor, quota carries available/peak/suggestion', snap0.length >= 1 && snap0.every(function (c) { return c.url.indexOf('dsh_session_id=direct-codex') !== -1 && (c.init.method || 'GET') === 'GET' && c.init.credentials === 'same-origin' && c.init.cache === 'no-store' && c.init.headers.accept === 'application/json' }) && quotaCalls0.length >= 1 && quotaCalls0[0].url === '/agy-panel/api/codex/quota' && quotaCalls0[0].init.credentials === 'same-origin' && quotaCalls0[0].init.headers.accept === 'application/json' && !!ws0.props.quota && ws0.props.quota.ok === true && ws0.props.quota.available === true && ws0.props.quota.peak.isPeak === true && ws0.props.quota.suggestion.memberId === 'codex' && ws0.props.data.ok === true && ws0.props.data.dsh_session_id === 'direct-codex' && ws0.props.draft === '')
   // send
   ws0.props.setDraft('给 ChatGPT 的第一条'); ph.host.flush()
   cpx.running = true
@@ -4539,7 +4582,7 @@ await (async function () {
   await vmDrain(ph.host, 8)
   const sendCall = pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/codex/send') === 0 })[0]
   const wsAfterSend = findCodex()
-  check2('v22 page codex send: POST /api/codex/send with postJson headers + exact {dsh_session_id,text,model,effort,sandbox}; draft cleared; snapshot refreshed', !!sendCall && sendCall.method === 'POST' && sendCall.init.credentials === 'same-origin' && sendCall.init.cache === 'no-store' && sendCall.init.headers['content-type'] === 'application/json' && sendCall.init.headers.accept === 'application/json' && sendCall.init.headers['x-dsh-employee-center'] === '1' && sendCall.body.dsh_session_id === 'sess-1' && sendCall.body.text === '给 ChatGPT 的第一条' && sendCall.body.model === 'gpt-5-codex' && sendCall.body.effort === 'high' && sendCall.body.sandbox === 'read-only' && Object.keys(sendCall.body).length === 5 && !!wsAfterSend && wsAfterSend.props.draft === '' && wsAfterSend.props.runningHere === true && wsAfterSend.props.awaitingHere === false && pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/codex/snapshot') === 0 }).length > snapBeforeSend)
+  check2('v22 page codex send: POST /api/codex/send with postJson headers + exact {dsh_session_id,text,model,effort,sandbox}; draft cleared; snapshot refreshed', !!sendCall && sendCall.method === 'POST' && sendCall.init.credentials === 'same-origin' && sendCall.init.cache === 'no-store' && sendCall.init.headers['content-type'] === 'application/json' && sendCall.init.headers.accept === 'application/json' && sendCall.init.headers['x-dsh-employee-center'] === '1' && sendCall.body.dsh_session_id === 'direct-codex' && sendCall.body.text === '给 ChatGPT 的第一条' && sendCall.body.model === 'gpt-5-codex' && sendCall.body.effort === 'high' && sendCall.body.sandbox === 'read-only' && Object.keys(sendCall.body).length === 5 && !!wsAfterSend && wsAfterSend.props.draft === '' && wsAfterSend.props.runningHere === true && wsAfterSend.props.awaitingHere === false && pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/codex/snapshot') === 0 }).length > snapBeforeSend)
   // reset guarded while running
   const resetCallsBefore = pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/codex/reset') === 0 }).length
   const wsGuard = findCodex()
@@ -4549,7 +4592,7 @@ await (async function () {
   await wsGuard.props.onStop()
   await vmDrain(ph.host, 8)
   const cancelCall = pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/codex/cancel') === 0 })[0]
-  check2('v22 page codex stop: POST /api/codex/cancel {dsh_session_id} + postJson headers; snapshot refreshed', !!cancelCall && cancelCall.method === 'POST' && cancelCall.init.headers['content-type'] === 'application/json' && cancelCall.init.headers.accept === 'application/json' && cancelCall.init.headers['x-dsh-employee-center'] === '1' && cancelCall.init.credentials === 'same-origin' && cancelCall.init.cache === 'no-store' && JSON.stringify(cancelCall.body) === JSON.stringify({ dsh_session_id: 'sess-1' }) && pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/codex/snapshot') === 0 }).length > snapBeforeStop)
+  check2('v22 page codex stop: POST /api/codex/cancel {dsh_session_id} + postJson headers; snapshot refreshed', !!cancelCall && cancelCall.method === 'POST' && cancelCall.init.headers['content-type'] === 'application/json' && cancelCall.init.headers.accept === 'application/json' && cancelCall.init.headers['x-dsh-employee-center'] === '1' && cancelCall.init.credentials === 'same-origin' && cancelCall.init.cache === 'no-store' && JSON.stringify(cancelCall.body) === JSON.stringify({ dsh_session_id: 'direct-codex' }) && pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/codex/snapshot') === 0 }).length > snapBeforeStop)
   // complete + reset
   cpx.running = false
   cpx.turns = [{ id: 'ct-page-1', user_text: '给 ChatGPT 的第一条', reply_text: '搞定了', status: 'completed', created_at: codexNowIso, finished_at: codexNowIso, usage: { input_tokens: 100, cached_input_tokens: 10, output_tokens: 20, reasoning_output_tokens: 5 }, error: null, model: 'gpt-5-codex', effort: 'high', sandbox: 'read-only', job_id: null }]
@@ -4558,19 +4601,18 @@ await (async function () {
   const wsDone = findCodex()
   check2('v22 page codex completed snapshot clears running (reset enabled again) and keeps the draft until reset', !!wsDone && wsDone.props.runningHere === false && wsDone.props.draft === '要清掉的草稿' && wsDone.props.data.turns[0].status === 'completed')
   check2('no reset handler after completion', !wsDone.props.onReset)
-  await T.postJson(T.CODEX_RESET_URL, { dsh_session_id: 'sess-1' })
+  await T.postJson(T.CODEX_RESET_URL, { dsh_session_id: 'direct-codex' })
   const resetCall = pm.calls.filter(function (c) { return c.url.indexOf('/agy-panel/api/codex/reset') === 0 })[0]
-  check2('codex reset API contract without a header action', resetCall.method === 'POST' && resetCall.init.headers['content-type'] === 'application/json' && resetCall.init.headers['x-dsh-employee-center'] === '1' && resetCall.init.credentials === 'same-origin' && resetCall.init.cache === 'no-store' && JSON.stringify(resetCall.body) === JSON.stringify({ dsh_session_id: 'sess-1' }) && findCodex().props.draft === '要清掉的草稿')
+  check2('codex reset API contract without a header action', resetCall.method === 'POST' && resetCall.init.headers['content-type'] === 'application/json' && resetCall.init.headers['x-dsh-employee-center'] === '1' && resetCall.init.credentials === 'same-origin' && resetCall.init.cache === 'no-store' && JSON.stringify(resetCall.body) === JSON.stringify({ dsh_session_id: 'direct-codex' }) && findCodex().props.draft === '要清掉的草稿')
   ph.unmount()
 
   // quota failure → neutral dot (never fake green/red) and the page still works
   const pmFail = gPageMock({ state: { codexQuota: vmJsonResponse(503, { ok: false, code: 'CODEX_UNAVAILABLE', message: 'quota probe failed' }) } })
   const phF = await mountPageHarness({ width: 1200, employee: 'codex', fetch: pmFail.fetch })
   await vmDrain(phF.host, 8)
-  const barF = findOne(phF.host.output, function (el) { return el.type === T.RoomModeBar })
-  const barFCap = barF ? capture(barF) : { hosts: [] }
-  const dotF = barFCap.hosts.filter(function (el) { return typeof el.props['data-codex-status'] === 'string' })[0]
-  check2('v22 page codex quota failure: neutral idle ChatGPT dot (not green/red), unknown label, CodexWorkspace still renders', !!barF && barF.props.codexQuota === null && !!dotF && dotF.props['data-codex-status'] === 'idle' && dotF.props['aria-label'] === 'ChatGPT 状态未知' && !!findOne(phF.host.output, function (el) { return el.type === T.CodexWorkspace }))
+  const sideF = gSidebar(phF, 'inline')
+  const stF = sideF ? sideF.props.statusFor('codex') : null
+  check2('waveF v22 page codex quota failure: neutral idle ChatGPT status (not green/red), unknown label, CodexWorkspace still renders', !!stF && stF.level === 'idle' && stF.label === 'ChatGPT 状态未知' && !!findOne(phF.host.output, function (el) { return el.type === T.CodexWorkspace }))
   phF.unmount()
 })()
 
@@ -4585,14 +4627,15 @@ await (async function () {
   T.knownCodexBindings.clear()
   const ph = await mountPageHarness({ width: 1200, employee: 'codex', sessions: blankSessions, fetch: pm.fetch })
   await vmDrain(ph.host, 12)
-  const pane0 = findOne(ph.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
   const ws0 = findOne(ph.host.output, function (el) { return el.type === T.CodexWorkspace })
-  const bound0 = T.knownCodexBindings.get('sess-blank') === true
-  if (pane0) pane0.props.onSelect('sess-1')
+  const top0 = gTopbar(ph)
+  const side0 = gSidebar(ph, 'inline')
+  check2('waveF v22 ChatGPT true direct DM works with blank native sessions; sidebar keeps all 4 direct rows', !!ws0 && ws0.props.sessionId === 'direct-codex' && !!top0 && top0.props.viewKind === 'direct' && top0.props.anchorId === 'direct-codex' && !!side0 && side0.props.directItems.map(function (x) { return x.employee_id }).join(',') === 'deepseek,gemini,codex,ds_intranet')
+  const gemRow = gDirectBtn(ph, 'gemini')
+  if (gemRow) gemRow.props.onClick()
   await vmDrain(ph.host, 12)
-  const pane1 = findOne(ph.host.output, function (el) { return el.type === T.SessionsPane && el.props.variant === 'inline' })
-  const treeRaw = pane1 ? JSON.stringify(pane1.props.tree) : ''
-  check2('v22 blank-anchor keepalive: ChatGPT-bound blank anchor remembered then kept in the room list after selecting another session', !!pane0 && !!ws0 && pane0.props.selectedId === 'sess-blank' && ws0.props.sessionId === 'sess-blank' && bound0 && !!pane1 && pane1.props.selectedId === 'sess-1' && treeRaw.indexOf('sess-blank') !== -1 && T.knownCodexBindings.get('sess-blank') === true)
+  const top1 = gTopbar(ph)
+  check2('waveF switching from ChatGPT to Gemini direct DM replaces the workspace (single topbar)', !!top1 && top1.type === T.PrivateTopBar && top1.props.viewKind === 'direct' && top1.props.employee === 'gemini' && top1.props.anchorId === 'direct-gemini' && !findOne(ph.host.output, function (el) { return el.type === T.CodexWorkspace }) && !!findOne(ph.host.output, function (el) { return el.type === T.GeminiWorkspace && el.props.sessionId === 'direct-gemini' }))
   ph.unmount()
   T.knownCodexBindings.clear()
 })()

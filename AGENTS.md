@@ -16,10 +16,11 @@ Phase 3A 将业务从 DSH 插件移到独立常驻网关，波次 1 的基线为
 `gateway/memory-distiller.mjs` 是个人知己记忆唯一真源（见契约 3），不再调用 `git` CLI。
 `gateway/text-clean.mjs` 负责入队前的保守语音口语清理（仅 `modelText`，原文 `text` 保留）。
 `gateway/handoff.mjs` 负责 4 成员拓扑下的手动交接与自动交接倒计时（默认 5 秒）。
+`gateway/direct-dm.mjs` 负责 4 员工真私聊专属工作区 `dm-workspaces/<employeeId>` 与锚点（`direct-gemini`/`direct-codex`/`direct-intranet` + DeepSeek 真实/退役锚点）。
 `gateway/adapters/` 对接 agy（ACP/stream-json）、Codex 与 DSH 回调；`gateway/mcp-server.mjs` 提供本地 stdio MCP。
 `gateway/runner*.mjs` 调度成员，按房间/会话隔离上下文与队列槽位。
 `index.js` 注册插件、管理网关生命周期及 Host 回调；`gateway-proxy.js` 薄代理 `/agy-panel` 请求。
-`diag-store.js` 只处理脱敏诊断；前端源码在 `src/client/`（`index/i18n/api/primitives/navigation/turn-stream/voice/composer-shell/workspaces/group/drawers/deepseek-embed` + `styles.css`），`build.mjs` 用 esbuild 打包为 `dist/client.js` 并提交入库（唯一加载入口）。共享底座：`SharedComposerShell`、`SharedTurnStream`/`SharedTurnBubble`、`MemberStatsDock`、状态点 `resolveStatusTone`/`statusDotNode`。
+`diag-store.js` 只处理脱敏诊断；前端源码在 `src/client/`（`index/i18n/api/primitives/navigation/sidebar/create-group-modal/topbars/direct-dm/page-state/page-layout/turn-stream/voice/composer-shell/workspaces/group/drawers/deepseek-embed` + `styles.css`），`build.mjs` 用 esbuild 打包为 `dist/client.js` 并提交入库（唯一加载入口）。UI 采用 QQ 风格上下分栏侧栏（上半区 4 个真私聊、下半区平铺群聊）+ 单行顶栏；归档只写插件侧 `rooms.archived`，不调用宿主原生 `archiveSession`。共享底座：`SharedComposerShell`、`SharedTurnStream`/`SharedTurnBubble`、`MemberStatsDock`、状态点 `resolveStatusTone`/`statusDotNode`。
 
 ## 契约 1 · 成员与路由
 
