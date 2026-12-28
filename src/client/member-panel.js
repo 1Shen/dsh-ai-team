@@ -1,9 +1,10 @@
+import { getJsonSameOrigin, postJsonRemote, remoteErrorText } from './api.js'
+import { codexEffortChoices, normalizeCodexModels } from './codex-model.js'
+import { groupMemberAvatarKind, groupMemberDmEmployee } from './group-helpers.js'
 import React from 'react'
-import { getJsonSameOrigin, postJsonRemote, groupMemberAvatarKind, groupMemberDmEmployee, remoteErrorText } from './api.js'
 import { Avatar, restingBadge, revealPath, revealErrorText, ToggleSwitch } from './primitives.js'
 
 import { WebBridge } from './navigation.js'
-import { normalizeCodexModels, codexEffortChoices } from './workspaces.js'
 import {
   CODEX_DEFAULT_MODEL, CODEX_DEFAULT_SANDBOX, CODEX_MODELS_URL, CODEX_PREFS_URL, CODEX_SANDBOX_MODES,
   CODEX_EFFORT_LABEL_KEYS, EMPLOYEE_SAVE_URL, MODEL_OPTIONS, PERSONA_LIST_URL,

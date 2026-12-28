@@ -26,7 +26,7 @@ dsh plugin --profile desktop add (Get-Location).Path
 
 ## 前端构建与开发
 
-前端源码位于 `src/client/`（i18n、api、primitives、navigation、turn-stream、voice、composer-shell、workspaces、group、drawers、deepseek-embed、index 与 styles.css），由 `build.mjs` 使用 esbuild 打包为仓库内的 `dist/client.js`（插件 `exports["./client"]` 指向它）。改动 `src/client/` 后执行：
+前端源码位于 `src/client/`（入口 `index.js`，页面 `page-state.js` / `page-layout.js`，房间操作 `room-*.js`，私聊 `workspace-*.js`，群聊 `group*.js`，侧栏与顶栏组件 `navigation.js`，样式 `styles.css`），由 `build.mjs` 使用 esbuild 打包为仓库内的 `dist/client.js`（插件 `exports["./client"]` 指向它）。改动 `src/client/` 后执行：
 
 ```powershell
 npm install        # 首次安装，仅 devDependency esbuild；运行时依赖仍为 0

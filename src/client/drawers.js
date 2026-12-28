@@ -1,8 +1,12 @@
+import { groupInboxSummaryOf, groupInboxTypeLabel, groupInboxWhen, groupInboxWhere } from './group-helpers.js'
+import { remoteRowBusy, remoteRowSummary } from './remote-status.js'
+import { baseName } from './format.js'
+import { dsCodeOfStatus, pendingKindOf } from './session-status.js'
+import { copyText, getJsonSameOrigin, postJsonRemote } from './api.js'
 import React from 'react'
 const h = React.createElement
 const useState = React.useState
 const useEffect = React.useEffect
-import { baseName, copyText, dsCodeOfStatus, getJsonSameOrigin, groupInboxSummaryOf, groupInboxTypeLabel, groupInboxWhen, groupInboxWhere, pendingKindOf, postJsonRemote, remoteRowBusy, remoteRowSummary } from './api.js'
 import { EcErrorBoundary, Spinner, revealErrorText, revealPath } from './primitives.js'
 
 export function PendingInboxBar(props) {

@@ -1,9 +1,12 @@
+import { groupDrafts, normalizeGroupBy, normalizeRoomMode } from './session-store.js'
+import { baseName, employeeById, fmtRowTime, shortId } from './format.js'
+import { copyText, getJsonSameOrigin, postJson } from './api.js'
+import { codexTabStatus } from './session-status.js'
 import React from 'react'
 const h = React.createElement
 const useState = React.useState
 const useEffect = React.useEffect
 import { DEFAULT_VIEW_MODE, EMPLOYEES, VIEW_MODES, translate } from './i18n.js'
-import { baseName, codexTabStatus, copyText, employeeById, fmtRowTime, getJsonSameOrigin, groupDrafts, normalizeGroupBy, normalizeRoomMode, postJson, shortId } from './api.js'
 import { Avatar, EcErrorBoundary, PanelStatusDot, Spinner, restingBadge } from './primitives.js'
 
 export function GroupGlyph(props) {

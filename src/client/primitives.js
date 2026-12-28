@@ -1,3 +1,7 @@
+import { employeeById, fmtNumber, fmtSecs, toolsElapsedSeconds, totalTokensOf } from './format.js'
+import { postJsonRemote } from './api.js'
+import { groupMentionSegments } from './group-helpers.js'
+import { remoteFoldPreview, remoteNeedsFold } from './remote-status.js'
 import { geminiUsageFields } from '../../gateway/usage.mjs'
 import React from 'react'
 const h = React.createElement
@@ -5,7 +9,6 @@ const useState = React.useState
 const useEffect = React.useEffect
 const useRef = React.useRef
 import { EMPLOYEES, REMOTE_FOLD_CHARS, REMOTE_FOLD_LINES } from './i18n.js'
-import { employeeById, fmtNumber, fmtSecs, groupMentionSegments, postJsonRemote, remoteFoldPreview, remoteNeedsFold, toolsElapsedSeconds, totalTokensOf } from './api.js'
 
 export let ecErrorReporter = null
 export function setEcErrorReporter(fn) { ecErrorReporter = fn }

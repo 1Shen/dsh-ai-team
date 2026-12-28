@@ -11,10 +11,18 @@ const clientDir = path.resolve(here, '..', 'src', 'client')
 // Normalize CRLF -> LF for the static string assertions below. The source file
 // itself keeps its original line endings (no whole-file rewrite).
 const distSrc = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n')
-const moduleOrder = ['i18n', 'api', 'primitives', 'navigation', 'turn-stream', 'voice', 'deepseek-embed', 'workspaces', 'group', 'drawers', 'index', 'composer-shell', 'member-panel']
+const workspaceModules = ['codex-model', 'workspace-codex', 'workspace-gemini', 'workspace-remote']
+const groupModules = ['group-messages', 'group-composer', 'group']
+const pageModules = ['page-state', 'room-navigation', 'private-actions', 'room-actions', 'room-status', 'page-layout']
+const moduleOrder = ['i18n', 'format', 'session-store', 'workspace-tree', 'draft-handoff', 'remote-status',
+  'group-helpers', 'api', 'session-status', 'session-hooks', 'remote-hooks', 'room-hooks',
+  'primitives', 'navigation', 'turn-stream', 'voice', 'deepseek-embed', ...workspaceModules,
+  ...groupModules, 'drawers', ...pageModules, 'index', 'composer-shell', 'member-panel']
+const readClient = name => fs.readFileSync(path.join(clientDir, name + '.js'), 'utf8').replace(/\r\n/g, '\n')
+const joinSources = names => names.map(readClient).join('\n')
 const shared = ['route-policy', 'usage'].map(name => fs.readFileSync(path.join(here, '..', 'gateway', name + '.mjs'), 'utf8')).join('\n')
-const src = shared + '\n' + moduleOrder.map(name => fs.readFileSync(path.join(clientDir, name + '.js'), 'utf8').replace(/\r\n/g, '\n')).join('\n')
-const workspacesText = fs.readFileSync(path.join(clientDir, 'workspaces.js'), 'utf8').replace(/\r\n/g, '\n')
+const src = shared + '\n' + joinSources(moduleOrder)
+const workspacesText = joinSources(workspaceModules)
 const composerShellText = fs.readFileSync(path.join(clientDir, 'composer-shell.js'), 'utf8').replace(/\r\n/g, '\n')
 const cssSource = fs.readFileSync(stylesFile, 'utf8').replace(/\r\n/g, '\n')
 const results = []
@@ -22,6 +30,14 @@ let failed = 0
 function check(name, ok, detail) {
   results.push((ok ? 'PASS ' : 'FAIL ') + name + (detail ? ' :: ' + detail : ''))
   if (!ok) failed++
+}
+
+const files = fs.readdirSync(clientDir).filter(name => name.endsWith('.js'))
+check('all client modules covered by static checks', files.length === moduleOrder.length && files.every(name => moduleOrder.includes(name.slice(0,-3))))
+for (const name of moduleOrder) {
+  const source = readClient(name)
+  check(name + ' stays within 800 lines', source.trimEnd().split('\n').length <= 800)
+  if (name !== 'index') check(name + ' does not import the plugin entry', !/from ['"]\.\/index\.js['"]/.test(source))
 }
 
 // --- CSS lives in src/client/styles.css (text-loaded by the bundle) ---------
@@ -376,7 +392,7 @@ check('v21 useRemoteSnapshot visibility/abort/immediate semantics',
   && /if \(employee === 'ds_intranet' \|\| lastActiveCount\(\) > 0\) tick\(\)/.test(src)
   && /const immediate = nonceChanged \|\| employee === 'ds_intranet'/.test(src)
   && /if \(immediate\) tick\(\)\s*else schedule\(\)/.test(src)
-  && !/setInterval/.test(src.slice(src.indexOf('function useRemoteSnapshot('), src.indexOf('function snapshotUrl(')))
+  && !/setInterval/.test(readClient('remote-hooks').slice(readClient('remote-hooks').indexOf('function useRemoteSnapshot(')))
   && /REMOTE_SNAPSHOT_URL \+ \(currentSid \? '\?dsh_session_id=' \+ encodeURIComponent\(currentSid\) : ''\)/.test(src)
   && /e\.status === 404[\s\S]{0,260}onUnavailable/.test(src))
 check('v21 useRemoteSnapshot request is GET same-origin/no-store/accept and keeps old data on errors',
@@ -561,7 +577,7 @@ check('task8 fix1 workspace-node running follows employeeRunning (rows carry per
     && /: \(employee === 'ds_intranet' \? remoteBusy : running\)/.test(src)
 })())
 check('task8 fix2 useRemoteSnapshot: no snapshot fetch for unselected idle on mount/session switch/visible; only intranet, active>0 background or explicit reload', (function () {
-  const b = src.slice(src.indexOf('function useRemoteSnapshot('), src.indexOf('function snapshotUrl('))
+  const b = readClient('remote-hooks').slice(readClient('remote-hooks').indexOf('function useRemoteSnapshot('))
   return /const immediate = nonceChanged \|\| employee === 'ds_intranet'/.test(b)
     && !/sessionChanged/.test(b) && !/currentSid && !dataRef\.current/.test(b) && !/prevSessionRef/.test(b)
     && /if \(employee === 'ds_intranet' \|\| lastActiveCount\(\) > 0\) tick\(\)/.test(b)
@@ -573,7 +589,7 @@ check('task8 fix2 useRemoteSnapshot: no snapshot fetch for unselected idle on mo
     && /e\.name === 'AbortError'\) return/.test(b)
 })())
 check('task8 fix2 old problematic onVisibility/immediate clauses removed globally', (function () {
-  const b = src.slice(src.indexOf('function useRemoteSnapshot('), src.indexOf('function snapshotUrl('))
+  const b = readClient('remote-hooks').slice(readClient('remote-hooks').indexOf('function useRemoteSnapshot('))
   return !/\|\| \(currentSid && !dataRef\.current\)\) tick\(\)/.test(b)
     && !/const immediate = nonceChanged \|\| employee === 'ds_intranet' \|\| !!\(currentSid && \(sessionChanged \|\| !dataRef\.current\)\)/.test(b)
 })())
@@ -642,8 +658,8 @@ check('task8 fix6 connectivity-related send failures + offline/not-configured gu
 
 // --- v3 G2 group chat UI (task-9) -----------------------------------------
 const groupJs = src.slice(src.indexOf('function GroupRunPill('), src.indexOf('function buildRows('))
-const pageJs = src.slice(src.indexOf('function EmployeeCenterPage('), src.indexOf('function EmployeeCenterRoot('))
-const groupPollJs = src.slice(src.indexOf('function useGroupSnapshot('), src.indexOf('function snapshotUrl('))
+const pageJs = joinSources(pageModules)
+const groupPollJs = readClient('room-hooks')
 const composerJs = src.slice(src.indexOf('export function GroupComposer('), src.indexOf('function GroupWorkspace(')) + '\n' + composerShellText
 const panelJs = fs.readFileSync(path.join(clientDir,'member-panel.js'),'utf8')
 const workspaceJs = src.slice(src.indexOf('function GroupWorkspace('), src.indexOf('function buildRows('))
@@ -654,7 +670,7 @@ check('task9 group API endpoints declared exactly (snapshot/list/create/update/s
   ["GROUP_SEND_URL", '/agy-panel/api/group/send'], ["GROUP_CANCEL_URL", '/agy-panel/api/group/cancel'],
   ["GROUP_CLAIM_CODE_URL", '/agy-panel/api/group/claim-code'],
 ].every(function (pair) { return src.indexOf('const ' + pair[0] + " = '" + pair[1] + "'") >= 0 }), 'all 9 group endpoints')
-const getJsonJs = src.slice(src.indexOf('function getJsonSameOrigin('), src.indexOf('function pendingKindOf('))
+const getJsonJs = readClient('api').split('export function getJsonSameOrigin(')[1].split('\n}')[0]
 check('task9 group GET helper: same-origin/no-store/accept only, no POST/method override; controlled serverMessage/code preserved', getJsonJs.indexOf('credentials: \'same-origin\'') >= 0 && getJsonJs.indexOf('cache: \'no-store\'') >= 0 && getJsonJs.indexOf('headers: { accept: \'application/json\' }') >= 0 && getJsonJs.indexOf('method:') === -1 && getJsonJs.includes('return requestRemoteJson(url, init,') && src.indexOf('err.serverMessage = message ? message.slice(0, 300) : \'\'') >= 0 && src.indexOf("err.status = res.status") >= 0)
    check('v8 room/group POST uses existing postJsonRemote (JSON + accept + x-dsh-employee-center + same-origin/no-store); native room sends carry anchor via withRoomAnchor', src.indexOf("headers: { 'content-type': 'application/json', accept: 'application/json', 'x-dsh-employee-center': '1' }") >= 0 && /const sendGroupMessage = function \(payload\) \{[\s\S]{0,180}postJsonRemote\(GROUP_SEND_URL, withRoomAnchor\(payload\)\)/.test(pageJs) && /const cancelGroupRun = function[\s\S]{0,220}postJsonRemote\(GROUP_CANCEL_URL, body\)/.test(pageJs) && pageJs.indexOf('const withRoomAnchor = function (payload) {') >= 0 && pageJs.indexOf("body.group_id.indexOf('r-') === 0 && !body.anchor_session_id") >= 0)
 check('task9 group route preview mirrors G1: no keyword auto-call; no-@ calls all enabled local members (never add ds_intranet on keyword); override rules intact', src.indexOf("const GROUP_DEFAULT_INTRANET_KEYWORDS = ['内网', '内网库', '内网服务器', '内网数据库', '线上环境', '测试服', '跳板机', '发版', '部署到内网', '远程验证', '出差DS', '出差 DS', '内网DS', '内网 DS']") >= 0 && src.indexOf('function groupPreviewRoute(group, text, override)') >= 0 && src.indexOf("error: 'NO_AVAILABLE_MEMBER'") >= 0 && src.indexOf("error: 'INVALID_OVERRIDE'") >= 0 && src.indexOf('group.autoCall !== false') === -1 && src.indexOf("const called = enabled.filter(m => m.id !== 'ds_intranet').map(m => m.id)") >= 0 && !src.includes('intranetHits') && src.includes("const leadHit = m.id !== 'ds_intranet'") && src.indexOf("routeReason.push('未指定成员，全员参与')") >= 0 && src.indexOf("callMode: 'all_unmentioned'") >= 0 && src.indexOf('const fallback = defaults.length > 0 ? defaults : [enabled[0].id]') === -1 && src.indexOf("routeReason.push('未点名，由默认成员 '") === -1 && src.indexOf("routeReason: ['用户手动指定本轮成员']") >= 0 && src.indexOf('hasAllMention') >= 0 && src.indexOf('hasIntranetMention') >= 0 && src.indexOf('groupKeywordHits(textLower, m.keywords)') === -1)
@@ -779,7 +795,7 @@ check('P4 assignment generation removed from client; room anchor still carried b
 check('v9 native-like composer: shared embedded geometry variables, reserved 22px+ stats dock, model seat bottom-right before mic/send, icon primary button, existing send/stop semantic classes retained', /\.ec-native-composer\{display:flex;flex-direction:column;align-items:center/.test(css) && /\.ec-native-composer \.ec-composer\{[^}]*max-width:min\(calc\(100% - 16px\),912px\)/.test(css) && /\.ec-native-composer-dock\{[^}]*min-height:calc\(22px \+ var\(--dsh-content-font-delta-secondary,0px\)\)/.test(css) && /\.ec-native-primary\{[^}]*width:32px;height:32px/.test(css) && src.indexOf("className: 'ec-composer-bottom ec-native-row'") >= 0 && src.indexOf("className: 'ec-native-trailing'") >= 0 && src.indexOf('modelSeat,') >= 0 && src.indexOf('h(EcVoiceButton, {') >= 0 && src.indexOf("className: 'ec-send-btn ec-native-primary'") >= 0 && src.indexOf("className: 'ec-stop-btn ec-native-primary'") >= 0)
 check('v9 model seats: Gemini/GPT private selects stay native-styled; group composer has no model-seat/分工 select or manual state', src.indexOf("className: 'ec-model-select ec-native-model-select'") >= 0 && src.indexOf('MODEL_OPTIONS.map') >= 0 && src.indexOf('selectGroupModel') === -1 && src.indexOf('setManualMembers') === -1 && src.indexOf('groupSeatValue') === -1 && src.indexOf('ec-group-model-seat') === -1 && src.indexOf('groupModelAuto') === -1 && src.indexOf('groupModelIntranet') === -1 && src.indexOf('groupModelMulti') === -1 && src.indexOf('groupModelSeat') === -1)
 check('v9 composer metrics: Gemini aggregates only relay-provided usage fields; usage placeholder when absent; no invented cache/round figures', src.indexOf('function geminiComposerMetrics(data)') >= 0 && src.indexOf('cacheHitPct: (hasInput && hasCacheField && (inputSum + cacheReadSum) > 0) ?') >= 0 && src.indexOf('inputSum + cacheReadSum') >= 0 && src.indexOf('hasAny: hasAny,') >= 0 && src.indexOf('const metrics = geminiComposerMetrics(props.data)') >= 0 && src.indexOf("className: 'ec-native-composer-dock', 'data-composer-dock': ''") >= 0 && src.indexOf('data: props.data, voiceTranscribe: props.voiceTranscribe') >= 0 && src.indexOf('data-native-composer') >= 0)
-check('v9 voice input: uses enabled DSH remote.speech.transcribe, captures 16k mono PCM16 WAV, inserts transcript into draft only (never submits), disabled when locked, cancel/cleanup', src.indexOf('function createEcVoiceCapture()') >= 0 && src.indexOf('view.setUint32(24, 16000, true)') >= 0 && src.indexOf("ctx.get('remote.speech')") >= 0 && src.indexOf('speech.transcribe(req, signal)') >= 0 && src.indexOf('const transcribeSpeech = async function (request, signal) {') >= 0 && src.indexOf('voiceTranscribe: transcribeSpeech') >= 0 && src.indexOf('function EcVoiceButton(props)') >= 0 && src.indexOf('typeof onTextRef.current === \'function\'') >= 0 && src.slice(src.indexOf('function EcVoiceButton(props)'), src.indexOf('function ComposerBox(props)')).indexOf('onSend') === -1 && (src.match(/=> insertAtSelection\(taRef.current,/g) || []).length === 4 && (src.match(/function insertAtSelection\(/g) || []).length === 1 && !src.slice(src.indexOf('function insertAtSelection('),src.indexOf('function insertAtSelection(')+950).includes('onSend') && pageJs.indexOf('voiceTranscribe: props.voiceTranscribe') >= 0)
+check('v9 voice input: uses enabled DSH remote.speech.transcribe, captures 16k mono PCM16 WAV, inserts transcript into draft only (never submits), disabled when locked, cancel/cleanup', src.indexOf('function createEcVoiceCapture()') >= 0 && src.indexOf('view.setUint32(24, 16000, true)') >= 0 && src.indexOf("ctx.get('remote.speech')") >= 0 && src.indexOf('speech.transcribe(req, signal)') >= 0 && src.indexOf('const transcribeSpeech = async function (request, signal) {') >= 0 && src.indexOf('voiceTranscribe: transcribeSpeech') >= 0 && src.indexOf('function EcVoiceButton(props)') >= 0 && src.indexOf('typeof onTextRef.current === \'function\'') >= 0 && readClient('voice').slice(readClient('voice').indexOf('function EcVoiceButton(props)')).indexOf('onSend') === -1 && (src.match(/=> insertAtSelection\(taRef.current,/g) || []).length === 4 && (src.match(/function insertAtSelection\(/g) || []).length === 1 && !src.slice(src.indexOf('function insertAtSelection('),src.indexOf('function insertAtSelection(')+950).includes('onSend') && pageJs.indexOf('voiceTranscribe: props.voiceTranscribe') >= 0)
 check('v9 composer locale keys exist in zhNative', ['roomNewConversation', 'roomNewCreating', 'roomNewFailed', 'voiceInputTitle', 'voiceInput', 'voiceRequesting', 'voiceRecording', 'voiceTranscribing', 'voiceStop', 'voiceUnavailable', 'voiceStartFailed', 'voiceFailed', 'voiceEmpty', 'composerUsageTitle', 'composerRoundTokens', 'composerTotalTokens', 'composerCacheHit', 'groupConfirmAllLabel', 'groupConfirmAllText', 'groupConfirmAllSend', 'groupConfirmAllCancel', 'groupCallModeAllUnmentioned'].every(function (k) { return gZhBlock.indexOf('  ' + k + ": '") >= 0 && gZhBlock.indexOf('  ' + k + ": '") >= 0 }))
 check('v9 backend embedded new room: runner createRoomSession creates a native session via createHub with validated fallback cwd; route resolves cwd from room or source session first', fs.readFileSync(path.join(here, '..', 'gateway/runner.mjs'), 'utf8').indexOf('async function createRoomSession({ cwd = null } = {})') >= 0 && fs.readFileSync(path.join(here, '..', 'gateway/runner.mjs'), 'utf8').indexOf('created = await createHub(targetCwd)') >= 0 && fs.readFileSync(path.join(here, '..', 'gateway/routes-group.mjs'), 'utf8').indexOf("if (sub === '/api/rooms/new') {") >= 0 && fs.readFileSync(path.join(here, '..', 'gateway/routes-group.mjs'), 'utf8').indexOf('const created = await runner.createRoomSession({ cwd })') >= 0)
   check('v13.1 package manifest is UTF-8 without BOM (BOM makes DSH bundle loading silently drop the plugin) and declares 0.26.0', (function () { const b = fs.readFileSync(path.join(here, '..', 'package.json')); return !(b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF) && JSON.parse(b.toString('utf8')).version === '0.26.0' })())
@@ -809,7 +825,7 @@ check('waveC group running state includes synthesis, Enter guard and stop action
   workspaceJs.includes('activeRuns.length > 0 || synthRunning') && composerJs.includes("runningHere && e.key === 'Enter'") && composerJs.includes('EC_STOP_SVG') && composerJs.includes('props.onStop()'))
 
 // --- v22 ChatGPT (Codex) employee: private chat, group mentions, peak/quota routing ---
-const codexJs = src.slice(src.indexOf('function normalizeCodexModels('), src.indexOf('function GeminiWorkspace(')) + '\n' + composerShellText
+const codexJs = joinSources(['codex-model', 'workspace-codex']) + '\n' + composerShellText
 const codexCssStart = css.indexOf('/* ==== v22 ChatGPT (Codex) employee + peak/quota routing ==== */')
 const codexCss = codexCssStart >= 0 ? css.slice(codexCssStart) : ''
 check('v22 codex endpoints + constants: snapshot/models/quota/send/cancel/reset exact URLs; fixed effort/sandbox enums; default sandbox danger-full-access; 2s running poll / 30s quota poll',
@@ -1023,7 +1039,7 @@ check('wave2 build: src/client modules + build.mjs present and BOM-free', (funct
 check('wave2 styles: src/client/styles.css keeps the original core rules', ['.ec-root{', '.ec-native-composer{', '.ec-codex-dock{', '.ec-group{', '.ec-remote-stream-wrap{', '.ec-inbox-bar{', '.ec-room-bar{'].every(function (s) { return css.indexOf(s) >= 0 }) && css.indexOf('@container ec (max-width: 879px)') >= 0 && css.indexOf('@keyframes ec-dot-pulse') >= 0)
 check('wave2 build: bundle has no leftover CSS template and no external require beyond react', !/const CSS = `/.test(distSrc) && [...distSrc.matchAll(/require\("([^"]+)"\)/g)].every(function (m) { return m[1] === 'react' }))
 // --- wave 2: shared-component dedup wiring --------------------------------
-const compText = fs.readFileSync(path.join(clientDir, 'workspaces.js'), 'utf8') + '\n' + fs.readFileSync(path.join(clientDir, 'group.js'), 'utf8')
+const compText = workspacesText + '\n' + joinSources(groupModules)
 check('wave2 dedup 1: MemberStatsDock shared by GeminiStatsDock + CodexStatsDock', /function MemberStatsDock\(props\)/.test(src) && /function GeminiStatsDock\(props\)[\s\S]{0,6500}return MemberStatsDock\(/.test(src) && /function CodexStatsDock\(props\)[\s\S]{0,3500}return MemberStatsDock\(/.test(src))
 check('wave2 dedup 2: StatusDot + PanelStatusDot share resolveStatusTone + statusDotNode', /function StatusDot\(props\)[\s\S]{0,600}const cls = resolveStatusTone\(level, props\)/.test(src) && /return statusDotNode\(\{[\s\S]{0,200}ec-statusdot ec-statusdot--/.test(src) && /function PanelStatusDot\(props\)[\s\S]{0,600}const level = resolveStatusTone\(props\.level, \{ panel: true \}\)/.test(src) && /function statusDotNode\(props\)/.test(src))
 check('wave2 dedup 3: SharedComposerShell wired into all four composers', /function SharedComposerShell\(props\)/.test(src) && ['function ComposerBox(props) {', 'function CodexComposer(props) {', 'function RemoteComposer(props) {', 'function GroupComposer(props) {'].every(function (sig) { const k = compText.indexOf(sig); return k >= 0 && compText.slice(k, k + 40000).indexOf('SharedComposerShell({') >= 0 }))

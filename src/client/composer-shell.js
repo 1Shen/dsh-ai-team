@@ -1,9 +1,9 @@
+import { postJsonRemote } from './api.js'
 // Shared composer shell for Gemini / ChatGPT / intranet / group composers.
 // Keeps every member's own state, send guards and trailing seats, while
 // rendering the common outer wrap, error bar, native card/textarea and bottom
 // row. Rendered as a plain helper so the DOM tree stays identical to the
 // pre-dedup components (no extra wrapper element).
-import { postJsonRemote } from './api.js'
 import { Spinner } from './primitives.js'
 import React from 'react'
 const h = React.createElement

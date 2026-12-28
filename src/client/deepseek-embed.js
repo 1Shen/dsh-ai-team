@@ -1,10 +1,10 @@
+import { fmtTime, modelDisplay, normalizePath, shortId } from './format.js'
 import React from 'react'
 const h = React.createElement
 const useState = React.useState
 const useEffect = React.useEffect
 const useRef = React.useRef
 import { DIAG_REPORT_URL, translate } from './i18n.js'
-import { fmtTime, modelDisplay, normalizePath, shortId } from './api.js'
 import { Avatar, EcErrorBoundary, PanelStatusDot, setEcErrorReporter } from './primitives.js'
 import { SessionChip, WorkspaceShell, WorkspaceTopBar } from './navigation.js'
 

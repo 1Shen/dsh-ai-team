@@ -420,7 +420,7 @@ __export(index_exports, {
   zhNative: () => zhNative
 });
 module.exports = __toCommonJS(index_exports);
-var import_react12 = __toESM(require("react"), 1);
+var import_react22 = __toESM(require("react"), 1);
 
 // src/client/i18n.js
 var NS = "agyPanel";
@@ -1175,6 +1175,9 @@ function setTranslate(fn) {
   translate = fn;
 }
 
+// src/client/session-hooks.js
+var import_react = __toESM(require("react"), 1);
+
 // gateway/usage.mjs
 function codexUsageFields(raw, count) {
   const pick = (...keys) => {
@@ -1204,8 +1207,728 @@ function geminiUsageFields(raw) {
   };
 }
 
+// src/client/format.js
+function pad2(n) {
+  return n < 10 ? "0" + n : String(n);
+}
+function asDate(value) {
+  if (value === null || value === void 0 || value === "") return null;
+  const d = typeof value === "number" ? new Date(value) : new Date(String(value));
+  return isNaN(d.getTime()) ? null : d;
+}
+function startOfDay(d) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+}
+function fmtClock(value) {
+  const d = asDate(value);
+  if (!d) return "";
+  return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+}
+function fmtRowTime(value) {
+  const d = asDate(value);
+  if (!d) return "";
+  const now = /* @__PURE__ */ new Date();
+  const diff = Math.round((startOfDay(now) - startOfDay(d)) / 864e5);
+  if (diff === 0) return fmtClock(d);
+  if (diff === 1) return "昨天";
+  if (d.getFullYear() === now.getFullYear()) return d.getMonth() + 1 + "月" + d.getDate() + "日";
+  return d.getFullYear() + "/" + (d.getMonth() + 1) + "/" + d.getDate();
+}
+function fmtTime(value) {
+  const d = asDate(value);
+  if (!d) return "";
+  const now = /* @__PURE__ */ new Date();
+  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  try {
+    if (sameDay) return d.toLocaleTimeString(void 0, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+    return d.toLocaleString(void 0, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+  } catch (e) {
+    return sameDay ? d.toTimeString().slice(0, 8) : d.toLocaleString();
+  }
+}
+function dayKeyOf(value) {
+  const d = asDate(value);
+  if (!d) return "";
+  return d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate();
+}
+function dayLabelOf(value, t) {
+  const d = asDate(value);
+  if (!d) return "";
+  const now = /* @__PURE__ */ new Date();
+  const diff = Math.round((startOfDay(now) - startOfDay(d)) / 864e5);
+  if (diff === 0) return t("today");
+  if (diff === 1) return t("yesterday");
+  if (d.getFullYear() === now.getFullYear()) return d.getMonth() + 1 + "月" + d.getDate() + "日";
+  return d.getFullYear() + "年" + (d.getMonth() + 1) + "月" + d.getDate() + "日";
+}
+function fmtSecs(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return "";
+  if (sec < 60) {
+    const r = Math.round(sec * 10) / 10;
+    return (r % 1 === 0 ? r.toFixed(0) : r.toFixed(1)) + "s";
+  }
+  const total = Math.round(sec);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return m + "m " + pad2(s) + "s";
+}
+function fmtDuration(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  return fmtSecs(ms / 1e3);
+}
+function fmtNumber(n) {
+  if (!Number.isFinite(n)) return "0";
+  try {
+    return n.toLocaleString();
+  } catch (e) {
+    return String(n);
+  }
+}
+function shortId(id, n) {
+  const s = String(id || "");
+  return s.length > n ? s.slice(0, n) : s;
+}
+function modelLabel(id) {
+  const s = String(id || "");
+  if (!s) return "";
+  const m = /^(?:gemini-)?4-neon-(low|medium|high|xhigh)$/.exec(s);
+  if (m) return "Gemini 4 Neon (" + m[1].charAt(0).toUpperCase() + m[1].slice(1) + ")";
+  return s;
+}
+function modelDisplay(id) {
+  const s = String(id || "");
+  if (!s) return "";
+  for (let i = 0; i < MODEL_OPTIONS.length; i++) {
+    if (MODEL_OPTIONS[i].id === s) return MODEL_OPTIONS[i].label;
+  }
+  return modelLabel(s);
+}
+function baseName(p) {
+  if (!p) return "";
+  const parts = String(p).replace(/[\\/]+$/, "").split(/[\\/]/);
+  return parts[parts.length - 1] || String(p);
+}
+function normalizePath(p) {
+  return String(p || "").trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+}
+function oneLine(s) {
+  return String(s || "").replace(/\s+/g, " ").trim();
+}
+function excerptOf(value) {
+  return String(value === null || value === void 0 ? "" : value).replace(/\s+/g, " ").trim().slice(0, 80);
+}
+function nonBlankClipboardText(value) {
+  return typeof value === "string" && value.trim() ? value : "";
+}
+function employeeById(id) {
+  if (id === "intranet") id = "ds_intranet";
+  for (let i = 0; i < EMPLOYEES.length; i++) if (EMPLOYEES[i].id === id) return EMPLOYEES[i];
+  return null;
+}
+function toolsElapsedSeconds(tools, turn, now) {
+  let sum = 0;
+  let any = false;
+  for (let i = 0; i < tools.length; i++) {
+    const d = tools[i] && tools[i].duration_seconds;
+    if (Number.isFinite(d) && d >= 0) {
+      sum += d;
+      any = true;
+    }
+  }
+  if (any) return sum;
+  if (turn) {
+    if (Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) return turn.duration_seconds;
+    const a = asDate(turn.started_at);
+    const b = turn.finished_at ? asDate(turn.finished_at) : turn.status === "running" ? new Date(now) : null;
+    if (a && b) return Math.max(0, (b.getTime() - a.getTime()) / 1e3);
+  }
+  return null;
+}
+function totalTokensOf(usage) {
+  if (!usage || typeof usage !== "object") return null;
+  const {
+    input_tokens: input,
+    cache_read_tokens: cacheRead,
+    cache_write_tokens: cacheWrite,
+    output_tokens: output,
+    total_tokens: reported
+  } = geminiUsageFields(usage);
+  if (input !== null || cacheRead !== null || cacheWrite !== null || output !== null) {
+    const partsTotal = (input || 0) + (cacheRead || 0) + (cacheWrite || 0) + (output || 0);
+    if (reported === null) return partsTotal;
+    if ((cacheRead || 0) > 0 && reported <= (input || 0) + (output || 0)) return partsTotal;
+    return reported;
+  }
+  return reported;
+}
+
+// src/client/session-status.js
+function pendingKindOf(st) {
+  const k = st && st.pendingInteraction && st.pendingInteraction.kind;
+  return k === "approval" || k === "question" || k === "plan-review" ? k : "";
+}
+function dsCodeOfStatus(st) {
+  const k = pendingKindOf(st);
+  if (k === "approval") return { level: "warn", key: "dsApproval" };
+  if (k === "question" || k === "plan-review") return { level: "warn", key: "dsAnswer" };
+  if (st && st.running) return { level: "busy", key: "dsWorking" };
+  return { level: "idle", key: "dsIdle" };
+}
+function aggregateDeepSeek(ids, statuses) {
+  let running = false;
+  let approval = false;
+  let answer = false;
+  if (statuses && typeof statuses.get === "function") {
+    for (let i = 0; i < ids.length; i++) {
+      const st = statuses.get(ids[i]);
+      if (!st) continue;
+      const k = pendingKindOf(st);
+      if (k === "approval") approval = true;
+      else if (k === "question" || k === "plan-review") answer = true;
+      if (st.running) running = true;
+    }
+  }
+  if (approval) return { level: "warn", key: "dsApproval" };
+  if (answer) return { level: "warn", key: "dsAnswer" };
+  if (running) return { level: "busy", key: "dsWorking" };
+  return { level: "idle", key: "dsIdle" };
+}
+function aggregateGemini(data, activeTurn, summaryRunning) {
+  const s = data && data.status ? data.status : null;
+  const ownRunning = !!(s && (s.state === "thinking" || s.state === "tool"));
+  const busy = ownRunning || !!activeTurn || !!summaryRunning;
+  if (busy) {
+    if (s && s.state === "tool") return { level: "busy", key: "gsTool" };
+    if (s && s.state === "thinking") return { level: "busy", key: "gsThinking" };
+    return { level: "busy", key: "gsBusy" };
+  }
+  if (s && s.state === "failed") return { level: "error", key: "gsFailed" };
+  return { level: "idle", key: "gsIdle" };
+}
+function isRunningTurn(turn) {
+  return !!(turn && turn.status === "running");
+}
+function isSnapshotBusy(data) {
+  if (!data) return false;
+  if (data.active_turn && data.active_turn.status === "running") return true;
+  if (data.status && (data.status.state === "thinking" || data.status.state === "tool")) return true;
+  if (Array.isArray(data.turns)) {
+    for (let i = 0; i < data.turns.length; i++) if (isRunningTurn(data.turns[i])) return true;
+  }
+  const meta = data.current_turn && data.current_turn.meta ? data.current_turn.meta : null;
+  if (meta && meta.status === "running") return true;
+  if (Array.isArray(data.jobs)) {
+    for (let i = 0; i < data.jobs.length; i++) if (data.jobs[i] && data.jobs[i].status === "running") return true;
+  }
+  return false;
+}
+function codexTabStatus(quotaJson, snapshot) {
+  const q = quotaJson && typeof quotaJson === "object" ? quotaJson : null;
+  const quota = q && q.quota && typeof q.quota === "object" ? q.quota : null;
+  const s = snapshot && typeof snapshot === "object" ? snapshot : null;
+  if (q && q.ok === true) {
+    if (q.available === true) return { level: "ok", key: "codexStatusOk" };
+    if (quota && quota.ok === true) {
+      if (quota.code === "cli-not-logged-in") return { level: "warn", key: "codexStatusLoggedOut" };
+      return { level: "warn", key: "codexStatusNoQuota" };
+    }
+  }
+  if (s) {
+    if (s.codex_available === true) return { level: "ok", key: "codexStatusOk" };
+    if (s.codex_logged_in === true && s.codex_available === false) return { level: "warn", key: "codexStatusNoQuota" };
+  }
+  return { level: "idle", key: "codexStatusUnknown" };
+}
+
+// src/client/session-hooks.js
+var useState = import_react.default.useState;
+var useEffect = import_react.default.useEffect;
+function useLocaleRevision(locale) {
+  const pair = useState(0);
+  const setRev = pair[1];
+  useEffect(function() {
+    if (!locale || typeof locale.subscribe !== "function") return void 0;
+    return locale.subscribe(function() {
+      setRev(function(v) {
+        return v + 1;
+      });
+    });
+  }, [locale]);
+}
+function selectSelf(snapshot) {
+  return snapshot;
+}
+function useStd(props, name, selector, fallback) {
+  const fn = props ? props[name] : null;
+  if (typeof fn === "function") return fn(selector);
+  return fallback;
+}
+function useNow(active) {
+  const pair = useState(function() {
+    return Date.now();
+  });
+  const now = pair[0];
+  const setNow = pair[1];
+  useEffect(function() {
+    if (!active) return void 0;
+    setNow(Date.now());
+    const timer = setInterval(function() {
+      setNow(Date.now());
+    }, 1e3);
+    return function() {
+      clearInterval(timer);
+    };
+  }, [active]);
+  return now;
+}
+var knownBindings = /* @__PURE__ */ new Map();
+var knownBindingListeners = /* @__PURE__ */ new Set();
+var knownBindingsVersion = 0;
+var summaryActiveAt = 0;
+function bindingSummaryIsFresh(now) {
+  const at = now === void 0 ? Date.now() : now;
+  return summaryActiveAt > 0 && at - summaryActiveAt < SUMMARY_FRESH_MS;
+}
+function resetBindingSummaryClock() {
+  summaryActiveAt = 0;
+}
+function notifyKnownBindings() {
+  knownBindingsVersion += 1;
+  knownBindingListeners.forEach(function(fn) {
+    try {
+      fn();
+    } catch (e) {
+    }
+  });
+}
+function normalizeBindingInfo(info) {
+  const src = info || {};
+  return {
+    bound: src.bound === true,
+    excerpt: excerptOf(src.excerpt),
+    running: src.running === true,
+    activeTurnId: typeof src.activeTurnId === "string" && src.activeTurnId ? src.activeTurnId : null,
+    updatedAt: typeof src.updatedAt === "string" ? src.updatedAt : "",
+    model: typeof src.model === "string" ? src.model : "",
+    conversationId: typeof src.conversationId === "string" ? src.conversationId : ""
+  };
+}
+function sameBindingInfo(a, b) {
+  if (!a || !b) return false;
+  return a.bound === b.bound && a.excerpt === b.excerpt && a.running === b.running && a.activeTurnId === b.activeTurnId && a.updatedAt === b.updatedAt && a.model === b.model && a.conversationId === b.conversationId;
+}
+function deriveKnownBinding(data) {
+  const b = data && data.binding ? data.binding : null;
+  const turns = data && Array.isArray(data.turns) ? data.turns : [];
+  const last = turns.length ? turns[turns.length - 1] : null;
+  let excerpt = "";
+  if (last) {
+    const src = typeof last.response === "string" && last.response.trim() ? last.response : typeof last.user_text === "string" ? last.user_text : "";
+    excerpt = excerptOf(src);
+  }
+  const bound = turns.length > 0 || !!(b && (b.conversation_id || Array.isArray(b.turn_ids) && b.turn_ids.length > 0));
+  const sessionId = data && data.session && typeof data.session.id === "string" ? data.session.id : "";
+  const at = data && data.active_turn && data.active_turn.status === "running" ? data.active_turn : null;
+  const atMatch = !!(at && sessionId && at.dsh_session_id === sessionId);
+  let runningTurn = null;
+  for (let i = 0; i < turns.length; i++) if (isRunningTurn(turns[i])) {
+    runningTurn = turns[i];
+    break;
+  }
+  const running = atMatch || !!runningTurn;
+  const activeTurnId = atMatch && at.turn_id ? String(at.turn_id) : runningTurn && runningTurn.turn_id ? String(runningTurn.turn_id) : null;
+  return {
+    bound,
+    excerpt,
+    running,
+    activeTurnId,
+    updatedAt: b && typeof b.updated_at === "string" ? b.updated_at : "",
+    model: b && typeof b.model === "string" && b.model || (last && typeof last.model === "string" ? last.model : ""),
+    conversationId: b && typeof b.conversation_id === "string" ? b.conversation_id : ""
+  };
+}
+function rememberBinding(sessionId, info) {
+  if (!sessionId) return;
+  if (bindingSummaryIsFresh()) return;
+  const next = normalizeBindingInfo(info);
+  const prev = knownBindings.get(sessionId);
+  if (!next.bound) {
+    if (prev) {
+      knownBindings.delete(sessionId);
+      notifyKnownBindings();
+    }
+    return;
+  }
+  if (prev) {
+    if (!next.updatedAt && prev.updatedAt) next.updatedAt = prev.updatedAt;
+    if (!next.model && prev.model) next.model = prev.model;
+    if (!next.conversationId && prev.conversationId) next.conversationId = prev.conversationId;
+  }
+  if (prev && sameBindingInfo(prev, next)) return;
+  knownBindings.set(sessionId, next);
+  notifyKnownBindings();
+}
+function applyBindingsSummary(json) {
+  if (!json || json.ok !== true || !json.bindings || typeof json.bindings !== "object" || Array.isArray(json.bindings)) return false;
+  const next = /* @__PURE__ */ new Map();
+  const keys = Object.keys(json.bindings);
+  for (let i = 0; i < keys.length; i++) {
+    const sid = keys[i];
+    const b = json.bindings[sid];
+    if (!sid || !b || b.bound !== true) continue;
+    next.set(sid, normalizeBindingInfo({
+      bound: true,
+      excerpt: typeof b.excerpt === "string" ? b.excerpt : "",
+      running: b.running === true,
+      activeTurnId: typeof b.active_turn_id === "string" ? b.active_turn_id : null,
+      updatedAt: typeof b.updated_at === "string" ? b.updated_at : "",
+      model: typeof b.model === "string" ? b.model : "",
+      conversationId: typeof b.conversation_id === "string" ? b.conversation_id : ""
+    }));
+  }
+  let changed = next.size !== knownBindings.size;
+  if (!changed) {
+    next.forEach(function(value, key) {
+      if (!sameBindingInfo(knownBindings.get(key), value)) changed = true;
+    });
+  }
+  summaryActiveAt = Date.now();
+  if (changed) {
+    knownBindings.clear();
+    next.forEach(function(value, key) {
+      knownBindings.set(key, value);
+    });
+    notifyKnownBindings();
+  }
+  return true;
+}
+function anyKnownRunning() {
+  let busy = false;
+  knownBindings.forEach(function(info) {
+    if (info && info.bound && (info.running || info.activeTurnId)) busy = true;
+  });
+  return busy;
+}
+function useKnownBindings() {
+  const pair = useState(0);
+  const bump = pair[1];
+  useEffect(function() {
+    const fn = function() {
+      bump(function(v) {
+        return v + 1;
+      });
+    };
+    knownBindingListeners.add(fn);
+    return function() {
+      knownBindingListeners.delete(fn);
+    };
+  }, []);
+  return knownBindings;
+}
+function useBindingsSummary(active, refreshKey) {
+  useEffect(function() {
+    if (!active) return void 0;
+    let disposed = false;
+    let timer = null;
+    let controller = null;
+    let inFlight = false;
+    const isHidden = function() {
+      return typeof document !== "undefined" && document.visibilityState === "hidden";
+    };
+    const clearTimer = function() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const schedule = function() {
+      if (disposed) return;
+      clearTimer();
+      timer = setTimeout(tick, SUMMARY_POLL_MS);
+    };
+    const tick = function() {
+      if (disposed || inFlight || isHidden()) return;
+      clearTimer();
+      inFlight = true;
+      controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
+      if (controller) init.signal = controller.signal;
+      fetch(BINDINGS_SUMMARY_URL, init).then(function(res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      }).then(function(json) {
+        if (disposed) return;
+        inFlight = false;
+        if (json && json.ok === true) {
+          let applied = false;
+          try {
+            applied = applyBindingsSummary(json);
+          } catch (e) {
+            applied = false;
+          }
+          if (!applied) resetBindingSummaryClock();
+        } else resetBindingSummaryClock();
+        schedule();
+      }).catch(function(e) {
+        if (disposed) return;
+        inFlight = false;
+        if (e && e.name === "AbortError") return;
+        resetBindingSummaryClock();
+        schedule();
+      });
+    };
+    const onVisibility = function() {
+      if (disposed) return;
+      if (isHidden()) {
+        clearTimer();
+        return;
+      }
+      resetBindingSummaryClock();
+      tick();
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+    tick();
+    return function() {
+      disposed = true;
+      clearTimer();
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+      if (controller) {
+        try {
+          controller.abort();
+        } catch (e) {
+        }
+      }
+    };
+  }, [active, refreshKey]);
+}
+function snapshotUrl(sessionId, legacy, turnId) {
+  if (legacy || !sessionId) {
+    return "/agy-panel/api/snapshot" + (turnId ? "?turn_id=" + encodeURIComponent(turnId) : "");
+  }
+  return "/agy-panel/api/snapshot?dsh_session_id=" + encodeURIComponent(sessionId);
+}
+function useSessionSnapshot(dshSessionId, active, options) {
+  const opts = options || {};
+  const legacy = !!opts.legacy;
+  const turnId = opts.turnId ? String(opts.turnId) : "";
+  const fast = !!opts.fast;
+  const sessionKey = String(dshSessionId || "");
+  const key = sessionKey + (legacy ? "|legacy|" + turnId : "");
+  const stPair = useState(function() {
+    return { id: key, data: null, error: null, loading: true };
+  });
+  const st = stPair[0];
+  const setSt = stPair[1];
+  const noncePair = useState(0);
+  const nonce = noncePair[0];
+  const setNonce2 = noncePair[1];
+  useEffect(function() {
+    setSt(function(prev) {
+      if (prev.id === key) return prev;
+      return { id: key, data: null, error: null, loading: true };
+    });
+  }, [key]);
+  useEffect(function() {
+    if (!active) return void 0;
+    let disposed = false;
+    let timer = null;
+    let controller = null;
+    let inFlight = false;
+    let lastData = null;
+    const url = snapshotUrl(dshSessionId, legacy, turnId);
+    const isHidden = function() {
+      return typeof document !== "undefined" && document.visibilityState === "hidden";
+    };
+    const clearTimer = function() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const schedule = function() {
+      if (disposed) return;
+      clearTimer();
+      const ms = fast || isSnapshotBusy(lastData) ? POLL_RUNNING_MS : POLL_IDLE_MS;
+      timer = setTimeout(tick, ms);
+    };
+    const tick = function() {
+      if (disposed || inFlight || isHidden()) return;
+      clearTimer();
+      inFlight = true;
+      controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
+      if (controller) init.signal = controller.signal;
+      fetch(url, init).then(function(res) {
+        return res.json().catch(function() {
+          return null;
+        }).then(function(json) {
+          if (!res.ok) {
+            const msg = json && (json.message || json.error);
+            throw new Error(msg ? String(msg) : "HTTP " + res.status);
+          }
+          if (!json || json.ok === false) {
+            const msg = json && (json.message || json.error);
+            throw new Error(msg ? String(msg) : "bad snapshot");
+          }
+          return json;
+        });
+      }).then(function(json) {
+        if (disposed) return;
+        inFlight = false;
+        lastData = json;
+        setSt({ id: key, data: json, error: null, loading: false });
+        try {
+          if (json && json.session && typeof json.session.id === "string" && json.session.id) {
+            rememberBinding(json.session.id, deriveKnownBinding(json));
+          }
+        } catch (e) {
+        }
+        schedule();
+      }).catch(function(e) {
+        if (disposed) return;
+        inFlight = false;
+        if (e && e.name === "AbortError") return;
+        const msg = String(e && e.message || e || "读取失败").slice(0, 240);
+        setSt(function(prev) {
+          return { id: key, data: prev.id === key ? prev.data : null, error: msg || "读取失败", loading: false };
+        });
+        schedule();
+      });
+    };
+    const onVisibility = function() {
+      if (disposed) return;
+      if (isHidden()) {
+        clearTimer();
+        return;
+      }
+      tick();
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+    tick();
+    return function() {
+      disposed = true;
+      clearTimer();
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+      if (controller) {
+        try {
+          controller.abort();
+        } catch (e) {
+        }
+      }
+    };
+  }, [key, nonce, active, fast]);
+  const current = st.id === key ? st : { id: key, data: null, error: null, loading: true };
+  return {
+    data: current.data,
+    error: current.error,
+    loading: !!current.loading && !current.data,
+    reload: function() {
+      setNonce2(function(n) {
+        return n + 1;
+      });
+    }
+  };
+}
+
 // src/client/api.js
-var import_react = __toESM(require("react"), 1);
+function postJsonRemote(url, body) {
+  const init = {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: { "content-type": "application/json", accept: "application/json", "x-dsh-employee-center": "1" },
+    body: JSON.stringify(body || {})
+  };
+  return requestRemoteJson(url, init, "remote api error");
+}
+function requestRemoteJson(url, init, errorLabel) {
+  return fetch(url, init).then(function(res) {
+    return res.json().catch(function() {
+      return null;
+    }).then(function(json) {
+      if (!res.ok || !json || json.ok !== true) {
+        const err = new Error(errorLabel);
+        err.name = "RemoteApiError";
+        err.status = res.status;
+        let message = "";
+        if (json) {
+          if (typeof json.message === "string" && json.message) message = json.message;
+          else if (typeof json.error === "string" && json.error) message = json.error;
+        }
+        err.serverMessage = message ? message.slice(0, 300) : "";
+        err.code = json && typeof json.code === "string" && json.code ? json.code : json && typeof json.error === "string" ? json.error : "";
+        throw err;
+      }
+      return json;
+    });
+  }).catch(function(e) {
+    if (e && (e.name === "RemoteApiError" || e.name === "AbortError")) throw e;
+    const err = new Error("network");
+    err.name = "RemoteNetworkError";
+    err.serverMessage = "";
+    throw err;
+  });
+}
+function remoteErrorText(t, err, fallbackKey) {
+  if (err && typeof err.serverMessage === "string" && err.serverMessage) return err.serverMessage.slice(0, 300);
+  return t(fallbackKey);
+}
+function remoteErrorNeedsRefresh(err) {
+  if (!err) return false;
+  if (err.name === "RemoteNetworkError") return true;
+  if (err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504) return true;
+  const code = typeof err.code === "string" ? err.code.toUpperCase() : "";
+  return code === "REMOTE_UNAVAILABLE" || code === "NOT_CONFIGURED" || code === "OFFLINE" || code === "REMOTE_OFFLINE";
+}
+function getJsonSameOrigin(url, signal) {
+  const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
+  if (signal) init.signal = signal;
+  return requestRemoteJson(url, init, "group api error");
+}
+var ERROR_TEXT_KEYS = {
+  MESSAGE_TOO_LONG: "errTooLong",
+  SESSION_UNAVAILABLE: "errUnavailable",
+  RELAY_BUSY: "errRelayBusy",
+  RELAY_UNAVAILABLE: "errRelayUnavailable",
+  EMPTY_MESSAGE: "errEmpty",
+  NO_ACTIVE_TURN: "errNoActive",
+  NOT_OWNER: "errNotOwner"
+};
+function makeApiError(json, status) {
+  const code = json && typeof json.code === "string" ? json.code : "";
+  const msg = json && typeof json.message === "string" ? json.message.slice(0, 300) : "";
+  const err = new Error(msg || code || "HTTP " + status);
+  err.name = "ApiError";
+  err.code = code;
+  err.serverMessage = msg;
+  return err;
+}
+function friendlyError(t, err, fallbackKey) {
+  if (err && err.code && ERROR_TEXT_KEYS[err.code]) return t(ERROR_TEXT_KEYS[err.code]);
+  return remoteErrorText(t, err, fallbackKey);
+}
+function postJson(url, body) {
+  return fetch(url, {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: { "content-type": "application/json", accept: "application/json", "x-dsh-employee-center": "1" },
+    body: JSON.stringify(body)
+  }).then(function(res) {
+    return res.json().catch(function() {
+      return null;
+    }).then(function(json) {
+      if (!res.ok || !json || json.ok === false) throw makeApiError(json, res.status);
+      return json;
+    });
+  });
+}
+function copyText(text) {
+  if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    return navigator.clipboard.writeText(text);
+  }
+  return Promise.reject(new Error("clipboard unavailable"));
+}
 
 // gateway/route-policy.mjs
 function providerDefaultChannel(provider) {
@@ -1456,1095 +2179,7 @@ function resolveRoute(group, text, override = null) {
   };
 }
 
-// src/client/api.js
-var useState = import_react.default.useState;
-var useEffect = import_react.default.useEffect;
-var useRef = import_react.default.useRef;
-var EcDraftStore = /* @__PURE__ */ function() {
-  const entries = /* @__PURE__ */ new Map();
-  let loaded = false;
-  let timer;
-  function load() {
-    if (loaded) return;
-    loaded = true;
-    try {
-      for (const [key, value] of JSON.parse(localStorage.getItem("ec.drafts.v1") || "[]").slice(-40)) {
-        if (typeof value === "string") entries.set(key, value.slice(0, 2e4));
-      }
-    } catch {
-    }
-  }
-  function save(key, value) {
-    load();
-    entries.delete(key);
-    if (value) entries.set(key, value.slice(0, 2e4));
-    if (entries.size > 40) entries.delete(entries.keys().next().value);
-    clearTimeout(timer);
-    timer = setTimeout(function() {
-      try {
-        localStorage.setItem("ec.drafts.v1", JSON.stringify(Array.from(entries)));
-      } catch {
-      }
-    }, 300);
-  }
-  return function(mode) {
-    const key = (id) => id + "::" + mode;
-    return {
-      get(id) {
-        load();
-        return entries.get(key(id)) || "";
-      },
-      set(id, value) {
-        if (id) save(key(id), value);
-      },
-      delete(id) {
-        if (id) save(key(id), "");
-      }
-    };
-  };
-}();
-var groupDrafts = EcDraftStore("group");
-function pad2(n) {
-  return n < 10 ? "0" + n : String(n);
-}
-function asDate(value) {
-  if (value === null || value === void 0 || value === "") return null;
-  const d = typeof value === "number" ? new Date(value) : new Date(String(value));
-  return isNaN(d.getTime()) ? null : d;
-}
-function startOfDay(d) {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-}
-function fmtClock(value) {
-  const d = asDate(value);
-  if (!d) return "";
-  return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
-}
-function fmtRowTime(value) {
-  const d = asDate(value);
-  if (!d) return "";
-  const now = /* @__PURE__ */ new Date();
-  const diff = Math.round((startOfDay(now) - startOfDay(d)) / 864e5);
-  if (diff === 0) return fmtClock(d);
-  if (diff === 1) return "昨天";
-  if (d.getFullYear() === now.getFullYear()) return d.getMonth() + 1 + "月" + d.getDate() + "日";
-  return d.getFullYear() + "/" + (d.getMonth() + 1) + "/" + d.getDate();
-}
-function fmtTime(value) {
-  const d = asDate(value);
-  if (!d) return "";
-  const now = /* @__PURE__ */ new Date();
-  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
-  try {
-    if (sameDay) return d.toLocaleTimeString(void 0, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-    return d.toLocaleString(void 0, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
-  } catch (e) {
-    return sameDay ? d.toTimeString().slice(0, 8) : d.toLocaleString();
-  }
-}
-function dayKeyOf(value) {
-  const d = asDate(value);
-  if (!d) return "";
-  return d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate();
-}
-function dayLabelOf(value, t) {
-  const d = asDate(value);
-  if (!d) return "";
-  const now = /* @__PURE__ */ new Date();
-  const diff = Math.round((startOfDay(now) - startOfDay(d)) / 864e5);
-  if (diff === 0) return t("today");
-  if (diff === 1) return t("yesterday");
-  if (d.getFullYear() === now.getFullYear()) return d.getMonth() + 1 + "月" + d.getDate() + "日";
-  return d.getFullYear() + "年" + (d.getMonth() + 1) + "月" + d.getDate() + "日";
-}
-function fmtSecs(sec) {
-  if (!Number.isFinite(sec) || sec < 0) return "";
-  if (sec < 60) {
-    const r = Math.round(sec * 10) / 10;
-    return (r % 1 === 0 ? r.toFixed(0) : r.toFixed(1)) + "s";
-  }
-  const total = Math.round(sec);
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return m + "m " + pad2(s) + "s";
-}
-function fmtDuration(ms) {
-  if (!Number.isFinite(ms) || ms < 0) return "";
-  return fmtSecs(ms / 1e3);
-}
-function fmtNumber(n) {
-  if (!Number.isFinite(n)) return "0";
-  try {
-    return n.toLocaleString();
-  } catch (e) {
-    return String(n);
-  }
-}
-function shortId(id, n) {
-  const s = String(id || "");
-  return s.length > n ? s.slice(0, n) : s;
-}
-function modelLabel(id) {
-  const s = String(id || "");
-  if (!s) return "";
-  const m = /^(?:gemini-)?4-neon-(low|medium|high|xhigh)$/.exec(s);
-  if (m) return "Gemini 4 Neon (" + m[1].charAt(0).toUpperCase() + m[1].slice(1) + ")";
-  return s;
-}
-function modelDisplay(id) {
-  const s = String(id || "");
-  if (!s) return "";
-  for (let i = 0; i < MODEL_OPTIONS.length; i++) {
-    if (MODEL_OPTIONS[i].id === s) return MODEL_OPTIONS[i].label;
-  }
-  return modelLabel(s);
-}
-function baseName(p) {
-  if (!p) return "";
-  const parts = String(p).replace(/[\\/]+$/, "").split(/[\\/]/);
-  return parts[parts.length - 1] || String(p);
-}
-function normalizePath(p) {
-  return String(p || "").trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
-}
-function oneLine(s) {
-  return String(s || "").replace(/\s+/g, " ").trim();
-}
-function sha256Hex(input) {
-  const s = String(input === null || input === void 0 ? "" : input);
-  const bytes = [];
-  for (let i = 0; i < s.length; i++) {
-    let c = s.charCodeAt(i);
-    if (c < 128) bytes.push(c);
-    else if (c < 2048) bytes.push(192 | c >> 6, 128 | c & 63);
-    else bytes.push(224 | c >> 12, 128 | c >> 6 & 63, 128 | c & 63);
-  }
-  const bitLen = bytes.length * 8;
-  bytes.push(128);
-  while (bytes.length % 64 !== 56) bytes.push(0);
-  const hi = Math.floor(bitLen / 4294967296);
-  const lo = bitLen >>> 0;
-  bytes.push(
-    hi >>> 24 & 255,
-    hi >>> 16 & 255,
-    hi >>> 8 & 255,
-    hi & 255,
-    lo >>> 24 & 255,
-    lo >>> 16 & 255,
-    lo >>> 8 & 255,
-    lo & 255
-  );
-  const K = [
-    1116352408,
-    1899447441,
-    3049323471,
-    3921009573,
-    961987163,
-    1508970993,
-    2453635748,
-    2870763221,
-    3624381080,
-    310598401,
-    607225278,
-    1426881987,
-    1925078388,
-    2162078206,
-    2614888103,
-    3248222580,
-    3835390401,
-    4022224774,
-    264347078,
-    604807628,
-    770255983,
-    1249150122,
-    1555081692,
-    1996064986,
-    2554220882,
-    2821834349,
-    2952996808,
-    3210313671,
-    3336571891,
-    3584528711,
-    113926993,
-    338241895,
-    666307205,
-    773529912,
-    1294757372,
-    1396182291,
-    1695183700,
-    1986661051,
-    2177026350,
-    2456956037,
-    2730485921,
-    2820302411,
-    3259730800,
-    3345764771,
-    3516065817,
-    3600352804,
-    4094571909,
-    275423344,
-    430227734,
-    506948616,
-    659060556,
-    883997877,
-    958139571,
-    1322822218,
-    1537002063,
-    1747873779,
-    1955562222,
-    2024104815,
-    2227730452,
-    2361852424,
-    2428436474,
-    2756734187,
-    3204031479,
-    3329325298
-  ];
-  const rotr = function(x, n) {
-    return x >>> n | x << 32 - n;
-  };
-  const H = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225];
-  for (let off = 0; off < bytes.length; off += 64) {
-    const w = new Array(64);
-    for (let i = 0; i < 16; i++) w[i] = (bytes[off + i * 4] << 24 | bytes[off + i * 4 + 1] << 16 | bytes[off + i * 4 + 2] << 8 | bytes[off + i * 4 + 3]) >>> 0;
-    for (let i = 16; i < 64; i++) {
-      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ w[i - 15] >>> 3;
-      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ w[i - 2] >>> 10;
-      w[i] = w[i - 16] + s0 + w[i - 7] + s1 >>> 0;
-    }
-    let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h12 = H[7];
-    for (let i = 0; i < 64; i++) {
-      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
-      const ch = e & f ^ ~e & g;
-      const t1 = h12 + S1 + ch + K[i] + w[i] >>> 0;
-      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
-      const maj = a & b ^ a & c ^ b & c;
-      const t2 = S0 + maj >>> 0;
-      h12 = g;
-      g = f;
-      f = e;
-      e = d + t1 >>> 0;
-      d = c;
-      c = b;
-      b = a;
-      a = t1 + t2 >>> 0;
-    }
-    H[0] = H[0] + a >>> 0;
-    H[1] = H[1] + b >>> 0;
-    H[2] = H[2] + c >>> 0;
-    H[3] = H[3] + d >>> 0;
-    H[4] = H[4] + e >>> 0;
-    H[5] = H[5] + f >>> 0;
-    H[6] = H[6] + g >>> 0;
-    H[7] = H[7] + h12 >>> 0;
-  }
-  return H.map(function(x) {
-    return ("00000000" + (x >>> 0).toString(16)).slice(-8);
-  }).join("");
-}
-function roomIdForAnchor(anchorSessionId) {
-  const s = String(anchorSessionId || "");
-  return s ? "r-" + sha256Hex(s).slice(0, 12) : "";
-}
-function normalizeRoomMode(mode) {
-  const s = mode === "dm:intranet" ? "dm:ds_intranet" : String(mode || "");
-  return /^(?:group|dm:(?:deepseek|gemini|ds_intranet|codex))$/.test(s) ? s : "";
-}
-function roomModeToEmployee(mode) {
-  const m = normalizeRoomMode(mode);
-  return m.indexOf("dm:") === 0 ? m.slice(3) : "";
-}
-function roomModeFromState(groupMode, employee) {
-  return groupMode ? "group" : "dm:" + (employee === "gemini" || employee === "ds_intranet" || employee === "codex" ? employee : "deepseek");
-}
-function readRoomModes() {
-  try {
-    const raw = readLocal(LS_ROOM_MODES);
-    const v = raw ? JSON.parse(raw) : {};
-    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
-    const out = {};
-    Object.keys(v).forEach(function(k) {
-      const m = normalizeRoomMode(v[k]);
-      if (m) out[k] = m;
-    });
-    return out;
-  } catch (e) {
-    return {};
-  }
-}
-function writeRoomMode(roomId, mode) {
-  if (!roomId) return;
-  const m = normalizeRoomMode(mode);
-  if (!m) return;
-  const map = readRoomModes();
-  if (map[roomId] === m) return;
-  map[roomId] = m;
-  try {
-    writeLocal(LS_ROOM_MODES, JSON.stringify(map));
-  } catch (e) {
-  }
-}
-function excerptOf(value) {
-  return String(value === null || value === void 0 ? "" : value).replace(/\s+/g, " ").trim().slice(0, 80);
-}
-function nonBlankClipboardText(value) {
-  return typeof value === "string" && value.trim() ? value : "";
-}
-function employeeById(id) {
-  if (id === "intranet") id = "ds_intranet";
-  for (let i = 0; i < EMPLOYEES.length; i++) if (EMPLOYEES[i].id === id) return EMPLOYEES[i];
-  return null;
-}
-function normalizeGroupBy(value) {
-  return value === "workspace-tree" || value === "workspace" || value === "flat" ? value : "";
-}
-function parseStoredGroupBy(raw) {
-  function walkValue(value, depth) {
-    if (depth > 5) return "";
-    if (typeof value === "string") {
-      const s = value.trim();
-      if (!s) return "";
-      try {
-        return walkValue(JSON.parse(s), depth + 1);
-      } catch (e) {
-        return "";
-      }
-    }
-    if (!value || typeof value !== "object") return "";
-    const direct = normalizeGroupBy(value.groupBy);
-    if (direct) return direct;
-    const keys = ["state", "value", "data", "payload", "snapshot", "view", "prefs", "settings"];
-    for (let i = 0; i < keys.length; i++) {
-      if (Object.prototype.hasOwnProperty.call(value, keys[i])) {
-        const got = walkValue(value[keys[i]], depth + 1);
-        if (got) return got;
-      }
-    }
-    return "";
-  }
-  return walkValue(raw, 0);
-}
-function parseSessionViewPrefs(raw) {
-  let value = raw;
-  for (let i = 0; i < 3 && typeof value === "string"; i++) {
-    try {
-      value = JSON.parse(value);
-    } catch (e) {
-      return { groupBy: "", collapsed: {} };
-    }
-  }
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { groupBy: "", collapsed: {} };
-  const groupBy = normalizeGroupBy(value.groupBy);
-  const collapsed = {};
-  if (value.collapsed && typeof value.collapsed === "object" && !Array.isArray(value.collapsed)) {
-    Object.keys(value.collapsed).forEach(function(k) {
-      if (value.collapsed[k] === true) collapsed[k] = true;
-    });
-  }
-  return { groupBy, collapsed };
-}
-function readInitialSessionView() {
-  const own = parseSessionViewPrefs(readLocal(LS_SESSIONS_VIEW));
-  let groupBy = own.groupBy;
-  if (!groupBy) groupBy = parseStoredGroupBy(readLocal(LS_NATIVE_WORKSPACE_VIEW));
-  if (!groupBy) groupBy = DEFAULT_VIEW_MODE;
-  return { groupBy, collapsed: own.collapsed };
-}
-function writeSessionViewPrefs(prefs) {
-  const groupBy = normalizeGroupBy(prefs && prefs.groupBy) || DEFAULT_VIEW_MODE;
-  const collapsed = {};
-  if (prefs && prefs.collapsed && typeof prefs.collapsed === "object") {
-    Object.keys(prefs.collapsed).forEach(function(k) {
-      if (prefs.collapsed[k] === true) collapsed[k] = true;
-    });
-  }
-  writeLocal(LS_SESSIONS_VIEW, JSON.stringify({ groupBy, collapsed }));
-}
-function readStoredEmployee() {
-  const v = readLocal(LS_LAST_EMPLOYEE);
-  return v === "gemini" || v === "deepseek" || v === "ds_intranet" || v === "codex" ? v : "deepseek";
-}
-function folderPathOf(path) {
-  const p = String(path === null || path === void 0 ? "" : path);
-  const windows = /^[A-Za-z]:[/\\]/.test(p) || p.indexOf("\\\\") === 0;
-  return (windows ? p.replace(/\\/g, "/") : p).replace(/\/+$/, "");
-}
-function owningParentFolderOf(path, parents) {
-  const child = folderPathOf(path);
-  let owner;
-  let length = -1;
-  const list = Array.isArray(parents) ? parents : [];
-  for (let i = 0; i < list.length; i++) {
-    const root = folderPathOf(list[i]);
-    if (root.length > length && child !== root && child.indexOf(root + "/") === 0) {
-      owner = list[i];
-      length = root.length;
-    }
-  }
-  return owner;
-}
-function currentMainViewSessionId(sessionsState) {
-  if (!sessionsState || !sessionsState.byId) return "";
-  const ids = Array.isArray(sessionsState.ids) ? sessionsState.ids : Object.keys(sessionsState.byId);
-  for (let i = 0; i < ids.length; i++) {
-    const s = sessionsState.byId[ids[i]];
-    if (s && s.retainedBy && s.retainedBy.mainView > 0) return s.id;
-  }
-  return "";
-}
-function filterVisibleSessions(sessionsState, workspaces, keepIds) {
-  const st = sessionsState;
-  if (!st || !st.byId) return [];
-  const keep = /* @__PURE__ */ new Set();
-  if (Array.isArray(keepIds)) {
-    for (let i = 0; i < keepIds.length; i++) if (keepIds[i]) keep.add(keepIds[i]);
-  } else if (typeof keepIds === "string" && keepIds) {
-    keep.add(keepIds);
-  }
-  const archived = new Set(workspaces && Array.isArray(workspaces.archivedSessionIds) ? workspaces.archivedSessionIds : []);
-  const ids = Array.isArray(st.ids) ? st.ids : Object.keys(st.byId);
-  const out = [];
-  for (let i = 0; i < ids.length; i++) {
-    const s = st.byId[ids[i]];
-    if (!s) continue;
-    if (s.origin === "subagent" || s.origin === "side") continue;
-    if (s.blank && !keep.has(s.id)) continue;
-    if (archived.has(s.id)) continue;
-    out.push(s);
-  }
-  return out;
-}
-function sortSessionRows(rows, pinnedIds) {
-  const list = Array.isArray(rows) ? rows.slice() : [];
-  const pins = Array.isArray(pinnedIds) ? pinnedIds : [];
-  const rank = /* @__PURE__ */ new Map();
-  for (let i = 0; i < pins.length; i++) if (!rank.has(pins[i])) rank.set(pins[i], i);
-  list.sort(function(a, b) {
-    const idA = a && a.session ? a.session.id : "";
-    const idB = b && b.session ? b.session.id : "";
-    const ra = rank.has(idA) ? rank.get(idA) : Infinity;
-    const rb = rank.has(idB) ? rank.get(idB) : Infinity;
-    if (ra !== rb) return ra < rb ? -1 : 1;
-    const ua = a && a.session ? Number(a.session.updatedAt) || 0 : 0;
-    const ub = b && b.session ? Number(b.session.updatedAt) || 0 : 0;
-    if (ua !== ub) return ub - ua;
-    return String(idA).localeCompare(String(idB));
-  });
-  return list;
-}
-function buildWorkspaceTree(mode, workspaces, rows, pinnedIds, collapsed, t, extraRows) {
-  const viewMode = normalizeGroupBy(mode) || DEFAULT_VIEW_MODE;
-  const rowList = Array.isArray(rows) ? rows : [];
-  const extraList = Array.isArray(extraRows) ? extraRows : [];
-  if (viewMode === "flat") return { mode: viewMode, sections: [], flat: sortSessionRows(rowList.concat(extraList), pinnedIds) };
-  const items = workspaces && Array.isArray(workspaces.items) ? workspaces.items.slice() : [];
-  const rowById = /* @__PURE__ */ new Map();
-  for (let i = 0; i < rowList.length; i++) {
-    const r = rowList[i];
-    if (r && r.session) rowById.set(r.session.id, r);
-  }
-  for (let i = 0; i < extraList.length; i++) {
-    const r = extraList[i];
-    if (r && r.session) rowById.set(r.session.id, r);
-  }
-  const assigned = /* @__PURE__ */ new Set();
-  const nodes = [];
-  const byWorkspaceId = /* @__PURE__ */ new Map();
-  const nodeByPath = /* @__PURE__ */ new Map();
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    if (!item || !item.workspaceId) continue;
-    const own = [];
-    const ids = Array.isArray(item.sessionIds) ? item.sessionIds : [];
-    for (let j = 0; j < ids.length; j++) {
-      const sid = ids[j];
-      if (assigned.has(sid)) continue;
-      const row = rowById.get(sid);
-      if (!row) continue;
-      assigned.add(sid);
-      own.push(row);
-    }
-    const itemPath = normalizePath(item.path);
-    if (itemPath) {
-      for (let j = 0; j < extraList.length; j++) {
-        const er = extraList[j];
-        if (!er || !er.session || assigned.has(er.session.id)) continue;
-        if (normalizePath(er.session.cwd) === itemPath) {
-          assigned.add(er.session.id);
-          own.push(er);
-        }
-      }
-    }
-    const ownSorted = sortSessionRows(own, pinnedIds);
-    const node = {
-      key: "ws-" + item.workspaceId,
-      type: "workspace",
-      workspaceId: item.workspaceId,
-      path: String(item.path || ""),
-      title: item.title || baseName(item.path) || String(item.path || ""),
-      rows: ownSorted,
-      children: [],
-      collapsed: !!(collapsed && collapsed[item.workspaceId]),
-      ownCount: ownSorted.length,
-      count: 0,
-      running: ownSorted.some(function(r) {
-        return r && (typeof r.employeeRunning === "boolean" ? r.employeeRunning : r.running);
-      })
-    };
-    nodes.push(node);
-    byWorkspaceId.set(item.workspaceId, node);
-    if (item.path && !nodeByPath.has(item.path)) nodeByPath.set(item.path, node);
-  }
-  const allPaths = items.map(function(it) {
-    return it && it.path;
-  }).filter(function(p) {
-    return typeof p === "string" && p.length > 0;
-  });
-  const roots = [];
-  if (viewMode === "workspace-tree") {
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-      const node = byWorkspaceId.get(item && item.workspaceId);
-      if (!node) continue;
-      const parentPath = owningParentFolderOf(item.path, allPaths);
-      const parentNode = parentPath ? nodeByPath.get(parentPath) || null : null;
-      if (parentNode && parentNode !== node) parentNode.children.push(node);
-      else roots.push(node);
-    }
-  }
-  const finish = function(node) {
-    let count = node.ownCount;
-    for (let i = 0; i < node.children.length; i++) {
-      finish(node.children[i]);
-      count += node.children[i].count;
-      if (node.children[i].running) node.running = true;
-    }
-    node.count = count;
-  };
-  if (viewMode === "workspace-tree") roots.forEach(finish);
-  else nodes.forEach(finish);
-  const ungrouped = [];
-  const allRows = rowList.concat(extraList);
-  for (let i = 0; i < allRows.length; i++) {
-    const r = allRows[i];
-    if (r && r.session && !assigned.has(r.session.id)) ungrouped.push(r);
-  }
-  const ungroupedSorted = sortSessionRows(ungrouped, pinnedIds);
-  const sections = viewMode === "workspace-tree" ? roots.slice() : nodes.slice();
-  if (ungroupedSorted.length) {
-    sections.push({
-      key: "ungrouped",
-      type: "ungrouped",
-      workspaceId: "",
-      path: "",
-      title: t("ungrouped"),
-      rows: ungroupedSorted,
-      children: [],
-      collapsed: false,
-      ownCount: ungroupedSorted.length,
-      count: ungroupedSorted.length,
-      running: ungroupedSorted.some(function(r) {
-        return r && (typeof r.employeeRunning === "boolean" ? r.employeeRunning : r.running);
-      })
-    });
-  }
-  return { mode: viewMode, sections, flat: [] };
-}
-function workspaceBranchIdsForSession(selectedId, workspaces) {
-  if (!selectedId || !workspaces || !Array.isArray(workspaces.items) || !workspaces.items.length) return null;
-  const items = workspaces.items;
-  let direct = null;
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i];
-    if (it && Array.isArray(it.sessionIds) && it.sessionIds.indexOf(selectedId) !== -1) {
-      direct = it;
-      break;
-    }
-  }
-  if (!direct || !direct.workspaceId) return null;
-  const allPaths = items.map(function(it) {
-    return it && it.path;
-  }).filter(function(p) {
-    return typeof p === "string" && p.length > 0;
-  });
-  const branchIds = [direct.workspaceId];
-  let cur = direct;
-  const guard = /* @__PURE__ */ new Set();
-  while (cur && cur.workspaceId && !guard.has(cur.workspaceId)) {
-    guard.add(cur.workspaceId);
-    const parentPath = owningParentFolderOf(cur.path, allPaths);
-    if (!parentPath) break;
-    let parent = null;
-    for (let i = 0; i < items.length; i++) if (items[i] && items[i].path === parentPath) {
-      parent = items[i];
-      break;
-    }
-    if (!parent || parent.workspaceId === cur.workspaceId) break;
-    branchIds.push(parent.workspaceId);
-    cur = parent;
-  }
-  return branchIds;
-}
-function handoffTextFromGemini(reply) {
-  const body = String(reply === null || reply === void 0 ? "" : reply).replace(/\s+$/, "");
-  if (!body.trim()) return "";
-  return HANDOFF_GEMINI_HEADER + "\n\n" + body;
-}
-function mergeDraftText(existing, incoming) {
-  const inc = String(incoming === null || incoming === void 0 ? "" : incoming);
-  if (!inc) return String(existing || "");
-  const prev = String(existing || "");
-  if (!prev.trim()) return inc;
-  return prev.replace(/\s+$/, "") + "\n\n" + inc;
-}
-function readNativeDraft(input) {
-  try {
-    const state = input && input.state;
-    if (state && typeof state.getSnapshot === "function") {
-      const snap = state.getSnapshot();
-      if (snap && typeof snap.draft === "string") return snap.draft;
-    }
-  } catch (e) {
-  }
-  return "";
-}
-function fillDeepSeekDraftWith(resolveSessions, sessionId, text, signal, timing) {
-  const retryMs = timing && Number.isFinite(timing.retryMs) ? timing.retryMs : FILL_DRAFT_RETRY_MS;
-  const timeoutMs = timing && Number.isFinite(timing.timeoutMs) ? timing.timeoutMs : FILL_DRAFT_TIMEOUT_MS;
-  const isAborted = function() {
-    return !!(signal && signal.aborted);
-  };
-  const wait = function(ms) {
-    return new Promise(function(resolve) {
-      setTimeout(resolve, ms);
-    });
-  };
-  return new Promise(function(resolve) {
-    if (!sessionId || typeof text !== "string" || !text) {
-      resolve({ status: "aborted", reason: "invalid" });
-      return;
-    }
-    if (isAborted()) {
-      resolve({ status: "aborted" });
-      return;
-    }
-    const deadline = Date.now() + timeoutMs;
-    let settled = false;
-    const finish = function(result) {
-      if (settled) return;
-      settled = true;
-      resolve(result);
-    };
-    const attempt = async function() {
-      if (isAborted()) {
-        finish({ status: "aborted" });
-        return;
-      }
-      try {
-        const svc = typeof resolveSessions === "function" ? resolveSessions() : null;
-        if (svc && typeof svc.scope === "function") {
-          const scope = svc.scope(sessionId);
-          const conv = scope && typeof scope.get === "function" ? scope.get("conversation") : scope ? scope.conversation : null;
-          const input = conv && conv.input && typeof conv.input.for === "function" ? conv.input.for(scope) : null;
-          if (input && typeof input.setDraft === "function") {
-            if (isAborted()) {
-              finish({ status: "aborted" });
-              return;
-            }
-            const existing = readNativeDraft(input);
-            if (existing.trim()) {
-              if (existing.indexOf(text) !== -1) {
-                try {
-                  if (typeof input.focus === "function") input.focus();
-                } catch (e) {
-                }
-                finish({ status: "merged", draft: existing, unchanged: true });
-                return;
-              }
-              const merged = existing.replace(/\s+$/, "") + "\n\n" + text;
-              input.setDraft(merged);
-              try {
-                if (typeof input.focus === "function") input.focus();
-              } catch (e) {
-              }
-              finish({ status: "merged", draft: merged });
-              return;
-            }
-            input.setDraft(text);
-            try {
-              if (typeof input.focus === "function") input.focus();
-            } catch (e) {
-            }
-            finish({ status: "filled", draft: text });
-            return;
-          }
-        }
-      } catch (e) {
-      }
-      if (isAborted()) {
-        finish({ status: "aborted" });
-        return;
-      }
-      if (Date.now() >= deadline) {
-        finish({ status: "timeout" });
-        return;
-      }
-      await wait(retryMs);
-      if (isAborted()) {
-        finish({ status: "aborted" });
-        return;
-      }
-      return attempt();
-    };
-    attempt().catch(function() {
-      finish({ status: "timeout" });
-    });
-  });
-}
-function remotePollDelay(employee, activeCount, available) {
-  if (!available) return null;
-  const active = (Number(activeCount) || 0) > 0;
-  if (employee === "ds_intranet") return active ? REMOTE_POLL_ACTIVE_MS : REMOTE_POLL_IDLE_MS;
-  return active ? REMOTE_POLL_BACKGROUND_MS : null;
-}
-function remoteLastTask(snapshot) {
-  const tasks = snapshot && Array.isArray(snapshot.tasks) ? snapshot.tasks : [];
-  return tasks.length ? tasks[tasks.length - 1] : null;
-}
-function remoteStateKey(state) {
-  switch (state) {
-    case "pending":
-      return "remoteStatePending";
-    case "queued":
-      return "remoteStateQueued";
-    case "approved":
-      return "remoteStateApproved";
-    case "running":
-      return "remoteStateRunning";
-    case "uploading":
-      return "remoteStateUploading";
-    case "downloading":
-      return "remoteStateDownloading";
-    case "completed":
-      return "remoteStateCompleted";
-    case "failed":
-      return "remoteStateFailed";
-    case "denied":
-      return "remoteStateDenied";
-    case "expired":
-      return "remoteStateExpired";
-    case "cancelled":
-      return "remoteStateCancelled";
-    default:
-      return "remoteStateUnknown";
-  }
-}
-function remoteTypeKey(type) {
-  switch (type) {
-    case "task":
-      return "remoteTypeTask";
-    case "pull":
-      return "remoteTypePull";
-    case "push":
-      return "remoteTypePush";
-    case "secret":
-      return "remoteTypeSecret";
-    default:
-      return "remoteTypeOther";
-  }
-}
-function aggregateRemote(health, snapshot) {
-  if (!health || health.available !== true) return { level: "offline", key: "remoteStatusUnchecked" };
-  if (health.configured === false) return { level: "offline", key: "remoteStatusUnconfigured" };
-  const pending = snapshot && Array.isArray(snapshot.pending) ? snapshot.pending : [];
-  if (pending.length > 0) return { level: "warn", key: "remoteStatusPending" };
-  const active = !!(snapshot && Number(snapshot.active_count) > 0);
-  if (active) return { level: "busy", key: "remoteStatusActive" };
-  const last = remoteLastTask(snapshot);
-  if (last && REMOTE_FAILED_STATES.indexOf(last.state) !== -1) return { level: "error", key: "remoteStatusFailed" };
-  const conn = snapshot && snapshot.connectivity ? snapshot.connectivity.state : "";
-  if (conn === "online") return { level: "ok", key: "remoteStatusOnline" };
-  if (conn === "offline") return { level: "offline", key: "remoteStatusOffline" };
-  return { level: "offline", key: snapshot ? "remoteStatusUnknown" : "remoteStatusUnchecked" };
-}
-function remoteSnippet(value, n) {
-  const text = oneLine(value);
-  const max = n || 48;
-  return text.length > max ? text.slice(0, max - 1) + "…" : text;
-}
-function remoteRowBusy(snapshot, sessionId) {
-  if (!snapshot) return false;
-  const tasks = Array.isArray(snapshot.tasks) ? snapshot.tasks : [];
-  if (tasks.some(function(t) {
-    return t && REMOTE_ACTIVE_STATES.indexOf(t.state) !== -1;
-  })) return true;
-  const pending = Array.isArray(snapshot.pending) ? snapshot.pending : [];
-  return !!(sessionId && pending.some(function(p) {
-    return p && p.caller_session_id === sessionId;
-  }));
-}
-function remoteTaskTimeMs(task) {
-  const ms = task && task.created_at ? Date.parse(task.created_at) : NaN;
-  return Number.isFinite(ms) ? ms : 0;
-}
-function mergeRemoteTaskLists(prevTasks, recordTasks, pendingTasks) {
-  const byId = /* @__PURE__ */ new Map();
-  const seqById = /* @__PURE__ */ new Map();
-  let seq = 0;
-  const add = function(task, overwrite) {
-    if (!task || typeof task !== "object") return;
-    const id = typeof task.id === "string" && task.id ? task.id : "";
-    if (!id) return;
-    if (!byId.has(id)) {
-      byId.set(id, Object.assign({}, task));
-      seqById.set(id, seq++);
-    } else if (overwrite) {
-      byId.set(id, Object.assign({}, byId.get(id), task));
-    }
-  };
-  (Array.isArray(prevTasks) ? prevTasks : []).forEach(function(t) {
-    add(t, false);
-  });
-  const records = (Array.isArray(recordTasks) ? recordTasks : []).slice().sort(function(a, b) {
-    const ta = remoteTaskTimeMs(a);
-    const tb = remoteTaskTimeMs(b);
-    if (ta !== tb) return ta - tb;
-    return String(a && a.id || "").localeCompare(String(b && b.id || ""));
-  });
-  records.forEach(function(r) {
-    add(r, true);
-  });
-  const pending = (Array.isArray(pendingTasks) ? pendingTasks : []).slice().sort(function(a, b) {
-    return remoteTaskTimeMs(a) - remoteTaskTimeMs(b);
-  });
-  pending.forEach(function(p) {
-    add(p, true);
-  });
-  return Array.from(byId.keys()).map(function(id) {
-    return { task: byId.get(id), seq: seqById.get(id) };
-  }).sort(function(a, b) {
-    const ta = remoteTaskTimeMs(a.task);
-    const tb = remoteTaskTimeMs(b.task);
-    if (ta !== tb) return ta - tb;
-    return a.seq - b.seq;
-  }).map(function(x) {
-    return x.task;
-  });
-}
-function remoteStaleIdleTasks(tasks) {
-  if (!Array.isArray(tasks)) return tasks;
-  return tasks.map(function(t) {
-    if (t && REMOTE_ACTIVE_STATES.indexOf(t.state) !== -1) return Object.assign({}, t, { state: "unknown" });
-    return t;
-  });
-}
-function mergeRemoteKnown(known, json, currentSid) {
-  if (!known || typeof known.get !== "function" || typeof known.set !== "function" || !json) return;
-  const sid = typeof currentSid === "string" ? currentSid : "";
-  if (sid) known.set(sid, { snapshot: json, busy: remoteRowBusy(json, sid) });
-  const activeCount = Number(json.active_count) || 0;
-  const pendingAll = Array.isArray(json.pending) ? json.pending : [];
-  const pendingByCaller = /* @__PURE__ */ new Map();
-  pendingAll.forEach(function(p) {
-    const cid = p && typeof p.caller_session_id === "string" && p.caller_session_id ? p.caller_session_id : "";
-    if (!cid || cid === sid) return;
-    if (!pendingByCaller.has(cid)) pendingByCaller.set(cid, []);
-    pendingByCaller.get(cid).push(p);
-  });
-  const recordsByCaller = /* @__PURE__ */ new Map();
-  const records = Array.isArray(json.records) ? json.records : [];
-  records.forEach(function(r) {
-    if (!r || r.type !== "task") return;
-    const cid = typeof r.caller_session_id === "string" && r.caller_session_id ? r.caller_session_id : "";
-    if (!cid || cid === sid) return;
-    if (!recordsByCaller.has(cid)) recordsByCaller.set(cid, []);
-    recordsByCaller.get(cid).push(r);
-  });
-  const callers = /* @__PURE__ */ new Set();
-  recordsByCaller.forEach(function(v, k) {
-    callers.add(k);
-  });
-  pendingByCaller.forEach(function(v, k) {
-    callers.add(k);
-  });
-  callers.forEach(function(caller) {
-    const prevEntry = known.get(caller);
-    const prevSnap = prevEntry && prevEntry.snapshot ? prevEntry.snapshot : {};
-    const prevTasks = Array.isArray(prevSnap.tasks) ? prevSnap.tasks : [];
-    const callerPending = pendingByCaller.get(caller) || [];
-    const pendingTasks = callerPending.filter(function(p) {
-      return p && p.type === "task";
-    });
-    let mergedTasks = mergeRemoteTaskLists(prevTasks, recordsByCaller.get(caller) || [], pendingTasks);
-    let busy;
-    if (activeCount === 0) {
-      mergedTasks = remoteStaleIdleTasks(mergedTasks);
-      busy = false;
-    } else {
-      busy = null;
-    }
-    const nextSnap = Object.assign({}, prevSnap, {
-      tasks: mergedTasks,
-      pending: callerPending,
-      active_count: activeCount
-    });
-    if (json.connectivity && typeof json.connectivity === "object") nextSnap.connectivity = json.connectivity;
-    if (busy === null) busy = remoteRowBusy(nextSnap, caller);
-    known.set(caller, { snapshot: nextSnap, busy });
-  });
-  if (activeCount === 0) {
-    known.forEach(function(entry, key) {
-      if (key === sid || callers.has(key) || !entry) return;
-      const prevSnap = entry.snapshot || {};
-      const prevTasks = Array.isArray(prevSnap.tasks) ? prevSnap.tasks : [];
-      const nextTasks = remoteStaleIdleTasks(prevTasks);
-      const changed = nextTasks.some(function(t, i) {
-        return t !== prevTasks[i];
-      });
-      known.set(key, {
-        snapshot: changed ? Object.assign({}, prevSnap, { tasks: nextTasks }) : prevSnap,
-        busy: false
-      });
-    });
-  }
-}
-function remoteRowSummary(snapshot, sessionId, t) {
-  if (!snapshot) return t("remoteNoTasks");
-  const tasks = Array.isArray(snapshot.tasks) ? snapshot.tasks : [];
-  const pending = Array.isArray(snapshot.pending) ? snapshot.pending : [];
-  const matchingPending = pending.filter(function(p) {
-    return p && p.caller_session_id === sessionId;
-  });
-  const last = tasks.length ? tasks[tasks.length - 1] : null;
-  if (last && last.state === "pending") {
-    const text = remoteSnippet(last.title || last.user_text || last.progress || t("remoteTypeTask"), 40);
-    return t("remoteSummaryPending", { text });
-  }
-  if (matchingPending.length) {
-    const p = matchingPending[0];
-    const text = remoteSnippet(p.title || p.user_text || t(remoteTypeKey(p.type)), 40);
-    return t("remoteSummaryPending", { text });
-  }
-  if (last) {
-    const state = String(last.state || "");
-    const base = last.title || last.user_text || t("remoteTypeTask");
-    if (state === "queued") return t("remoteSummaryQueued", { text: remoteSnippet(last.progress || base, 40) });
-    if (REMOTE_ACTIVE_STATES.indexOf(state) !== -1) return t("remoteSummaryRunning", { text: remoteSnippet(last.progress || base, 40) });
-    if (state === "completed") return t("remoteSummaryCompleted", { text: remoteSnippet(last.result || base, 40) });
-    if (state === "failed") return t("remoteSummaryFailed", { text: remoteSnippet(last.error || last.progress || base, 40) });
-    if (state === "denied") return t("remoteSummaryDenied", { text: remoteSnippet(last.error || last.progress || base, 40) });
-    if (state === "expired") return t("remoteSummaryExpired", { text: remoteSnippet(last.error || last.progress || base, 40) });
-    return t("remoteSummaryUnknown", { text: remoteSnippet(base, 40) });
-  }
-  if (snapshot.session && snapshot.session.pending_new_session === true) return t("remoteSummaryPendingNew");
-  return t("remoteNoTasks");
-}
-function remoteRemainingMinutes(item, now) {
-  if (!item) return null;
-  if (Number.isFinite(item.expires_in_seconds)) return Math.max(0, Math.ceil(item.expires_in_seconds / 60));
-  const exp = item.expires_at ? Date.parse(item.expires_at) : NaN;
-  if (Number.isFinite(exp)) return Math.max(0, Math.ceil((exp - now) / 6e4));
-  return null;
-}
-function remoteCodeRemainingMs(entry, now) {
-  if (!entry || !entry.expires_at) return null;
-  const exp = Date.parse(entry.expires_at);
-  if (!Number.isFinite(exp)) return null;
-  return exp - now;
-}
-function formatRemoteCountdown(ms) {
-  const total = Math.max(0, Math.ceil(ms / 1e3));
-  const h12 = Math.floor(total / 3600);
-  const m = Math.floor(total % 3600 / 60);
-  const s = total % 60;
-  return h12 > 0 ? h12 + ":" + pad2(m) + ":" + pad2(s) : m + ":" + pad2(s);
-}
-function remoteNeedsFold(text, maxChars, maxLines) {
-  const value = String(text === null || text === void 0 ? "" : text);
-  const chars = maxChars || REMOTE_FOLD_CHARS;
-  const lines = maxLines || REMOTE_FOLD_LINES;
-  if (value.length > chars) return true;
-  return value.split(/\r?\n/).length > lines;
-}
-function remoteFoldPreview(text, maxChars, maxLines) {
-  const value = String(text === null || text === void 0 ? "" : text);
-  const chars = maxChars || REMOTE_FOLD_CHARS;
-  const lines = maxLines || REMOTE_FOLD_LINES;
-  if (!remoteNeedsFold(value, chars, lines)) return value;
-  const parts = value.split(/\r?\n/);
-  if (parts.length > lines) return parts.slice(0, lines).join("\n") + "…";
-  return value.slice(0, chars) + "…";
-}
-function pruneRemoteCodes(codes, snapshot) {
-  if (!codes || typeof codes.forEach !== "function" || typeof codes.delete !== "function") return false;
-  if (!snapshot || !Array.isArray(snapshot.pending)) return false;
-  const pendingIds = /* @__PURE__ */ new Set();
-  snapshot.pending.forEach(function(p) {
-    if (p && typeof p.id === "string" && p.id) pendingIds.add(p.id);
-  });
-  const generatedMs = Date.parse(snapshot.generated_at || "");
-  let changed = false;
-  const drop = [];
-  codes.forEach(function(entry, requestId) {
-    if (pendingIds.has(requestId)) return;
-    if (Number.isFinite(generatedMs) && entry && Number.isFinite(entry.createdAt) && generatedMs < entry.createdAt - 1e3) return;
-    drop.push(requestId);
-  });
-  drop.forEach(function(id) {
-    codes.delete(id);
-    changed = true;
-  });
-  return changed;
-}
-function postJsonRemote(url, body) {
-  const init = {
-    method: "POST",
-    credentials: "same-origin",
-    cache: "no-store",
-    headers: { "content-type": "application/json", accept: "application/json", "x-dsh-employee-center": "1" },
-    body: JSON.stringify(body || {})
-  };
-  return requestRemoteJson(url, init, "remote api error");
-}
-function requestRemoteJson(url, init, errorLabel) {
-  return fetch(url, init).then(function(res) {
-    return res.json().catch(function() {
-      return null;
-    }).then(function(json) {
-      if (!res.ok || !json || json.ok !== true) {
-        const err = new Error(errorLabel);
-        err.name = "RemoteApiError";
-        err.status = res.status;
-        let message = "";
-        if (json) {
-          if (typeof json.message === "string" && json.message) message = json.message;
-          else if (typeof json.error === "string" && json.error) message = json.error;
-        }
-        err.serverMessage = message ? message.slice(0, 300) : "";
-        err.code = json && typeof json.code === "string" && json.code ? json.code : json && typeof json.error === "string" ? json.error : "";
-        throw err;
-      }
-      return json;
-    });
-  }).catch(function(e) {
-    if (e && (e.name === "RemoteApiError" || e.name === "AbortError")) throw e;
-    const err = new Error("network");
-    err.name = "RemoteNetworkError";
-    err.serverMessage = "";
-    throw err;
-  });
-}
-function remoteErrorText(t, err, fallbackKey) {
-  if (err && typeof err.serverMessage === "string" && err.serverMessage) return err.serverMessage.slice(0, 300);
-  return t(fallbackKey);
-}
-function remoteErrorNeedsRefresh(err) {
-  if (!err) return false;
-  if (err.name === "RemoteNetworkError") return true;
-  if (err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504) return true;
-  const code = typeof err.code === "string" ? err.code.toUpperCase() : "";
-  return code === "REMOTE_UNAVAILABLE" || code === "NOT_CONFIGURED" || code === "OFFLINE" || code === "REMOTE_OFFLINE";
-}
+// src/client/group-helpers.js
 function groupMentionSegments(text, members) {
   const s = text === null || text === void 0 ? "" : String(text);
   if (!s) return [];
@@ -2838,985 +2473,302 @@ function groupInboxSummaryOf(t, item) {
   const reason = typeof it.waitReason === "string" ? it.waitReason : "";
   return reason || preview || groupInboxTypeLabel(t, it.type);
 }
-function getJsonSameOrigin(url, signal) {
-  const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
-  if (signal) init.signal = signal;
-  return requestRemoteJson(url, init, "group api error");
+
+// src/client/remote-status.js
+function remotePollDelay(employee, activeCount, available) {
+  if (!available) return null;
+  const active = (Number(activeCount) || 0) > 0;
+  if (employee === "ds_intranet") return active ? REMOTE_POLL_ACTIVE_MS : REMOTE_POLL_IDLE_MS;
+  return active ? REMOTE_POLL_BACKGROUND_MS : null;
 }
-function pendingKindOf(st) {
-  const k = st && st.pendingInteraction && st.pendingInteraction.kind;
-  return k === "approval" || k === "question" || k === "plan-review" ? k : "";
+function remoteLastTask(snapshot) {
+  const tasks = snapshot && Array.isArray(snapshot.tasks) ? snapshot.tasks : [];
+  return tasks.length ? tasks[tasks.length - 1] : null;
 }
-function dsCodeOfStatus(st) {
-  const k = pendingKindOf(st);
-  if (k === "approval") return { level: "warn", key: "dsApproval" };
-  if (k === "question" || k === "plan-review") return { level: "warn", key: "dsAnswer" };
-  if (st && st.running) return { level: "busy", key: "dsWorking" };
-  return { level: "idle", key: "dsIdle" };
+function remoteStateKey(state) {
+  switch (state) {
+    case "pending":
+      return "remoteStatePending";
+    case "queued":
+      return "remoteStateQueued";
+    case "approved":
+      return "remoteStateApproved";
+    case "running":
+      return "remoteStateRunning";
+    case "uploading":
+      return "remoteStateUploading";
+    case "downloading":
+      return "remoteStateDownloading";
+    case "completed":
+      return "remoteStateCompleted";
+    case "failed":
+      return "remoteStateFailed";
+    case "denied":
+      return "remoteStateDenied";
+    case "expired":
+      return "remoteStateExpired";
+    case "cancelled":
+      return "remoteStateCancelled";
+    default:
+      return "remoteStateUnknown";
+  }
 }
-function aggregateDeepSeek(ids, statuses) {
-  let running = false;
-  let approval = false;
-  let answer = false;
-  if (statuses && typeof statuses.get === "function") {
-    for (let i = 0; i < ids.length; i++) {
-      const st = statuses.get(ids[i]);
-      if (!st) continue;
-      const k = pendingKindOf(st);
-      if (k === "approval") approval = true;
-      else if (k === "question" || k === "plan-review") answer = true;
-      if (st.running) running = true;
+function remoteTypeKey(type) {
+  switch (type) {
+    case "task":
+      return "remoteTypeTask";
+    case "pull":
+      return "remoteTypePull";
+    case "push":
+      return "remoteTypePush";
+    case "secret":
+      return "remoteTypeSecret";
+    default:
+      return "remoteTypeOther";
+  }
+}
+function aggregateRemote(health, snapshot) {
+  if (!health || health.available !== true) return { level: "offline", key: "remoteStatusUnchecked" };
+  if (health.configured === false) return { level: "offline", key: "remoteStatusUnconfigured" };
+  const pending = snapshot && Array.isArray(snapshot.pending) ? snapshot.pending : [];
+  if (pending.length > 0) return { level: "warn", key: "remoteStatusPending" };
+  const active = !!(snapshot && Number(snapshot.active_count) > 0);
+  if (active) return { level: "busy", key: "remoteStatusActive" };
+  const last = remoteLastTask(snapshot);
+  if (last && REMOTE_FAILED_STATES.indexOf(last.state) !== -1) return { level: "error", key: "remoteStatusFailed" };
+  const conn = snapshot && snapshot.connectivity ? snapshot.connectivity.state : "";
+  if (conn === "online") return { level: "ok", key: "remoteStatusOnline" };
+  if (conn === "offline") return { level: "offline", key: "remoteStatusOffline" };
+  return { level: "offline", key: snapshot ? "remoteStatusUnknown" : "remoteStatusUnchecked" };
+}
+function remoteSnippet(value, n) {
+  const text = oneLine(value);
+  const max = n || 48;
+  return text.length > max ? text.slice(0, max - 1) + "…" : text;
+}
+function remoteRowBusy(snapshot, sessionId) {
+  if (!snapshot) return false;
+  const tasks = Array.isArray(snapshot.tasks) ? snapshot.tasks : [];
+  if (tasks.some(function(t) {
+    return t && REMOTE_ACTIVE_STATES.indexOf(t.state) !== -1;
+  })) return true;
+  const pending = Array.isArray(snapshot.pending) ? snapshot.pending : [];
+  return !!(sessionId && pending.some(function(p) {
+    return p && p.caller_session_id === sessionId;
+  }));
+}
+function remoteTaskTimeMs(task) {
+  const ms = task && task.created_at ? Date.parse(task.created_at) : NaN;
+  return Number.isFinite(ms) ? ms : 0;
+}
+function mergeRemoteTaskLists(prevTasks, recordTasks, pendingTasks) {
+  const byId = /* @__PURE__ */ new Map();
+  const seqById = /* @__PURE__ */ new Map();
+  let seq = 0;
+  const add = function(task, overwrite) {
+    if (!task || typeof task !== "object") return;
+    const id = typeof task.id === "string" && task.id ? task.id : "";
+    if (!id) return;
+    if (!byId.has(id)) {
+      byId.set(id, Object.assign({}, task));
+      seqById.set(id, seq++);
+    } else if (overwrite) {
+      byId.set(id, Object.assign({}, byId.get(id), task));
     }
-  }
-  if (approval) return { level: "warn", key: "dsApproval" };
-  if (answer) return { level: "warn", key: "dsAnswer" };
-  if (running) return { level: "busy", key: "dsWorking" };
-  return { level: "idle", key: "dsIdle" };
+  };
+  (Array.isArray(prevTasks) ? prevTasks : []).forEach(function(t) {
+    add(t, false);
+  });
+  const records = (Array.isArray(recordTasks) ? recordTasks : []).slice().sort(function(a, b) {
+    const ta = remoteTaskTimeMs(a);
+    const tb = remoteTaskTimeMs(b);
+    if (ta !== tb) return ta - tb;
+    return String(a && a.id || "").localeCompare(String(b && b.id || ""));
+  });
+  records.forEach(function(r) {
+    add(r, true);
+  });
+  const pending = (Array.isArray(pendingTasks) ? pendingTasks : []).slice().sort(function(a, b) {
+    return remoteTaskTimeMs(a) - remoteTaskTimeMs(b);
+  });
+  pending.forEach(function(p) {
+    add(p, true);
+  });
+  return Array.from(byId.keys()).map(function(id) {
+    return { task: byId.get(id), seq: seqById.get(id) };
+  }).sort(function(a, b) {
+    const ta = remoteTaskTimeMs(a.task);
+    const tb = remoteTaskTimeMs(b.task);
+    if (ta !== tb) return ta - tb;
+    return a.seq - b.seq;
+  }).map(function(x) {
+    return x.task;
+  });
 }
-function aggregateGemini(data, activeTurn, summaryRunning) {
-  const s = data && data.status ? data.status : null;
-  const ownRunning = !!(s && (s.state === "thinking" || s.state === "tool"));
-  const busy = ownRunning || !!activeTurn || !!summaryRunning;
-  if (busy) {
-    if (s && s.state === "tool") return { level: "busy", key: "gsTool" };
-    if (s && s.state === "thinking") return { level: "busy", key: "gsThinking" };
-    return { level: "busy", key: "gsBusy" };
-  }
-  if (s && s.state === "failed") return { level: "error", key: "gsFailed" };
-  return { level: "idle", key: "gsIdle" };
+function remoteStaleIdleTasks(tasks) {
+  if (!Array.isArray(tasks)) return tasks;
+  return tasks.map(function(t) {
+    if (t && REMOTE_ACTIVE_STATES.indexOf(t.state) !== -1) return Object.assign({}, t, { state: "unknown" });
+    return t;
+  });
 }
-function isRunningTurn(turn) {
-  return !!(turn && turn.status === "running");
-}
-function isSnapshotBusy(data) {
-  if (!data) return false;
-  if (data.active_turn && data.active_turn.status === "running") return true;
-  if (data.status && (data.status.state === "thinking" || data.status.state === "tool")) return true;
-  if (Array.isArray(data.turns)) {
-    for (let i = 0; i < data.turns.length; i++) if (isRunningTurn(data.turns[i])) return true;
-  }
-  const meta = data.current_turn && data.current_turn.meta ? data.current_turn.meta : null;
-  if (meta && meta.status === "running") return true;
-  if (Array.isArray(data.jobs)) {
-    for (let i = 0; i < data.jobs.length; i++) if (data.jobs[i] && data.jobs[i].status === "running") return true;
-  }
-  return false;
-}
-function toolsElapsedSeconds(tools, turn, now) {
-  let sum = 0;
-  let any = false;
-  for (let i = 0; i < tools.length; i++) {
-    const d = tools[i] && tools[i].duration_seconds;
-    if (Number.isFinite(d) && d >= 0) {
-      sum += d;
-      any = true;
+function mergeRemoteKnown(known, json, currentSid) {
+  if (!known || typeof known.get !== "function" || typeof known.set !== "function" || !json) return;
+  const sid = typeof currentSid === "string" ? currentSid : "";
+  if (sid) known.set(sid, { snapshot: json, busy: remoteRowBusy(json, sid) });
+  const activeCount = Number(json.active_count) || 0;
+  const pendingAll = Array.isArray(json.pending) ? json.pending : [];
+  const pendingByCaller = /* @__PURE__ */ new Map();
+  pendingAll.forEach(function(p) {
+    const cid = p && typeof p.caller_session_id === "string" && p.caller_session_id ? p.caller_session_id : "";
+    if (!cid || cid === sid) return;
+    if (!pendingByCaller.has(cid)) pendingByCaller.set(cid, []);
+    pendingByCaller.get(cid).push(p);
+  });
+  const recordsByCaller = /* @__PURE__ */ new Map();
+  const records = Array.isArray(json.records) ? json.records : [];
+  records.forEach(function(r) {
+    if (!r || r.type !== "task") return;
+    const cid = typeof r.caller_session_id === "string" && r.caller_session_id ? r.caller_session_id : "";
+    if (!cid || cid === sid) return;
+    if (!recordsByCaller.has(cid)) recordsByCaller.set(cid, []);
+    recordsByCaller.get(cid).push(r);
+  });
+  const callers = /* @__PURE__ */ new Set();
+  recordsByCaller.forEach(function(v, k) {
+    callers.add(k);
+  });
+  pendingByCaller.forEach(function(v, k) {
+    callers.add(k);
+  });
+  callers.forEach(function(caller) {
+    const prevEntry = known.get(caller);
+    const prevSnap = prevEntry && prevEntry.snapshot ? prevEntry.snapshot : {};
+    const prevTasks = Array.isArray(prevSnap.tasks) ? prevSnap.tasks : [];
+    const callerPending = pendingByCaller.get(caller) || [];
+    const pendingTasks = callerPending.filter(function(p) {
+      return p && p.type === "task";
+    });
+    let mergedTasks = mergeRemoteTaskLists(prevTasks, recordsByCaller.get(caller) || [], pendingTasks);
+    let busy;
+    if (activeCount === 0) {
+      mergedTasks = remoteStaleIdleTasks(mergedTasks);
+      busy = false;
+    } else {
+      busy = null;
     }
+    const nextSnap = Object.assign({}, prevSnap, {
+      tasks: mergedTasks,
+      pending: callerPending,
+      active_count: activeCount
+    });
+    if (json.connectivity && typeof json.connectivity === "object") nextSnap.connectivity = json.connectivity;
+    if (busy === null) busy = remoteRowBusy(nextSnap, caller);
+    known.set(caller, { snapshot: nextSnap, busy });
+  });
+  if (activeCount === 0) {
+    known.forEach(function(entry, key) {
+      if (key === sid || callers.has(key) || !entry) return;
+      const prevSnap = entry.snapshot || {};
+      const prevTasks = Array.isArray(prevSnap.tasks) ? prevSnap.tasks : [];
+      const nextTasks = remoteStaleIdleTasks(prevTasks);
+      const changed = nextTasks.some(function(t, i) {
+        return t !== prevTasks[i];
+      });
+      known.set(key, {
+        snapshot: changed ? Object.assign({}, prevSnap, { tasks: nextTasks }) : prevSnap,
+        busy: false
+      });
+    });
   }
-  if (any) return sum;
-  if (turn) {
-    if (Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) return turn.duration_seconds;
-    const a = asDate(turn.started_at);
-    const b = turn.finished_at ? asDate(turn.finished_at) : turn.status === "running" ? new Date(now) : null;
-    if (a && b) return Math.max(0, (b.getTime() - a.getTime()) / 1e3);
+}
+function remoteRowSummary(snapshot, sessionId, t) {
+  if (!snapshot) return t("remoteNoTasks");
+  const tasks = Array.isArray(snapshot.tasks) ? snapshot.tasks : [];
+  const pending = Array.isArray(snapshot.pending) ? snapshot.pending : [];
+  const matchingPending = pending.filter(function(p) {
+    return p && p.caller_session_id === sessionId;
+  });
+  const last = tasks.length ? tasks[tasks.length - 1] : null;
+  if (last && last.state === "pending") {
+    const text = remoteSnippet(last.title || last.user_text || last.progress || t("remoteTypeTask"), 40);
+    return t("remoteSummaryPending", { text });
   }
+  if (matchingPending.length) {
+    const p = matchingPending[0];
+    const text = remoteSnippet(p.title || p.user_text || t(remoteTypeKey(p.type)), 40);
+    return t("remoteSummaryPending", { text });
+  }
+  if (last) {
+    const state = String(last.state || "");
+    const base = last.title || last.user_text || t("remoteTypeTask");
+    if (state === "queued") return t("remoteSummaryQueued", { text: remoteSnippet(last.progress || base, 40) });
+    if (REMOTE_ACTIVE_STATES.indexOf(state) !== -1) return t("remoteSummaryRunning", { text: remoteSnippet(last.progress || base, 40) });
+    if (state === "completed") return t("remoteSummaryCompleted", { text: remoteSnippet(last.result || base, 40) });
+    if (state === "failed") return t("remoteSummaryFailed", { text: remoteSnippet(last.error || last.progress || base, 40) });
+    if (state === "denied") return t("remoteSummaryDenied", { text: remoteSnippet(last.error || last.progress || base, 40) });
+    if (state === "expired") return t("remoteSummaryExpired", { text: remoteSnippet(last.error || last.progress || base, 40) });
+    return t("remoteSummaryUnknown", { text: remoteSnippet(base, 40) });
+  }
+  if (snapshot.session && snapshot.session.pending_new_session === true) return t("remoteSummaryPendingNew");
+  return t("remoteNoTasks");
+}
+function remoteRemainingMinutes(item, now) {
+  if (!item) return null;
+  if (Number.isFinite(item.expires_in_seconds)) return Math.max(0, Math.ceil(item.expires_in_seconds / 60));
+  const exp = item.expires_at ? Date.parse(item.expires_at) : NaN;
+  if (Number.isFinite(exp)) return Math.max(0, Math.ceil((exp - now) / 6e4));
   return null;
 }
-function totalTokensOf(usage) {
-  if (!usage || typeof usage !== "object") return null;
-  const {
-    input_tokens: input,
-    cache_read_tokens: cacheRead,
-    cache_write_tokens: cacheWrite,
-    output_tokens: output,
-    total_tokens: reported
-  } = geminiUsageFields(usage);
-  if (input !== null || cacheRead !== null || cacheWrite !== null || output !== null) {
-    const partsTotal = (input || 0) + (cacheRead || 0) + (cacheWrite || 0) + (output || 0);
-    if (reported === null) return partsTotal;
-    if ((cacheRead || 0) > 0 && reported <= (input || 0) + (output || 0)) return partsTotal;
-    return reported;
-  }
-  return reported;
+function remoteCodeRemainingMs(entry, now) {
+  if (!entry || !entry.expires_at) return null;
+  const exp = Date.parse(entry.expires_at);
+  if (!Number.isFinite(exp)) return null;
+  return exp - now;
 }
-function readLocal(key) {
-  try {
-    if (typeof localStorage === "undefined") return null;
-    return localStorage.getItem(key);
-  } catch (e) {
-    return null;
-  }
+function formatRemoteCountdown(ms) {
+  const total = Math.max(0, Math.ceil(ms / 1e3));
+  const h17 = Math.floor(total / 3600);
+  const m = Math.floor(total % 3600 / 60);
+  const s = total % 60;
+  return h17 > 0 ? h17 + ":" + pad2(m) + ":" + pad2(s) : m + ":" + pad2(s);
 }
-function writeLocal(key, value) {
-  try {
-    if (typeof localStorage === "undefined") return;
-    if (value === null || value === void 0) localStorage.removeItem(key);
-    else localStorage.setItem(key, String(value));
-  } catch (e) {
-  }
+function remoteNeedsFold(text, maxChars, maxLines) {
+  const value = String(text === null || text === void 0 ? "" : text);
+  const chars = maxChars || REMOTE_FOLD_CHARS;
+  const lines = maxLines || REMOTE_FOLD_LINES;
+  if (value.length > chars) return true;
+  return value.split(/\r?\n/).length > lines;
 }
-function readCollapsed() {
-  return readLocal(LS_COLLAPSED) === "1";
+function remoteFoldPreview(text, maxChars, maxLines) {
+  const value = String(text === null || text === void 0 ? "" : text);
+  const chars = maxChars || REMOTE_FOLD_CHARS;
+  const lines = maxLines || REMOTE_FOLD_LINES;
+  if (!remoteNeedsFold(value, chars, lines)) return value;
+  const parts = value.split(/\r?\n/);
+  if (parts.length > lines) return parts.slice(0, lines).join("\n") + "…";
+  return value.slice(0, chars) + "…";
 }
-function readStoredModel() {
-  const v = readLocal(LS_MODEL);
-  for (let i = 0; i < MODEL_OPTIONS.length; i++) if (MODEL_OPTIONS[i].id === v) return v;
-  return DEFAULT_MODEL;
-}
-var ERROR_TEXT_KEYS = {
-  MESSAGE_TOO_LONG: "errTooLong",
-  SESSION_UNAVAILABLE: "errUnavailable",
-  RELAY_BUSY: "errRelayBusy",
-  RELAY_UNAVAILABLE: "errRelayUnavailable",
-  EMPTY_MESSAGE: "errEmpty",
-  NO_ACTIVE_TURN: "errNoActive",
-  NOT_OWNER: "errNotOwner"
-};
-function makeApiError(json, status) {
-  const code = json && typeof json.code === "string" ? json.code : "";
-  const msg = json && typeof json.message === "string" ? json.message.slice(0, 300) : "";
-  const err = new Error(msg || code || "HTTP " + status);
-  err.name = "ApiError";
-  err.code = code;
-  err.serverMessage = msg;
-  return err;
-}
-function friendlyError(t, err, fallbackKey) {
-  if (err && err.code && ERROR_TEXT_KEYS[err.code]) return t(ERROR_TEXT_KEYS[err.code]);
-  return remoteErrorText(t, err, fallbackKey);
-}
-function postJson(url, body) {
-  return fetch(url, {
-    method: "POST",
-    credentials: "same-origin",
-    cache: "no-store",
-    headers: { "content-type": "application/json", accept: "application/json", "x-dsh-employee-center": "1" },
-    body: JSON.stringify(body)
-  }).then(function(res) {
-    return res.json().catch(function() {
-      return null;
-    }).then(function(json) {
-      if (!res.ok || !json || json.ok === false) throw makeApiError(json, res.status);
-      return json;
-    });
+function pruneRemoteCodes(codes, snapshot) {
+  if (!codes || typeof codes.forEach !== "function" || typeof codes.delete !== "function") return false;
+  if (!snapshot || !Array.isArray(snapshot.pending)) return false;
+  const pendingIds = /* @__PURE__ */ new Set();
+  snapshot.pending.forEach(function(p) {
+    if (p && typeof p.id === "string" && p.id) pendingIds.add(p.id);
   });
-}
-function copyText(text) {
-  if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-    return navigator.clipboard.writeText(text);
-  }
-  return Promise.reject(new Error("clipboard unavailable"));
-}
-function useLocaleRevision(locale) {
-  const pair = useState(0);
-  const setRev = pair[1];
-  useEffect(function() {
-    if (!locale || typeof locale.subscribe !== "function") return void 0;
-    return locale.subscribe(function() {
-      setRev(function(v) {
-        return v + 1;
-      });
-    });
-  }, [locale]);
-}
-function selectSelf(snapshot) {
-  return snapshot;
-}
-function useStd(props, name, selector, fallback) {
-  const fn = props ? props[name] : null;
-  if (typeof fn === "function") return fn(selector);
-  return fallback;
-}
-function useNow(active) {
-  const pair = useState(function() {
-    return Date.now();
+  const generatedMs = Date.parse(snapshot.generated_at || "");
+  let changed = false;
+  const drop = [];
+  codes.forEach(function(entry, requestId) {
+    if (pendingIds.has(requestId)) return;
+    if (Number.isFinite(generatedMs) && entry && Number.isFinite(entry.createdAt) && generatedMs < entry.createdAt - 1e3) return;
+    drop.push(requestId);
   });
-  const now = pair[0];
-  const setNow = pair[1];
-  useEffect(function() {
-    if (!active) return void 0;
-    setNow(Date.now());
-    const timer = setInterval(function() {
-      setNow(Date.now());
-    }, 1e3);
-    return function() {
-      clearInterval(timer);
-    };
-  }, [active]);
-  return now;
-}
-var knownBindings = /* @__PURE__ */ new Map();
-var knownBindingListeners = /* @__PURE__ */ new Set();
-var knownBindingsVersion = 0;
-var summaryActiveAt = 0;
-function bindingSummaryIsFresh(now) {
-  const at = now === void 0 ? Date.now() : now;
-  return summaryActiveAt > 0 && at - summaryActiveAt < SUMMARY_FRESH_MS;
-}
-function resetBindingSummaryClock() {
-  summaryActiveAt = 0;
-}
-function notifyKnownBindings() {
-  knownBindingsVersion += 1;
-  knownBindingListeners.forEach(function(fn) {
-    try {
-      fn();
-    } catch (e) {
-    }
+  drop.forEach(function(id) {
+    codes.delete(id);
+    changed = true;
   });
-}
-function normalizeBindingInfo(info) {
-  const src = info || {};
-  return {
-    bound: src.bound === true,
-    excerpt: excerptOf(src.excerpt),
-    running: src.running === true,
-    activeTurnId: typeof src.activeTurnId === "string" && src.activeTurnId ? src.activeTurnId : null,
-    updatedAt: typeof src.updatedAt === "string" ? src.updatedAt : "",
-    model: typeof src.model === "string" ? src.model : "",
-    conversationId: typeof src.conversationId === "string" ? src.conversationId : ""
-  };
-}
-function sameBindingInfo(a, b) {
-  if (!a || !b) return false;
-  return a.bound === b.bound && a.excerpt === b.excerpt && a.running === b.running && a.activeTurnId === b.activeTurnId && a.updatedAt === b.updatedAt && a.model === b.model && a.conversationId === b.conversationId;
-}
-function deriveKnownBinding(data) {
-  const b = data && data.binding ? data.binding : null;
-  const turns = data && Array.isArray(data.turns) ? data.turns : [];
-  const last = turns.length ? turns[turns.length - 1] : null;
-  let excerpt = "";
-  if (last) {
-    const src = typeof last.response === "string" && last.response.trim() ? last.response : typeof last.user_text === "string" ? last.user_text : "";
-    excerpt = excerptOf(src);
-  }
-  const bound = turns.length > 0 || !!(b && (b.conversation_id || Array.isArray(b.turn_ids) && b.turn_ids.length > 0));
-  const sessionId = data && data.session && typeof data.session.id === "string" ? data.session.id : "";
-  const at = data && data.active_turn && data.active_turn.status === "running" ? data.active_turn : null;
-  const atMatch = !!(at && sessionId && at.dsh_session_id === sessionId);
-  let runningTurn = null;
-  for (let i = 0; i < turns.length; i++) if (isRunningTurn(turns[i])) {
-    runningTurn = turns[i];
-    break;
-  }
-  const running = atMatch || !!runningTurn;
-  const activeTurnId = atMatch && at.turn_id ? String(at.turn_id) : runningTurn && runningTurn.turn_id ? String(runningTurn.turn_id) : null;
-  return {
-    bound,
-    excerpt,
-    running,
-    activeTurnId,
-    updatedAt: b && typeof b.updated_at === "string" ? b.updated_at : "",
-    model: b && typeof b.model === "string" && b.model || (last && typeof last.model === "string" ? last.model : ""),
-    conversationId: b && typeof b.conversation_id === "string" ? b.conversation_id : ""
-  };
-}
-function rememberBinding(sessionId, info) {
-  if (!sessionId) return;
-  if (bindingSummaryIsFresh()) return;
-  const next = normalizeBindingInfo(info);
-  const prev = knownBindings.get(sessionId);
-  if (!next.bound) {
-    if (prev) {
-      knownBindings.delete(sessionId);
-      notifyKnownBindings();
-    }
-    return;
-  }
-  if (prev) {
-    if (!next.updatedAt && prev.updatedAt) next.updatedAt = prev.updatedAt;
-    if (!next.model && prev.model) next.model = prev.model;
-    if (!next.conversationId && prev.conversationId) next.conversationId = prev.conversationId;
-  }
-  if (prev && sameBindingInfo(prev, next)) return;
-  knownBindings.set(sessionId, next);
-  notifyKnownBindings();
-}
-function applyBindingsSummary(json) {
-  if (!json || json.ok !== true || !json.bindings || typeof json.bindings !== "object" || Array.isArray(json.bindings)) return false;
-  const next = /* @__PURE__ */ new Map();
-  const keys = Object.keys(json.bindings);
-  for (let i = 0; i < keys.length; i++) {
-    const sid = keys[i];
-    const b = json.bindings[sid];
-    if (!sid || !b || b.bound !== true) continue;
-    next.set(sid, normalizeBindingInfo({
-      bound: true,
-      excerpt: typeof b.excerpt === "string" ? b.excerpt : "",
-      running: b.running === true,
-      activeTurnId: typeof b.active_turn_id === "string" ? b.active_turn_id : null,
-      updatedAt: typeof b.updated_at === "string" ? b.updated_at : "",
-      model: typeof b.model === "string" ? b.model : "",
-      conversationId: typeof b.conversation_id === "string" ? b.conversation_id : ""
-    }));
-  }
-  let changed = next.size !== knownBindings.size;
-  if (!changed) {
-    next.forEach(function(value, key) {
-      if (!sameBindingInfo(knownBindings.get(key), value)) changed = true;
-    });
-  }
-  summaryActiveAt = Date.now();
-  if (changed) {
-    knownBindings.clear();
-    next.forEach(function(value, key) {
-      knownBindings.set(key, value);
-    });
-    notifyKnownBindings();
-  }
-  return true;
-}
-function anyKnownRunning() {
-  let busy = false;
-  knownBindings.forEach(function(info) {
-    if (info && info.bound && (info.running || info.activeTurnId)) busy = true;
-  });
-  return busy;
-}
-function useKnownBindings() {
-  const pair = useState(0);
-  const bump = pair[1];
-  useEffect(function() {
-    const fn = function() {
-      bump(function(v) {
-        return v + 1;
-      });
-    };
-    knownBindingListeners.add(fn);
-    return function() {
-      knownBindingListeners.delete(fn);
-    };
-  }, []);
-  return knownBindings;
-}
-function useBindingsSummary(active, refreshKey) {
-  useEffect(function() {
-    if (!active) return void 0;
-    let disposed = false;
-    let timer = null;
-    let controller = null;
-    let inFlight = false;
-    const isHidden = function() {
-      return typeof document !== "undefined" && document.visibilityState === "hidden";
-    };
-    const clearTimer = function() {
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-    };
-    const schedule = function() {
-      if (disposed) return;
-      clearTimer();
-      timer = setTimeout(tick, SUMMARY_POLL_MS);
-    };
-    const tick = function() {
-      if (disposed || inFlight || isHidden()) return;
-      clearTimer();
-      inFlight = true;
-      controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
-      if (controller) init.signal = controller.signal;
-      fetch(BINDINGS_SUMMARY_URL, init).then(function(res) {
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        return res.json();
-      }).then(function(json) {
-        if (disposed) return;
-        inFlight = false;
-        if (json && json.ok === true) {
-          let applied = false;
-          try {
-            applied = applyBindingsSummary(json);
-          } catch (e) {
-            applied = false;
-          }
-          if (!applied) resetBindingSummaryClock();
-        } else resetBindingSummaryClock();
-        schedule();
-      }).catch(function(e) {
-        if (disposed) return;
-        inFlight = false;
-        if (e && e.name === "AbortError") return;
-        resetBindingSummaryClock();
-        schedule();
-      });
-    };
-    const onVisibility = function() {
-      if (disposed) return;
-      if (isHidden()) {
-        clearTimer();
-        return;
-      }
-      resetBindingSummaryClock();
-      tick();
-    };
-    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
-    tick();
-    return function() {
-      disposed = true;
-      clearTimer();
-      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
-      if (controller) {
-        try {
-          controller.abort();
-        } catch (e) {
-        }
-      }
-    };
-  }, [active, refreshKey]);
-}
-function useRemoteHealth() {
-  const pair = useState(function() {
-    return { checked: false, available: false, configured: true };
-  });
-  const health = pair[0];
-  const setHealth = pair[1];
-  const noncePair = useState(0);
-  const nonce = noncePair[0];
-  useEffect(function() {
-    let disposed = false;
-    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
-    if (controller) init.signal = controller.signal;
-    fetch(REMOTE_HEALTH_URL, init).then(function(res) {
-      if (!res || res.status !== 200) throw new Error("HTTP " + (res ? res.status : "?"));
-      return res.json();
-    }).then(function(json) {
-      if (disposed) return;
-      if (json && json.ok === true) setHealth({ checked: true, available: true, configured: json.configured !== false });
-      else setHealth({ checked: true, available: false, configured: false });
-    }).catch(function() {
-      if (disposed) return;
-      setHealth({ checked: true, available: false, configured: false });
-    });
-    return function() {
-      disposed = true;
-      if (controller) {
-        try {
-          controller.abort();
-        } catch (e) {
-        }
-      }
-    };
-  }, [nonce]);
-  return {
-    health,
-    hide: function() {
-      setHealth({ checked: true, available: false, configured: false });
-    },
-    recheck: function() {
-      setNonce(function(v) {
-        return v + 1;
-      });
-    }
-  };
-}
-function useRemoteSnapshot(sessionId, employee, available, onSnapshot, onUnavailable) {
-  const sid = typeof sessionId === "string" ? sessionId : "";
-  const avail = !!available;
-  const stPair = useState(function() {
-    return { key: sid, data: null, error: null, loading: false };
-  });
-  const st = stPair[0];
-  const setSt = stPair[1];
-  const noncePair = useState(0);
-  const nonce = noncePair[0];
-  const setNonce2 = noncePair[1];
-  const dataRef = useRef(null);
-  const prevNonceRef = useRef(nonce);
-  const callbacksRef = useRef({ onSnapshot, onUnavailable });
-  callbacksRef.current.onSnapshot = onSnapshot;
-  callbacksRef.current.onUnavailable = onUnavailable;
-  useEffect(function() {
-    setSt(function(prev) {
-      if (prev.key === sid) return prev;
-      return { key: sid, data: null, error: null, loading: avail };
-    });
-  }, [sid, avail]);
-  useEffect(function() {
-    if (!avail) return void 0;
-    let disposed = false;
-    let timer = null;
-    let controller = null;
-    let inFlight = false;
-    const currentSid = sid;
-    const isHidden = function() {
-      return typeof document !== "undefined" && document.visibilityState === "hidden";
-    };
-    const clearTimer = function() {
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-    };
-    const lastActiveCount = function() {
-      return dataRef.current ? Number(dataRef.current.active_count) || 0 : 0;
-    };
-    const schedule = function() {
-      if (disposed) return;
-      clearTimer();
-      const delay = remotePollDelay(employee, lastActiveCount(), avail);
-      if (delay !== null) timer = setTimeout(tick, delay);
-    };
-    const tick = function() {
-      if (disposed || inFlight || isHidden()) return;
-      clearTimer();
-      inFlight = true;
-      controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const url = REMOTE_SNAPSHOT_URL + (currentSid ? "?dsh_session_id=" + encodeURIComponent(currentSid) : "");
-      const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
-      if (controller) init.signal = controller.signal;
-      fetch(url, init).then(function(res) {
-        return res.json().catch(function() {
-          return null;
-        }).then(function(json) {
-          if (res.status === 404) {
-            const err = new Error("HTTP 404");
-            err.status = 404;
-            throw err;
-          }
-          if (!res.ok) {
-            const msg = json && (json.message || json.error);
-            const err = new Error(msg ? String(msg) : "HTTP " + res.status);
-            err.status = res.status;
-            throw err;
-          }
-          if (!json || json.ok !== true) {
-            const msg = json && (json.message || json.error);
-            throw new Error(msg ? String(msg) : "bad remote snapshot");
-          }
-          return json;
-        });
-      }).then(function(json) {
-        if (disposed) return;
-        inFlight = false;
-        dataRef.current = json;
-        setSt({ key: currentSid, data: json, error: null, loading: false });
-        try {
-          if (typeof callbacksRef.current.onSnapshot === "function") callbacksRef.current.onSnapshot(json, currentSid);
-        } catch (e) {
-        }
-        schedule();
-      }).catch(function(e) {
-        if (disposed) return;
-        inFlight = false;
-        if (e && e.name === "AbortError") return;
-        if (e && e.status === 404) {
-          try {
-            if (typeof callbacksRef.current.onUnavailable === "function") callbacksRef.current.onUnavailable();
-          } catch (err) {
-          }
-          return;
-        }
-        const msg = String(e && e.message || e || "读取失败").slice(0, 240);
-        setSt(function(prev) {
-          return { key: currentSid, data: prev.key === currentSid ? prev.data : null, error: msg, loading: false };
-        });
-        schedule();
-      });
-    };
-    const onVisibility = function() {
-      if (disposed) return;
-      if (isHidden()) {
-        clearTimer();
-        if (controller) {
-          try {
-            controller.abort();
-          } catch (e) {
-          }
-        }
-        return;
-      }
-      if (employee === "ds_intranet" || lastActiveCount() > 0) tick();
-    };
-    const nonceChanged = prevNonceRef.current !== nonce;
-    prevNonceRef.current = nonce;
-    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
-    const immediate = nonceChanged || employee === "ds_intranet";
-    if (immediate || lastActiveCount() > 0) {
-      setSt(function(prev) {
-        if (prev.key === currentSid && prev.data) return prev;
-        return { key: currentSid, data: null, error: null, loading: true };
-      });
-    }
-    if (immediate) tick();
-    else schedule();
-    return function() {
-      disposed = true;
-      clearTimer();
-      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
-      if (controller) {
-        try {
-          controller.abort();
-        } catch (e) {
-        }
-      }
-    };
-  }, [avail, sid, employee, nonce]);
-  const current = st.key === sid ? st : { key: sid, data: null, error: null, loading: avail };
-  return {
-    data: current.data,
-    error: current.error,
-    loading: !!current.loading && !current.data,
-    reload: function() {
-      setNonce2(function(n) {
-        return n + 1;
-      });
-    }
-  };
-}
-function useGroupSnapshot(active, groupId, refreshKey, sourceSessionId, title) {
-  const activeBool = !!active;
-  const gid = typeof groupId === "string" ? groupId : "";
-  const sourceId = typeof sourceSessionId === "string" ? sourceSessionId : "";
-  const titleText = typeof title === "string" ? title : "";
-  const pair = useState(function() {
-    return { groups: [], group: null, capabilities: null, loading: false, error: null, errorStatus: 0, initialized: false };
-  });
-  const st = pair[0];
-  const setSt = pair[1];
-  const gidRef = useRef(gid);
-  gidRef.current = gid;
-  useEffect(function() {
-    if (!activeBool) return void 0;
-    let disposed = false;
-    let timer = null;
-    let controller = null;
-    let inFlight = false;
-    let reqSeq = 0;
-    const isHidden = function() {
-      return typeof document !== "undefined" && document.visibilityState === "hidden";
-    };
-    const clearTimer = function() {
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-    };
-    const schedule = function() {
-      if (disposed) return;
-      clearTimer();
-      timer = setTimeout(tick, GROUP_POLL_MS);
-    };
-    const tick = function() {
-      if (disposed || inFlight || isHidden()) return;
-      clearTimer();
-      inFlight = true;
-      const seq = ++reqSeq;
-      controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const query = [];
-      if (gid) query.push("group_id=" + encodeURIComponent(gid));
-      if (sourceId) query.push("source_session_id=" + encodeURIComponent(sourceId));
-      if (titleText) query.push("title=" + encodeURIComponent(titleText));
-      const url = GROUP_SNAPSHOT_URL + (query.length ? "?" + query.join("&") : "");
-      Promise.resolve().then(function() {
-        return getJsonSameOrigin(url, controller ? controller.signal : void 0);
-      }).then(function(json) {
-        if (disposed || seq !== reqSeq) return;
-        inFlight = false;
-        controller = null;
-        setSt(function(prev) {
-          return {
-            groups: Array.isArray(json.groups) ? json.groups : prev.groups,
-            group: json.group && typeof json.group === "object" ? json.group : prev.group,
-            capabilities: json.capabilities && typeof json.capabilities === "object" ? json.capabilities : prev.capabilities,
-            loading: false,
-            error: null,
-            errorStatus: 0,
-            initialized: true
-          };
-        });
-        schedule();
-      }).catch(function(e) {
-        if (disposed || seq !== reqSeq) return;
-        inFlight = false;
-        controller = null;
-        if (e && e.name === "AbortError") return;
-        const msg = e && e.serverMessage || "";
-        setSt(function(prev) {
-          return Object.assign({}, prev, {
-            loading: false,
-            error: msg,
-            errorStatus: e && e.status || 0,
-            initialized: true
-          });
-        });
-        schedule();
-      });
-    };
-    const onVisibility = function() {
-      if (disposed) return;
-      if (isHidden()) {
-        clearTimer();
-        reqSeq += 1;
-        inFlight = false;
-        if (controller) {
-          try {
-            controller.abort();
-          } catch (e) {
-          }
-          controller = null;
-        }
-        return;
-      }
-      tick();
-    };
-    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
-    setSt(function(prev) {
-      return Object.assign({}, prev, { loading: true, error: null, errorStatus: 0 });
-    });
-    tick();
-    return function() {
-      disposed = true;
-      reqSeq += 1;
-      clearTimer();
-      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
-      if (controller) {
-        try {
-          controller.abort();
-        } catch (e) {
-        }
-      }
-    };
-  }, [activeBool, gid, refreshKey, sourceId, titleText]);
-  return st;
-}
-function useRoomsSnapshot(active, refreshKey) {
-  const activeBool = !!active;
-  const pair = useState({ rooms: [], hiddenSessionIds: [], loading: false, error: "", initialized: false });
-  const st = pair[0];
-  const setSt = pair[1];
-  useEffect(function() {
-    if (!activeBool) return void 0;
-    let disposed = false;
-    let timer = null;
-    let inFlight = false;
-    let controller = null;
-    const isHidden = function() {
-      return typeof document !== "undefined" && document.visibilityState === "hidden";
-    };
-    const clearTimer = function() {
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-    };
-    const schedule = function() {
-      if (!disposed) {
-        clearTimer();
-        timer = setTimeout(tick, 4e3);
-      }
-    };
-    const tick = function() {
-      if (disposed || inFlight || isHidden()) return;
-      clearTimer();
-      inFlight = true;
-      controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-      Promise.resolve().then(function() {
-        return getJsonSameOrigin(ROOMS_SNAPSHOT_URL, controller ? controller.signal : void 0);
-      }).then(function(json) {
-        if (disposed) return;
-        inFlight = false;
-        controller = null;
-        setSt({
-          rooms: Array.isArray(json && json.rooms) ? json.rooms : [],
-          hiddenSessionIds: Array.isArray(json && json.hiddenSessionIds) ? json.hiddenSessionIds.filter(function(x) {
-            return typeof x === "string" && x;
-          }) : [],
-          loading: false,
-          error: "",
-          initialized: true
-        });
-        schedule();
-      }, function(e) {
-        if (disposed) return;
-        inFlight = false;
-        controller = null;
-        if (e && e.name === "AbortError") return;
-        setSt(function(prev) {
-          return Object.assign({}, prev, { loading: false, error: e && e.serverMessage || "", initialized: true });
-        });
-        schedule();
-      });
-    };
-    const onVisibility = function() {
-      if (disposed) return;
-      if (isHidden()) {
-        clearTimer();
-        if (controller) {
-          try {
-            controller.abort();
-          } catch (e) {
-          }
-          controller = null;
-        }
-        inFlight = false;
-        return;
-      }
-      tick();
-    };
-    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
-    setSt(function(prev) {
-      return Object.assign({}, prev, { loading: true, error: "" });
-    });
-    tick();
-    return function() {
-      disposed = true;
-      clearTimer();
-      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
-      if (controller) {
-        try {
-          controller.abort();
-        } catch (e) {
-        }
-      }
-    };
-  }, [activeBool, refreshKey]);
-  return st;
-}
-function snapshotUrl(sessionId, legacy, turnId) {
-  if (legacy || !sessionId) {
-    return "/agy-panel/api/snapshot" + (turnId ? "?turn_id=" + encodeURIComponent(turnId) : "");
-  }
-  return "/agy-panel/api/snapshot?dsh_session_id=" + encodeURIComponent(sessionId);
-}
-function useSessionSnapshot(dshSessionId, active, options) {
-  const opts = options || {};
-  const legacy = !!opts.legacy;
-  const turnId = opts.turnId ? String(opts.turnId) : "";
-  const fast = !!opts.fast;
-  const sessionKey = String(dshSessionId || "");
-  const key = sessionKey + (legacy ? "|legacy|" + turnId : "");
-  const stPair = useState(function() {
-    return { id: key, data: null, error: null, loading: true };
-  });
-  const st = stPair[0];
-  const setSt = stPair[1];
-  const noncePair = useState(0);
-  const nonce = noncePair[0];
-  const setNonce2 = noncePair[1];
-  useEffect(function() {
-    setSt(function(prev) {
-      if (prev.id === key) return prev;
-      return { id: key, data: null, error: null, loading: true };
-    });
-  }, [key]);
-  useEffect(function() {
-    if (!active) return void 0;
-    let disposed = false;
-    let timer = null;
-    let controller = null;
-    let inFlight = false;
-    let lastData = null;
-    const url = snapshotUrl(dshSessionId, legacy, turnId);
-    const isHidden = function() {
-      return typeof document !== "undefined" && document.visibilityState === "hidden";
-    };
-    const clearTimer = function() {
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-    };
-    const schedule = function() {
-      if (disposed) return;
-      clearTimer();
-      const ms = fast || isSnapshotBusy(lastData) ? POLL_RUNNING_MS : POLL_IDLE_MS;
-      timer = setTimeout(tick, ms);
-    };
-    const tick = function() {
-      if (disposed || inFlight || isHidden()) return;
-      clearTimer();
-      inFlight = true;
-      controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
-      if (controller) init.signal = controller.signal;
-      fetch(url, init).then(function(res) {
-        return res.json().catch(function() {
-          return null;
-        }).then(function(json) {
-          if (!res.ok) {
-            const msg = json && (json.message || json.error);
-            throw new Error(msg ? String(msg) : "HTTP " + res.status);
-          }
-          if (!json || json.ok === false) {
-            const msg = json && (json.message || json.error);
-            throw new Error(msg ? String(msg) : "bad snapshot");
-          }
-          return json;
-        });
-      }).then(function(json) {
-        if (disposed) return;
-        inFlight = false;
-        lastData = json;
-        setSt({ id: key, data: json, error: null, loading: false });
-        try {
-          if (json && json.session && typeof json.session.id === "string" && json.session.id) {
-            rememberBinding(json.session.id, deriveKnownBinding(json));
-          }
-        } catch (e) {
-        }
-        schedule();
-      }).catch(function(e) {
-        if (disposed) return;
-        inFlight = false;
-        if (e && e.name === "AbortError") return;
-        const msg = String(e && e.message || e || "读取失败").slice(0, 240);
-        setSt(function(prev) {
-          return { id: key, data: prev.id === key ? prev.data : null, error: msg || "读取失败", loading: false };
-        });
-        schedule();
-      });
-    };
-    const onVisibility = function() {
-      if (disposed) return;
-      if (isHidden()) {
-        clearTimer();
-        return;
-      }
-      tick();
-    };
-    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
-    tick();
-    return function() {
-      disposed = true;
-      clearTimer();
-      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
-      if (controller) {
-        try {
-          controller.abort();
-        } catch (e) {
-        }
-      }
-    };
-  }, [key, nonce, active, fast]);
-  const current = st.id === key ? st : { id: key, data: null, error: null, loading: true };
-  return {
-    data: current.data,
-    error: current.error,
-    loading: !!current.loading && !current.data,
-    reload: function() {
-      setNonce2(function(n) {
-        return n + 1;
-      });
-    }
-  };
-}
-function codexTabStatus(quotaJson, snapshot) {
-  const q = quotaJson && typeof quotaJson === "object" ? quotaJson : null;
-  const quota = q && q.quota && typeof q.quota === "object" ? q.quota : null;
-  const s = snapshot && typeof snapshot === "object" ? snapshot : null;
-  if (q && q.ok === true) {
-    if (q.available === true) return { level: "ok", key: "codexStatusOk" };
-    if (quota && quota.ok === true) {
-      if (quota.code === "cli-not-logged-in") return { level: "warn", key: "codexStatusLoggedOut" };
-      return { level: "warn", key: "codexStatusNoQuota" };
-    }
-  }
-  if (s) {
-    if (s.codex_available === true) return { level: "ok", key: "codexStatusOk" };
-    if (s.codex_logged_in === true && s.codex_available === false) return { level: "warn", key: "codexStatusNoQuota" };
-  }
-  return { level: "idle", key: "codexStatusUnknown" };
+  return changed;
 }
 
 // src/client/primitives.js
@@ -3824,7 +2776,7 @@ var import_react2 = __toESM(require("react"), 1);
 var h = import_react2.default.createElement;
 var useState2 = import_react2.default.useState;
 var useEffect2 = import_react2.default.useEffect;
-var useRef2 = import_react2.default.useRef;
+var useRef = import_react2.default.useRef;
 var ecErrorReporter = null;
 function setEcErrorReporter(fn) {
   ecErrorReporter = fn;
@@ -4181,7 +3133,7 @@ function GeminiStatsDock(props) {
   const t = props.t;
   const m = props.metrics || { hasAny: false, turnsCount: 0, stepsCount: 0 };
   const [open, setOpen] = useState2(false);
-  const anchorRef = useRef2(null);
+  const anchorRef = useRef(null);
   useEffect2(function() {
     if (!open) return void 0;
     if (typeof document === "undefined" || typeof document.addEventListener !== "function") return void 0;
@@ -4646,2034 +3598,974 @@ function ToggleSwitch({ checked, disabled, label, onChange, "aria-label": ariaLa
   ));
 }
 
-// src/client/navigation.js
-var import_react3 = __toESM(require("react"), 1);
-var h2 = import_react3.default.createElement;
-var useState3 = import_react3.default.useState;
-var useEffect3 = import_react3.default.useEffect;
-function GroupGlyph(props) {
-  const size = props && props.size || 22;
-  return h2(
-    "svg",
-    { width: size, height: size, viewBox: "0 0 24 24", fill: "none", "aria-hidden": true, className: "ec-group-glyph" },
-    h2("circle", { cx: 9, cy: 8.5, r: 3.1, stroke: "currentColor", strokeWidth: 1.7 }),
-    h2("path", { d: "M2.8 19c.5-3.2 2.9-5.1 6.2-5.1s5.7 1.9 6.2 5.1", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" }),
-    h2("circle", { cx: 17.1, cy: 9.5, r: 2.4, stroke: "currentColor", strokeWidth: 1.6 }),
-    h2("path", { d: "M15.2 14.4c2.9.1 4.9 1.6 5.7 4.1", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" })
-  );
-}
-function EmployeeRail(props) {
-  const t = props.t;
-  const list = Array.isArray(props.employees) ? props.employees : EMPLOYEES;
-  const kids = list.map(function(emp) {
-    const st = props.statusFor(emp.id);
-    const active = props.employee === emp.id;
-    const label = (emp.title || emp.name) + " · " + st.label;
-    return h2(
-      "button",
-      {
-        key: emp.id,
-        type: "button",
-        className: "ec-emp" + (active ? " ec-emp--active" : ""),
-        title: label,
-        "aria-label": label,
-        "aria-pressed": active,
-        style: { "--ec-emp-accent": emp.accent },
-        onClick: function() {
-          props.onChange(emp.id);
-        }
-      },
-      h2("span", { className: "ec-emp-ind", "aria-hidden": true }),
-      h2(Avatar, { kind: emp.id, size: 40, alt: emp.name, dot: { level: st.level, label: st.label, spinning: st.spinning === true } })
-    );
-  });
-  if (props.showGroup === true) {
-    const glabel = t("groupEntry") + (props.groupRunning ? " · " + t("groupRunning") : "");
-    kids.push(h2("span", { key: "group-sep", className: "ec-rail-sep", "aria-hidden": true }));
-    kids.push(h2(
-      "button",
-      {
-        key: "group-entry",
-        type: "button",
-        className: "ec-emp ec-emp--group" + (props.groupMode ? " ec-emp--active" : ""),
-        title: t("groupEntryTitle"),
-        "aria-label": glabel,
-        "aria-pressed": !!props.groupMode,
-        onClick: function() {
-          if (typeof props.onGroup === "function") props.onGroup();
-        }
-      },
-      props.groupMode ? null : h2("span", { className: "ec-emp-ind", "aria-hidden": true }),
-      h2(
-        "span",
-        { className: "ec-group-avatar ec-group-avatar--rail" },
-        h2(GroupGlyph, { size: 22 }),
-        props.groupRunning ? h2("span", { className: "ec-group-run-dot" }, h2(Spinner, { small: true })) : null
-      )
-    ));
-  }
-  return h2("nav", { className: "ec-rail" + (props.narrowRail ? " ec-rail--mid" : ""), "aria-label": t("employeesLabel") }, kids);
-}
-function MobileStrip(props) {
-  const t = props.t;
-  const list = Array.isArray(props.employees) ? props.employees : EMPLOYEES;
-  const kids = list.map(function(emp) {
-    const st = props.statusFor(emp.id);
-    const active = props.employee === emp.id;
-    const label = (emp.title || emp.name) + " · " + st.label;
-    return h2(
-      "button",
-      {
-        key: emp.id,
-        type: "button",
-        role: "tab",
-        "aria-selected": active,
-        className: "ec-mstrip-item" + (active ? " ec-mstrip-item--active" : ""),
-        title: label,
-        style: { "--ec-emp-accent": emp.accent },
-        onClick: function() {
-          props.onChange(emp.id);
-        }
-      },
-      h2(Avatar, { kind: emp.id, size: 28, alt: emp.name, dot: { level: st.level, label: st.label, spinning: st.spinning === true } }),
-      h2("span", { className: "ec-mstrip-name" }, emp.name)
-    );
-  });
-  if (props.showGroup === true) {
-    kids.push(h2(
-      "button",
-      {
-        key: "group-entry",
-        type: "button",
-        role: "tab",
-        "aria-selected": !!props.groupMode,
-        className: "ec-mstrip-item ec-mstrip-item--group" + (props.groupMode ? " ec-mstrip-item--active" : ""),
-        title: t("groupEntryTitle"),
-        onClick: function() {
-          if (typeof props.onGroup === "function") props.onGroup();
-        }
-      },
-      h2(
-        "span",
-        { className: "ec-group-avatar ec-group-avatar--strip" },
-        h2(GroupGlyph, { size: 18 }),
-        props.groupRunning ? h2("span", { className: "ec-group-run-dot" }, h2(Spinner, { small: true })) : null
-      ),
-      h2("span", { className: "ec-mstrip-name" }, t("groupEntry"))
-    ));
-  }
-  return h2("div", { className: "ec-mobile-strip", role: "tablist", "aria-label": t("employeesLabel") }, kids);
-}
-function FolderGlyph(props) {
-  const size = props && props.size || 13;
-  return h2(
-    "svg",
-    { width: size, height: size, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true, className: "ec-folder-icon" },
-    h2("path", { d: "M1.8 4.2c0-.7.5-1.2 1.2-1.2h3l1.3 1.5h5.7c.7 0 1.2.5 1.2 1.2v5.8c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2V4.2Z", stroke: "currentColor", strokeWidth: 1.3, strokeLinejoin: "round" })
-  );
-}
-var VIEW_LABEL_KEYS = { "workspace-tree": "viewTree", "workspace": "viewWorkspace", "flat": "viewFlat" };
-var EC_ARCHIVE_SVG = h2(
-  "svg",
-  { width: 14, height: 14, "data-icon": "dsw-icon-archive-outline-regular", "aria-hidden": true },
-  h2("use", { href: "#dsw-icon-archive-outline-regular" })
-);
-var EC_MORE_SVG = h2(
-  "svg",
-  { width: 14, height: 14, "data-icon": "dsw-icon-ellipsis-outline-regular", "aria-hidden": true },
-  h2("use", { href: "#dsw-icon-ellipsis-outline-regular" })
-);
-function SessionsPaneInner(props) {
-  const t = props.t;
-  const variant = props.variant || "inline";
-  const tree = props.tree || { mode: DEFAULT_VIEW_MODE, sections: [], flat: [] };
-  const viewMode = normalizeGroupBy(props.viewMode) || normalizeGroupBy(tree.mode) || DEFAULT_VIEW_MODE;
-  const [fallbackMenu, setFallbackMenu] = useState3(null);
-  useEffect3(function() {
-    if (!fallbackMenu) return void 0;
-    if (typeof document === "undefined" || typeof document.addEventListener !== "function") return void 0;
-    const close = function() {
-      setFallbackMenu(null);
-    };
-    const onKey = function(e) {
-      if (e && e.key === "Escape") setFallbackMenu(null);
-    };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", onKey);
-    return function() {
-      try {
-        document.removeEventListener("pointerdown", close);
-      } catch (e) {
-      }
-      try {
-        document.removeEventListener("keydown", onKey);
-      } catch (e) {
-      }
-    };
-  }, [fallbackMenu]);
-  const openRowMenu = function(s, title, x, y) {
-    if (!s.legacyRoom && typeof props.onOpenSessionMenu === "function") {
-      try {
-        if (props.onOpenSessionMenu(s.id, title, { x, y })) return true;
-      } catch (e) {
-      }
-    }
-    if (typeof props.onArchiveSession === "function") {
-      setFallbackMenu({ session: s, title, x, y });
-      return true;
-    }
-    return false;
-  };
-  const renderRow = function(row) {
-    if (!row || !row.session) return null;
-    const s = row.session;
-    const title = s.displayTitle || s.title || shortId(s.id, 18);
-    const selected = s.id === props.selectedId;
-    const canArchive = typeof props.onArchiveSession === "function";
-    const canMore = !s.legacyRoom && typeof props.onOpenSessionMenu === "function";
-    const hasActions = canArchive || canMore;
-    const archivingThis = !!props.archivingSessionId && props.archivingSessionId === s.id;
-    return h2(
-      "div",
-      {
-        key: "row-" + s.id,
-        role: "button",
-        tabIndex: 0,
-        className: "ec-session" + (selected ? " ec-session--active" : "") + (hasActions ? " ec-session--has-actions" : ""),
-        "aria-current": selected ? "true" : void 0,
-        title,
-        onClick: function() {
-          props.onSelect(s.id);
-        },
-        onKeyDown: function(e) {
-          if (!e || e.target !== e.currentTarget) return;
-          if (e.key === "Enter" || e.key === " ") {
-            if (typeof e.preventDefault === "function") e.preventDefault();
-            props.onSelect(s.id);
-          }
-        },
-        onContextMenu: hasActions ? function(e) {
-          if (!e) return;
-          const x = Number.isFinite(e.clientX) ? e.clientX : 0;
-          const y = Number.isFinite(e.clientY) ? e.clientY : 0;
-          if (openRowMenu(s, title, x, y) && typeof e.preventDefault === "function") e.preventDefault();
-        } : void 0
-      },
-      h2(
-        "span",
-        { className: "ec-session-top" },
-        h2("span", { className: "ec-session-name" }, title),
-        h2(
-          "span",
-          { className: "ec-session-trail" },
-          h2("span", { className: "ec-session-time" }, fmtRowTime(s.updatedAt)),
-          hasActions ? h2(
-            "span",
-            { className: "ec-session-actions" },
-            canArchive ? h2("button", {
-              key: "archive",
-              type: "button",
-              className: "ec-session-act",
-              title: t("archiveSession"),
-              "aria-label": t("archiveSession"),
-              disabled: archivingThis,
-              onClick: function(e) {
-                if (e && typeof e.stopPropagation === "function") e.stopPropagation();
-                props.onArchiveSession(s);
-              }
-            }, EC_ARCHIVE_SVG) : null,
-            canMore ? h2("button", {
-              key: "more",
-              type: "button",
-              className: "ec-session-act",
-              title: t("sessionMoreActions"),
-              "aria-label": t("sessionMoreActions"),
-              onClick: function(e) {
-                if (e && typeof e.stopPropagation === "function") e.stopPropagation();
-                let x = e && Number.isFinite(e.clientX) ? e.clientX : 0;
-                let y = e && Number.isFinite(e.clientY) ? e.clientY : 0;
-                try {
-                  const rect = e && e.currentTarget && typeof e.currentTarget.getBoundingClientRect === "function" ? e.currentTarget.getBoundingClientRect() : null;
-                  if (rect) {
-                    x = rect.right;
-                    y = rect.bottom + 4;
-                  }
-                } catch (err) {
-                }
-                openRowMenu(s, title, x, y);
-              }
-            }, EC_MORE_SVG) : null
-          ) : null
-        )
-      ),
-      h2(
-        "span",
-        { className: "ec-session-sub" },
-        row.employeeRunning ? h2(Spinner, { small: true }) : null,
-        h2("span", { className: "ec-session-summary" }, row.summary),
-        row.showBind ? h2("span", { className: "ec-session-bound", title: t("boundGemini"), "aria-label": t("boundGemini") }, "✦") : null
-      )
-    );
-  };
-  const renderSection = function(section, depth) {
-    if (!section) return null;
-    const collapsed = section.type === "workspace" && !!section.collapsed;
-    const rowCount = section.rows ? section.rows.length : 0;
-    const childCount = section.children ? section.children.length : 0;
-    const canToggle = section.type === "workspace" && (rowCount > 0 || childCount > 0);
-    const headKids2 = [];
-    if (canToggle) {
-      headKids2.push(h2("button", {
-        key: "toggle",
-        type: "button",
-        className: "ec-ws-toggle",
-        "aria-expanded": !collapsed,
-        "aria-label": collapsed ? t("workspaceExpand") : t("workspaceCollapse"),
-        title: collapsed ? t("workspaceExpand") : t("workspaceCollapse"),
-        onClick: function() {
-          if (props.onToggleWorkspace) props.onToggleWorkspace(section.workspaceId);
-        },
-        onDoubleClick: function(e) {
-          if (e && typeof e.stopPropagation === "function") e.stopPropagation();
-        }
-      }, collapsed ? "▸" : "▾"));
-    } else {
-      headKids2.push(h2("span", { key: "toggle", className: "ec-ws-toggle ec-ws-toggle--static", "aria-hidden": true }, section.type === "workspace" ? "▾" : "·"));
-    }
-    if (section.type === "workspace") headKids2.push(h2(FolderGlyph, { key: "folder", size: 13 }));
-    headKids2.push(h2("span", { key: "title", className: "ec-ws-group-title", title: section.path || section.title }, section.title));
-    if (section.running) {
-      headKids2.push(h2("span", { key: "run", className: "ec-ws-run", title: t("workspaceRunning"), "aria-label": t("workspaceRunning") }, h2(Spinner, { small: true })));
-    }
-    headKids2.push(h2("span", { key: "count", className: "ec-ws-count" }, String(section.count)));
-    if (section.type === "workspace" && section.workspaceId && props.onNewRoom) {
-      headKids2.push(h2("button", {
-        key: "create",
-        type: "button",
-        className: "ec-ws-new",
-        disabled: props.newRoomBusy,
-        title: t("roomNewConversation"),
-        "aria-label": section.title + " " + t("roomNewConversation"),
-        onDoubleClick: function(e) {
-          e.stopPropagation();
-        },
-        onClick: function(e) {
-          e.stopPropagation();
-          props.onNewRoom({ workspaceId: section.workspaceId });
-        }
-      }, "+"));
-    }
-    const body2 = [];
-    if (!collapsed) {
-      if (rowCount) body2.push(h2("div", { key: "rows", className: "ec-ws-rows" }, section.rows.map(renderRow)));
-      if (childCount) {
-        for (let i = 0; i < section.children.length; i++) {
-          body2.push(h2(import_react3.default.Fragment, { key: "child-" + (section.children[i].key || i) }, renderSection(section.children[i], depth + 1)));
-        }
-      }
-    }
-    return h2(
-      "div",
-      {
-        key: section.key || "sec-" + depth + "-" + (section.title || ""),
-        className: "ec-ws-group" + (depth > 0 ? " ec-ws-group--nested" : "") + (section.type === "ungrouped" ? " ec-ws-group--ungrouped" : ""),
-        "data-workspace-id": section.workspaceId || void 0
-      },
-      h2("div", {
-        className: "ec-ws-group-head",
-        onDoubleClick: function(e) {
-          if (!canToggle || typeof props.onToggleWorkspace !== "function") return;
-          if (e && typeof e.preventDefault === "function") e.preventDefault();
-          props.onToggleWorkspace(section.workspaceId);
-        }
-      }, headKids2),
-      body2.length ? h2("div", { className: "ec-ws-group-body" }, body2) : null
-    );
-  };
-  const body = [];
-  if (viewMode === "flat") {
-    const flatRows = Array.isArray(tree.flat) ? tree.flat : [];
-    if (flatRows.length) body.push(h2("div", { key: "flat", className: "ec-ws-rows" }, flatRows.map(renderRow)));
-  } else {
-    const sections = Array.isArray(tree.sections) ? tree.sections : [];
-    for (let i = 0; i < sections.length; i++) body.push(h2(import_react3.default.Fragment, { key: "sec-" + (sections[i].key || i) }, renderSection(sections[i], 0)));
-  }
-  if (!body.length) {
-    body.push(h2(
-      "div",
-      { key: "empty", className: "ec-sessions-empty" },
-      h2("span", null, t("sessionsEmpty")),
-      h2("span", { className: "ec-note" }, t("sessionsEmptyHint"))
-    ));
-  }
-  const headKids = [
-    h2("span", { key: "title", className: "ec-sessions-title" }, t("sessionsTitle")),
-    typeof props.onNewRoom === "function" ? h2("button", {
-      key: "new-room",
-      type: "button",
-      className: "ec-sessions-new" + (props.newRoomBusy ? " ec-sessions-new--busy" : ""),
-      title: t("roomNewConversation"),
-      "aria-label": t("roomNewConversation"),
-      disabled: !!props.newRoomBusy,
-      onClick: function() {
-        props.onNewRoom();
-      }
-    }, props.newRoomBusy ? t("roomNewCreating") : "+ " + t("roomNewConversation")) : null,
-    h2(
-      "div",
-      { key: "switch", className: "ec-view-switch", role: "tablist", "aria-label": t("viewModeLabel") },
-      VIEW_MODES.map(function(m) {
-        const active = viewMode === m;
-        return h2("button", {
-          key: m,
-          type: "button",
-          role: "tab",
-          "aria-selected": active,
-          className: "ec-view-btn" + (active ? " ec-view-btn--active" : ""),
-          title: t(VIEW_LABEL_KEYS[m]),
-          onClick: function() {
-            if (props.onViewModeChange && !active) props.onViewModeChange(m);
-          }
-        }, t(VIEW_LABEL_KEYS[m]));
-      })
-    )
-  ];
-  if (props.onCollapse) {
-    headKids.push(h2("button", { key: "collapse", type: "button", className: "ec-icon-btn", title: t("sessionsCollapse"), "aria-label": t("sessionsCollapse"), onClick: props.onCollapse }, "«"));
-  }
-  return h2(
-    "aside",
-    { className: "ec-sessions" + (variant === "inline" ? " ec-inline-sessions" : "") + (variant === "full" ? " ec-sessions--full" : ""), "aria-label": t("sessionsTitle") },
-    h2("div", { className: "ec-sessions-head" }, headKids),
-    h2("div", { className: "ec-sessions-scroll" }, body),
-    fallbackMenu ? h2(
-      "div",
-      {
-        className: "ec-session-menu",
-        role: "menu",
-        style: { left: Math.max(8, fallbackMenu.x) + "px", top: Math.max(8, fallbackMenu.y) + "px" },
-        onPointerDown: function(e) {
-          if (e && typeof e.stopPropagation === "function") e.stopPropagation();
-        }
-      },
-      h2("button", {
-        type: "button",
-        role: "menuitem",
-        className: "ec-session-menu-item",
-        onClick: function() {
-          const target = fallbackMenu.session;
-          setFallbackMenu(null);
-          if (typeof props.onArchiveSession === "function") props.onArchiveSession(target);
-        }
-      }, EC_ARCHIVE_SVG, h2("span", null, t("archiveSession")))
-    ) : null
-  );
-}
-function SessionsPane(props) {
-  const t = props && props.t || translate;
-  const variant = props && props.variant || "inline";
-  const fallback = function(err, retry) {
-    return h2(
-      "aside",
-      { className: "ec-sessions" + (variant === "inline" ? " ec-inline-sessions" : "") + (variant === "full" ? " ec-sessions--full" : ""), "aria-label": t("sessionsTitle") },
-      h2("div", { className: "ec-sessions-head" }, h2("span", { className: "ec-sessions-title" }, t("sessionsTitle"))),
-      h2(
-        "div",
-        { className: "ec-sessions-scroll" },
-        h2(
-          "div",
-          { className: "ec-errorbar", role: "alert" },
-          h2("span", null, t("sessionsError", { msg: String(err && err.message || err || "") })),
-          h2("button", { type: "button", className: "ec-link", onClick: retry }, t("retry"))
-        )
-      )
-    );
-  };
-  return h2(EcErrorBoundary, { renderFallback: fallback }, h2(SessionsPaneInner, props));
-}
-function WorkspaceTopBar(props) {
-  const emp = employeeById(props.employee) || EMPLOYEES[0];
-  return h2(
-    "div",
-    { className: "ec-chat-head ec-shell-bar" },
-    h2(
-      "div",
-      { className: "ec-chat-id" },
-      h2(Avatar, { kind: props.employee, size: 34, alt: emp.name }),
-      h2(
-        "div",
-        { className: "ec-chat-idcol" },
-        h2(
-          "div",
-          { className: "ec-chat-line" },
-          h2("span", { className: "ec-chat-name" }, emp.name),
-          props.nameExtra || null,
-          props.statusPill || null
-        ),
-        h2(
-          "div",
-          { className: "ec-chat-sub" },
-          props.title ? h2("span", { className: "ec-chat-title", title: props.title }, props.title) : null,
-          props.cwd ? h2("span", { className: "ec-chat-cwd", title: props.cwd }, props.cwd) : null,
-          props.subExtra || null
-        )
-      )
-    ),
-    h2("div", { className: "ec-chat-actions" }, props.actions || null)
-  );
-}
-function HandoffNotice(props) {
-  if (!props.text) return null;
-  return h2(
-    "div",
-    { className: "ec-handoff-note", role: "status" },
-    h2("span", { className: "ec-handoff-icon", "aria-hidden": true }, "ⓘ"),
-    h2("span", null, props.text)
-  );
-}
-function WorkspaceShell(props) {
-  return h2(
-    "div",
-    { className: "ec-workspace-shell" + (props.className ? " " + props.className : "") },
-    props.topbar || null,
-    props.notice ? h2(HandoffNotice, { t: props.t, text: props.notice }) : null,
-    h2("div", { className: "ec-ws-shell-body" }, props.children)
-  );
-}
-function DeepSeekStatePill(props) {
-  const t = props.t;
-  const dsStatus = props.dsStatus || { level: "idle", key: "dsIdle" };
-  const pillCls = dsStatus.level === "busy" ? "ec-pill--running" : dsStatus.level === "warn" ? "ec-pill--warn" : "ec-pill--idle";
-  const dot = dsStatus.level === "busy" ? h2(Spinner) : h2("span", { className: "ec-pill-dot", style: dsStatus.level === "warn" ? { background: "var(--dsw-alias-state-warn-primary)" } : void 0 });
-  return h2("span", { className: "ec-pill " + pillCls }, dot, h2("span", null, t(dsStatus.key)));
-}
-function useSessionCopy(sessionId, id, timeout = 0) {
-  const [result, setResult] = useState3(null);
-  const attempt = import_react3.default.useRef(0);
-  useEffect3(() => {
-    setResult(null);
-    return () => {
-      attempt.current++;
-    };
-  }, [sessionId, id]);
-  useEffect3(() => {
-    if (!result || !timeout) return;
-    const timer = setTimeout(() => setResult(null), timeout);
-    return () => clearTimeout(timer);
-  }, [result, timeout]);
-  const copy = () => {
-    if (!id) return;
-    const ticket = ++attempt.current;
-    const finish = (ok) => {
-      if (attempt.current === ticket) setResult({ sessionId, id, ok });
-    };
-    return copyText(id).then(() => finish(true), () => finish(false));
-  };
-  const current = result && result.sessionId === sessionId && result.id === id;
-  return { copy, feedback: current ? result.ok ? " ✓" : " ×" : "", failed: current && !result.ok };
-}
-function SessionChip({ id, label, t }) {
-  const { copy, feedback } = useSessionCopy("", id, 1800);
-  if (!id) return h2("span", { className: "ec-conv-none" }, t("bindingNone"));
-  return h2("button", {
-    type: "button",
-    className: "ec-conv-chip",
-    title: t("copyBinding") + " · " + id,
-    onClick: copy
-  }, (label ? label + " " : "") + shortId(id, 8) + feedback);
-}
-function ChatHeader(props) {
-  const t = props.t;
-  const status = props.status;
-  const convId = props.binding?.conversation_id || props.data?.binding?.conversation_id;
-  const groupId = props.data?.group_conversation_id;
-  const data = props.data || null;
-  const session = data && data.session ? data.session : null;
-  const cwd = session && session.cwd || props.cwd || "";
-  const title = session && (session.title || baseName(session.cwd)) || props.session && (props.session.displayTitle || props.session.title) || baseName(cwd) || "";
-  const both = groupId && convId && groupId !== convId;
-  const subExtra = [h2(SessionChip, { key: groupId || convId || "empty", t, id: groupId || convId, label: both ? t("sessionGroup") : "" })];
-  if (both) subExtra.push(h2(SessionChip, { key: convId, t, id: convId, label: t("sessionPrivate") }));
-  if (status?.detail) subExtra.push(h2("span", { key: "detail", className: "ec-chat-detail", title: String(status.detail) }, String(status.detail)));
-  return h2(WorkspaceTopBar, {
-    t,
-    employee: "gemini",
-    title,
-    cwd,
-    nameExtra: [],
-    statusPill: h2(PanelStatusDot, {
-      t,
-      level: status && (status.state === "thinking" || status.state === "tool") ? "busy" : status && status.state === "failed" ? "error" : "ok",
-      labelKey: status && status.state === "tool" ? "gsTool" : status && status.state === "thinking" ? "gsThinking" : status && status.state === "failed" ? "gsFailed" : "gsIdle"
-    }),
-    subExtra,
-    actions: []
-  });
-}
-function BusyBanner(props) {
-  const t = props.t;
-  return h2(
-    "div",
-    { className: "ec-busy", role: "status" },
-    h2("span", { className: "ec-busy-icon", "aria-hidden": true }, "ⓘ"),
-    h2("span", null, props.title ? t("busyOther", { title: props.title }) : t("busyOtherUnknown")),
-    props.canGo ? h2("button", { type: "button", className: "ec-link-btn", onClick: props.onGo }, t("goView")) : null
-  );
-}
-function WebBridge({ t, roomId, messages, anchor, title }) {
-  const [status, setStatus] = useState3({});
-  const [panel, show] = useState3("");
-  const [notice2, notify] = useState3("");
-  const [prompt, setPrompt] = useState3("");
-  const [busy, setBusy] = useState3(false);
-  const base = "/agy-panel/api/gemini-web/";
-  const refresh = () => getJsonSameOrigin(base + "status").then(setStatus, () => setStatus({}));
-  useEffect3(() => {
-    show("");
-    refresh();
-  }, [roomId]);
-  const button2 = (label, onClick, title2) => h2("button", { type: "button", className: "ec-btn", disabled: busy, onClick, title: title2 }, label);
-  async function run(action, body = {}) {
-    setBusy(true);
-    notify("");
-    try {
-      const result = await postJson(base + action, body);
-      if (result.warning) {
-        setPrompt("");
-        notify(t("webChrome"));
-      } else if (action === "token") {
-        try {
-          await copyText(result.token);
-        } catch {
-          notify(t("webCopyError"));
-          return;
-        }
-        notify(t("webCopied"));
-      } else show("");
-    } catch (err) {
-      show(action === "token" ? "pair" : "research");
-      const code = String(err.code || "");
-      notify(t(code.startsWith("CHROME_") ? "webChrome" : /^(INVALID_ROOM|ROOM_)/.test(code) ? "webRoomError" : code === "QUEUE_FULL" ? "webQueueFull" : "webFailed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return h2(
-    "div",
-    { className: "ec-web-row" },
-    button2(h2("span", null, h2("span", { className: "ec-web-dot" + (status.running ? " ec-web-dot--on" : ""), "aria-hidden": true }, "● "), t("webResearch")), () => {
-      const last = messages?.slice().reverse().find((m) => m.role === "user");
-      setPrompt(groupDrafts.get(roomId) || (last?.text || "").slice(0, 1200));
-      notify("");
-      show("research");
-    }),
-    button2("⚙", () => {
-      refresh();
-      notify("");
-      show("pair");
-    }, t("webPair")),
-    panel ? h2(
-      "div",
-      { className: "ec-web-modal" },
-      h2(
-        "div",
-        { className: "ec-web-box", role: "dialog", "aria-modal": true },
-        h2("strong", null, t(panel === "research" ? "webResearch" : "webPair")),
-        panel === "research" ? [
-          h2("textarea", { value: prompt, onChange: (e) => setPrompt(e.target.value) }),
-          button2(t("webOpenDirect"), () => run("open")),
-          button2(t("webFill"), () => {
-            if (prompt.trim()) run("send-prompt", { roomId, anchor_session_id: anchor, title, prompt, openWindow: true });
-          })
-        ] : [
-          h2("span", null, t("webInstall") + " " + (status.port || "—")),
-          button2(t("webCopy"), () => run("token")),
-          button2(t("webRotate"), () => run("token", { rotate: true }))
-        ],
-        h2("span", { role: "status" }, notice2),
-        button2(t("webClose"), () => show(""))
-      )
-    ) : null
-  );
-}
-function RoomModeBar(props) {
-  const t = props.t;
-  const mode = normalizeRoomMode(props.mode) || "group";
-  const items = [{ key: "group", label: t("roomModeGroup"), title: props.roomDisplayTitle || t("roomModeGroupTitle") }];
-  const ids = ["deepseek", "gemini", "codex"];
-  if (props.healthAvailable) ids.push("ds_intranet");
-  const codexStatus = props.codexStatus || codexTabStatus(props.codexQuota, props.codexSnapshot);
-  const codexStatusLabel = t(codexStatus.key || "codexStatusUnknown");
-  const deepseekStatus = props.deepseekStatus || null;
-  const geminiStatus = props.geminiStatus || null;
-  for (let i = 0; i < ids.length; i++) {
-    const emp = employeeById(ids[i]);
-    if (!emp) continue;
-    if (emp.id === "codex") items.push({ key: "dm:codex", label: emp.name, title: emp.name + " · " + codexStatusLabel, codexStatus });
-    else if (emp.id === "deepseek") items.push({ key: "dm:" + emp.id, label: emp.name, title: emp.name + (deepseekStatus && deepseekStatus.label ? " · " + deepseekStatus.label : ""), panelStatus: deepseekStatus });
-    else if (emp.id === "gemini") items.push({ key: "dm:" + emp.id, label: emp.name, title: emp.name + (geminiStatus && geminiStatus.label ? " · " + geminiStatus.label : ""), panelStatus: geminiStatus });
-    else items.push({ key: "dm:" + emp.id, label: emp.name, title: emp.name, panelStatus: props.intranetStatus });
-  }
-  return h2(
-    "div",
-    { className: "ec-room-bar", role: "group", "aria-label": t("roomModeLabel"), "data-room-id": props.roomId || void 0 },
-    props.sessionControl,
-    h2(
-      "div",
-      { className: "ec-room-modes" },
-      items.map(function(it) {
-        const active = mode === it.key;
-        const badge = restingBadge(props.cooldowns?.[it.key.slice(3)]);
-        return h2(
-          "button",
-          {
-            key: it.key,
-            type: "button",
-            className: "ec-room-mode" + (active ? " ec-room-mode--active" : "") + (it.key === "group" ? " ec-room-mode--group" : ""),
-            "aria-pressed": active ? "true" : "false",
-            title: it.title,
-            onClick: function() {
-              if (!active && typeof props.onMode === "function") props.onMode(it.key);
-            }
-          },
-          it.key === "group" && props.groupRunning ? h2(Spinner, { small: true }) : null,
-          h2("span", null, it.label),
-          badge,
-          !badge && it.codexStatus ? h2(PanelStatusDot, { t, codex: true, level: it.codexStatus.level, label: codexStatusLabel }) : null,
-          !badge && it.panelStatus ? h2(PanelStatusDot, { t, level: it.panelStatus.level === "idle" && it.key !== "dm:ds_intranet" ? "ok" : it.panelStatus.level, label: it.panelStatus.label }) : null
-        );
-      })
-    ),
-    h2("button", { type: "button", className: "ec-link", onClick: props.onMemoryRepo }, t("memoryRepoTitle")),
-    mode === "group" ? h2("button", {
-      type: "button",
-      className: "ec-btn ec-group-members-toggle",
-      "aria-expanded": props.groupPanelOpen !== false,
-      title: props.groupPanelOpen === false ? "展开群面板" : "收起群面板",
-      onClick: props.onToggleGroupPanel
-    }, t("groupMembersToggle")) : null
-  );
-}
+// src/client/page-layout.js
+var import_react21 = __toESM(require("react"), 1);
 
-// src/client/workspaces.js
+// src/client/page-state.js
 var import_react7 = __toESM(require("react"), 1);
 
-// src/client/turn-stream.js
-var import_react4 = __toESM(require("react"), 1);
-var h3 = import_react4.default.createElement;
-var useState4 = import_react4.default.useState;
-var useEffect4 = import_react4.default.useEffect;
-var useRef3 = import_react4.default.useRef;
-function privateTurns(turns) {
-  return (Array.isArray(turns) ? turns : []).filter((turn) => turn && turn.source !== "group" && turn.meta?.source !== "group" && !parseGroupSyncPrompt(turn.user_text));
-}
-function SharedTurnBubble(props) {
-  const assistantProps = { key: "assistant", className: props.assistantClassName || "ec-assistant" };
-  if (props.turnStatus) assistantProps["data-turn-status"] = props.turnStatus;
-  const avatarTag = props.avatarTag || "div";
-  return h3(
-    import_react4.default.Fragment,
-    null,
-    h3(
-      "div",
-      { key: "user", className: props.userRowClassName || "ec-user-row" },
-      h3("div", { className: props.userBubbleClassName || "ec-user-bubble" }, props.userContent, h3(MessageAttachments, props))
-    ),
-    h3(
-      "div",
-      assistantProps,
-      h3(avatarTag, { className: "ec-assistant-av" }, h3(Avatar, { kind: props.avatarKind, size: 28, alt: props.avatarAlt })),
-      h3("div", { className: props.assistantBodyClassName || "ec-assistant-body" }, props.children)
-    )
-  );
-}
-function SharedTurnStream(props) {
-  const t = props.t;
-  const scrollRef = useRef3(null);
-  const nearRef = useRef3(true);
-  const jumpPair = useState4(false);
-  const showJump = jumpPair[0];
-  const setShowJump = jumpPair[1];
-  const followAlways = props.mode === "always";
-  const scrollToBottom = function(smooth) {
-    const el = scrollRef.current;
-    if (!el) return;
-    if (smooth) {
-      try {
-        el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-      } catch (e) {
-        el.scrollTop = el.scrollHeight;
-      }
-      return;
-    }
+// src/client/session-store.js
+var EcDraftStore = /* @__PURE__ */ function() {
+  const entries = /* @__PURE__ */ new Map();
+  let loaded = false;
+  let timer;
+  function load() {
+    if (loaded) return;
+    loaded = true;
     try {
-      const top = typeof el.scrollHeight === "number" ? el.scrollHeight : 0;
-      if (typeof el.scrollTo === "function") el.scrollTo({ top, behavior: "auto" });
-      else el.scrollTop = top;
-    } catch (e) {
-      try {
-        el.scrollTop = el.scrollHeight;
-      } catch (e2) {
+      for (const [key, value] of JSON.parse(localStorage.getItem("ec.drafts.v1") || "[]").slice(-40)) {
+        if (typeof value === "string") entries.set(key, value.slice(0, 2e4));
       }
-    }
-  };
-  const jumpBottom = function() {
-    nearRef.current = true;
-    setShowJump(false);
-    scrollToBottom(props.jumpBehavior === "smooth");
-  };
-  const onScroll = function(e) {
-    if (followAlways) return;
-    const el = e && e.currentTarget || scrollRef.current;
-    if (!el) return;
-    const height = typeof el.scrollHeight === "number" ? el.scrollHeight : 0;
-    const top = typeof el.scrollTop === "number" ? el.scrollTop : 0;
-    const client = typeof el.clientHeight === "number" ? el.clientHeight : 0;
-    const dist = height - top - client;
-    const near = dist < 48;
-    nearRef.current = near;
-    setShowJump(!near);
-  };
-  useEffect4(function() {
-    if (!props.resetDeps) return;
-    nearRef.current = true;
-    setShowJump(false);
-    scrollToBottom(false);
-  }, props.resetDeps || []);
-  useEffect4(function() {
-    if (followAlways) {
-      const el = scrollRef.current;
-      if (el) {
-        try {
-          el.scrollTop = el.scrollHeight;
-        } catch (e) {
-        }
-      }
-      return;
-    }
-    if (!nearRef.current) return;
-    scrollToBottom(false);
-  }, props.followDeps || []);
-  const streamProps = { className: props.streamClassName, ref: scrollRef };
-  if (!followAlways) streamProps.onScroll = onScroll;
-  if (props.streamRole) streamProps.role = props.streamRole;
-  if (props.streamAriaLabel) streamProps["aria-label"] = props.streamAriaLabel;
-  if (props.elementKey) streamProps.key = props.elementKey;
-  return h3(
-    "div",
-    { className: props.wrapClassName || "ec-stream-wrap" },
-    h3("div", streamProps, h3("div", { className: props.innerClassName || "ec-stream-inner" }, props.children)),
-    showJump ? h3("button", { key: "jump", type: "button", className: "ec-jump", onClick: jumpBottom }, "↓ " + t("backToLatest")) : null
-  );
-}
-function GeminiTurnBlock(props) {
-  const t = props.t;
-  const turn = props.turn || {};
-  const now = props.now;
-  const rawUserText = visibleDmText(String(turn.user_text || ""));
-  const retryUserText = rawUserText;
-  const timeline = Array.isArray(turn.timeline) ? turn.timeline : [];
-  const tools = [];
-  const errors = [];
-  const assistantTexts = [];
-  let textTruncated = false;
-  for (let i = 0; i < timeline.length; i++) {
-    const item = timeline[i];
-    if (!item) continue;
-    if (item.kind === "tool") tools.push(item);
-    else if (item.kind === "error" && item.text) errors.push(item);
-    else if (item.kind === "assistant" && typeof item.text === "string" && item.text.trim()) {
-      assistantTexts.push(item.text);
-      if (item.text_truncated) textTruncated = true;
-    }
-  }
-  const text = assistantTexts.join("\n\n");
-  const finalText = typeof turn.response === "string" && turn.response.trim() ? turn.response : text;
-  const displayText = finalText;
-  const status = turn.status || "";
-  const running = status === "running";
-  const failed = status === "failed";
-  const cancelled = status === "cancelled";
-  const hasRunningTool = tools.some(function(x) {
-    return x && x.state === "running";
-  });
-  const body = [];
-  if (tools.length) body.push(h3(ToolGroup, { key: "tools", tools, turn, now, t }));
-  if (typeof turn.thinkingText === "string" && turn.thinkingText.trim()) {
-    body.push(h3(
-      "details",
-      { key: "thinking-text", className: "ec-thinking-fold" },
-      h3("summary", { className: "ec-sync-fold-btn" }, t("groupProcessThinking")),
-      h3("pre", { className: "ec-sync-fold-body" }, turn.thinkingText.trim())
-    ));
-  }
-  errors.forEach(function(it, i) {
-    body.push(h3("div", { key: "tlerr-" + i, className: "ec-error-item", role: "alert" }, String(it.text || "")));
-  });
-  if (displayText) body.push(h3("div", { key: "text", className: "ec-reply-text" }, displayText));
-  if (text && textTruncated) body.push(h3("div", { key: "trunc", className: "ec-note" }, t("truncated")));
-  if (running && !displayText && !hasRunningTool) {
-    body.push(h3("div", { key: "thinking", className: "ec-thinking" }, h3(Spinner), h3("span", null, t("thinking"))));
-  }
-  if (!running && !failed && !cancelled && !displayText && !tools.length && !errors.length) {
-    body.push(h3("div", { key: "empty", className: "ec-note" }, t("emptyReply")));
-  }
-  if (failed || cancelled) {
-    const msg = turn.error ? String(turn.error) : failed ? t("turnErrorFallback") : t("cancelledNote");
-    body.push(h3(
-      "div",
-      { key: "turnerr", className: "ec-error-item", role: "alert" },
-      h3("div", null, msg),
-      turn.user_text ? h3("button", { type: "button", className: "ec-link", onClick: function() {
-        if (props.onRetryTurn) props.onRetryTurn(retryUserText);
-      } }, t("retrySend")) : null
-    ));
-  }
-  const foot = [];
-  if (turn.finished_at) foot.push(fmtClock(turn.finished_at));
-  else if (turn.started_at) foot.push(fmtClock(turn.started_at));
-  let durSec = null;
-  if (Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) durSec = turn.duration_seconds;
-  else {
-    const a = asDate(turn.started_at);
-    const b = turn.finished_at ? asDate(turn.finished_at) : running ? new Date(now) : null;
-    if (a && b) durSec = Math.max(0, (b.getTime() - a.getTime()) / 1e3);
-  }
-  if (durSec !== null) foot.push(t("duration") + " " + fmtSecs(durSec));
-  const toks = totalTokensOf(turn.usage);
-  if (toks !== null) foot.push(t("tokens", { n: fmtNumber(toks) }));
-  if (turn.model) foot.push(modelDisplay(turn.model));
-  if (foot.length) body.push(h3("div", { key: "foot", className: "ec-foot" }, foot.join(" · ")));
-  if (!running && finalText && typeof props.onHandoffToDeepSeek === "function") {
-    body.push(h3(
-      "div",
-      { key: "handoff", className: "ec-handoff-row" },
-      h3("button", {
-        type: "button",
-        className: "ec-handoff-btn",
-        title: t("handoffToDeepSeek"),
-        onClick: function() {
-          props.onHandoffToDeepSeek(finalText);
-        }
-      }, t("handoffToDeepSeek"))
-    ));
-  }
-  const userBubble = rawUserText;
-  return SharedTurnBubble({
-    attachments: turn.attachments,
-    userContent: [turn.source === "command" ? h3("span", { className: "ec-source-tag" }, t("sourceCommand")) : null, userBubble],
-    avatarKind: "gemini",
-    avatarAlt: "Gemini",
-    children: body
-  });
-}
-function GeminiEmpty(props) {
-  const t = props.t;
-  return h3(
-    "div",
-    { className: "ec-empty" },
-    h3(Avatar, { kind: "gemini", size: 64, alt: "Gemini" }),
-    h3("div", { className: "ec-empty-title" }, t("emptyTitle")),
-    h3("div", { className: "ec-empty-hint" }, t("emptyHint")),
-    h3("div", { className: "ec-starters" }, STARTERS.map(function(key) {
-      return h3("button", {
-        key,
-        type: "button",
-        className: "ec-starter",
-        onClick: function() {
-          if (props.onPickStarter) props.onPickStarter(t(key));
-        }
-      }, t(key));
-    }))
-  );
-}
-function StreamSkeleton(props) {
-  const t = props.t;
-  return h3(
-    "div",
-    { className: "ec-skeleton", role: "status" },
-    h3("div", { className: "ec-skel ec-skel--title" }),
-    h3("div", { className: "ec-skel ec-skel--bubble" }),
-    h3("div", { className: "ec-skel ec-skel--line" }),
-    h3("div", { className: "ec-skel ec-skel--line2" }),
-    h3("div", { className: "ec-skel ec-skel--line3" }),
-    h3("div", { className: "ec-note" }, t("loadingThread"))
-  );
-}
-function cleanGroupTurnPrompt(raw) {
-  let s = visibleDmText(String(raw || ""));
-  const parsed = parseGroupSyncPrompt(s);
-  if (parsed && typeof parsed.body === "string" && parsed.body.trim()) s = parsed.body;
-  s = s.replace(/^\[群聊设定[^\]]*\][\s\S]*?(?:\n\n|$)/, "").replace(/^\[人设\][\s\S]*?(?:\n\n|$)/, "").trim();
-  return s || "（群聊消息）";
-}
-function GroupProcessPanel(props) {
-  const t = props.t;
-  const list = Array.isArray(props.turns) ? props.turns.filter(Boolean) : [];
-  const hasRunning = list.some(function(x) {
-    return x && x.status === "running";
-  });
-  const openPair = useState4(function() {
-    return hasRunning || props.defaultOpen === true;
-  });
-  const open = openPair[0];
-  const setOpen = openPair[1];
-  useEffect4(function() {
-    if (hasRunning || props.defaultOpen === true) setOpen(true);
-  }, [hasRunning, props.defaultOpen]);
-  if (!list.length) return null;
-  const recent = list.slice(-10);
-  const avatarKind = props.kind === "codex" ? "codex" : "gemini";
-  const avatarAlt = avatarKind === "codex" ? "ChatGPT" : "Gemini";
-  const revealCtx = props.sessionId ? { anchorId: props.sessionId } : null;
-  return h3(
-    "div",
-    { className: "ec-group-process-panel" + (hasRunning ? " ec-group-process-panel--running" : ""), "data-group-process": avatarKind },
-    h3(
-      "button",
-      {
-        type: "button",
-        className: "ec-group-process-toggle",
-        "aria-expanded": open ? "true" : "false",
-        onClick: function() {
-          setOpen(function(v) {
-            return !v;
-          });
-        }
-      },
-      hasRunning ? h3(Spinner, { small: true }) : null,
-      h3("span", null, hasRunning ? t("groupProcessRunning") : t("groupProcessToggle", { n: list.length })),
-      h3("span", { className: "ec-group-process-caret", "aria-hidden": true }, open ? "▾" : "▸")
-    ),
-    open ? h3("div", { className: "ec-group-process-list" }, recent.map(function(turn, idx) {
-      const status = typeof turn.status === "string" ? turn.status : "running";
-      const running = status === "running";
-      const tools = Array.isArray(turn.timeline) ? turn.timeline.filter(function(x) {
-        return x && x.kind === "tool";
-      }) : [];
-      const text = typeof turn.response === "string" && turn.response || typeof turn.reply_text === "string" && turn.reply_text || "";
-      const thinking = typeof turn.thinkingText === "string" ? turn.thinkingText.trim() : "";
-      const started = turn.started_at || turn.created_at;
-      const a = asDate(started);
-      const b = turn.finished_at ? asDate(turn.finished_at) : running ? new Date(typeof props.now === "number" ? props.now : Date.now()) : null;
-      const durSec = a && b ? Math.max(0, (b.getTime() - a.getTime()) / 1e3) : null;
-      const foot = [];
-      if (started) {
-        const clk = fmtClock(started);
-        if (clk) foot.push(clk);
-      }
-      if (durSec !== null) foot.push(t("duration") + " " + fmtSecs(durSec));
-      const toks = totalTokensOf(turn.usage);
-      if (toks !== null) foot.push(t("tokens", { n: fmtNumber(toks) }));
-      if (turn.model) foot.push(String(turn.model));
-      if (turn.sandbox) foot.push(String(turn.sandbox));
-      const body = [];
-      if (tools.length) body.push(h3(ToolGroup, { key: "tools", tools, turn: { status, started_at: started, finished_at: turn.finished_at }, now: props.now, t }));
-      if (thinking) {
-        body.push(h3(
-          "details",
-          { key: "think", className: "ec-thinking-fold", open: running && !text ? true : void 0 },
-          h3("summary", { className: "ec-sync-fold-btn" }, t("groupProcessThinking")),
-          h3("pre", { className: "ec-sync-fold-body" }, thinking)
-        ));
-      }
-      if (text) {
-        body.push(h3(
-          "div",
-          { key: "text", className: "ec-reply-text" },
-          h3(CollapsibleText, { t, text, revealContext: revealCtx })
-        ));
-      } else if (running && !tools.length && !thinking) {
-        body.push(h3("div", { key: "wait", className: "ec-thinking" }, h3(Spinner), h3("span", null, avatarKind === "codex" ? t("codexThinking") : t("thinking"))));
-      }
-      if (turn.error) body.push(h3("div", { key: "err", className: "ec-error-item", role: "alert" }, String(turn.error)));
-      if (foot.length) body.push(h3("div", { key: "foot", className: "ec-foot" }, foot.join(" · ")));
-      return h3(
-        "div",
-        { key: turn.turn_id || turn.id || "gp-" + idx, className: "ec-group-process-card", "data-turn-status": status },
-        SharedTurnBubble({
-          attachments: turn.attachments,
-          userContent: [h3("span", { key: "tag", className: "ec-source-tag" }, "群聊"), cleanGroupTurnPrompt(turn.user_text)],
-          avatarKind,
-          avatarAlt,
-          turnStatus: status,
-          children: body
-        })
-      );
-    })) : null
-  );
-}
-function MessageStream(props) {
-  const t = props.t;
-  const data = props.data;
-  const turns = privateTurns(props.turns);
-  const groupTurns = data && Array.isArray(data.group_turns) ? data.group_turns : [];
-  const sessionId = props.sessionId;
-  const awaitingHere = !!props.awaitingHere;
-  const inner = [];
-  if (data && props.error) {
-    inner.push(h3(
-      "div",
-      { key: "refresh-err", className: "ec-errorbar", role: "alert" },
-      h3("span", null, t("refreshFailed")),
-      h3("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry"))
-    ));
-  }
-  if (!data && props.loading) inner.push(h3(StreamSkeleton, { key: "sk", t }));
-  if (!data && !props.loading && props.error) {
-    inner.push(h3(
-      "div",
-      { key: "load-err", className: "ec-empty", role: "alert" },
-      h3("div", { className: "ec-empty-title" }, t("loadFailed", { msg: props.error })),
-      h3("button", { type: "button", className: "ec-btn", onClick: props.onReload }, t("retry"))
-    ));
-  }
-  if (data) {
-    if (turns.length) {
-      let prevDay = null;
-      turns.forEach(function(turn, idx) {
-        const dk = dayKeyOf(turn && turn.started_at);
-        const label = dayLabelOf(turn && turn.started_at, t);
-        if (label && dk !== prevDay) {
-          inner.push(h3("div", { key: "day-" + idx, className: "ec-day" }, label));
-          prevDay = dk;
-        }
-        inner.push(h3(GeminiTurnBlock, {
-          key: turn && turn.turn_id || "turn-" + idx,
-          t,
-          turn,
-          now: props.now,
-          onRetryTurn: props.onRetryTurn,
-          onHandoffToDeepSeek: props.onHandoffToDeepSeek
-        }));
-      });
-    } else if (!awaitingHere && !groupTurns.length) {
-      inner.push(h3(GeminiEmpty, { key: "empty", t, onPickStarter: props.onPickStarter }));
-    }
-    if (groupTurns.length) {
-      inner.push(h3(GroupProcessPanel, { key: "group-process", kind: "gemini", t, turns: groupTurns, now: props.now, sessionId, defaultOpen: turns.length === 0 }));
-    }
-    if (awaitingHere) {
-      inner.push(h3("div", { key: "awaiting", className: "ec-awaiting" }, h3(Spinner), h3("span", null, t("awaiting"))));
-    }
-  }
-  return SharedTurnStream({
-    t,
-    mode: "near",
-    wrapClassName: "ec-stream-wrap",
-    streamClassName: "ec-stream",
-    innerClassName: "ec-stream-inner",
-    streamRole: "log",
-    streamAriaLabel: t("geminiStreamLabel"),
-    resetDeps: [sessionId, props.scrollReset],
-    followDeps: [turns, groupTurns.length, awaitingHere, props.loading, props.error, sessionId, props.now],
-    jumpBehavior: "smooth",
-    children: inner
-  });
-}
-
-// src/client/composer-shell.js
-var import_react5 = __toESM(require("react"), 1);
-var h4 = import_react5.default.createElement;
-var accepted = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-function imageMime(file) {
-  if (accepted.includes(file.type)) return file.type;
-  const ext = file.name?.match(/\.(png|jpe?g|webp|gif)$/i)?.[1]?.toLowerCase();
-  return ext ? "image/" + (ext === "jpg" ? "jpeg" : ext) : "";
-}
-function readFile(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = reader.onabort = reject;
-    reader.onload = () => resolve(reader.result);
-    reader.readAsDataURL(file);
-  });
-}
-function useAttachmentDraft(scope) {
-  const [state, setState] = import_react5.default.useState({ scope, items: [], error: "" });
-  const serial = import_react5.default.useRef(0);
-  const current = import_react5.default.useRef(state);
-  const update = (next) => {
-    current.current = next;
-    setState(next);
-  };
-  if (scope !== state.scope) update({ scope, items: [], error: "" });
-  const { items, error } = current.current;
-  function patch(id, change) {
-    const queue = current.current;
-    if (!queue.items.some((x) => x.id === id)) return;
-    update({ ...queue, items: queue.items.map((x) => x.id === id ? { ...x, ...change } : x) });
-  }
-  function remove(ids, message = "") {
-    const queue = current.current;
-    if (!queue.items.some((x) => ids.includes(x.id))) return;
-    update({ ...queue, items: queue.items.filter((x) => !ids.includes(x.id)), error: message });
-  }
-  const warn = (error2) => update({ ...current.current, error: error2 });
-  async function upload(file, id) {
-    try {
-      const image = imageMime(file);
-      if (!image && file.path) {
-        patch(id, { attachment: { kind: "local_file", path: file.path, name: file.name } });
-        return;
-      }
-      const preview = await readFile(file);
-      if (!current.current.items.some((x) => x.id === id)) return;
-      if (image) patch(id, { preview });
-      const roomKey = scope.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 80).replace(/\.+$/, "-");
-      const { attachment } = await postJsonRemote("/agy-panel/api/attachments/upload", {
-        roomKey,
-        kind: image ? "image" : "file",
-        name: file.name,
-        mime: image || file.type,
-        dataBase64: preview.split(",")[1]
-      });
-      if (!attachment?.fileName || image && !attachment.url) throw new Error();
-      patch(id, { preview: image ? attachment.url : null, attachment });
-    } catch (err) {
-      remove([id], err?.serverMessage || "附件上传失败，请重新添加。");
-    }
-  }
-  function add(files) {
-    if (current.current.items.length + files.length > 6) return warn("每条消息最多附带 6 个附件。");
-    if (files.some((f) => /\.(exe|bat|cmd|ps1|msi|vbs|scr|com|dll|sh|lnk|pif|hta|cpl|sys|reg|msp|vbe|wsf|wsh)$/i.test(f.name || f.path)))
-      return warn("不支持此类可执行文件。");
-    if (files.some((f) => f.size > 10 * 1024 * 1024)) return warn("单个附件不能超过 10 MiB。");
-    const pending = files.map((f) => ({ id: ++serial.current, name: f.name || f.path?.split(/[\\/]/).pop(), image: !!imageMime(f) }));
-    update({ scope, items: current.current.items.concat(pending), error: "" });
-    files.forEach((file, i) => upload(file, pending[i].id));
-  }
-  return {
-    items,
-    error,
-    warn,
-    add,
-    remove,
-    pending: items.some((x) => !x.attachment),
-    list: items.map((x) => x.attachment).filter(Boolean),
-    clear: () => remove(items.map((x) => x.id))
-  };
-}
-function SharedComposerShell(props) {
-  const t = props.t;
-  const { media, attachmentsDisabled } = props;
-  const picker = import_react5.default.useRef(null);
-  const [drag, setDrag] = import_react5.default.useState(false);
-  const menuRef = import_react5.default.useRef(null);
-  const [showMenu, setShowMenu] = import_react5.default.useState(false);
-  import_react5.default.useEffect(() => {
-    if (!showMenu || typeof document === "undefined") return;
-    const outside = (e) => {
-      if (!menuRef.current?.contains(e.target)) setShowMenu(false);
-    };
-    const escape = (e) => {
-      if (e.key === "Escape") setShowMenu(false);
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [showMenu]);
-  function receive(e, data) {
-    const entries = Array.from(data?.items || []).filter((x) => x.kind === "file").map((x) => x.getAsFile?.()).filter(Boolean);
-    const files = entries.length ? entries : Array.from(data?.files || []);
-    if (!files.length) return;
-    e.preventDefault();
-    if (attachmentsDisabled) return media.warn("出差 DS 仅支持文字，暂不支持附件。");
-    if (!props.textareaProps.disabled) media.add(files);
-  }
-  const attach = attachmentsDisabled ? null : h4(
-    "div",
-    { className: "ec-plus-wrap", ref: menuRef },
-    h4("button", {
-      type: "button",
-      className: "ec-plus-btn",
-      title: "添加文件",
-      "aria-label": "添加文件",
-      "aria-haspopup": "menu",
-      "aria-expanded": showMenu,
-      disabled: props.textareaProps.disabled,
-      onClick: () => setShowMenu((v) => !v)
-    }, h4(
-      "svg",
-      { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round", "aria-hidden": true },
-      h4("path", { d: "M8 3.25v9.5M3.25 8h9.5" })
-    )),
-    showMenu ? h4(
-      "div",
-      { className: "ec-plus-menu", role: "menu", "aria-label": "添加" },
-      h4("span", null, "添加"),
-      h4(
-        "button",
-        {
-          type: "button",
-          role: "menuitem",
-          disabled: props.textareaProps.disabled,
-          onClick: () => {
-            setShowMenu(false);
-            picker.current?.click();
-          }
-        },
-        h4(
-          "svg",
-          { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7 },
-          h4("path", { d: "M20 11.5l-8.5 8.4a6 6 0 01-8.5-8.5l9-9a4 4 0 015.7 5.7l-9 9a2 2 0 01-2.8-2.8l8-8" })
-        ),
-        "文件",
-        h4("small", null, "file")
-      )
-    ) : null
-  );
-  const strip = media.items.length ? h4(
-    "div",
-    { className: "ec-composer-attachments" },
-    media.items.map((item) => h4(
-      "div",
-      { key: item.id, title: item.name, className: item.image ? void 0 : "ec-file-draft" },
-      !item.image ? h4("span", null, item.name) : item.preview ? h4("img", { src: item.preview, alt: item.name }) : null,
-      !item.attachment ? h4(Spinner) : null,
-      h4("button", { type: "button", "aria-label": item.image ? "移除图片" : "移除文件", onClick: () => media.remove([item.id]) }, "×")
-    ))
-  ) : null;
-  const textarea = Object.assign({
-    className: "ec-textarea ec-native-input",
-    rows: 1,
-    value: props.draft,
-    spellCheck: false,
-    onPaste: (e) => receive(e, e.clipboardData)
-  }, props.textareaProps || {});
-  const errorBar = media.error || props.error ? h4(
-    "div",
-    { className: "ec-composer-error", role: "alert" },
-    h4("span", null, media.error || props.error),
-    props.showDismiss === false ? null : h4("button", {
-      type: "button",
-      className: "ec-icon-btn",
-      title: t("dismiss"),
-      "aria-label": t("dismiss"),
-      onClick: media.error ? () => media.warn("") : props.onDismissError
-    }, "✕")
-  ) : null;
-  return h4(
-    "div",
-    { className: props.wrapClassName, "data-native-composer": props.dataNative },
-    props.top || null,
-    errorBar,
-    h4(
-      "div",
-      {
-        className: "ec-composer ec-native-card" + (drag ? " ec-composer--dragover" : ""),
-        onDragOver: (e) => {
-          if (Array.from(e.dataTransfer?.types || []).includes("Files")) {
-            e.preventDefault();
-            setDrag(true);
-          }
-        },
-        onDragLeave: (e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) setDrag(false);
-        },
-        onDrop: (e) => {
-          setDrag(false);
-          if (!e.dataTransfer?.files?.length && !Array.from(e.dataTransfer?.items || []).some((item) => item.kind === "file")) return;
-          e.preventDefault();
-          receive(e, e.dataTransfer);
-        }
-      },
-      !attachmentsDisabled ? h4("input", {
-        hidden: true,
-        type: "file",
-        multiple: true,
-        ref: picker,
-        onChange: (e) => {
-          media.add(Array.from(e.target.files));
-          e.target.value = "";
-        }
-      }) : null,
-      strip,
-      h4("textarea", textarea),
-      props.menu || null,
-      h4(
-        "div",
-        { className: "ec-composer-bottom ec-native-row" + (props.voiceActive ? " ec-native-row--voice" : "") },
-        h4("div", { className: "ec-composer-tools" }, attach, props.hint ? h4("div", { className: "ec-composer-hint" }, props.hint) : null),
-        h4("div", { className: "ec-native-trailing" }, props.trailing)
-      )
-    ),
-    props.dock === void 0 ? h4("div", { className: "ec-native-composer-dock", "data-composer-dock": "", "aria-hidden": "true" }) : props.dock
-  );
-}
-function insertAtSelection(el, draft, text, change) {
-  if (!text || typeof text !== "string" || typeof change !== "function") return;
-  let start = draft.length;
-  let end = start;
-  try {
-    if (Number.isInteger(el?.selectionStart) && Number.isInteger(el.selectionEnd)) {
-      start = el.selectionStart;
-      end = el.selectionEnd;
-    }
-  } catch {
-  }
-  if (start < 0 || start > draft.length) start = draft.length;
-  if (end < start || end > draft.length) end = start;
-  const next = draft.slice(0, start) + text + draft.slice(end);
-  change(next);
-  if (!el) return;
-  try {
-    el.focus();
-  } catch {
-    return;
-  }
-  const pos = start + text.length;
-  setTimeout(() => {
-    if (!el.isConnected || el.value !== next) return;
-    try {
-      el.setSelectionRange(pos, pos);
     } catch {
     }
-  }, 0);
+  }
+  function save(key, value) {
+    load();
+    entries.delete(key);
+    if (value) entries.set(key, value.slice(0, 2e4));
+    if (entries.size > 40) entries.delete(entries.keys().next().value);
+    clearTimeout(timer);
+    timer = setTimeout(function() {
+      try {
+        localStorage.setItem("ec.drafts.v1", JSON.stringify(Array.from(entries)));
+      } catch {
+      }
+    }, 300);
+  }
+  return function(mode) {
+    const key = (id) => id + "::" + mode;
+    return {
+      get(id) {
+        load();
+        return entries.get(key(id)) || "";
+      },
+      set(id, value) {
+        if (id) save(key(id), value);
+      },
+      delete(id) {
+        if (id) save(key(id), "");
+      }
+    };
+  };
+}();
+var groupDrafts = EcDraftStore("group");
+function sha256Hex(input) {
+  const s = String(input === null || input === void 0 ? "" : input);
+  const bytes = [];
+  for (let i = 0; i < s.length; i++) {
+    let c = s.charCodeAt(i);
+    if (c < 128) bytes.push(c);
+    else if (c < 2048) bytes.push(192 | c >> 6, 128 | c & 63);
+    else bytes.push(224 | c >> 12, 128 | c >> 6 & 63, 128 | c & 63);
+  }
+  const bitLen = bytes.length * 8;
+  bytes.push(128);
+  while (bytes.length % 64 !== 56) bytes.push(0);
+  const hi = Math.floor(bitLen / 4294967296);
+  const lo = bitLen >>> 0;
+  bytes.push(
+    hi >>> 24 & 255,
+    hi >>> 16 & 255,
+    hi >>> 8 & 255,
+    hi & 255,
+    lo >>> 24 & 255,
+    lo >>> 16 & 255,
+    lo >>> 8 & 255,
+    lo & 255
+  );
+  const K = [
+    1116352408,
+    1899447441,
+    3049323471,
+    3921009573,
+    961987163,
+    1508970993,
+    2453635748,
+    2870763221,
+    3624381080,
+    310598401,
+    607225278,
+    1426881987,
+    1925078388,
+    2162078206,
+    2614888103,
+    3248222580,
+    3835390401,
+    4022224774,
+    264347078,
+    604807628,
+    770255983,
+    1249150122,
+    1555081692,
+    1996064986,
+    2554220882,
+    2821834349,
+    2952996808,
+    3210313671,
+    3336571891,
+    3584528711,
+    113926993,
+    338241895,
+    666307205,
+    773529912,
+    1294757372,
+    1396182291,
+    1695183700,
+    1986661051,
+    2177026350,
+    2456956037,
+    2730485921,
+    2820302411,
+    3259730800,
+    3345764771,
+    3516065817,
+    3600352804,
+    4094571909,
+    275423344,
+    430227734,
+    506948616,
+    659060556,
+    883997877,
+    958139571,
+    1322822218,
+    1537002063,
+    1747873779,
+    1955562222,
+    2024104815,
+    2227730452,
+    2361852424,
+    2428436474,
+    2756734187,
+    3204031479,
+    3329325298
+  ];
+  const rotr = function(x, n) {
+    return x >>> n | x << 32 - n;
+  };
+  const H = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225];
+  for (let off = 0; off < bytes.length; off += 64) {
+    const w = new Array(64);
+    for (let i = 0; i < 16; i++) w[i] = (bytes[off + i * 4] << 24 | bytes[off + i * 4 + 1] << 16 | bytes[off + i * 4 + 2] << 8 | bytes[off + i * 4 + 3]) >>> 0;
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ w[i - 15] >>> 3;
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ w[i - 2] >>> 10;
+      w[i] = w[i - 16] + s0 + w[i - 7] + s1 >>> 0;
+    }
+    let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h17 = H[7];
+    for (let i = 0; i < 64; i++) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = e & f ^ ~e & g;
+      const t1 = h17 + S1 + ch + K[i] + w[i] >>> 0;
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = a & b ^ a & c ^ b & c;
+      const t2 = S0 + maj >>> 0;
+      h17 = g;
+      g = f;
+      f = e;
+      e = d + t1 >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = t1 + t2 >>> 0;
+    }
+    H[0] = H[0] + a >>> 0;
+    H[1] = H[1] + b >>> 0;
+    H[2] = H[2] + c >>> 0;
+    H[3] = H[3] + d >>> 0;
+    H[4] = H[4] + e >>> 0;
+    H[5] = H[5] + f >>> 0;
+    H[6] = H[6] + g >>> 0;
+    H[7] = H[7] + h17 >>> 0;
+  }
+  return H.map(function(x) {
+    return ("00000000" + (x >>> 0).toString(16)).slice(-8);
+  }).join("");
+}
+function roomIdForAnchor(anchorSessionId) {
+  const s = String(anchorSessionId || "");
+  return s ? "r-" + sha256Hex(s).slice(0, 12) : "";
+}
+function normalizeRoomMode(mode) {
+  const s = mode === "dm:intranet" ? "dm:ds_intranet" : String(mode || "");
+  return /^(?:group|dm:(?:deepseek|gemini|ds_intranet|codex))$/.test(s) ? s : "";
+}
+function roomModeToEmployee(mode) {
+  const m = normalizeRoomMode(mode);
+  return m.indexOf("dm:") === 0 ? m.slice(3) : "";
+}
+function roomModeFromState(groupMode, employee) {
+  return groupMode ? "group" : "dm:" + (employee === "gemini" || employee === "ds_intranet" || employee === "codex" ? employee : "deepseek");
+}
+function readRoomModes() {
+  try {
+    const raw = readLocal(LS_ROOM_MODES);
+    const v = raw ? JSON.parse(raw) : {};
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+    const out = {};
+    Object.keys(v).forEach(function(k) {
+      const m = normalizeRoomMode(v[k]);
+      if (m) out[k] = m;
+    });
+    return out;
+  } catch (e) {
+    return {};
+  }
+}
+function writeRoomMode(roomId, mode) {
+  if (!roomId) return;
+  const m = normalizeRoomMode(mode);
+  if (!m) return;
+  const map = readRoomModes();
+  if (map[roomId] === m) return;
+  map[roomId] = m;
+  try {
+    writeLocal(LS_ROOM_MODES, JSON.stringify(map));
+  } catch (e) {
+  }
+}
+function normalizeGroupBy(value) {
+  return value === "workspace-tree" || value === "workspace" || value === "flat" ? value : "";
+}
+function parseStoredGroupBy(raw) {
+  function walkValue(value, depth) {
+    if (depth > 5) return "";
+    if (typeof value === "string") {
+      const s = value.trim();
+      if (!s) return "";
+      try {
+        return walkValue(JSON.parse(s), depth + 1);
+      } catch (e) {
+        return "";
+      }
+    }
+    if (!value || typeof value !== "object") return "";
+    const direct = normalizeGroupBy(value.groupBy);
+    if (direct) return direct;
+    const keys = ["state", "value", "data", "payload", "snapshot", "view", "prefs", "settings"];
+    for (let i = 0; i < keys.length; i++) {
+      if (Object.prototype.hasOwnProperty.call(value, keys[i])) {
+        const got = walkValue(value[keys[i]], depth + 1);
+        if (got) return got;
+      }
+    }
+    return "";
+  }
+  return walkValue(raw, 0);
+}
+function parseSessionViewPrefs(raw) {
+  let value = raw;
+  for (let i = 0; i < 3 && typeof value === "string"; i++) {
+    try {
+      value = JSON.parse(value);
+    } catch (e) {
+      return { groupBy: "", collapsed: {} };
+    }
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { groupBy: "", collapsed: {} };
+  const groupBy = normalizeGroupBy(value.groupBy);
+  const collapsed = {};
+  if (value.collapsed && typeof value.collapsed === "object" && !Array.isArray(value.collapsed)) {
+    Object.keys(value.collapsed).forEach(function(k) {
+      if (value.collapsed[k] === true) collapsed[k] = true;
+    });
+  }
+  return { groupBy, collapsed };
+}
+function readInitialSessionView() {
+  const own = parseSessionViewPrefs(readLocal(LS_SESSIONS_VIEW));
+  let groupBy = own.groupBy;
+  if (!groupBy) groupBy = parseStoredGroupBy(readLocal(LS_NATIVE_WORKSPACE_VIEW));
+  if (!groupBy) groupBy = DEFAULT_VIEW_MODE;
+  return { groupBy, collapsed: own.collapsed };
+}
+function writeSessionViewPrefs(prefs) {
+  const groupBy = normalizeGroupBy(prefs && prefs.groupBy) || DEFAULT_VIEW_MODE;
+  const collapsed = {};
+  if (prefs && prefs.collapsed && typeof prefs.collapsed === "object") {
+    Object.keys(prefs.collapsed).forEach(function(k) {
+      if (prefs.collapsed[k] === true) collapsed[k] = true;
+    });
+  }
+  writeLocal(LS_SESSIONS_VIEW, JSON.stringify({ groupBy, collapsed }));
+}
+function readStoredEmployee() {
+  const v = readLocal(LS_LAST_EMPLOYEE);
+  return v === "gemini" || v === "deepseek" || v === "ds_intranet" || v === "codex" ? v : "deepseek";
+}
+function readLocal(key) {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    return localStorage.getItem(key);
+  } catch (e) {
+    return null;
+  }
+}
+function writeLocal(key, value) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (value === null || value === void 0) localStorage.removeItem(key);
+    else localStorage.setItem(key, String(value));
+  } catch (e) {
+  }
+}
+function readCollapsed() {
+  return readLocal(LS_COLLAPSED) === "1";
+}
+function readStoredModel() {
+  const v = readLocal(LS_MODEL);
+  for (let i = 0; i < MODEL_OPTIONS.length; i++) if (MODEL_OPTIONS[i].id === v) return v;
+  return DEFAULT_MODEL;
 }
 
-// src/client/voice.js
-var import_react6 = __toESM(require("react"), 1);
-var h5 = import_react6.default.createElement;
-var useState5 = import_react6.default.useState;
-var useEffect5 = import_react6.default.useEffect;
-var useRef4 = import_react6.default.useRef;
-function ecVoiceEncodeWave(samples) {
-  const bytes = new Uint8Array(44 + samples.length * 2);
-  const view = new DataView(bytes.buffer);
-  const text = function(at, value) {
-    for (let i = 0; i < value.length; i++) bytes[at + i] = value.charCodeAt(i);
-  };
-  text(0, "RIFF");
-  view.setUint32(4, bytes.length - 8, true);
-  text(8, "WAVE");
-  text(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, 16e3, true);
-  view.setUint32(28, 32e3, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  text(36, "data");
-  view.setUint32(40, samples.length * 2, true);
-  for (let i = 0; i < samples.length; i++) {
-    const value = Math.max(-1, Math.min(1, samples[i]));
-    view.setInt16(44 + i * 2, Math.round(value * (value < 0 ? 32768 : 32767)), true);
-  }
-  return bytes;
-}
-function ecVoiceAudioBase64(bytes) {
-  let text = "";
-  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
-  return btoa(text);
-}
-function createEcVoiceCapture() {
-  let stream = null;
-  let recorder = null;
-  let context = null;
-  let levelSource = null;
-  let analyser = null;
-  let levelData = null;
-  const chunks = [];
-  let disposed = false;
-  let disposal = null;
-  const release = function() {
-    if (disposal) return disposal;
-    disposal = async function() {
-      if (recorder && recorder.state === "recording") {
-        try {
-          recorder.stop();
-        } catch (e) {
-        }
-      }
-      if (stream) {
-        try {
-          stream.getTracks().forEach(function(tr) {
-            tr.stop();
-          });
-        } catch (e) {
-        }
-        stream = null;
-      }
-      try {
-        if (levelSource) levelSource.disconnect();
-      } catch (e) {
-      }
-      levelSource = null;
-      analyser = null;
-      levelData = null;
-      const ctx = context;
-      context = null;
-      try {
-        if (ctx && ctx.state !== "closed") await ctx.close();
-      } catch (e) {
-      }
-    }();
-    return disposal;
-  };
-  return {
-    start: async function(onInterrupted) {
-      if (typeof navigator === "undefined" || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") throw new Error("麦克风不可用");
-      if (typeof MediaRecorder === "undefined") throw new Error("当前环境不支持录音");
-      let s;
-      try {
-        s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
-      } catch (e) {
-        const name = e && e.name ? e.name : "";
-        throw new Error(name === "NotAllowedError" ? "麦克风权限被拒绝" : name === "NotFoundError" || name === "OverconstrainedError" ? "未找到可用的麦克风" : "无法打开麦克风");
-      }
-      if (disposed) {
-        try {
-          s.getTracks().forEach(function(tr) {
-            tr.stop();
-          });
-        } catch (e) {
-        }
-        throw new Error("已取消录音");
-      }
-      stream = s;
-      const AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext) || null;
-      if (AC) {
-        try {
-          context = new AC();
-        } catch (e) {
-          context = null;
-        }
-      }
-      if (context) {
-        try {
-          if (context.state === "suspended" && typeof context.resume === "function") {
-            try {
-              await context.resume();
-            } catch (e) {
-            }
-          }
-          levelSource = context.createMediaStreamSource(stream);
-          analyser = context.createAnalyser();
-          analyser.fftSize = 512;
-          analyser.smoothingTimeConstant = 0.65;
-          levelData = new Uint8Array(analyser.fftSize);
-          levelSource.connect(analyser);
-        } catch (e) {
-          levelSource = null;
-          analyser = null;
-          levelData = null;
-        }
-      }
-      try {
-        const tracks = typeof stream.getTracks === "function" ? stream.getTracks() : [];
-        tracks.forEach(function(tr) {
-          if (tr && typeof tr.addEventListener === "function") {
-            tr.addEventListener("ended", function() {
-              if (!disposed && typeof onInterrupted === "function") onInterrupted();
-            });
-          }
-        });
-        recorder = new MediaRecorder(stream);
-        recorder.ondataavailable = function(event) {
-          if (!disposed && event && event.data && event.data.size > 0) chunks.push(event.data);
-        };
-        recorder.onerror = function() {
-          if (!disposed && typeof onInterrupted === "function") onInterrupted();
-        };
-        recorder.start();
-      } catch (e) {
-        await release();
-        throw new Error("无法开始录音");
-      }
-    },
-    amplitude: function() {
-      if (!analyser || !levelData) return 0;
-      try {
-        analyser.getByteTimeDomainData(levelData);
-        let sum = 0;
-        for (let i = 0; i < levelData.length; i++) {
-          const v = (levelData[i] - 128) / 128;
-          sum += v * v;
-        }
-        const rms = Math.sqrt(sum / levelData.length);
-        return Math.max(0, Math.min(1, rms * 4.5));
-      } catch (e) {
-        return 0;
-      }
-    },
-    stop: async function(maxDurationSeconds) {
-      if (!recorder || !context || recorder.state !== "recording") {
-        await release();
-        throw new Error("没有正在进行的录音");
-      }
-      try {
-        await new Promise(function(resolve, reject) {
-          recorder.onstop = function() {
-            resolve();
-          };
-          recorder.onerror = function() {
-            reject(new Error("录音失败"));
-          };
-          recorder.stop();
-        });
-        if (stream) {
-          stream.getTracks().forEach(function(tr) {
-            tr.stop();
-          });
-        }
-        const blob = new Blob(chunks, { type: recorder.mimeType });
-        if (blob.size === 0) throw new Error("没有录到声音");
-        const decoded = await context.decodeAudioData(await blob.arrayBuffer());
-        const OfflineCtx = typeof window !== "undefined" && (window.OfflineAudioContext || window.webkitOfflineAudioContext) || null;
-        if (!OfflineCtx) throw new Error("音频重采样不可用");
-        const off = new OfflineCtx(1, Math.max(1, Math.floor(Math.min(decoded.duration, maxDurationSeconds) * 16e3)), 16e3);
-        const source = off.createBufferSource();
-        source.buffer = decoded;
-        source.connect(off.destination);
-        source.start();
-        const rendered = await off.startRendering();
-        return ecVoiceEncodeWave(rendered.getChannelData(0));
-      } finally {
-        disposed = true;
-        await release();
-      }
-    },
-    dispose: async function() {
-      disposed = true;
-      await release();
-    }
-  };
-}
-function EcVoiceWaveform(props) {
-  const svgRef = useRef4(null);
-  const capRef = props.capRef;
-  useEffect5(function() {
-    if (typeof requestAnimationFrame !== "function" || !svgRef.current) return void 0;
-    const nodes = svgRef.current.querySelectorAll ? Array.from(svgRef.current.querySelectorAll("line")).reverse() : [];
-    if (!nodes.length) return void 0;
-    const bars = nodes.map(function(el) {
-      return { el, level: 0 };
-    });
-    let frameId = 0;
-    let prev = -Infinity;
-    const draw = function(now) {
-      if (now - prev >= 50) {
-        prev = now;
-        const c = capRef && capRef.current ? capRef.current : null;
-        let next = 0;
-        if (c && typeof c.amplitude === "function") {
-          try {
-            next = c.amplitude();
-          } catch (e) {
-            next = 0;
-          }
-        }
-        for (let i = 0; i < bars.length; i++) {
-          const bar = bars[i];
-          const prevLevel = bar.level;
-          bar.level = next;
-          next = prevLevel;
-          const half = 1 + Math.min(1, bar.level * 1.4) * 17;
-          bar.el.setAttribute("y1", String(20 - half));
-          bar.el.setAttribute("y2", String(20 + half));
-        }
-      }
-      frameId = requestAnimationFrame(draw);
-    };
-    frameId = requestAnimationFrame(draw);
-    return function() {
-      if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(frameId);
-    };
-  }, [capRef]);
-  return h5(
-    "span",
-    { className: "ec-voice-wave", role: "img", "aria-label": props.label, title: props.label },
-    h5(
-      "svg",
-      { ref: svgRef, className: "ec-voice-wave-svg", viewBox: "0 0 640 40", preserveAspectRatio: "none", "aria-hidden": true },
-      Array.from({ length: 80 }, function(_, idx) {
-        const x = idx * 8 + 4;
-        return h5("line", {
-          key: idx,
-          x1: x,
-          x2: x,
-          y1: 19,
-          y2: 21,
-          stroke: "currentColor",
-          strokeWidth: 3,
-          strokeLinecap: "round",
-          opacity: 0.25 + idx / 120
-        });
-      })
-    )
-  );
-}
-function EcVoiceButton(props) {
-  const t = props.t;
-  const availableNow = function() {
-    try {
-      return typeof props.available === "function" ? props.available() : props.available;
-    } catch (e) {
-      return void 0;
-    }
-  };
-  const availableAtRender = availableNow();
-  const [phase, setPhase] = useState5("idle");
-  const [message, setMessage] = useState5("");
-  const phaseRef = useRef4("idle");
-  phaseRef.current = phase;
-  const capRef = useRef4(null);
-  const genRef = useRef4(0);
-  const abortRef = useRef4(null);
-  const timerRef = useRef4(null);
-  const onTextRef = useRef4(props.onText);
-  onTextRef.current = props.onText;
-  const onActiveChangeRef = useRef4(props.onActiveChange);
-  onActiveChangeRef.current = props.onActiveChange;
-  const expanded = phase !== "idle";
-  useEffect5(function() {
-    if (typeof onActiveChangeRef.current === "function") {
-      try {
-        onActiveChangeRef.current(expanded);
-      } catch (e) {
-      }
-    }
-  }, [expanded]);
-  useEffect5(function() {
-    return function() {
-      if (typeof onActiveChangeRef.current === "function") {
-        try {
-          onActiveChangeRef.current(false);
-        } catch (e) {
-        }
-      }
-    };
-  }, []);
-  const clearTimer = function() {
-    if (timerRef.current) {
-      try {
-        clearTimeout(timerRef.current);
-      } catch (e) {
-      }
-      timerRef.current = null;
-    }
-  };
-  const reset = function() {
-    genRef.current += 1;
-    clearTimer();
-    const cap = capRef.current;
-    capRef.current = null;
-    if (cap) {
-      try {
-        cap.dispose();
-      } catch (e) {
-      }
-    }
-    if (abortRef.current) {
-      try {
-        abortRef.current.abort();
-      } catch (e) {
-      }
-      abortRef.current = null;
-    }
-    setMessage("");
-    setPhase("idle");
-  };
-  useEffect5(function() {
-    return function() {
-      genRef.current += 1;
-      if (timerRef.current) {
-        try {
-          clearTimeout(timerRef.current);
-        } catch (e) {
-        }
-        timerRef.current = null;
-      }
-      const cap = capRef.current;
-      capRef.current = null;
-      if (cap) {
-        try {
-          cap.dispose();
-        } catch (e) {
-        }
-      }
-      if (abortRef.current) {
-        try {
-          abortRef.current.abort();
-        } catch (e) {
-        }
-      }
-    };
-  }, []);
-  useEffect5(function() {
-    reset();
-  }, [props.sessionId]);
-  useEffect5(function() {
-    if (typeof document === "undefined" || typeof document.addEventListener !== "function") return void 0;
-    const onVisibility = function() {
-      if (document.hidden && phaseRef.current === "recording") reset();
-    };
-    const onBlur = function() {
-      if (phaseRef.current === "recording") reset();
-    };
-    const onEscape = function(e) {
-      if (e && e.key === "Escape" && phaseRef.current !== "idle") {
-        if (typeof e.preventDefault === "function") e.preventDefault();
-        reset();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    document.addEventListener("keydown", onEscape);
-    if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("blur", onBlur);
-    return function() {
-      try {
-        document.removeEventListener("visibilitychange", onVisibility);
-      } catch (e) {
-      }
-      try {
-        document.removeEventListener("keydown", onEscape);
-      } catch (e) {
-      }
-      try {
-        if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("blur", onBlur);
-      } catch (e) {
-      }
-    };
-  }, []);
-  const start = async function() {
-    if (props.disabled || phase === "requesting" || phase === "recording" || phase === "transcribing") return;
-    if (availableNow() === false) {
-      setMessage(t("voiceUnavailable"));
-      setPhase("error");
-      return;
-    }
-    if (typeof props.transcribe !== "function") {
-      setMessage(t("voiceUnavailable"));
-      setPhase("error");
-      return;
-    }
-    const gen = ++genRef.current;
-    const cap = createEcVoiceCapture();
-    capRef.current = cap;
-    setMessage("");
-    setPhase("requesting");
-    try {
-      await cap.start(function() {
-        if (gen !== genRef.current || phaseRef.current !== "recording") return;
-        clearTimer();
-        capRef.current = null;
-        try {
-          cap.dispose();
-        } catch (e2) {
-        }
-        setMessage(t("voiceFailed"));
-        setPhase("error");
-      });
-      if (gen !== genRef.current) {
-        try {
-          cap.dispose();
-        } catch (e) {
-        }
-        return;
-      }
-      setPhase("recording");
-      phaseRef.current = "recording";
-      timerRef.current = setTimeout(function() {
-        void stop();
-      }, 12e4);
-    } catch (e) {
-      if (gen !== genRef.current) return;
-      capRef.current = null;
-      try {
-        cap.dispose();
-      } catch (e2) {
-      }
-      const msg = e && e.message ? String(e.message) : "";
-      setMessage(msg && msg.length <= 120 ? msg : t("voiceStartFailed"));
-      setPhase("error");
-    }
-  };
-  const stop = async function() {
-    const cap = capRef.current;
-    if (!cap || phaseRef.current !== "recording") return;
-    clearTimer();
-    const gen = genRef.current;
-    setPhase("transcribing");
-    phaseRef.current = "transcribing";
-    let result = null;
-    try {
-      const bytes = await cap.stop(120);
-      capRef.current = null;
-      if (gen !== genRef.current) return;
-      if (bytes.byteLength > 4 * 1024 * 1024) {
-        setMessage(t("voiceTooLarge"));
-        setPhase("error");
-        return;
-      }
-      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-      abortRef.current = ctrl;
-      result = await props.transcribe({ audioBase64: ecVoiceAudioBase64(bytes) }, ctrl ? ctrl.signal : void 0);
-    } catch (e) {
-      if (gen !== genRef.current) return;
-      capRef.current = null;
-      clearTimer();
-      const msg = e && e.message ? String(e.message) : "";
-      setMessage(msg && msg.length <= 120 ? msg : t("voiceFailed"));
-      setPhase("error");
-      return;
-    }
-    if (gen !== genRef.current) return;
-    abortRef.current = null;
-    if (!result || result.ok !== true) {
-      const msg = result && result.error && typeof result.error.message === "string" ? result.error.message : "";
-      setMessage(msg ? msg.slice(0, 160) : t("voiceFailed"));
-      setPhase("error");
-      return;
-    }
-    const text = result.value && typeof result.value.text === "string" ? result.value.text.trim() : "";
-    if (!text) {
-      setMessage(t("voiceEmpty"));
-      setPhase("error");
-      return;
-    }
-    if (typeof onTextRef.current === "function") onTextRef.current(text);
-    setMessage("");
-    setPhase("idle");
-  };
-  if (phase === "idle") {
-    return h5("button", {
-      type: "button",
-      className: "ec-composer-mic",
-      title: availableAtRender === false ? t("voiceUnavailable") : t("voiceInputTitle"),
-      "aria-label": t("voiceInput"),
-      disabled: !!props.disabled,
-      onClick: start
-    }, EC_MIC_SVG);
-  }
-  const status = phase === "requesting" ? t("voiceRequesting") : phase === "recording" ? t("voiceRecording") : phase === "transcribing" ? t("voiceTranscribing") : message;
-  const wave = phase === "recording" ? h5(EcVoiceWaveform, { capRef, label: t("voiceRecording") }) : h5("span", { className: "ec-voice-status", title: status }, status);
-  return h5(
-    "span",
-    { className: "ec-voice-bar", role: "status", "aria-live": "polite", "data-voice-phase": phase },
-    h5("button", { type: "button", className: "ec-voice-round", title: t("cancel"), "aria-label": t("cancel"), onClick: reset }, "✕"),
-    wave,
-    phase === "recording" ? h5("button", { type: "button", className: "ec-voice-round ec-voice-stop", title: t("voiceStop"), "aria-label": t("voiceStop"), onClick: stop }, h5("span", { className: "ec-voice-square", "aria-hidden": true })) : null,
-    phase === "error" ? h5("button", { type: "button", className: "ec-voice-retry", onClick: start }, t("retry")) : null
-  );
-}
-
-// src/client/workspaces.js
-var h6 = import_react7.default.createElement;
-var useState6 = import_react7.default.useState;
-var useEffect6 = import_react7.default.useEffect;
-var useRef5 = import_react7.default.useRef;
-var DEEPSEEK_MODEL_SEP = "";
-function ComposerBox(props) {
-  const t = props.t;
-  const draft = typeof props.draft === "string" ? props.draft : "";
-  const taRef = useRef5(null);
-  const composingRef = useRef5(false);
-  const voiceActivePair = useState6(false);
-  const voiceActive = voiceActivePair[0];
-  const setVoiceActive = voiceActivePair[1];
-  const overLimit = draft.length > MAX_MESSAGE_CHARS;
-  const hasSession = !!props.sessionId;
-  const runningHere = !!props.runningHere;
-  const busyOther = !!props.busyOther;
-  const sending = !!props.sending;
-  const awaitingHere = !!props.awaitingHere;
-  const stopping = !!props.stopping;
-  const media = useAttachmentDraft("gemini-" + props.sessionId);
-  const canSend = hasSession && !runningHere && !busyOther && !sending && !awaitingHere && !overLimit && !media.pending && (draft.trim().length > 0 || media.list.length > 0);
-  useEffect6(function() {
-    resizeNativeTextarea(taRef.current, draft);
-  }, [draft]);
-  const focusTick = props.focusTick || 0;
-  useEffect6(function() {
-    if (!focusTick) return;
-    if (taRef.current) {
-      try {
-        taRef.current.focus();
-      } catch (e) {
-      }
-    }
-  }, [focusTick]);
-  const submit = function() {
-    if (!canSend) return;
-    if (!media.list.length) return props.onSend();
-    Promise.resolve(props.onSend(media.list)).then((ok) => {
-      if (ok) media.clear();
-    });
-  };
-  const onKeyDown = function(e) {
-    if (e.key !== "Enter") return;
-    if (e.shiftKey) return;
-    const native = e.nativeEvent || {};
-    if (native.isComposing || e.keyCode === 229 || composingRef.current) return;
-    e.preventDefault();
-    submit();
-  };
-  const placeholder = !hasSession ? t("placeholderNoSession") : busyOther ? t("placeholderBusy") : t("geminiComposerPlaceholder");
-  let hint;
-  if (overLimit) hint = h6("span", { className: "ec-over-limit", role: "alert" }, t("tooLong"));
-  else if (draft.length > 27e3) hint = h6("span", null, t("charCount", { n: draft.length }));
-  else hint = busyOther ? h6("span", null, t("busySendDisabled")) : null;
-  const metrics = geminiComposerMetrics(props.data);
-  const insertVoiceText = (text) => insertAtSelection(taRef.current, draft, text, props.setDraft);
-  const voiceDisabled = !hasSession || sending || busyOther || awaitingHere || stopping;
-  const modelSeat = h6(
-    "span",
-    { className: "ec-native-model" },
-    h6("select", {
-      id: "ec-model-select",
-      className: "ec-model-select ec-native-model-select",
-      value: props.model,
-      "aria-label": t("modelLabel"),
-      disabled: !hasSession,
-      onChange: function(e) {
-        props.setModel(e.target.value);
-      }
-    }, MODEL_OPTIONS.map(function(m) {
-      return h6("option", { key: m.id, value: m.id }, m.label);
-    })),
-    h6("span", { className: "ec-native-model-chevron", "aria-hidden": true }, h6("svg", { viewBox: "0 0 12 12", width: 12, height: 12, fill: "none" }, h6("path", { d: "M3 4.5L6 7.5L9 4.5", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round" })))
-  );
-  return SharedComposerShell({
-    t,
-    wrapClassName: "ec-composer-wrap ec-native-composer",
-    dataNative: "gemini",
-    media,
-    error: props.error,
-    showDismiss: true,
-    onDismissError: props.onDismissError,
-    draft,
-    textareaProps: {
-      ref: taRef,
-      value: draft,
-      placeholder,
-      disabled: !hasSession,
-      "aria-label": t("geminiComposerPlaceholder"),
-      onChange: function(e) {
-        props.setDraft(e.target.value);
-      },
-      onKeyDown,
-      onCompositionStart: function() {
-        composingRef.current = true;
-      },
-      onCompositionEnd: function() {
-        composingRef.current = false;
-      }
-    },
-    hint,
-    voiceActive,
-    trailing: [
-      modelSeat,
-      h6(EcVoiceButton, { t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertVoiceText, onActiveChange: setVoiceActive }),
-      runningHere ? h6("button", { type: "button", className: "ec-stop-btn ec-native-primary", title: stopping ? t("stopping") : t("stop"), "aria-label": stopping ? t("stopping") : t("stop"), disabled: stopping, onClick: props.onStop }, EC_STOP_SVG) : h6("button", { type: "button", className: "ec-send-btn ec-native-primary", title: t("send"), "aria-label": t("send"), "aria-busy": sending || awaitingHere ? "true" : void 0, disabled: !canSend, onClick: submit }, EC_SEND_SVG)
-    ],
-    dock: h6(GeminiStatsDock, { t, metrics })
+// src/client/remote-hooks.js
+var import_react3 = __toESM(require("react"), 1);
+var useState3 = import_react3.default.useState;
+var useEffect3 = import_react3.default.useEffect;
+var useRef2 = import_react3.default.useRef;
+function useRemoteHealth() {
+  const pair = useState3(function() {
+    return { checked: false, available: false, configured: true };
   });
+  const health = pair[0];
+  const setHealth = pair[1];
+  const noncePair = useState3(0);
+  const nonce = noncePair[0];
+  useEffect3(function() {
+    let disposed = false;
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
+    if (controller) init.signal = controller.signal;
+    fetch(REMOTE_HEALTH_URL, init).then(function(res) {
+      if (!res || res.status !== 200) throw new Error("HTTP " + (res ? res.status : "?"));
+      return res.json();
+    }).then(function(json) {
+      if (disposed) return;
+      if (json && json.ok === true) setHealth({ checked: true, available: true, configured: json.configured !== false });
+      else setHealth({ checked: true, available: false, configured: false });
+    }).catch(function() {
+      if (disposed) return;
+      setHealth({ checked: true, available: false, configured: false });
+    });
+    return function() {
+      disposed = true;
+      if (controller) {
+        try {
+          controller.abort();
+        } catch (e) {
+        }
+      }
+    };
+  }, [nonce]);
+  return {
+    health,
+    hide: function() {
+      setHealth({ checked: true, available: false, configured: false });
+    },
+    recheck: function() {
+      setNonce(function(v) {
+        return v + 1;
+      });
+    }
+  };
 }
+function useRemoteSnapshot(sessionId, employee, available, onSnapshot, onUnavailable) {
+  const sid = typeof sessionId === "string" ? sessionId : "";
+  const avail = !!available;
+  const stPair = useState3(function() {
+    return { key: sid, data: null, error: null, loading: false };
+  });
+  const st = stPair[0];
+  const setSt = stPair[1];
+  const noncePair = useState3(0);
+  const nonce = noncePair[0];
+  const setNonce2 = noncePair[1];
+  const dataRef = useRef2(null);
+  const prevNonceRef = useRef2(nonce);
+  const callbacksRef = useRef2({ onSnapshot, onUnavailable });
+  callbacksRef.current.onSnapshot = onSnapshot;
+  callbacksRef.current.onUnavailable = onUnavailable;
+  useEffect3(function() {
+    setSt(function(prev) {
+      if (prev.key === sid) return prev;
+      return { key: sid, data: null, error: null, loading: avail };
+    });
+  }, [sid, avail]);
+  useEffect3(function() {
+    if (!avail) return void 0;
+    let disposed = false;
+    let timer = null;
+    let controller = null;
+    let inFlight = false;
+    const currentSid = sid;
+    const isHidden = function() {
+      return typeof document !== "undefined" && document.visibilityState === "hidden";
+    };
+    const clearTimer = function() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const lastActiveCount = function() {
+      return dataRef.current ? Number(dataRef.current.active_count) || 0 : 0;
+    };
+    const schedule = function() {
+      if (disposed) return;
+      clearTimer();
+      const delay = remotePollDelay(employee, lastActiveCount(), avail);
+      if (delay !== null) timer = setTimeout(tick, delay);
+    };
+    const tick = function() {
+      if (disposed || inFlight || isHidden()) return;
+      clearTimer();
+      inFlight = true;
+      controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const url = REMOTE_SNAPSHOT_URL + (currentSid ? "?dsh_session_id=" + encodeURIComponent(currentSid) : "");
+      const init = { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } };
+      if (controller) init.signal = controller.signal;
+      fetch(url, init).then(function(res) {
+        return res.json().catch(function() {
+          return null;
+        }).then(function(json) {
+          if (res.status === 404) {
+            const err = new Error("HTTP 404");
+            err.status = 404;
+            throw err;
+          }
+          if (!res.ok) {
+            const msg = json && (json.message || json.error);
+            const err = new Error(msg ? String(msg) : "HTTP " + res.status);
+            err.status = res.status;
+            throw err;
+          }
+          if (!json || json.ok !== true) {
+            const msg = json && (json.message || json.error);
+            throw new Error(msg ? String(msg) : "bad remote snapshot");
+          }
+          return json;
+        });
+      }).then(function(json) {
+        if (disposed) return;
+        inFlight = false;
+        dataRef.current = json;
+        setSt({ key: currentSid, data: json, error: null, loading: false });
+        try {
+          if (typeof callbacksRef.current.onSnapshot === "function") callbacksRef.current.onSnapshot(json, currentSid);
+        } catch (e) {
+        }
+        schedule();
+      }).catch(function(e) {
+        if (disposed) return;
+        inFlight = false;
+        if (e && e.name === "AbortError") return;
+        if (e && e.status === 404) {
+          try {
+            if (typeof callbacksRef.current.onUnavailable === "function") callbacksRef.current.onUnavailable();
+          } catch (err) {
+          }
+          return;
+        }
+        const msg = String(e && e.message || e || "读取失败").slice(0, 240);
+        setSt(function(prev) {
+          return { key: currentSid, data: prev.key === currentSid ? prev.data : null, error: msg, loading: false };
+        });
+        schedule();
+      });
+    };
+    const onVisibility = function() {
+      if (disposed) return;
+      if (isHidden()) {
+        clearTimer();
+        if (controller) {
+          try {
+            controller.abort();
+          } catch (e) {
+          }
+        }
+        return;
+      }
+      if (employee === "ds_intranet" || lastActiveCount() > 0) tick();
+    };
+    const nonceChanged = prevNonceRef.current !== nonce;
+    prevNonceRef.current = nonce;
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+    const immediate = nonceChanged || employee === "ds_intranet";
+    if (immediate || lastActiveCount() > 0) {
+      setSt(function(prev) {
+        if (prev.key === currentSid && prev.data) return prev;
+        return { key: currentSid, data: null, error: null, loading: true };
+      });
+    }
+    if (immediate) tick();
+    else schedule();
+    return function() {
+      disposed = true;
+      clearTimer();
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+      if (controller) {
+        try {
+          controller.abort();
+        } catch (e) {
+        }
+      }
+    };
+  }, [avail, sid, employee, nonce]);
+  const current = st.key === sid ? st : { key: sid, data: null, error: null, loading: avail };
+  return {
+    data: current.data,
+    error: current.error,
+    loading: !!current.loading && !current.data,
+    reload: function() {
+      setNonce2(function(n) {
+        return n + 1;
+      });
+    }
+  };
+}
+
+// src/client/room-hooks.js
+var import_react4 = __toESM(require("react"), 1);
+var useState4 = import_react4.default.useState;
+var useRef3 = import_react4.default.useRef;
+var useEffect4 = import_react4.default.useEffect;
+function useGroupSnapshot(active, groupId, refreshKey, sourceSessionId, title) {
+  const activeBool = !!active;
+  const gid = typeof groupId === "string" ? groupId : "";
+  const sourceId = typeof sourceSessionId === "string" ? sourceSessionId : "";
+  const titleText = typeof title === "string" ? title : "";
+  const pair = useState4(function() {
+    return { groups: [], group: null, capabilities: null, loading: false, error: null, errorStatus: 0, initialized: false };
+  });
+  const st = pair[0];
+  const setSt = pair[1];
+  const gidRef = useRef3(gid);
+  gidRef.current = gid;
+  useEffect4(function() {
+    if (!activeBool) return void 0;
+    let disposed = false;
+    let timer = null;
+    let controller = null;
+    let inFlight = false;
+    let reqSeq = 0;
+    const isHidden = function() {
+      return typeof document !== "undefined" && document.visibilityState === "hidden";
+    };
+    const clearTimer = function() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const schedule = function() {
+      if (disposed) return;
+      clearTimer();
+      timer = setTimeout(tick, GROUP_POLL_MS);
+    };
+    const tick = function() {
+      if (disposed || inFlight || isHidden()) return;
+      clearTimer();
+      inFlight = true;
+      const seq = ++reqSeq;
+      controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const query = [];
+      if (gid) query.push("group_id=" + encodeURIComponent(gid));
+      if (sourceId) query.push("source_session_id=" + encodeURIComponent(sourceId));
+      if (titleText) query.push("title=" + encodeURIComponent(titleText));
+      const url = GROUP_SNAPSHOT_URL + (query.length ? "?" + query.join("&") : "");
+      Promise.resolve().then(function() {
+        return getJsonSameOrigin(url, controller ? controller.signal : void 0);
+      }).then(function(json) {
+        if (disposed || seq !== reqSeq) return;
+        inFlight = false;
+        controller = null;
+        setSt(function(prev) {
+          return {
+            groups: Array.isArray(json.groups) ? json.groups : prev.groups,
+            group: json.group && typeof json.group === "object" ? json.group : prev.group,
+            capabilities: json.capabilities && typeof json.capabilities === "object" ? json.capabilities : prev.capabilities,
+            loading: false,
+            error: null,
+            errorStatus: 0,
+            initialized: true
+          };
+        });
+        schedule();
+      }).catch(function(e) {
+        if (disposed || seq !== reqSeq) return;
+        inFlight = false;
+        controller = null;
+        if (e && e.name === "AbortError") return;
+        const msg = e && e.serverMessage || "";
+        setSt(function(prev) {
+          return Object.assign({}, prev, {
+            loading: false,
+            error: msg,
+            errorStatus: e && e.status || 0,
+            initialized: true
+          });
+        });
+        schedule();
+      });
+    };
+    const onVisibility = function() {
+      if (disposed) return;
+      if (isHidden()) {
+        clearTimer();
+        reqSeq += 1;
+        inFlight = false;
+        if (controller) {
+          try {
+            controller.abort();
+          } catch (e) {
+          }
+          controller = null;
+        }
+        return;
+      }
+      tick();
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+    setSt(function(prev) {
+      return Object.assign({}, prev, { loading: true, error: null, errorStatus: 0 });
+    });
+    tick();
+    return function() {
+      disposed = true;
+      reqSeq += 1;
+      clearTimer();
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+      if (controller) {
+        try {
+          controller.abort();
+        } catch (e) {
+        }
+      }
+    };
+  }, [activeBool, gid, refreshKey, sourceId, titleText]);
+  return st;
+}
+function useRoomsSnapshot(active, refreshKey) {
+  const activeBool = !!active;
+  const pair = useState4({ rooms: [], hiddenSessionIds: [], loading: false, error: "", initialized: false });
+  const st = pair[0];
+  const setSt = pair[1];
+  useEffect4(function() {
+    if (!activeBool) return void 0;
+    let disposed = false;
+    let timer = null;
+    let inFlight = false;
+    let controller = null;
+    const isHidden = function() {
+      return typeof document !== "undefined" && document.visibilityState === "hidden";
+    };
+    const clearTimer = function() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const schedule = function() {
+      if (!disposed) {
+        clearTimer();
+        timer = setTimeout(tick, 4e3);
+      }
+    };
+    const tick = function() {
+      if (disposed || inFlight || isHidden()) return;
+      clearTimer();
+      inFlight = true;
+      controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      Promise.resolve().then(function() {
+        return getJsonSameOrigin(ROOMS_SNAPSHOT_URL, controller ? controller.signal : void 0);
+      }).then(function(json) {
+        if (disposed) return;
+        inFlight = false;
+        controller = null;
+        setSt({
+          rooms: Array.isArray(json && json.rooms) ? json.rooms : [],
+          hiddenSessionIds: Array.isArray(json && json.hiddenSessionIds) ? json.hiddenSessionIds.filter(function(x) {
+            return typeof x === "string" && x;
+          }) : [],
+          loading: false,
+          error: "",
+          initialized: true
+        });
+        schedule();
+      }, function(e) {
+        if (disposed) return;
+        inFlight = false;
+        controller = null;
+        if (e && e.name === "AbortError") return;
+        setSt(function(prev) {
+          return Object.assign({}, prev, { loading: false, error: e && e.serverMessage || "", initialized: true });
+        });
+        schedule();
+      });
+    };
+    const onVisibility = function() {
+      if (disposed) return;
+      if (isHidden()) {
+        clearTimer();
+        if (controller) {
+          try {
+            controller.abort();
+          } catch (e) {
+          }
+          controller = null;
+        }
+        inFlight = false;
+        return;
+      }
+      tick();
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+    setSt(function(prev) {
+      return Object.assign({}, prev, { loading: true, error: "" });
+    });
+    tick();
+    return function() {
+      disposed = true;
+      clearTimer();
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+      if (controller) {
+        try {
+          controller.abort();
+        } catch (e) {
+        }
+      }
+    };
+  }, [activeBool, refreshKey]);
+  return st;
+}
+
+// src/client/workspace-tree.js
+function folderPathOf(path) {
+  const p = String(path === null || path === void 0 ? "" : path);
+  const windows = /^[A-Za-z]:[/\\]/.test(p) || p.indexOf("\\\\") === 0;
+  return (windows ? p.replace(/\\/g, "/") : p).replace(/\/+$/, "");
+}
+function owningParentFolderOf(path, parents) {
+  const child = folderPathOf(path);
+  let owner;
+  let length = -1;
+  const list = Array.isArray(parents) ? parents : [];
+  for (let i = 0; i < list.length; i++) {
+    const root = folderPathOf(list[i]);
+    if (root.length > length && child !== root && child.indexOf(root + "/") === 0) {
+      owner = list[i];
+      length = root.length;
+    }
+  }
+  return owner;
+}
+function currentMainViewSessionId(sessionsState) {
+  if (!sessionsState || !sessionsState.byId) return "";
+  const ids = Array.isArray(sessionsState.ids) ? sessionsState.ids : Object.keys(sessionsState.byId);
+  for (let i = 0; i < ids.length; i++) {
+    const s = sessionsState.byId[ids[i]];
+    if (s && s.retainedBy && s.retainedBy.mainView > 0) return s.id;
+  }
+  return "";
+}
+function filterVisibleSessions(sessionsState, workspaces, keepIds) {
+  const st = sessionsState;
+  if (!st || !st.byId) return [];
+  const keep = /* @__PURE__ */ new Set();
+  if (Array.isArray(keepIds)) {
+    for (let i = 0; i < keepIds.length; i++) if (keepIds[i]) keep.add(keepIds[i]);
+  } else if (typeof keepIds === "string" && keepIds) {
+    keep.add(keepIds);
+  }
+  const archived = new Set(workspaces && Array.isArray(workspaces.archivedSessionIds) ? workspaces.archivedSessionIds : []);
+  const ids = Array.isArray(st.ids) ? st.ids : Object.keys(st.byId);
+  const out = [];
+  for (let i = 0; i < ids.length; i++) {
+    const s = st.byId[ids[i]];
+    if (!s) continue;
+    if (s.origin === "subagent" || s.origin === "side") continue;
+    if (s.blank && !keep.has(s.id)) continue;
+    if (archived.has(s.id)) continue;
+    out.push(s);
+  }
+  return out;
+}
+function sortSessionRows(rows, pinnedIds) {
+  const list = Array.isArray(rows) ? rows.slice() : [];
+  const pins = Array.isArray(pinnedIds) ? pinnedIds : [];
+  const rank = /* @__PURE__ */ new Map();
+  for (let i = 0; i < pins.length; i++) if (!rank.has(pins[i])) rank.set(pins[i], i);
+  list.sort(function(a, b) {
+    const idA = a && a.session ? a.session.id : "";
+    const idB = b && b.session ? b.session.id : "";
+    const ra = rank.has(idA) ? rank.get(idA) : Infinity;
+    const rb = rank.has(idB) ? rank.get(idB) : Infinity;
+    if (ra !== rb) return ra < rb ? -1 : 1;
+    const ua = a && a.session ? Number(a.session.updatedAt) || 0 : 0;
+    const ub = b && b.session ? Number(b.session.updatedAt) || 0 : 0;
+    if (ua !== ub) return ub - ua;
+    return String(idA).localeCompare(String(idB));
+  });
+  return list;
+}
+function buildWorkspaceTree(mode, workspaces, rows, pinnedIds, collapsed, t, extraRows) {
+  const viewMode = normalizeGroupBy(mode) || DEFAULT_VIEW_MODE;
+  const rowList = Array.isArray(rows) ? rows : [];
+  const extraList = Array.isArray(extraRows) ? extraRows : [];
+  if (viewMode === "flat") return { mode: viewMode, sections: [], flat: sortSessionRows(rowList.concat(extraList), pinnedIds) };
+  const items = workspaces && Array.isArray(workspaces.items) ? workspaces.items.slice() : [];
+  const rowById = /* @__PURE__ */ new Map();
+  for (let i = 0; i < rowList.length; i++) {
+    const r = rowList[i];
+    if (r && r.session) rowById.set(r.session.id, r);
+  }
+  for (let i = 0; i < extraList.length; i++) {
+    const r = extraList[i];
+    if (r && r.session) rowById.set(r.session.id, r);
+  }
+  const assigned = /* @__PURE__ */ new Set();
+  const nodes = [];
+  const byWorkspaceId = /* @__PURE__ */ new Map();
+  const nodeByPath = /* @__PURE__ */ new Map();
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!item || !item.workspaceId) continue;
+    const own = [];
+    const ids = Array.isArray(item.sessionIds) ? item.sessionIds : [];
+    for (let j = 0; j < ids.length; j++) {
+      const sid = ids[j];
+      if (assigned.has(sid)) continue;
+      const row = rowById.get(sid);
+      if (!row) continue;
+      assigned.add(sid);
+      own.push(row);
+    }
+    const itemPath = normalizePath(item.path);
+    if (itemPath) {
+      for (let j = 0; j < extraList.length; j++) {
+        const er = extraList[j];
+        if (!er || !er.session || assigned.has(er.session.id)) continue;
+        if (normalizePath(er.session.cwd) === itemPath) {
+          assigned.add(er.session.id);
+          own.push(er);
+        }
+      }
+    }
+    const ownSorted = sortSessionRows(own, pinnedIds);
+    const node = {
+      key: "ws-" + item.workspaceId,
+      type: "workspace",
+      workspaceId: item.workspaceId,
+      path: String(item.path || ""),
+      title: item.title || baseName(item.path) || String(item.path || ""),
+      rows: ownSorted,
+      children: [],
+      collapsed: !!(collapsed && collapsed[item.workspaceId]),
+      ownCount: ownSorted.length,
+      count: 0,
+      running: ownSorted.some(function(r) {
+        return r && (typeof r.employeeRunning === "boolean" ? r.employeeRunning : r.running);
+      })
+    };
+    nodes.push(node);
+    byWorkspaceId.set(item.workspaceId, node);
+    if (item.path && !nodeByPath.has(item.path)) nodeByPath.set(item.path, node);
+  }
+  const allPaths = items.map(function(it) {
+    return it && it.path;
+  }).filter(function(p) {
+    return typeof p === "string" && p.length > 0;
+  });
+  const roots = [];
+  if (viewMode === "workspace-tree") {
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const node = byWorkspaceId.get(item && item.workspaceId);
+      if (!node) continue;
+      const parentPath = owningParentFolderOf(item.path, allPaths);
+      const parentNode = parentPath ? nodeByPath.get(parentPath) || null : null;
+      if (parentNode && parentNode !== node) parentNode.children.push(node);
+      else roots.push(node);
+    }
+  }
+  const finish = function(node) {
+    let count = node.ownCount;
+    for (let i = 0; i < node.children.length; i++) {
+      finish(node.children[i]);
+      count += node.children[i].count;
+      if (node.children[i].running) node.running = true;
+    }
+    node.count = count;
+  };
+  if (viewMode === "workspace-tree") roots.forEach(finish);
+  else nodes.forEach(finish);
+  const ungrouped = [];
+  const allRows = rowList.concat(extraList);
+  for (let i = 0; i < allRows.length; i++) {
+    const r = allRows[i];
+    if (r && r.session && !assigned.has(r.session.id)) ungrouped.push(r);
+  }
+  const ungroupedSorted = sortSessionRows(ungrouped, pinnedIds);
+  const sections = viewMode === "workspace-tree" ? roots.slice() : nodes.slice();
+  if (ungroupedSorted.length) {
+    sections.push({
+      key: "ungrouped",
+      type: "ungrouped",
+      workspaceId: "",
+      path: "",
+      title: t("ungrouped"),
+      rows: ungroupedSorted,
+      children: [],
+      collapsed: false,
+      ownCount: ungroupedSorted.length,
+      count: ungroupedSorted.length,
+      running: ungroupedSorted.some(function(r) {
+        return r && (typeof r.employeeRunning === "boolean" ? r.employeeRunning : r.running);
+      })
+    });
+  }
+  return { mode: viewMode, sections, flat: [] };
+}
+function workspaceBranchIdsForSession(selectedId, workspaces) {
+  if (!selectedId || !workspaces || !Array.isArray(workspaces.items) || !workspaces.items.length) return null;
+  const items = workspaces.items;
+  let direct = null;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (it && Array.isArray(it.sessionIds) && it.sessionIds.indexOf(selectedId) !== -1) {
+      direct = it;
+      break;
+    }
+  }
+  if (!direct || !direct.workspaceId) return null;
+  const allPaths = items.map(function(it) {
+    return it && it.path;
+  }).filter(function(p) {
+    return typeof p === "string" && p.length > 0;
+  });
+  const branchIds = [direct.workspaceId];
+  let cur = direct;
+  const guard = /* @__PURE__ */ new Set();
+  while (cur && cur.workspaceId && !guard.has(cur.workspaceId)) {
+    guard.add(cur.workspaceId);
+    const parentPath = owningParentFolderOf(cur.path, allPaths);
+    if (!parentPath) break;
+    let parent = null;
+    for (let i = 0; i < items.length; i++) if (items[i] && items[i].path === parentPath) {
+      parent = items[i];
+      break;
+    }
+    if (!parent || parent.workspaceId === cur.workspaceId) break;
+    branchIds.push(parent.workspaceId);
+    cur = parent;
+  }
+  return branchIds;
+}
+
+// src/client/codex-model.js
+var import_react5 = __toESM(require("react"), 1);
+var useState5 = import_react5.default.useState;
+var useEffect5 = import_react5.default.useEffect;
+var useRef4 = import_react5.default.useRef;
 function normalizeCodexModels(json) {
   const list = json && Array.isArray(json.models) ? json.models : [];
   const out = [];
@@ -6864,21 +4756,21 @@ function rememberCodexBinding(sessionId, bound) {
 function useCodexSnapshot(dshSessionId, active) {
   const sessionKey = String(dshSessionId || "");
   const key = sessionKey;
-  const stPair = useState6(function() {
+  const stPair = useState5(function() {
     return { id: key, data: null, error: null, loading: true };
   });
   const st = stPair[0];
   const setSt = stPair[1];
-  const noncePair = useState6(0);
+  const noncePair = useState5(0);
   const nonce = noncePair[0];
   const setNonce2 = noncePair[1];
-  useEffect6(function() {
+  useEffect5(function() {
     setSt(function(prev) {
       if (prev.id === key) return prev;
       return { id: key, data: null, error: null, loading: true };
     });
   }, [key]);
-  useEffect6(function() {
+  useEffect5(function() {
     if (!active || !key) return void 0;
     let disposed = false;
     let timer = null;
@@ -6965,14 +4857,14 @@ function useCodexSnapshot(dshSessionId, active) {
   };
 }
 function useCodexQuota(active) {
-  const stPair = useState6({ data: null, error: "", loading: false });
+  const stPair = useState5({ data: null, error: "", loading: false });
   const st = stPair[0];
   const setSt = stPair[1];
-  const noncePair = useState6(0);
+  const noncePair = useState5(0);
   const nonce = noncePair[0];
   const setNonce2 = noncePair[1];
-  const forceRef = useRef5(false);
-  useEffect6(function() {
+  const forceRef = useRef4(false);
+  useEffect5(function() {
     if (!active) return void 0;
     let disposed = false;
     let timer = null;
@@ -7065,9 +4957,9 @@ function useCodexQuota(active) {
   };
 }
 function useRoomStatusSummary(room, anchor, refresh) {
-  const [result, set] = useState6(null);
+  const [result, set] = useState5(null);
   const url = "/agy-panel/api/rooms/status-summary?anchor=" + encodeURIComponent(anchor || "") + "&room_id=" + encodeURIComponent(room || "");
-  useEffect6(function() {
+  useEffect5(function() {
     if (!room && !anchor) return;
     let timer, stopped = false, request;
     function poll() {
@@ -7095,1081 +4987,2966 @@ function useRoomStatusSummary(room, anchor, refresh) {
   }, [url, refresh]);
   return result?.url === url ? result.data : null;
 }
-function CodexHeader(props) {
+
+// src/client/drawers.js
+var import_react6 = __toESM(require("react"), 1);
+var h2 = import_react6.default.createElement;
+var useState6 = import_react6.default.useState;
+var useEffect6 = import_react6.default.useEffect;
+function PendingInboxBar(props) {
   const t = props.t;
-  const running = props.runningHere === true;
-  return h6(WorkspaceTopBar, {
-    t,
-    employee: "codex",
-    title: props.title || "",
-    cwd: props.cwd || "",
-    nameExtra: [],
-    subExtra: h6(SessionChip, { key: props.codexSessionId, t, id: props.codexSessionId }),
-    statusPill: h6(PanelStatusDot, { t, level: running ? "busy" : props.status?.level || "idle", labelKey: running ? "codexRunning" : props.status?.key || "codexIdle" }),
-    actions: []
-  });
-}
-function CodexTurnBlock(props) {
-  const t = props.t;
-  const turn = props.turn || {};
-  const status = typeof turn.status === "string" ? turn.status : "";
-  const running = status === "running";
-  const failed = status === "failed";
-  const cancelled = status === "cancelled";
-  const userText = String(turn.user_text === null || turn.user_text === void 0 ? "" : turn.user_text);
-  const replyText = String(turn.reply_text === null || turn.reply_text === void 0 ? "" : turn.reply_text);
-  const body = [];
-  const tools = Array.isArray(turn.timeline) ? turn.timeline.filter(function(x) {
-    return x && x.kind === "tool";
-  }) : [];
-  if (tools.length) body.push(h6(ToolGroup, { key: "tools", tools, turn: { status, started_at: turn.created_at, finished_at: turn.finished_at }, now: props.now, t }));
-  if (typeof turn.thinkingText === "string" && turn.thinkingText.trim()) {
-    body.push(h6(
-      "details",
-      { key: "thinking-text", className: "ec-thinking-fold" },
-      h6("summary", { className: "ec-sync-fold-btn" }, t("groupProcessThinking")),
-      h6("pre", { className: "ec-sync-fold-body" }, turn.thinkingText.trim())
-    ));
-  }
-  if (replyText) body.push(h6("div", { key: "text", className: "ec-reply-text" }, replyText));
-  if (running && !replyText && !tools.length) body.push(h6("div", { key: "thinking", className: "ec-thinking" }, h6(Spinner), h6("span", null, t("codexThinking"))));
-  if (failed || cancelled) {
-    const msg = sanitizeCodexErrorText(turn.error) || (failed ? t("codexTurnErrorFallback") : t("cancelledNote"));
-    body.push(h6(
-      "div",
-      { key: "turnerr", className: "ec-error-item", role: "alert" },
-      h6("div", null, msg),
-      turn.source !== "group" && userText && typeof props.onRetry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: function() {
-        props.onRetry(userText);
-      } }, t("retrySend")) : null
-    ));
-  }
-  if (!running && !failed && !cancelled && !replyText) body.push(h6("div", { key: "empty", className: "ec-note" }, t("codexEmptyReply")));
-  const foot = [];
-  const stamp = turn.finished_at || turn.created_at;
-  if (stamp) {
-    const clock = fmtClock(stamp);
-    if (clock) foot.push(clock);
-  }
-  let durSec = null;
-  if ((!running || !asDate(turn.created_at)) && Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) durSec = turn.duration_seconds;
-  else {
-    const a = asDate(turn.created_at);
-    const b = turn.finished_at ? asDate(turn.finished_at) : running ? new Date(typeof props.now === "number" ? props.now : Date.now()) : null;
-    if (a && b) durSec = Math.max(0, (b.getTime() - a.getTime()) / 1e3);
-  }
-  if (durSec !== null) foot.push(t("duration") + " " + fmtSecs(durSec));
-  const toks = totalTokensOf(turn.usage);
-  if (toks !== null) foot.push(t("tokens", { n: fmtNumber(toks) }));
-  if (turn.model) foot.push(String(turn.model));
-  if (turn.effort) foot.push(t("codexEffortTag", { level: String(turn.effort) }));
-  if (turn.sandbox) foot.push(String(turn.sandbox));
-  if (foot.length) body.push(h6("div", { key: "foot", className: "ec-foot" }, foot.join(" · ")));
-  return SharedTurnBubble({
-    attachments: turn.attachments,
-    userContent: userText,
-    assistantClassName: "ec-assistant ec-codex-assistant",
-    turnStatus: status || void 0,
-    avatarKind: "codex",
-    avatarAlt: "ChatGPT",
-    assistantBodyClassName: "ec-assistant-body ec-codex-turn-body",
-    children: body
-  });
-}
-function CodexEmpty(props) {
-  const t = props.t;
-  return h6(
+  const items = Array.isArray(props.items) ? props.items : [];
+  const count = items.length;
+  const loaded = props.loaded === true;
+  const failed = !loaded && !!props.error;
+  let badge = null;
+  if (failed) badge = h2("span", { className: "ec-inbox-badge ec-inbox-badge--unknown", "aria-hidden": true }, t("groupInboxCountUnknown"));
+  else if (loaded) badge = h2("span", { className: "ec-inbox-badge" + (count > 0 ? "" : " ec-inbox-badge--zero"), "aria-hidden": true }, String(count));
+  const note = typeof props.note === "string" ? props.note : "";
+  return h2(
     "div",
-    { className: "ec-empty" },
-    h6(Avatar, { kind: "codex", size: 64, alt: "ChatGPT" }),
-    h6("div", { className: "ec-empty-title" }, t("codexEmptyTitle")),
-    h6("div", { className: "ec-empty-hint" }, t("codexEmptyHint")),
-    h6("div", { className: "ec-starters" }, STARTERS.map(function(key) {
-      return h6("button", {
-        key,
-        type: "button",
-        className: "ec-starter",
-        onClick: function() {
-          if (typeof props.onPickStarter === "function") props.onPickStarter(t(key));
-        }
-      }, t(key));
-    }))
+    { className: "ec-inbox-bar" },
+    h2("span", { className: "ec-inbox-bar-note", role: note ? "status" : void 0, title: note || void 0 }, note),
+    h2("button", {
+      type: "button",
+      className: "ec-inbox-bar-btn",
+      "aria-haspopup": "dialog",
+      "aria-expanded": !!props.open,
+      "aria-label": loaded ? t("groupInboxOpenAria", { n: count }) : t("groupInboxTitle"),
+      title: t("groupInboxHint"),
+      onClick: props.onOpen
+    }, h2("span", null, t("groupInboxTitle")), badge)
   );
 }
-function CodexStatsDock(props) {
+function PendingInboxDrawer(props) {
   const t = props.t;
-  const m = props.metrics || { hasAny: false, input: null, cached: null, cacheWrite: null, output: null, reasoning: null };
-  const quota = props.quota || null;
-  const pills = [];
-  if (m.hasAny) {
-    const addStat = function(key, labelKey, value) {
-      if (value === null || value === void 0) return;
-      pills.push(h6(
-        "span",
-        {
-          key: "stat-" + key,
-          className: "ec-stat-pill ec-codex-stat",
-          title: t(labelKey) + " · " + fmtNumber(value),
-          "data-codex-stat": key
-        },
-        h6("span", { className: "ec-codex-stat-label" }, t(labelKey)),
-        h6("span", { className: "ec-codex-stat-val" }, formatCompactTokens(value))
-      ));
-    };
-    addStat("input", "codexUsageInput", m.input);
-    addStat("cached", "codexUsageCached", m.cached);
-    addStat("cacheWrite", "codexUsageCacheWrite", m.cacheWrite);
-    addStat("output", "codexUsageOutput", m.output);
-    addStat("reasoning", "codexUsageReasoning", m.reasoning);
-  } else {
-    pills.push(h6("span", { key: "stat-none", className: "ec-stat-pill ec-codex-stat ec-codex-stat--empty" }, t("codexUsageNone")));
-  }
-  let quotaText = t("codexQuotaUnknown");
-  let quotaTitle = t("codexQuotaUnknown");
-  let quotaEmpty = false;
-  if (quota && quota.ok) {
-    const bits = [];
-    if (quota.fiveH && quota.fiveH.remainingPct !== null) bits.push(t("codexQuotaFiveShort", { pct: formatCodexPct(quota.fiveH.remainingPct) }));
-    if (quota.weekly && quota.weekly.remainingPct !== null) bits.push(t("codexQuotaWeeklyShort", { pct: formatCodexPct(quota.weekly.remainingPct) }));
-    if (bits.length) {
-      quotaText = bits.join(" · ");
-      quotaTitle = quotaText;
-      const fiveReset = quota.fiveH && quota.fiveH.resetsAt ? fmtTime(quota.fiveH.resetsAt) : "";
-      const weekReset = quota.weekly && quota.weekly.resetsAt ? fmtTime(quota.weekly.resetsAt) : "";
-      if (fiveReset || weekReset) quotaTitle += " · " + t("codexQuotaResetsShort", { five: fiveReset || "—", weekly: weekReset || "—" });
-      if (quota.stale) quotaTitle += " · " + t("codexQuotaStale");
-      quotaEmpty = quota.available === false;
-    } else {
-      quotaText = t("codexQuotaEmpty");
-      quotaTitle = t("codexQuotaEmpty");
-      quotaEmpty = true;
-    }
-  }
-  pills.push(h6(
-    "span",
-    {
-      key: "stat-quota",
-      className: "ec-stat-pill ec-codex-quota-pill" + (quotaEmpty ? " ec-codex-quota-pill--empty" : ""),
-      title: quotaTitle,
-      "data-codex-stat": "quota"
-    },
-    h6("span", { className: "ec-codex-quota-label" }, t("codexQuotaLabel")),
-    h6("span", { className: "ec-codex-quota-val" }, quotaText)
-  ));
-  return MemberStatsDock({ className: "ec-codex-dock", pills });
-}
-function CodexComposer(props) {
-  const t = props.t;
-  const draft = typeof props.draft === "string" ? props.draft : "";
-  const taRef = useRef5(null);
-  const composingRef = useRef5(false);
-  const voicePair = useState6(false);
-  const voiceActive = voicePair[0];
-  const setVoiceActive = voicePair[1];
-  const overLimit = draft.length > MAX_MESSAGE_CHARS;
-  const hasSession = !!props.sessionId;
-  const runningHere = !!props.runningHere;
-  const sending = !!props.sending;
-  const awaitingHere = !!props.awaitingHere;
-  const stopping = !!props.stopping;
-  const media = useAttachmentDraft("codex-" + props.sessionId);
-  const canSend = hasSession && !runningHere && !sending && !awaitingHere && !stopping && !overLimit && !media.pending && (draft.trim().length > 0 || media.list.length > 0);
+  const open = !!props.open;
   useEffect6(function() {
-    resizeNativeTextarea(taRef.current, draft);
-  }, [draft]);
-  const submit = function() {
-    if (!canSend) return;
-    if (typeof props.onSend !== "function") return;
-    if (media.list.length) {
-      const payload = { text: draft, model: props.model || "", effort: props.effort || "", sandbox: props.sandbox || CODEX_DEFAULT_SANDBOX, attachments: media.list };
-      Promise.resolve(props.onSend(payload)).then((ok) => {
-        if (ok) media.clear();
-      });
-      return;
-    }
-    props.onSend({ text: draft, model: props.model || "", effort: props.effort || "", sandbox: props.sandbox || CODEX_DEFAULT_SANDBOX });
-  };
-  const onKeyDown = function(e) {
-    if (!e || e.key !== "Enter") return;
-    if (e.shiftKey) return;
-    const native = e.nativeEvent || {};
-    if (native.isComposing || e.keyCode === 229 || composingRef.current) return;
-    if (typeof e.preventDefault === "function") e.preventDefault();
-    submit();
-  };
-  const insertVoiceText = (text) => insertAtSelection(taRef.current, draft, text, props.setDraft);
-  const models = Array.isArray(props.models) ? props.models : [];
-  const effortOptions = Array.isArray(props.effortOptions) && props.effortOptions.length ? props.effortOptions : CODEX_EFFORT_FALLBACK;
-  const errorText = props.error || props.modelsError || "";
-  const showDismiss = !!(props.error && typeof props.onDismissError === "function");
-  let hint = null;
-  if (overLimit) hint = h6("span", { className: "ec-over-limit", role: "alert" }, t("tooLong"));
-  else if (draft.length > 27e3) hint = h6("span", null, t("charCount", { n: draft.length }));
-  else if (props.sandboxHint === true) hint = h6("span", { className: "ec-codex-sandbox-hint", role: "status" }, t("codexSandboxHint"));
-  const modelOptions = [];
-  const modelOptionSeen = {};
-  const pushModelOption = function(slug, label) {
-    if (!slug || modelOptionSeen[slug]) return;
-    modelOptionSeen[slug] = true;
-    modelOptions.push(h6("option", { key: "m-" + slug, value: slug }, label || codexModelDisplay(models, slug)));
-  };
-  if (!models.some(function(m) {
-    return m && m.slug === CODEX_DEFAULT_MODEL;
-  })) {
-    pushModelOption(CODEX_DEFAULT_MODEL, CODEX_DEFAULT_MODEL_LABEL);
-  }
-  models.forEach(function(m) {
-    if (m && m.slug) pushModelOption(m.slug, codexModelDisplay(models, m.slug));
-  });
-  if (props.model) pushModelOption(props.model);
-  const effortSelectOptions = effortOptions.map(function(lv) {
-    return h6("option", { key: "e-" + lv, value: lv }, t(CODEX_EFFORT_LABEL_KEYS[lv] || "codexEffortMedium"));
-  });
-  const sandboxSelectOptions = CODEX_SANDBOX_MODES.map(function(sb) {
-    return h6("option", { key: "s-" + sb, value: sb }, t(CODEX_SANDBOX_LABEL_KEYS[sb] || "codexSandboxWorkspaceWrite"));
-  });
-  const voiceDisabled = !hasSession || sending || awaitingHere || stopping;
-  return SharedComposerShell({
-    t,
-    wrapClassName: "ec-composer-wrap ec-native-composer ec-codex-composer",
-    dataNative: "codex",
-    media,
-    error: errorText,
-    showDismiss,
-    onDismissError: props.onDismissError,
-    draft,
-    textareaProps: {
-      ref: taRef,
-      value: draft,
-      placeholder: runningHere ? t("codexPlaceholderBusy") : t("codexComposerPlaceholder"),
-      disabled: !hasSession,
-      "aria-label": t("codexComposerPlaceholder"),
-      onChange: function(e) {
-        if (typeof props.setDraft === "function") props.setDraft(e && e.target ? e.target.value : "");
-      },
-      onKeyDown,
-      onCompositionStart: function() {
-        composingRef.current = true;
-      },
-      onCompositionEnd: function() {
-        composingRef.current = false;
+    if (!open || typeof document === "undefined") return void 0;
+    const onKey = function(e) {
+      if (e && e.key === "Escape") {
+        try {
+          props.onClose();
+        } catch (e2) {
+        }
       }
-    },
-    hint,
-    voiceActive,
-    trailing: [
-      h6(
-        "span",
-        { className: "ec-native-model ec-codex-seat" },
-        h6(
-          "select",
+    };
+    document.addEventListener("keydown", onKey);
+    return function() {
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  if (!open) return null;
+  const items = Array.isArray(props.items) ? props.items : [];
+  const now = typeof props.now === "number" ? props.now : Date.now();
+  const loadingFirst = !props.loaded && props.loading;
+  const failedFirst = !props.loaded && !!props.error;
+  let body;
+  if (loadingFirst) {
+    body = h2("div", { className: "ec-inbox-empty" }, h2(Spinner, { small: true }), h2("span", null, t("groupInboxLoading")));
+  } else if (failedFirst) {
+    body = h2(
+      "div",
+      { className: "ec-inbox-empty" },
+      h2("span", { role: "alert" }, t("groupInboxLoadFailed", { msg: props.error })),
+      h2("button", { type: "button", className: "ec-link", onClick: props.onRetry }, t("groupInboxRetry"))
+    );
+  } else {
+    body = [
+      props.error ? h2("div", { key: "stale", className: "ec-note", role: "status" }, t("groupInboxStaleNotice") + " " + t("groupInboxLoadFailed", { msg: props.error })) : null,
+      items.length ? h2("div", { key: "list", className: "ec-inbox-list" }, items.map(function(item, idx) {
+        const it = item || {};
+        const where = groupInboxWhere(t, it);
+        const member = typeof it.memberName === "string" && it.memberName ? it.memberName : "";
+        const when = groupInboxWhen(t, it, now);
+        return h2(
+          "button",
           {
-            className: "ec-model-select ec-native-model-select ec-codex-model-select",
-            value: props.model || "",
-            "aria-label": t("modelLabel"),
-            title: t("modelLabel"),
-            disabled: !hasSession || sending,
-            onChange: function(e) {
-              if (typeof props.onModelChange === "function") props.onModelChange(e && e.target ? e.target.value : "");
+            key: String(it.id || "inbox-" + idx),
+            type: "button",
+            className: "ec-inbox-item",
+            title: t("groupInboxGo"),
+            onClick: function() {
+              if (typeof props.onJump === "function") props.onJump(it);
             }
           },
-          h6("option", { key: "__default", value: "" }, t("codexModelDefault")),
-          modelOptions
-        ),
-        h6("select", {
-          className: "ec-model-select ec-codex-effort-select",
-          value: props.effort || codexDefaultEffort(models, props.model || "", ""),
-          "aria-label": t("codexEffortLabel"),
-          title: t("codexEffortLabel"),
-          disabled: !hasSession || sending,
-          onChange: function(e) {
-            if (typeof props.onEffortChange === "function") props.onEffortChange(e && e.target ? e.target.value : "");
-          }
-        }, effortSelectOptions),
-        h6("select", {
-          className: "ec-model-select ec-codex-sandbox-select",
-          value: props.sandbox || CODEX_DEFAULT_SANDBOX,
-          "aria-label": t("codexSandboxLabel"),
-          title: t("codexSandboxLabel"),
-          disabled: !hasSession || sending,
-          onChange: function(e) {
-            if (typeof props.onSandboxChange === "function") props.onSandboxChange(e && e.target ? e.target.value : "");
-          }
-        }, sandboxSelectOptions)
-      ),
-      h6(EcVoiceButton, { t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertVoiceText, onActiveChange: setVoiceActive }),
-      runningHere ? h6("button", {
-        type: "button",
-        className: "ec-stop-btn ec-native-primary",
-        title: stopping ? t("stopping") : t("stop"),
-        "aria-label": stopping ? t("stopping") : t("stop"),
-        disabled: stopping,
-        onClick: function() {
-          if (typeof props.onStop === "function") props.onStop();
-        }
-      }, EC_STOP_SVG) : h6("button", {
-        type: "button",
-        className: "ec-send-btn ec-native-primary",
-        title: sending ? t("sending") : t("send"),
-        "aria-label": sending ? t("sending") : t("send"),
-        "aria-busy": sending || awaitingHere ? "true" : void 0,
-        disabled: !canSend,
-        onClick: submit
-      }, EC_SEND_SVG)
-    ],
-    dock: h6(CodexStatsDock, { t, metrics: props.metrics, quota: props.quota })
-  });
-}
-function CodexStream(props) {
-  const t = props.t;
-  const data = props.data;
-  const turns = privateTurns(props.turns);
-  const groupTurns = data && Array.isArray(data.group_turns) ? data.group_turns : Array.isArray(props.turns) ? props.turns.filter(function(x) {
-    return x && x.source === "group";
-  }) : [];
-  const awaiting = props.awaiting || null;
-  const inner = [];
-  if (data && props.error) {
-    inner.push(h6(
+          h2(
+            "span",
+            { className: "ec-inbox-item-head" },
+            h2("span", { className: "ec-inbox-item-type ec-inbox-item-type--" + String(it.type || "") }, groupInboxTypeLabel(t, it.type)),
+            h2("span", { className: "ec-inbox-item-where" }, where),
+            h2("span", { className: "ec-inbox-item-go", "aria-hidden": true }, t("groupInboxGo") + " →")
+          ),
+          h2("span", { className: "ec-inbox-item-summary" }, groupInboxSummaryOf(t, it)),
+          h2(
+            "span",
+            { className: "ec-inbox-item-meta" },
+            member ? h2("span", null, t("groupInboxMember", { name: member })) : null,
+            when ? h2("span", null, when) : null,
+            it.hasCode === true ? h2("span", { className: "ec-inbox-code-hint" }, t("groupInboxCodeHint")) : null
+          )
+        );
+      })) : null,
+      !items.length && !props.error ? h2("div", { key: "empty", className: "ec-inbox-empty" }, h2("span", null, t("groupInboxEmpty"))) : null
+    ];
+  }
+  const fallback = function(err) {
+    return h2(
       "div",
-      { key: "refresh-err", className: "ec-errorbar", role: "alert" },
-      h6("span", null, t("codexRefreshFailed")),
-      h6("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry"))
-    ));
-  }
-  if (!data && props.loading) {
-    inner.push(h6(
-      "div",
-      { key: "sk", className: "ec-skeleton", role: "status" },
-      h6("div", { className: "ec-skel ec-skel--title" }),
-      h6("div", { className: "ec-skel ec-skel--bubble" }),
-      h6("div", { className: "ec-note" }, t("codexLoadingThread"))
-    ));
-  }
-  if (!data && !props.loading && props.error) {
-    inner.push(h6(
-      "div",
-      { key: "load-err", className: "ec-empty", role: "alert" },
-      h6("div", { className: "ec-empty-title" }, t("codexLoadFailed", { msg: props.error })),
-      h6("button", { type: "button", className: "ec-btn", onClick: props.onReload }, t("retry"))
-    ));
-  }
-  if (data) {
-    if (turns.length) {
-      let prevDay = null;
-      turns.forEach(function(turn, idx) {
-        const dk = dayKeyOf(turn && turn.created_at);
-        const label = dayLabelOf(turn && turn.created_at, t);
-        if (label && dk !== prevDay) {
-          inner.push(h6("div", { key: "day-" + idx, className: "ec-day" }, label));
-          prevDay = dk;
-        }
-        inner.push(h6(CodexTurnBlock, {
-          key: turn && turn.id || "cturn-" + idx,
-          t,
-          turn,
-          now: props.now,
-          onRetry: props.onRetry
-        }));
-      });
-    } else if (!awaiting && !groupTurns.length) {
-      inner.push(h6(CodexEmpty, { key: "empty", t, onPickStarter: props.onPickStarter }));
-    }
-    if (groupTurns.length) {
-      inner.push(h6(GroupProcessPanel, { key: "group-process", kind: "codex", t, turns: groupTurns, now: props.now, sessionId: props.sessionId, defaultOpen: turns.length === 0 }));
-    }
-    if (awaiting) {
-      inner.push(h6(
-        import_react7.default.Fragment,
-        { key: "awaiting" },
-        h6("div", { className: "ec-user-row" }, h6("div", { className: "ec-user-bubble" }, String(awaiting.text || ""))),
-        h6("div", { className: "ec-awaiting" }, h6(Spinner), h6("span", null, t("codexAwaiting")))
-      ));
-    }
-  }
-  return SharedTurnStream({
-    t,
-    mode: "always",
-    wrapClassName: "ec-stream-wrap",
-    streamClassName: "ec-stream ec-codex-stream",
-    innerClassName: "ec-stream-inner",
-    streamRole: "log",
-    streamAriaLabel: t("codexStreamLabel"),
-    followDeps: [props.sessionId, turns.length, groupTurns.length, awaiting && awaiting.text, props.loading, props.scrollReset],
-    children: inner
-  });
-}
-function CodexWorkspace(props) {
-  const t = props.t;
-  const data = props.data || null;
-  const turns = data && Array.isArray(data.turns) ? data.turns : [];
-  const runningHere = !!(props.runningHere || codexIsRunningSnapshot(data));
-  const modelsPair = useState6({ data: [], error: "", loading: true });
-  const modelsState = modelsPair[0];
-  const setModelsState = modelsPair[1];
-  useEffect6(function() {
-    let alive = true;
-    setModelsState(function(prev) {
-      return { data: prev.data, error: "", loading: true };
-    });
-    Promise.resolve().then(function() {
-      return getJsonSameOrigin(CODEX_MODELS_URL);
-    }).then(function(json) {
-      if (alive) setModelsState({ data: normalizeCodexModels(json), error: "", loading: false });
-    }, function(err) {
-      if (!alive) return;
-      const msg = sanitizeCodexErrorText(err && (err.serverMessage || err.message));
-      setModelsState(function(prev) {
-        return { data: prev.data, error: msg || t("codexModelsFailed"), loading: false };
-      });
-    });
-    return function() {
-      alive = false;
-    };
-  }, [props.sessionId]);
-  const models = Array.isArray(props.models) ? props.models : modelsState.data;
-  const modelsError = props.modelsError !== void 0 ? props.modelsError : modelsState.error || "";
-  const modelPair = useState6("");
-  const modelChoice = modelPair[0];
-  const setModelChoice = modelPair[1];
-  const modelTouchedPair = useState6(false);
-  const modelTouched = modelTouchedPair[0];
-  const setModelTouched = modelTouchedPair[1];
-  const effortPair = useState6("");
-  const effortChoice = effortPair[0];
-  const setEffortChoice = effortPair[1];
-  const effortTouchedPair = useState6(false);
-  const effortTouched = effortTouchedPair[0];
-  const setEffortTouched = effortTouchedPair[1];
-  const sandboxPair = useState6("");
-  const sandboxChoice = sandboxPair[0];
-  const setSandboxChoice = sandboxPair[1];
-  useEffect6(function() {
-    setModelChoice("");
-    setModelTouched(false);
-    setEffortChoice("");
-    setEffortTouched(false);
-    setSandboxChoice("");
-  }, [props.sessionId]);
-  const snapshotModel = data && typeof data.model === "string" ? data.model : "";
-  useEffect6(function() {
-    if (modelTouched) return;
-    setModelChoice(function(prev) {
-      return prev === snapshotModel ? prev : snapshotModel;
-    });
-  }, [snapshotModel, modelTouched]);
-  const selectedModel = modelTouched ? modelChoice : modelChoice || snapshotModel || CODEX_DEFAULT_MODEL;
-  const effortOptions = codexEffortChoices(models, selectedModel);
-  const snapshotEffort = data && typeof data.effort === "string" ? data.effort : "";
-  const selectedEffort = effortTouched && effortChoice && effortOptions.indexOf(effortChoice) !== -1 ? effortChoice : codexDefaultEffort(models, selectedModel, snapshotEffort);
-  const snapshotSandbox = data && typeof data.sandbox === "string" && CODEX_SANDBOX_MODES.indexOf(data.sandbox) !== -1 ? data.sandbox : "";
-  const selectedSandbox = sandboxChoice || snapshotSandbox || CODEX_DEFAULT_SANDBOX;
-  const sandboxHint = selectedSandbox !== (snapshotSandbox || CODEX_DEFAULT_SANDBOX);
-  const onModelChange = function(v) {
-    setModelTouched(true);
-    setModelChoice(String(v || ""));
-    setEffortTouched(false);
-    setEffortChoice("");
-  };
-  const onEffortChange = function(v) {
-    setEffortTouched(true);
-    setEffortChoice(String(v || ""));
-  };
-  const onSandboxChange = function(v) {
-    const next = String(v || "");
-    setSandboxChoice(next);
-    if (next && typeof props.onSaveSandbox === "function") props.onSaveSandbox(next);
-  };
-  const metrics = codexTurnMetrics(turns);
-  const quota = normalizeCodexQuota(props.quota);
-  const session = props.session || null;
-  const title = session ? session.displayTitle || session.title || "" : "";
-  const cwd = session && session.cwd || "";
-  return h6(
-    WorkspaceShell,
-    {
-      t,
-      className: "ec-codex",
-      notice: props.notice,
-      topbar: h6(CodexHeader, {
-        status: props.status,
-        t,
-        title,
-        cwd,
-        runningHere,
-        codexSessionId: data && data.session_id
-      })
-    },
-    props.actionError ? h6("div", { key: "action-err", className: "ec-errorbar", role: "alert", style: { margin: "8px 16px 0" } }, h6("span", null, props.actionError)) : null,
-    h6(CodexStream, {
-      key: "stream",
-      t,
-      data,
-      turns,
-      sessionId: props.sessionId,
-      loading: props.snapLoading,
-      error: props.snapError,
-      onReload: props.onReload,
-      awaiting: props.awaitingHere ? { text: props.awaitingText || "" } : null,
-      now: props.now,
-      onRetry: props.onRetryTurn,
-      onPickStarter: props.onPickStarter,
-      scrollReset: props.scrollReset
-    }),
-    h6(CodexComposer, {
-      key: "composer",
-      t,
-      sessionId: props.sessionId,
-      draft: props.draft,
-      setDraft: props.setDraft,
-      models,
-      modelsError,
-      model: selectedModel,
-      effort: selectedEffort,
-      effortOptions,
-      sandbox: selectedSandbox,
-      sandboxHint,
-      onModelChange,
-      onEffortChange,
-      onSandboxChange,
-      runningHere,
-      sending: props.sendingHere === true,
-      awaitingHere: props.awaitingHere === true,
-      stopping: props.stoppingHere === true,
-      error: props.composerError || "",
-      onDismissError: props.onDismissError,
-      onSend: props.onSend,
-      onStop: props.onStop,
-      metrics,
-      quota,
-      voiceTranscribe: props.voiceTranscribe,
-      voiceAvailable: props.voiceAvailable
-    })
-  );
-}
-function GeminiWorkspace(props) {
-  const t = props.t;
-  const data = props.data;
-  const turns = data && Array.isArray(data.turns) ? data.turns : [];
-  const cwd = data && data.session && data.session.cwd || props.session && props.session.cwd || "";
-  return h6(
-    WorkspaceShell,
-    {
-      t,
-      className: "ec-gem",
-      notice: props.notice,
-      topbar: h6(ChatHeader, {
-        t,
-        data,
-        status: data && data.status,
-        binding: data && data.binding,
-        session: props.session,
-        cwd
-      })
-    },
-    props.busyOther ? h6(BusyBanner, { t, title: props.busyTitle, canGo: props.occupiedVisible, onGo: props.onGoOccupied }) : null,
-    props.actionError ? h6("div", { className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" }, h6("span", null, props.actionError)) : null,
-    h6(MessageStream, {
-      t,
-      data,
-      turns,
-      sessionId: props.sessionId,
-      loading: props.snapLoading,
-      error: props.snapError,
-      onReload: props.onReload,
-      awaitingHere: props.awaitingHere,
-      now: props.now,
-      onRetryTurn: props.onRetryTurn,
-      onPickStarter: props.onPickStarter,
-      scrollReset: props.scrollReset,
-      onHandoffToDeepSeek: props.onHandoffToDeepSeek
-    }),
-    h6(ComposerBox, {
-      t,
-      sessionId: props.sessionId,
-      draft: props.draft,
-      setDraft: props.setDraft,
-      model: props.model,
-      setModel: props.setModel,
-      runningHere: props.runningHere,
-      busyOther: props.busyOther,
-      sending: props.sendingHere,
-      awaitingHere: props.awaitingHere,
-      stopping: props.stoppingHere,
-      error: props.composerError,
-      onDismissError: props.onDismissError,
-      onSend: props.onSend,
-      onStop: props.onStop,
-      focusTick: props.focusTick,
-      data: props.data,
-      voiceTranscribe: props.voiceTranscribe,
-      voiceAvailable: props.voiceAvailable
-    })
-  );
-}
-function remoteConnectivityPill(health, connectivity) {
-  if (health && health.configured === false) return { level: "offline", key: "remotePillUnconfigured" };
-  const state = connectivity && typeof connectivity.state === "string" ? connectivity.state : "";
-  if (state === "online") return { level: "ok", key: "remotePillOnline" };
-  if (state === "offline") return { level: "offline", key: "remotePillOffline" };
-  return { level: "offline", key: "remotePillUnknown" };
-}
-function RemoteStatePill(props) {
-  const t = props.t;
-  const info = remoteConnectivityPill(props.health, props.connectivity);
-  const ok = info.level === "ok";
-  return h6(
-    "span",
-    { className: "ec-pill ec-pill--" + (ok ? "ok" : "offline") },
-    h6("span", { className: "ec-pill-dot", style: ok ? void 0 : { background: "var(--dsw-alias-state-idle-primary)" } }),
-    h6("span", null, t(info.key))
-  );
-}
-function RemotePendingItem(props) {
-  const t = props.t;
-  const item = props.item || {};
-  const typeKey = remoteTypeKey(item.type);
-  const title = item.title || item.user_text || item.workspace || item.id || "";
-  const mins = remoteRemainingMinutes(item, props.now);
-  const expired = mins !== null && mins <= 0;
-  return h6(
-    "div",
-    { className: "ec-remote-pending-item" },
-    h6("span", { className: "ec-remote-chip" }, t(typeKey)),
-    h6("span", { className: "ec-remote-pending-line" }, remoteSnippet(title, 80) || t(typeKey)),
-    item.workspace ? h6("span", { className: "ec-remote-meta" }, t("remoteWorkspaceTag", { name: String(item.workspace) })) : null,
-    mins !== null ? h6("span", { className: "ec-remote-remaining" + (expired ? " ec-remote-remaining--expired" : "") }, expired ? t("remoteExpired") : t("remoteRemainingMinutes", { n: mins })) : null
-  );
-}
-function RemotePendingBar(props) {
-  const t = props.t;
-  const data = props.data || null;
-  const pair = useState6(true);
-  const open = pair[0];
-  const setOpen = pair[1];
-  if (!data) {
-    if (props.error) {
-      return h6(
-        "div",
-        { className: "ec-remote-pending ec-remote-pending--error" },
-        h6(
+      { className: "ec-drawer-layer" },
+      h2("div", { className: "ec-drawer-mask", onClick: props.onClose }),
+      h2(
+        "aside",
+        { className: "ec-drawer ec-inbox-drawer", role: "dialog", "aria-modal": "true", "aria-label": t("groupInboxTitle") },
+        h2(
           "div",
-          { className: "ec-errorbar", role: "alert" },
-          h6("span", null, t("remotePendingError", { msg: String(props.error) })),
-          typeof props.onReload === "function" ? h6("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry")) : null
+          { className: "ec-drawer-head" },
+          h2("div", { className: "ec-drawer-title" }, t("groupInboxTitle")),
+          h2("button", { type: "button", className: "ec-icon-btn ec-group-drawer-close", title: t("dismiss"), "aria-label": t("dismiss"), onClick: props.onClose }, "✕")
+        ),
+        h2(
+          "div",
+          { className: "ec-drawer-body" },
+          h2("div", { className: "ec-errorbar", role: "alert" }, h2("span", null, t("groupInboxLoadFailed", { msg: String(err && err.message || err || "") })))
         )
-      );
-    }
-    if (props.loading) return h6("div", { className: "ec-remote-pending ec-remote-pending--empty" }, h6("span", { className: "ec-remote-pending-emptytext" }, t("remotePendingLoading")));
-    return null;
-  }
-  const pending = Array.isArray(data.pending) ? data.pending : [];
-  if (!pending.length) return null;
-  const codes = props.codes;
-  const hasTaskCode = pending.some(function(p) {
-    return p && p.type === "task" && p.caller_session_id === props.sessionId && codes && typeof codes.has === "function" && codes.has(p.id);
-  });
-  return h6(
-    "section",
-    { className: "ec-remote-pending", "aria-label": t("remotePendingTitle", { n: pending.length }) },
-    h6("button", {
-      type: "button",
-      className: "ec-remote-pending-head",
-      "aria-expanded": open,
-      onClick: function() {
-        setOpen(function(v) {
-          return !v;
-        });
-      }
-    }, h6("span", null, t("remotePendingTitle", { n: pending.length })), h6("span", { className: "ec-remote-pending-caret", "aria-hidden": true }, open ? "▾" : "▸")),
-    open ? h6("div", { className: "ec-remote-pending-list" }, pending.map(function(item, i) {
-      const key = item && item.id ? String(item.id) : "pending-" + i;
-      return h6(RemotePendingItem, { key, t, item, now: props.now });
-    })) : null,
-    h6(
+      )
+    );
+  };
+  return h2(
+    EcErrorBoundary,
+    { resetKey: open ? "open" : "closed", renderFallback: fallback },
+    h2(
       "div",
-      { className: "ec-remote-pending-hint" },
-      h6("span", null, t("remotePendingHint")),
-      hasTaskCode ? h6("span", { className: "ec-remote-pending-extra" }, t("remotePendingTaskCodeHint")) : null
+      { className: "ec-drawer-layer" },
+      h2("div", { className: "ec-drawer-mask", onClick: props.onClose }),
+      h2(
+        "aside",
+        { className: "ec-drawer ec-inbox-drawer", role: "dialog", "aria-modal": "true", "aria-label": t("groupInboxTitleN", { n: items.length }) },
+        h2(
+          "div",
+          { className: "ec-drawer-head" },
+          h2(
+            "div",
+            { className: "ec-drawer-headcol" },
+            h2("div", { className: "ec-drawer-title" }, t("groupInboxTitleN", { n: items.length })),
+            h2("div", { className: "ec-note" }, t("groupInboxHint"))
+          ),
+          h2("button", { type: "button", className: "ec-icon-btn ec-group-drawer-close", title: t("dismiss"), "aria-label": t("dismiss"), onClick: props.onClose }, "✕")
+        ),
+        h2("div", { className: "ec-drawer-body" }, body)
+      )
     )
   );
 }
-function RemoteApprovalCard(props) {
-  const t = props.t;
-  const entry = props.codeEntry;
-  const pair = useState6("");
-  const copyState = pair[0];
-  const setCopyState = pair[1];
-  if (!entry || typeof entry.code !== "string" || !entry.code) {
-    return h6("div", { className: "ec-remote-wait" }, t("remotePendingNoCode"));
-  }
-  const remaining = remoteCodeRemainingMs(entry, props.now);
-  const expired = remaining !== null && remaining <= 0;
-  const copy = function() {
-    if (expired) return;
-    setCopyState("");
-    Promise.resolve(copyText("/relay " + entry.code)).then(function() {
-      setCopyState("copied");
-    }, function() {
-      setCopyState("failed");
-    });
-  };
-  return h6(
-    "div",
-    { className: "ec-remote-code-card" + (expired ? " ec-remote-code-card--expired" : "") },
-    h6("div", { className: "ec-remote-code-label" }, t("remoteCodeLabel")),
-    h6("div", { className: "ec-remote-code" }, entry.code),
-    h6(
-      "div",
-      { className: "ec-remote-code-row" },
-      h6("button", {
-        type: "button",
-        className: "ec-btn ec-remote-copy-relay",
-        disabled: expired,
-        onClick: copy
-      }, copyState === "copied" ? t("copied") : t("remoteCopyRelay")),
-      remaining !== null ? h6(
-        "span",
-        { className: "ec-remote-code-countdown" + (expired ? " ec-remote-code-expired" : "") },
-        expired ? t("remoteCodeExpired") : t("remoteCodeExpiresIn", { time: formatRemoteCountdown(remaining) })
-      ) : null
-    ),
-    copyState === "failed" ? h6("div", { className: "ec-note", role: "alert" }, t("remoteCopyFailed")) : null
-  );
-}
-function RemoteTask(props) {
-  const t = props.t;
-  const task = props.task || {};
-  const state = typeof task.state === "string" ? task.state : "";
-  const userText = typeof task.user_text === "string" && task.user_text ? task.user_text : typeof task.title === "string" ? task.title : "";
-  const cardKids = [];
-  if (state === "pending") {
-    cardKids.push(h6(
-      "div",
-      { key: "pending", className: "ec-remote-pending-card" },
-      h6(RemoteApprovalCard, { t, codeEntry: props.codeEntry, now: props.now })
-    ));
-  } else if (REMOTE_ACTIVE_STATES.indexOf(state) !== -1) {
-    cardKids.push(h6(Spinner, { key: "active", small: true }));
-    if (typeof task.progress === "string" && task.progress) {
-      cardKids.push(h6(CollapsibleText, { key: "progress", t, text: task.progress, className: "ec-remote-progress" }));
+function buildRows(visible, known, statuses, employee, t, activeSessionId, remoteKnown) {
+  const rows = visible.map(function(s) {
+    const kb = known.get(s.id);
+    const bound = !!(kb && kb.bound);
+    const st = statuses && typeof statuses.get === "function" ? statuses.get(s.id) : null;
+    let summary = "";
+    let remoteBusy = false;
+    if (employee === "gemini") {
+      summary = bound ? kb.excerpt || t("boundGemini") : t("noGeminiYet");
+    } else if (employee === "ds_intranet") {
+      const entry = remoteKnown && typeof remoteKnown.get === "function" ? remoteKnown.get(s.id) : null;
+      const remoteSnap = entry && entry.snapshot ? entry.snapshot : entry;
+      summary = remoteRowSummary(remoteSnap, s.id, t);
+      remoteBusy = entry && entry.busy !== void 0 ? !!entry.busy : remoteRowBusy(remoteSnap, s.id);
+    } else {
+      const dir = baseName(s.cwd);
+      summary = (dir ? dir + " · " : "") + t(dsCodeOfStatus(st).key);
     }
-    cardKids.push(h6("button", {
-      key: "stop",
-      type: "button",
-      className: "ec-btn ec-remote-stop",
-      disabled: true,
-      title: t("remoteStopUnsupported")
-    }, t("remoteStopUnsupported")));
-  } else if (state === "completed") {
-    const result = typeof task.result === "string" ? task.result : "";
-    cardKids.push(result ? h6(CollapsibleText, { key: "result", t, text: result, className: "ec-remote-result" }) : h6("div", { key: "noresult", className: "ec-note" }, t("remoteNoResult")));
-  } else if (state === "failed" || state === "denied" || state === "expired") {
-    const fallbackKey = state === "denied" ? "remoteTaskDeniedFallback" : state === "expired" ? "remoteTaskExpiredFallback" : "remoteTaskFailedFallback";
-    const errText = typeof task.error === "string" && task.error ? task.error : typeof task.progress === "string" && task.progress ? task.progress : t(fallbackKey);
-    cardKids.push(h6(
-      "div",
-      { key: "err", className: "ec-error-item ec-remote-error", role: "alert" },
-      h6("div", { className: "ec-remote-error-state" }, t(remoteStateKey(state))),
-      h6("div", { className: "ec-remote-error-text" }, String(errText))
-    ));
-  } else if (state === "cancelled") {
-    cardKids.push(h6("div", { key: "cancel", className: "ec-note" }, t("remoteStateCancelled") + (task.error ? " · " + String(task.error) : "")));
-  } else {
-    cardKids.push(h6("div", { key: "unknown", className: "ec-note" }, t("remoteUnknownStateNote", { state: String(state || "?").slice(0, 40) })));
-  }
-  const metaParts = [];
-  if (task.workspace) metaParts.push(t("remoteWorkspaceTag", { name: String(task.workspace) }));
-  if (task.approval === "intranet") metaParts.push(t("remoteApprovalIntranetTag"));
-  else if (task.approval === "local") metaParts.push(t("remoteApprovalLocalTag"));
-  const created = task.created_at ? fmtTime(task.created_at) : "";
-  const finished = task.finished_at ? fmtTime(task.finished_at) : "";
-  if (created) metaParts.push(created);
-  if (finished && finished !== created) metaParts.push("→ " + finished);
-  if (REMOTE_ACTIVE_STATES.includes(state)) metaParts.unshift(t(remoteStateKey(state)));
-  const card = h6(
-    "div",
-    { className: "ec-group-msg-card" },
-    cardKids.length ? cardKids : null,
-    metaParts.length ? h6("div", { className: "ec-remote-meta-row" }, metaParts.join(" · ")) : null
-  );
-  return SharedTurnBubble({
-    userRowClassName: "ec-user-row ec-remote-user-row",
-    userBubbleClassName: "ec-user-bubble ec-remote-user-bubble",
-    userContent: [
-      task.source === "tool" ? h6("div", { className: "ec-remote-via-row" }, h6("span", { className: "ec-source-tag" }, t("remoteViaDeepSeek"))) : null,
-      h6(CollapsibleText, { t, text: userText, className: "ec-remote-user-text" })
-    ],
-    assistantClassName: "ec-assistant ec-remote-assistant",
-    avatarTag: "span",
-    avatarKind: "intranet",
-    avatarAlt: t("remoteEmployeeName"),
-    assistantBodyClassName: "ec-assistant-body ec-remote-assistant-body",
-    children: card
+    const running = !!activeSessionId && activeSessionId === s.id || !!(kb && (kb.running || kb.activeTurnId));
+    const employeeRunning = employee === "deepseek" ? !!(st && (st.running || pendingKindOf(st))) : employee === "ds_intranet" ? remoteBusy : running;
+    return {
+      session: s,
+      bound,
+      showBind: employee === "gemini" && bound,
+      summary,
+      running,
+      employeeRunning
+    };
   });
+  return rows;
 }
-function RemoteComposer(props) {
-  const t = props.t;
-  const draft = typeof props.draft === "string" ? props.draft : "";
-  const hasSession = !!props.sessionId;
-  const overLimit = draft.length > MAX_MESSAGE_CHARS;
-  const sending = !!props.sending;
-  const disabledReason = props.disabledReason || "";
-  const canSend = hasSession && !sending && !disabledReason && !overLimit && draft.trim().length > 0;
-  const taRef = useRef5(null);
-  const composingRef = useRef5(false);
-  const voiceActivePair = useState6(false);
-  const voiceActive = voiceActivePair[0];
-  const setVoiceActive = voiceActivePair[1];
+function MemoryRepoDrawer({ t, onClose }) {
+  const [data, setData] = useState6(null);
+  const [error, setError] = useState6("");
+  const [busy, setBusy] = useState6(false);
+  const load = function() {
+    return getJsonSameOrigin("/agy-panel/api/memory-repo/summary").then(setData);
+  };
   useEffect6(function() {
-    resizeNativeTextarea(taRef.current, draft);
-  }, [draft]);
-  const submit = function() {
-    if (!canSend) return;
-    if (typeof props.onSend === "function") props.onSend();
+    load().catch(function() {
+      setError("记忆库暂不可用");
+    });
+  }, []);
+  const revert = function(hash) {
+    setBusy(true);
+    setError("");
+    postJsonRemote("/agy-panel/api/memory-repo/revert", { hash }).then(load).catch(function() {
+      setError("撤销或刷新失败，请检查本地记忆库");
+    }).finally(function() {
+      setBusy(false);
+    });
   };
-  const onKeyDown = function(e) {
-    if (e.key !== "Enter") return;
-    if (e.shiftKey) return;
-    const native = e.nativeEvent || {};
-    if (native.isComposing || e.keyCode === 229 || composingRef.current) return;
-    e.preventDefault();
-    submit();
+  const preview = function(file, value) {
+    return h2(
+      "details",
+      { key: file },
+      h2("summary", null, file),
+      h2("pre", { style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, value)
+    );
   };
-  const insertRemoteVoiceText = (text) => insertAtSelection(taRef.current, draft, text, props.onChange);
-  const voiceDisabled = !hasSession || sending || !!disabledReason;
-  let hint;
-  if (overLimit) hint = h6("span", { className: "ec-over-limit", role: "alert" }, t("tooLong"));
-  else if (disabledReason) hint = h6("span", { className: "ec-remote-hint-warn" }, disabledReason);
-  else if (draft.length > 27e3) hint = h6("span", null, t("charCount", { n: draft.length }));
-  else hint = null;
-  return SharedComposerShell({
-    t,
-    wrapClassName: "ec-composer-wrap ec-native-composer ec-remote-composer",
-    dataNative: "intranet",
-    attachmentsDisabled: true,
-    media: useAttachmentDraft(props.sessionId),
-    top: h6(
-      "div",
-      { className: "ec-remote-composer-top" },
-      h6(
-        "span",
-        { className: "ec-remote-workspace-label", title: props.workspaceTitle || "" },
-        t("remoteComposerWorkspace", { name: props.workspaceName || t("remoteComposerNoWorkspace") })
-      ),
-      h6(
-        "label",
-        { className: "ec-remote-approval" },
-        h6("input", {
-          type: "checkbox",
-          checked: !!props.approvalIntranet,
-          disabled: sending,
-          onChange: function(e) {
-            if (typeof props.onApprovalChange === "function") props.onApprovalChange(!!(e && e.target && e.target.checked));
-          }
-        }),
-        h6("span", null, t("remoteApprovalToggle"))
-      )
-    ),
-    error: props.error,
-    showDismiss: true,
-    onDismissError: function() {
-      if (typeof props.onDismissError === "function") props.onDismissError();
-    },
-    draft,
-    textareaProps: {
-      ref: taRef,
-      value: draft,
-      placeholder: props.placeholder || t("remotePlaceholder"),
-      disabled: !hasSession,
-      "aria-label": props.placeholder || t("remotePlaceholder"),
-      onChange: function(e) {
-        if (typeof props.onChange === "function") props.onChange(e && e.target ? e.target.value : "");
-      },
-      onKeyDown,
-      onCompositionStart: function() {
-        composingRef.current = true;
-      },
-      onCompositionEnd: function() {
-        composingRef.current = false;
-      }
-    },
-    hint,
-    voiceActive,
-    trailing: [
-      h6(EcVoiceButton, { t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertRemoteVoiceText, onActiveChange: setVoiceActive }),
-      h6("button", { type: "button", className: "ec-send-btn ec-native-primary", title: sending ? t("sending") : t("send"), "aria-label": sending ? t("sending") : t("send"), "aria-busy": sending ? "true" : void 0, disabled: !canSend, onClick: submit }, EC_SEND_SVG)
-    ]
-  });
-}
-function RemoteWorkspace(props) {
-  const t = props.t;
-  const data = props.data || null;
-  const sessionId = props.sessionId || "";
-  const selected = props.session || null;
-  const health = props.health || { available: true, configured: true };
-  const session = data && data.session ? data.session : null;
-  const connectivity = data && data.connectivity ? data.connectivity : null;
-  const tasks = data && Array.isArray(data.tasks) ? data.tasks : [];
-  const pending = data && Array.isArray(data.pending) ? data.pending : [];
-  const codes = props.codes && typeof props.codes.get === "function" && typeof props.codes.has === "function" ? props.codes : /* @__PURE__ */ new Map();
-  const pendingNew = !!(session && session.pending_new_session === true) || !!(props.pendingNew && props.pendingNew.sessionId === sessionId && sessionId);
-  const contentSig = tasks.map(function(t2) {
-    if (!t2) return "";
-    return [t2.id || "", t2.state || "", t2.progress || "", t2.result || "", t2.error || "", t2.finished_at || ""].join("");
-  }).join("") + "" + codes.size + "" + Array.from(codes.keys()).join(",") + "" + (pendingNew ? "1" : "0") + "" + (props.sending ? "1" : "0") + "" + (props.loading ? "1" : "0") + "" + (props.error || "");
-  const needsTick = pending.length > 0 || !!(data && Number(data.active_count) > 0) || codes.size > 0;
-  const tickNow = useNow(!!needsTick);
-  const now = needsTick ? tickNow : Date.now();
-  const latestTask = remoteLastTask(data);
-  const remoteSessionId = session && typeof session.remote_session_id === "string" && session.remote_session_id ? session.remote_session_id : "";
-  const workspaceName = (selected && selected.cwd ? baseName(selected.cwd) : "") || latestTask && latestTask.workspace || "";
-  const title = workspaceName || selected && selected.displayTitle || t("remoteWorkspaceFallbackTitle");
-  const remoteCopy = useSessionCopy(sessionId, remoteSessionId);
-  const subKids = [];
-  if (remoteSessionId) {
-    subKids.push(h6("button", {
-      key: "rid",
-      type: "button",
-      className: "ec-conv-chip",
-      title: remoteSessionId + " · " + t("remoteCopyRemoteSession"),
-      onClick: props.unavailable ? void 0 : remoteCopy.copy
-    }, h6("span", null, shortId(remoteSessionId, 8)), remoteCopy.feedback));
-  } else {
-    subKids.push(h6("span", { key: "rid", className: "ec-conv-none" }, t("remoteNoRemoteSession")));
-  }
-  if (remoteCopy.failed) subKids.push(h6("span", { key: "copyfail", className: "ec-note", role: "alert" }, t("remoteCopyFailed")));
-  if (sessionId) subKids.push(h6("span", { key: "lsid", className: "ec-note" }, t("remoteLocalSessionShort", { id: shortId(sessionId, 8) })));
-  const topbar = h6(WorkspaceTopBar, {
-    t,
-    employee: "ds_intranet",
-    title,
-    cwd: selected && selected.cwd || "",
-    statusPill: h6(RemoteStatePill, { t, health, connectivity }),
-    subExtra: subKids,
-    actions: []
-  });
-  const body = [];
-  if (props.actionError) {
-    body.push(h6("div", { key: "actionerr", className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" }, h6("span", null, props.actionError)));
-  }
-  if (props.error) {
-    body.push(h6(
-      "div",
-      { key: "snaperr", className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" },
-      h6("span", null, t("remoteSnapshotFailed", { msg: String(props.error) })),
-      typeof props.onReload === "function" ? h6("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry")) : null
-    ));
-  }
-  body.push(h6(EcErrorBoundary, {
-    key: "remote-pending-boundary",
-    renderFallback: function(err, retry) {
-      const msg = String(err && err.message || err || "").slice(0, 200);
-      return h6(
+  return h2(
+    "div",
+    { className: "ec-drawer-layer" },
+    h2("div", { className: "ec-drawer-mask", onClick: onClose }),
+    h2(
+      "aside",
+      { className: "ec-drawer ec-inbox-drawer", role: "dialog", "aria-label": t("memoryRepoTitle") },
+      h2(
         "div",
-        { className: "ec-remote-pending ec-remote-pending--empty" },
-        h6(
+        { className: "ec-drawer-head" },
+        h2("strong", null, t("memoryRepoTitle")),
+        h2("button", { type: "button", className: "ec-link", onClick: onClose }, t("dismiss"))
+      ),
+      h2(
+        "div",
+        { className: "ec-drawer-body" },
+        error ? h2("div", { role: "alert" }, error) : null,
+        data ? h2(
           "div",
-          { className: "ec-errorbar", role: "alert" },
-          h6("span", null, t("remotePendingBarError", { msg })),
-          typeof retry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
-        )
-      );
-    }
-  }, h6(RemotePendingBar, { t, sessionId, data, error: props.error, loading: props.loading, now, codes, onReload: props.onReload })));
-  const streamKids = [];
-  if (!data) {
-    if (props.loading) streamKids.push(h6("div", { key: "loading", className: "ec-remote-loading" }, h6(Spinner), h6("span", null, t("remoteLoading"))));
-    else if (!props.error) streamKids.push(h6("div", { key: "loading", className: "ec-remote-loading" }, h6(Spinner), h6("span", null, t("remoteLoading"))));
-  } else if (!tasks.length) {
-    streamKids.push(h6(
-      "div",
-      { key: "empty", className: "ec-empty" },
-      h6(Avatar, { kind: "intranet", size: 64, alt: t("remoteEmployeeName") }),
-      h6("div", { className: "ec-empty-title" }, t("remoteEmptyTitle")),
-      h6("div", { className: "ec-empty-hint" }, t("remoteEmptyHint"))
-    ));
-  } else {
-    tasks.forEach(function(task, i) {
-      const taskId = task && task.id ? String(task.id) : "task-" + i;
-      streamKids.push(h6(EcErrorBoundary, {
-        key: "task-" + taskId,
-        renderFallback: function(err, retry) {
-          const msg = String(err && err.message || err || "").slice(0, 200);
-          return h6(
+          null,
+          h2("code", null, data.repoDir),
+          h2("button", { type: "button", className: "ec-link", onClick: function() {
+            copyText(data.repoDir).catch(function() {
+              setError(t("clipboardFailed"));
+            });
+          } }, t("memoryRepoCopy")),
+          h2("button", { type: "button", className: "ec-link ec-file-link", title: t("groupRevealTitle", { path: data.repoDir }), onClick: function() {
+            revealPath(data.repoDir, {}).then(function() {
+            }, function(err) {
+              setError(revealErrorText(t, err));
+            });
+          } }, t("revealInExplorer")),
+          preview("user_core.md", data.files.userCore),
+          Object.keys(data.files.bonds).map((id) => preview("bonds/" + id + ".md", data.files.bonds[id])),
+          preview("journal · 最近月份", data.files.latestJournal),
+          h2("h4", null, "最近提交"),
+          data.commits.map((c) => h2(
             "div",
-            { className: "ec-remote-card" },
-            h6("div", { className: "ec-error-item", role: "alert" }, t("remoteTaskCardError", { msg })),
-            typeof retry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
-          );
-        }
-      }, h6(RemoteTask, { t, task, codeEntry: taskId ? codes.get(taskId) : null, now })));
+            { key: c.hash },
+            c.hash.slice(0, 7) + " " + c.message,
+            c.message.startsWith("distill(") ? h2("button", {
+              type: "button",
+              className: "ec-link",
+              disabled: busy,
+              onClick: function() {
+                revert(c.hash);
+              }
+            }, t("memoryRepoRevert")) : null
+          ))
+        ) : null
+      )
+    )
+  );
+}
+
+// src/client/page-state.js
+var useRef5 = import_react7.default.useRef;
+var useState7 = import_react7.default.useState;
+var useEffect7 = import_react7.default.useEffect;
+var memberPanelKey = "ec.group.members.open.v1";
+function usePageState(props) {
+  const t = props && props.t || translate;
+  useLocaleRevision(props.locale);
+  const rootRef = useRef5(null);
+  const openSession = props.openSession;
+  const fillDeepSeekDraft = props.fillDeepSeekDraft;
+  const sessionsState = useStd(props, "useSessions", selectSelf, null);
+  const statuses = useStd(props, "useSessionStatus", selectSelf, null);
+  const workspaces = useStd(props, "useWorkspaces", selectSelf, null);
+  const scheme = useStd(props, "useTheme", function(s) {
+    return s && s.active ? s.active.colorScheme : "";
+  }, "");
+  const mobile = typeof props.useMobile === "function" ? !!props.useMobile() : false;
+  const known = useKnownBindings();
+  const [width, setWidth] = useState7(0);
+  const [employee, setEmployee] = useState7(readStoredEmployee);
+  const [selectedId, setSelectedId] = useState7("");
+  const [mobilePage, setMobilePage] = useState7("list");
+  const collapsedPair = useState7(readCollapsed);
+  const collapsed = collapsedPair[0];
+  const setCollapsed = collapsedPair[1];
+  const [drawerOpen, setDrawerOpen] = useState7(false);
+  const compErrPair = useState7(null);
+  const composerError = compErrPair[0];
+  const setComposerError = compErrPair[1];
+  const actErrPair = useState7(null);
+  const actionError = actErrPair[0];
+  const setActionError = actErrPair[1];
+  const sendPair = useState7("");
+  const sendingFor = sendPair[0];
+  const setSendingFor = sendPair[1];
+  const stopPair = useState7("");
+  const stoppingFor = stopPair[0];
+  const setStoppingFor = stopPair[1];
+  const awaitingPair = useState7(null);
+  const awaiting = awaitingPair[0];
+  const setAwaiting = awaitingPair[1];
+  const modelPair = useState7(readStoredModel);
+  const model = modelPair[0];
+  const setModel = modelPair[1];
+  const focusPair = useState7(0);
+  const focusTick = focusPair[0];
+  const setFocusTick = focusPair[1];
+  const draftTickPair = useState7(0);
+  const setDraftTick = draftTickPair[1];
+  const scrollPair = useState7(0);
+  const scrollReset = scrollPair[0];
+  const setScrollReset = scrollPair[1];
+  const viewPrefsPair = useState7(readInitialSessionView);
+  const viewPrefs = viewPrefsPair[0];
+  const setViewPrefs = viewPrefsPair[1];
+  const noticePair = useState7(null);
+  const handoffNotice = noticePair[0];
+  const setHandoffNotice = noticePair[1];
+  const summaryPair = useState7(0);
+  const summaryNonce = summaryPair[0];
+  const setSummaryNonce = summaryPair[1];
+  const remoteDraftTickPair = useState7(0);
+  const setRemoteDraftTick = remoteDraftTickPair[1];
+  const remoteDraftsRef = useRef5(EcDraftStore("dm:ds_intranet"));
+  const [remoteApprovalIntranet, setRemoteApprovalIntranet] = useState7(false);
+  const [remoteSendingFor, setRemoteSendingFor] = useState7("");
+  const [remoteComposerError, setRemoteComposerError] = useState7(null);
+  const [remoteNotice, setRemoteNotice] = useState7(null);
+  const remoteCodesRef = useRef5(/* @__PURE__ */ new Map());
+  const remoteCodesTickPair = useState7(0);
+  const setRemoteCodesTick = remoteCodesTickPair[1];
+  const remoteKnownRef = useRef5(/* @__PURE__ */ new Map());
+  const remoteHealthHook = useRemoteHealth();
+  const remoteHealth = remoteHealthHook.health;
+  const healthChecked = remoteHealth.checked === true;
+  const healthAvailable = remoteHealth.available === true;
+  const remoteConfigured = remoteHealth.configured !== false;
+  const effectiveEmployee = employee === "ds_intranet" && !healthAvailable ? "deepseek" : employee;
+  const draftsRef = useRef5(EcDraftStore("dm:gemini"));
+  const lastAutoExpandRef = useRef5("");
+  const codexDraftsRef = useRef5(EcDraftStore("dm:codex"));
+  const [codexSendingFor, setCodexSendingFor] = useState7("");
+  const [codexStoppingFor, setCodexStoppingFor] = useState7("");
+  const [codexAwaiting, setCodexAwaiting] = useState7(null);
+  const [codexComposerError, setCodexComposerError] = useState7(null);
+  const [codexActionError, setCodexActionError] = useState7(null);
+  const [codexBindingsVersion, setCodexBindingsVersion] = useState7(0);
+  const handoffAbortRef = useRef5(null);
+  const employeeRef = useRef5(employee);
+  const selectedIdRef = useRef5(selectedId);
+  employeeRef.current = effectiveEmployee;
+  selectedIdRef.current = selectedId;
+  const abortHandoff = function() {
+    const token = handoffAbortRef.current;
+    handoffAbortRef.current = null;
+    if (!token) return;
+    token.aborted = true;
+    if (token.controller) {
+      try {
+        token.controller.abort();
+      } catch (e) {
+      }
+    }
+  };
+  const [groupMode, setGroupMode] = useState7(true);
+  const [inboxOpen, setInboxOpen] = useState7(false);
+  const [inboxState, setInboxState] = useState7({ items: [], loaded: false, loading: true, error: "" });
+  const [inboxNotice, setInboxNotice] = useState7("");
+  const [inboxFocus, setInboxFocus] = useState7(null);
+  const inboxSeqRef = useRef5(0);
+  const inboxFocusSeqRef = useRef5(0);
+  const loadInbox = function() {
+    const seq = ++inboxSeqRef.current;
+    return Promise.resolve().then(function() {
+      return getJsonSameOrigin(INBOX_URL);
+    }).then(function(json) {
+      if (seq !== inboxSeqRef.current) return;
+      const items = Array.isArray(json && json.items) ? json.items.filter(function(x) {
+        return x && typeof x === "object";
+      }) : [];
+      setInboxState({ items, loaded: true, loading: false, error: "" });
+    }, function(err) {
+      if (seq !== inboxSeqRef.current) return;
+      const msg = err && typeof err.serverMessage === "string" && err.serverMessage ? err.serverMessage.slice(0, 200) : t("groupInboxLoadFailedShort");
+      setInboxState(function(prev) {
+        return { items: prev.loaded ? prev.items : [], loaded: prev.loaded, loading: false, error: msg };
+      });
+    });
+  };
+  useEffect7(function() {
+    let stopped = false;
+    let timer = null;
+    let inFlight = false;
+    const isHidden = function() {
+      return typeof document !== "undefined" && document.visibilityState === "hidden";
+    };
+    const clear = function() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const schedule = function(ms) {
+      if (stopped) return;
+      clear();
+      timer = setTimeout(tick, ms);
+    };
+    const tick = function() {
+      if (stopped) return;
+      if (isHidden()) {
+        schedule(INBOX_HIDDEN_POLL_MS);
+        return;
+      }
+      if (inFlight) return;
+      inFlight = true;
+      Promise.resolve(loadInbox()).then(function() {
+        inFlight = false;
+        if (!stopped) schedule(INBOX_POLL_MS);
+      }, function() {
+        inFlight = false;
+        if (!stopped) schedule(INBOX_POLL_MS);
+      });
+    };
+    const onVisibility = function() {
+      if (stopped) return;
+      clear();
+      if (isHidden()) schedule(INBOX_HIDDEN_POLL_MS);
+      else tick();
+    };
+    tick();
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+    return function() {
+      stopped = true;
+      clear();
+      inboxSeqRef.current += 1;
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [props.locale]);
+  useEffect7(function() {
+    if (!inboxNotice) return void 0;
+    const timer = setTimeout(function() {
+      setInboxNotice("");
+    }, 6e3);
+    return function() {
+      clearTimeout(timer);
+    };
+  }, [inboxNotice]);
+  useBindingsSummary(!groupMode || !!awaiting || !!sendingFor, summaryNonce);
+  const handleRemoteSnapshot = function(json, sid) {
+    mergeRemoteKnown(remoteKnownRef.current, json, sid);
+    if (pruneRemoteCodes(remoteCodesRef.current, json)) setRemoteCodesTick(function(v) {
+      return v + 1;
+    });
+  };
+  const handleRemoteUnavailable = function() {
+    remoteHealthHook.hide();
+  };
+  const remoteHook = useRemoteSnapshot(selectedId, effectiveEmployee, healthAvailable && (!groupMode || remoteKnownRef.current.has(selectedId)), handleRemoteSnapshot, handleRemoteUnavailable);
+  const [selectedGroupId, setSelectedGroupId] = useState7("");
+  const [groupNonce, setGroupNonce] = useState7(0);
+  const [groupPanelOpen, setGroupPanelOpen] = useState7(() => readLocal(memberPanelKey) !== "false");
+  const [repoOpen, setRepoOpen] = useState7(false);
+  const [roomsNonce, setRoomsNonce] = useState7(0);
+  const roomsState = useRoomsSnapshot(true, roomsNonce);
+  const [newRoomBusy, setNewRoomBusy] = useState7(false);
+  const [pendingNewAnchor, setPendingNewAnchor] = useState7("");
+  const reloadRooms = function() {
+    setRoomsNonce(function(v) {
+      return v + 1;
+    });
+  };
+  const roomMetas = Array.isArray(roomsState.rooms) ? roomsState.rooms : [];
+  const roomMetaById = /* @__PURE__ */ new Map();
+  const roomMetaByAnchor = /* @__PURE__ */ new Map();
+  for (let i = 0; i < roomMetas.length; i++) {
+    const rm = roomMetas[i];
+    if (!rm || typeof rm.id !== "string") continue;
+    roomMetaById.set(rm.id, rm);
+    if (typeof rm.anchorSessionId === "string" && rm.anchorSessionId) roomMetaByAnchor.set(rm.anchorSessionId, rm);
+  }
+  const selectedNativeHint = selectedId && sessionsState && sessionsState.byId ? sessionsState.byId[selectedId] : null;
+  const selectedMetaHint = selectedId ? roomMetaByAnchor.get(selectedId) : null;
+  const roomTitleHint = selectedMetaHint && (selectedMetaHint.title || selectedMetaHint.name) || selectedNativeHint && (selectedNativeHint.displayTitle || selectedNativeHint.title) || "";
+  const groupState = useGroupSnapshot(groupMode, selectedGroupId, groupNonce, selectedId, roomTitleHint);
+  const groupSelectedGroup = groupMode && selectedGroupId && groupState.group && groupState.group.id === selectedGroupId ? groupState.group : null;
+  useEffect7(function() {
+    if (!selectedId) return;
+    const byAnchor = roomMetaByAnchor.get(selectedId);
+    const rid = byAnchor && byAnchor.id ? byAnchor.id : roomIdForAnchor(selectedId);
+    if (rid && selectedGroupId !== rid) setSelectedGroupId(rid);
+  }, [selectedId, roomsState.rooms]);
+  useEffect7(function() {
+    if (!groupMode || selectedGroupId) return;
+    if (roomsState.loading) return;
+    const rooms = (Array.isArray(roomsState.rooms) ? roomsState.rooms : []).filter(function(r) {
+      return r && r.id && r.archived !== true;
+    });
+    if (!rooms.length) return;
+    const bySel = selectedId ? roomMetaByAnchor.get(selectedId) : null;
+    let chosen = bySel || null;
+    if (!chosen) {
+      const remembered = readLocal(LS_LAST_SESSION);
+      if (remembered) chosen = rooms.find(function(r) {
+        return r.anchorSessionId === remembered;
+      }) || null;
+    }
+    if (!chosen) chosen = rooms[0];
+    setSelectedGroupId(chosen.id);
+    if (chosen.anchorSessionId) setSelectedId(chosen.anchorSessionId);
+  }, [groupMode, selectedGroupId, roomsState.loading, roomsState.rooms, selectedId]);
+  const groupCodesRef = useRef5(/* @__PURE__ */ new Map());
+  const groupClaimErrorsRef = useRef5(/* @__PURE__ */ new Map());
+  const groupClaimAttemptedRef = useRef5(/* @__PURE__ */ new Set());
+  const groupCodesTickPair = useState7(0);
+  const setGroupCodesTick = groupCodesTickPair[1];
+  const reloadGroups = function() {
+    setGroupNonce(function(v) {
+      return v + 1;
+    });
+  };
+  let groupPendingSig = "";
+  if (groupMode && groupSelectedGroup && groupSelectedGroup.activeRun && typeof groupSelectedGroup.activeRun.id === "string") {
+    const gRun = groupSelectedGroup.activeRun;
+    groupPendingSig = gRun.id + "::" + (Array.isArray(gRun.members) ? gRun.members : []).filter(function(m) {
+      return m && m.status === "pending_approval";
+    }).map(function(m) {
+      return m.memberId;
+    }).join(",");
+  }
+  const groupRunning = (Array.isArray(groupState.groups) ? groupState.groups : []).some(function(g) {
+    return g && (g.activeRunStatus === "running" || g.activeRunStatus === "queued");
+  });
+  useEffect7(function() {
+    const g = groupSelectedGroup;
+    const run = g && g.activeRun;
+    const pendingKeys = /* @__PURE__ */ new Set();
+    if (g && run && Array.isArray(run.members)) run.members.forEach(function(m) {
+      if (m && m.status === "pending_approval") pendingKeys.add(run.id + "|" + m.memberId);
+    });
+    let changed = false;
+    groupCodesRef.current.forEach(function(v, k) {
+      if (!pendingKeys.has(k)) {
+        groupCodesRef.current.delete(k);
+        changed = true;
+      }
+    });
+    groupClaimErrorsRef.current.forEach(function(v, k) {
+      if (!pendingKeys.has(k)) {
+        groupClaimErrorsRef.current.delete(k);
+        changed = true;
+      }
+    });
+    if (changed) setGroupCodesTick(function(v) {
+      return v + 1;
+    });
+  }, [groupMode, groupSelectedGroup]);
+  function claimGroupCode(gid, runId, memberId, key) {
+    postJsonRemote(GROUP_CLAIM_CODE_URL, { group_id: gid, run_id: runId, member_id: memberId }).then(function(json) {
+      if (json && typeof json.code === "string" && json.code) {
+        groupCodesRef.current.set(key, { code: json.code, expiresAt: typeof json.expires_at === "string" ? json.expires_at : "", createdAt: Date.now() });
+      } else {
+        groupClaimErrorsRef.current.set(key, t("groupClaimUnavailable"));
+      }
+      setGroupCodesTick(function(v) {
+        return v + 1;
+      });
+      reloadGroups();
+    }, function(err) {
+      groupClaimErrorsRef.current.set(key, remoteErrorText(t, err, "groupClaimUnavailable"));
+      setGroupCodesTick(function(v) {
+        return v + 1;
+      });
     });
   }
-  if (pendingNew) {
-    const resetAt = props.pendingNew && props.pendingNew.sessionId === sessionId && props.pendingNew.reset_at ? props.pendingNew.reset_at : session && session.reset_at ? session.reset_at : "";
-    streamKids.push(h6(
-      "div",
-      { key: "new-marker", className: "ec-remote-marker", role: "status" },
-      h6("span", null, t("remoteNewMarker")),
-      resetAt ? h6("span", { className: "ec-remote-meta" }, t("remoteNewResetAt", { time: fmtTime(resetAt) })) : null
-    ));
-  }
-  body.push(SharedTurnStream({
-    t,
-    mode: "near",
-    elementKey: "stream-wrap",
-    wrapClassName: "ec-remote-stream-wrap",
-    streamClassName: "ec-remote-stream",
-    innerClassName: "ec-remote-stream-inner",
-    resetDeps: [sessionId],
-    followDeps: [contentSig],
-    jumpBehavior: "auto",
-    children: streamKids
-  }));
-  body.push(h6(EcErrorBoundary, {
-    key: "remote-composer-boundary",
-    renderFallback: function(err, retry) {
-      const msg = String(err && err.message || err || "").slice(0, 200);
-      return h6(
-        "div",
-        { className: "ec-composer-wrap ec-remote-composer" },
-        h6("div", { className: "ec-remote-loading" }, t("remoteComposerError", { msg })),
-        typeof retry === "function" ? h6("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
-      );
+  useEffect7(function() {
+    if (!groupMode || !groupSelectedGroup || !selectedGroupId) return;
+    const run = groupSelectedGroup.activeRun;
+    if (!run || !run.id || !Array.isArray(run.members)) return;
+    run.members.forEach(function(m) {
+      if (!m || m.status !== "pending_approval" || !m.memberId) return;
+      const key = run.id + "|" + m.memberId;
+      if (groupClaimAttemptedRef.current.has(key)) return;
+      groupClaimAttemptedRef.current.add(key);
+      claimGroupCode(groupSelectedGroup.id, run.id, m.memberId, key);
+    });
+  }, [groupMode, selectedGroupId, groupPendingSig]);
+  useEffect7(function() {
+    const el = rootRef.current;
+    if (!el) return void 0;
+    const measure = function() {
+      let w = 0;
+      try {
+        w = el.getBoundingClientRect().width || el.clientWidth || 0;
+      } catch (e) {
+        w = 0;
+      }
+      setWidth(function(prev) {
+        return Math.abs(prev - w) < 1 ? prev : w;
+      });
+    };
+    measure();
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return function() {
+        try {
+          ro.disconnect();
+        } catch (e) {
+        }
+      };
     }
-  }, h6(RemoteComposer, {
+    if (typeof window !== "undefined") {
+      window.addEventListener("resize", measure);
+      return function() {
+        window.removeEventListener("resize", measure);
+      };
+    }
+    return void 0;
+  }, []);
+  const mainViewId = currentMainViewSessionId(sessionsState);
+  const visible = import_react7.default.useMemo(function() {
+    const keepIds = [];
+    if (selectedId) keepIds.push(selectedId);
+    else if (mainViewId) keepIds.push(mainViewId);
+    if (pendingNewAnchor) keepIds.push(pendingNewAnchor);
+    for (let i = 0; i < roomMetas.length; i++) {
+      const rm = roomMetas[i];
+      if (rm && typeof rm.anchorSessionId === "string" && rm.anchorSessionId) keepIds.push(rm.anchorSessionId);
+    }
+    if (known && typeof known.forEach === "function") {
+      known.forEach(function(kb, id) {
+        if (id && kb && kb.bound) keepIds.push(id);
+      });
+    }
+    if (remoteKnownRef.current && typeof remoteKnownRef.current.forEach === "function") {
+      remoteKnownRef.current.forEach(function(value, id) {
+        if (id) keepIds.push(id);
+      });
+    }
+    knownCodexBindings.forEach(function(value, id) {
+      if (id) keepIds.push(id);
+    });
+    const base = filterVisibleSessions(sessionsState, workspaces, keepIds);
+    const hidden = Array.isArray(roomsState.hiddenSessionIds) ? roomsState.hiddenSessionIds : [];
+    const hiddenSet = new Set(hidden);
+    return base.filter(function(s) {
+      if (hiddenSet.has(s.id)) return false;
+      return true;
+    });
+  }, [sessionsState, workspaces, selectedId, mainViewId, roomsState.hiddenSessionIds, roomsState.rooms, known, knownBindingsVersion, codexBindingsVersion, pendingNewAnchor]);
+  useEffect7(function() {
+    if (groupMode && selectedGroupId) return;
+    const selectedLegacyMeta = selectedGroupId ? roomMetaById.get(selectedGroupId) : null;
+    if (selectedId && selectedLegacyMeta && selectedLegacyMeta.kind === "legacy-group") return;
+    if (pendingNewAnchor && selectedId === pendingNewAnchor) return;
+    if (!visible.length) {
+      if (selectedId) setSelectedId("");
+      return;
+    }
+    let has = false;
+    for (let i = 0; i < visible.length; i++) if (visible[i].id === selectedId) {
+      has = true;
+      break;
+    }
+    if (has) return;
+    let pick = null;
+    for (let i = 0; i < visible.length; i++) {
+      const rb = visible[i].retainedBy;
+      if (rb && rb.mainView > 0) {
+        pick = visible[i];
+        break;
+      }
+    }
+    if (!pick) {
+      const remembered = readLocal(LS_LAST_SESSION);
+      if (remembered) {
+        for (let i = 0; i < visible.length; i++) if (visible[i].id === remembered) {
+          pick = visible[i];
+          break;
+        }
+      }
+    }
+    if (!pick) {
+      let best = null;
+      let bestAt = -Infinity;
+      for (let i = 0; i < visible.length; i++) {
+        const kb = knownBindings.get(visible[i].id);
+        if (!kb || !kb.bound) continue;
+        const at = Number(visible[i].updatedAt) || 0;
+        if (at > bestAt) {
+          bestAt = at;
+          best = visible[i];
+        }
+      }
+      pick = best;
+    }
+    if (!pick) pick = visible[0];
+    setSelectedId(pick.id);
+  }, [visible, selectedId, pendingNewAnchor]);
+  useEffect7(function() {
+    if (!pendingNewAnchor) return;
+    if (sessionsState && sessionsState.byId && sessionsState.byId[pendingNewAnchor]) setPendingNewAnchor("");
+  }, [sessionsState, pendingNewAnchor]);
+  useEffect7(function() {
+    if (selectedId) writeLocal(LS_LAST_SESSION, selectedId);
+  }, [selectedId]);
+  useEffect7(function() {
+    if (!selectedId) return;
+    if (lastAutoExpandRef.current === selectedId) return;
+    const branchIds = workspaceBranchIdsForSession(selectedId, workspaces);
+    if (!branchIds || !branchIds.length) return;
+    lastAutoExpandRef.current = selectedId;
+    setViewPrefs(function(prev) {
+      let changed = false;
+      const nextCollapsed = Object.assign({}, prev.collapsed);
+      for (let i = 0; i < branchIds.length; i++) {
+        if (nextCollapsed[branchIds[i]]) {
+          delete nextCollapsed[branchIds[i]];
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      const next = { groupBy: prev.groupBy, collapsed: nextCollapsed };
+      writeSessionViewPrefs(next);
+      return next;
+    });
+  }, [selectedId, workspaces]);
+  const snap = useSessionSnapshot(selectedId, !!selectedId && !groupMode, { fast: !!awaiting && !groupMode });
+  const data = snap.data;
+  const codexSnap = useCodexSnapshot(selectedId, !!selectedId && !groupMode && effectiveEmployee === "codex");
+  const codexQuotaState = useCodexQuota(true);
+  const mode = mobile || width > 0 && width < 600 ? "narrow" : width > 0 && width < 880 ? "mid" : "wide";
+  const activeTurn = data && data.active_turn && data.active_turn.status === "running" ? data.active_turn : null;
+  const activeSessionId = activeTurn && typeof activeTurn.dsh_session_id === "string" ? activeTurn.dsh_session_id : "";
+  const turns = data && Array.isArray(data.turns) ? data.turns : [];
+  const runningHere = !!(data && (turns.some(isRunningTurn) || data.status && (data.status.state === "thinking" || data.status.state === "tool") || activeTurn && activeTurn.dsh_session_id === selectedId));
+  const occupiedId = activeSessionId;
+  const busyOther = !!activeTurn && activeTurn.dsh_session_id !== selectedId;
+  const occupiedSession = occupiedId && sessionsState && sessionsState.byId ? sessionsState.byId[occupiedId] : null;
+  const busyTitle = occupiedSession ? occupiedSession.displayTitle || occupiedSession.title || occupiedId : occupiedId ? shortId(occupiedId, 16) : "";
+  const occupiedVisible = !!occupiedId && visible.some(function(s) {
+    return s.id === occupiedId;
+  });
+  const selected = selectedId && sessionsState && sessionsState.byId ? sessionsState.byId[selectedId] : null;
+  const selectedStatus = selected && statuses && typeof statuses.get === "function" ? statuses.get(selected.id) : null;
+  const dsStatus = dsCodeOfStatus(selectedStatus);
+  const summaryBusy = anyKnownRunning();
+  const gemAgg = aggregateGemini(data, activeTurn, summaryBusy);
+  const baseRoomRows = buildRows(visible, known, statuses, "deepseek", t, activeSessionId, remoteKnownRef.current);
+  const roomRows = baseRoomRows.map(function(row) {
+    const s = row.session;
+    const derivedId = roomIdForAnchor(s.id);
+    const meta = roomMetaById.get(derivedId) || roomMetaByAnchor.get(s.id) || null;
+    const rid = meta && meta.id ? meta.id : derivedId;
+    const title = meta && (meta.title || meta.name) || s.displayTitle || s.title || shortId(s.id, 18);
+    const metaUpdated = Math.max(Number(meta && meta.updatedAt) || 0, Number(meta && meta.lastMessageAt) || 0);
+    const updatedAt = Math.max(Number(s.updatedAt) || 0, metaUpdated);
+    const groupRunning2 = !!(meta && (meta.activeRunStatus === "running" || meta.activeRunStatus === "queued"));
+    const session = Object.assign({}, s, { title, displayTitle: title, updatedAt, roomId: rid, roomKind: "native" });
+    const summary = meta && meta.lastMessagePreview ? "群聊 · " + String(meta.lastMessagePreview).slice(0, 80) : row.summary;
+    return Object.assign({}, row, {
+      session,
+      roomId: rid,
+      summary,
+      running: !!(row.running || groupRunning2),
+      employeeRunning: !!(row.employeeRunning || groupRunning2),
+      groupRunning: groupRunning2
+    });
+  });
+  const archivedSessionSet = new Set(workspaces && Array.isArray(workspaces.archivedSessionIds) ? workspaces.archivedSessionIds : []);
+  const extraRoomRows = [];
+  for (let i = 0; i < roomMetas.length; i++) {
+    const meta = roomMetas[i];
+    if (!meta || meta.kind !== "legacy-group") continue;
+    if (meta.archived === true) continue;
+    if (meta.anchorSessionId && archivedSessionSet.has(meta.anchorSessionId)) continue;
+    if (meta.anchorSessionId && visible.some(function(s) {
+      return s.id === meta.anchorSessionId;
+    })) continue;
+    const rid = meta.id;
+    const title = meta.title || meta.name || rid;
+    const updatedAt = Math.max(Number(meta.updatedAt) || 0, Number(meta.lastMessageAt) || 0);
+    const groupRunning2 = meta.activeRunStatus === "running" || meta.activeRunStatus === "queued";
+    const synthetic = {
+      id: "room:" + rid,
+      title,
+      displayTitle: title,
+      cwd: meta.cwd || "",
+      updatedAt,
+      roomId: rid,
+      roomKind: "legacy-group",
+      legacyRoom: true,
+      blank: false,
+      origin: ""
+    };
+    extraRoomRows.push({
+      session: synthetic,
+      bound: false,
+      showBind: false,
+      summary: meta.lastMessagePreview ? "群聊 · " + String(meta.lastMessagePreview).slice(0, 80) : "",
+      running: groupRunning2,
+      employeeRunning: groupRunning2,
+      groupRunning: groupRunning2,
+      roomId: rid
+    });
+  }
+  const pinnedIds = workspaces && Array.isArray(workspaces.pinnedSessionIds) ? workspaces.pinnedSessionIds : [];
+  const sessionTree = buildWorkspaceTree(viewPrefs.groupBy, workspaces, roomRows, pinnedIds, viewPrefs.collapsed, t, extraRoomRows);
+  const awaitingHere = !!(awaiting && awaiting.sessionId === selectedId);
+  const composerErr = composerError && composerError.sessionId === selectedId ? composerError.text : "";
+  const actionErr = actionError && actionError.sessionId === selectedId ? actionError.text : "";
+  const sendingHere = !!selectedId && sendingFor === selectedId;
+  const stoppingHere = !!selectedId && stoppingFor === selectedId;
+  const draft = selectedId ? draftsRef.current.get(selectedId) || "" : "";
+  const noticeText = handoffNotice && handoffNotice.text ? handoffNotice.text : "";
+  const codexRunningHere = !!(codexSnap.data && (codexSnap.data.running === true || Array.isArray(codexSnap.data.turns) && codexSnap.data.turns.some(isRunningTurn)));
+  const codexSendingHere = !!selectedId && codexSendingFor === selectedId;
+  const codexStoppingHere = !!selectedId && codexStoppingFor === selectedId;
+  const codexDraft = selectedId ? codexDraftsRef.current.get(selectedId) || "" : "";
+  const codexAwaitingHere = !!(codexAwaiting && codexAwaiting.sessionId === selectedId);
+  const now = useNow(!groupMode && (!!activeTurn || runningHere || awaitingHere || codexRunningHere || codexAwaitingHere));
+  const codexComposerErr = codexComposerError && codexComposerError.sessionId === selectedId ? codexComposerError.text : "";
+  const codexActionErr = codexActionError && codexActionError.sessionId === selectedId ? codexActionError.text : "";
+  const remoteData = remoteHook.data;
+  const remoteLoading = remoteHook.loading;
+  const remoteError = remoteHook.error;
+  const remoteCodes = remoteCodesRef.current;
+  const remoteDraft = selectedId ? remoteDraftsRef.current.get(selectedId) || "" : "";
+  const remoteSendingHere = !!selectedId && remoteSendingFor === selectedId;
+  const remoteConn = remoteData && remoteData.connectivity && typeof remoteData.connectivity === "object" ? remoteData.connectivity : null;
+  const remoteComposerErr = remoteComposerError && remoteComposerError.sessionId === selectedId ? remoteComposerError.text : "";
+  const remoteNoticeText = remoteNotice && remoteNotice.text ? remoteNotice.text : "";
+  let remoteDisabledReason = "";
+  if (!selectedId) remoteDisabledReason = t("placeholderNoSession");
+  else if (!remoteConfigured) remoteDisabledReason = t("remoteUnconfiguredHint");
+  else if (remoteConn && remoteConn.state === "offline") {
+    remoteDisabledReason = typeof remoteConn.error === "string" && remoteConn.error ? remoteConn.error.slice(0, 300) : t("remoteOfflineGeneric");
+  }
+  let remotePlaceholder = t("remotePlaceholder");
+  if (!selectedId) remotePlaceholder = t("placeholderNoSession");
+  else if (!remoteConfigured) remotePlaceholder = t("remotePlaceholderUnconfigured");
+  else if (remoteConn && remoteConn.state === "offline") remotePlaceholder = t("remotePlaceholderOffline");
+  useEffect7(function() {
+    if (!awaiting || awaiting.sessionId !== selectedId || !data) return;
+    const list = Array.isArray(data.turns) ? data.turns : [];
+    const last = list.length ? list[list.length - 1] : null;
+    const lastId = last ? String(last.turn_id || "") : "";
+    const hasRunning = list.some(isRunningTurn);
+    const isNew = list.length > awaiting.beforeCount;
+    const lastChanged = !!lastId && lastId !== (awaiting.beforeLastTurnId || "");
+    if (hasRunning || isNew || lastChanged) setAwaiting(null);
+  }, [data, awaiting, selectedId]);
+  useEffect7(function() {
+    if (!awaiting) return void 0;
+    const target = awaiting;
+    const timer = setTimeout(function() {
+      setAwaiting(function(a) {
+        return a && a.sentAt === target.sentAt ? null : a;
+      });
+      setComposerError(function(cur) {
+        return cur || { sessionId: target.sessionId, text: t("awaitingTimeout") };
+      });
+    }, 15e3);
+    return function() {
+      clearTimeout(timer);
+    };
+  }, [awaiting]);
+  useEffect7(function() {
+    if (!codexAwaiting || codexAwaiting.sessionId !== selectedId || !codexSnap.data) return;
+    const list = Array.isArray(codexSnap.data.turns) ? codexSnap.data.turns : [];
+    const last = list.length ? list[list.length - 1] : null;
+    const hasRunning = codexSnap.data.running === true || list.some(function(x) {
+      return x && x.status === "running";
+    });
+    const isNew = list.length > codexAwaiting.beforeCount;
+    const sameText = !!(last && String(last.user_text || "") === codexAwaiting.text);
+    if (hasRunning || isNew || sameText) setCodexAwaiting(null);
+  }, [codexSnap.data, codexAwaiting, selectedId]);
+  useEffect7(function() {
+    if (!codexAwaiting) return void 0;
+    const target = codexAwaiting;
+    const timer = setTimeout(function() {
+      setCodexAwaiting(function(a) {
+        return a && a.sentAt === target.sentAt ? null : a;
+      });
+      setCodexComposerError(function(cur) {
+        return cur || { sessionId: target.sessionId, text: t("awaitingTimeout") };
+      });
+    }, 15e3);
+    return function() {
+      clearTimeout(timer);
+    };
+  }, [codexAwaiting]);
+  useEffect7(function() {
+    if (!selectedId || !codexSnap.data) return;
+    if (rememberCodexBinding(selectedId, codexSnap.data.bound === true)) setCodexBindingsVersion(function(v) {
+      return v + 1;
+    });
+  }, [selectedId, codexSnap.data]);
+  useEffect7(function() {
+    if (!handoffNotice) return void 0;
+    const timer = setTimeout(function() {
+      setHandoffNotice(null);
+    }, 7e3);
+    return function() {
+      clearTimeout(timer);
+    };
+  }, [handoffNotice]);
+  useEffect7(function() {
+    abortHandoff();
+  }, [selectedId]);
+  useEffect7(function() {
+    return function() {
+      abortHandoff();
+    };
+  }, []);
+  useEffect7(function() {
+    if (employee === "ds_intranet" && healthChecked && !healthAvailable) {
+      setEmployee("deepseek");
+      writeLocal(LS_LAST_EMPLOYEE, "deepseek");
+    }
+  }, [employee, healthChecked, healthAvailable]);
+  useEffect7(function() {
+    if (!remoteNotice) return void 0;
+    const timer = setTimeout(function() {
+      setRemoteNotice(null);
+    }, REMOTE_NOTICE_MS);
+    return function() {
+      clearTimeout(timer);
+    };
+  }, [remoteNotice]);
+  useEffect7(function() {
+    if (mode !== "mid") setDrawerOpen(false);
+  }, [mode]);
+  useEffect7(function() {
+    if (!drawerOpen || typeof document === "undefined") return void 0;
+    const onKey = function(e) {
+      if (e && e.key === "Escape") setDrawerOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return function() {
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [drawerOpen]);
+  const sessionTitle = selected ? selected.displayTitle || selected.title || shortId(selected.id, 18) : "";
+  return {
+    setCollapsed,
+    selectedGroupId,
+    roomMetaById,
+    selectedId,
+    roomMetaByAnchor,
     t,
-    sessionId,
-    draft: props.draft,
-    onChange: props.onDraftChange,
-    onSend: props.onSend,
-    workspaceName,
-    workspaceTitle: selected && selected.cwd || "",
-    approvalIntranet: props.approvalIntranet,
-    onApprovalChange: props.onApprovalChange,
-    sending: !!props.sending,
-    disabledReason: props.disabledReason,
-    placeholder: props.placeholder,
-    error: props.composerError,
-    onDismissError: props.onDismissComposerError,
-    voiceTranscribe: props.voiceTranscribe,
-    voiceAvailable: props.voiceAvailable
-  })));
-  return h6(WorkspaceShell, {
+    reloadRooms,
+    roomTitleHint,
+    setSelectedGroupId,
+    setSelectedId,
+    abortHandoff,
+    setGroupMode,
+    setDrawerOpen,
+    setMobilePage,
+    setInboxFocus,
+    healthAvailable,
+    setEmployee,
+    setActionError,
+    setInboxOpen,
+    loadInbox,
+    setInboxNotice,
+    inboxFocusSeqRef,
+    setViewPrefs,
+    groupMode,
+    effectiveEmployee,
+    draftsRef,
+    setDraftTick,
+    setFocusTick,
+    setComposerError,
+    setModel,
+    codexDraftsRef,
+    setCodexComposerError,
+    codexSendingFor,
+    codexStoppingFor,
+    codexRunningHere,
+    codexSnap,
+    setCodexSendingFor,
+    setCodexActionError,
+    setCodexAwaiting,
+    setScrollReset,
+    setCodexStoppingFor,
+    setHandoffNotice,
+    reloadGroups,
+    setSummaryNonce,
+    handoffAbortRef,
+    employeeRef,
+    selectedIdRef,
+    fillDeepSeekDraft,
+    sendingFor,
+    awaiting,
+    stoppingFor,
+    busyOther,
+    runningHere,
+    turns,
+    setSendingFor,
+    model,
+    setAwaiting,
+    snap,
+    setStoppingFor,
+    remoteDraftsRef,
+    setRemoteDraftTick,
+    setRemoteComposerError,
+    remoteSendingFor,
+    remoteConfigured,
+    remoteHook,
+    remoteConn,
+    remoteApprovalIntranet,
+    setRemoteSendingFor,
+    remoteCodesRef,
+    setRemoteCodesTick,
+    setRemoteNotice,
+    groupSelectedGroup,
+    openSession,
+    workspaces,
+    newRoomBusy,
+    setNewRoomBusy,
+    setPendingNewAnchor,
+    selected,
+    remoteKnownRef,
+    occupiedId,
+    occupiedVisible,
+    groupNonce,
+    roomsNonce,
+    summaryNonce,
+    sendingHere,
+    remoteSendingHere,
+    codexSendingHere,
+    codexStoppingHere,
+    statuses,
+    codexQuotaState,
+    gemAgg,
+    remoteData,
+    remoteHealth,
+    scheme,
+    roomRows,
+    viewPrefs,
+    sessionTree,
+    dsStatus,
+    actionErr,
+    noticeText,
+    remoteLoading,
+    remoteError,
+    remoteCodes,
+    remoteDraft,
+    setRemoteApprovalIntranet,
+    remoteDisabledReason,
+    remotePlaceholder,
+    remoteComposerErr,
+    remoteNoticeText,
+    now,
+    codexAwaitingHere,
+    codexAwaiting,
+    codexDraft,
+    codexComposerErr,
+    codexActionErr,
+    scrollReset,
+    data,
+    busyTitle,
+    awaitingHere,
+    draft,
+    stoppingHere,
+    composerErr,
+    focusTick,
+    mode,
+    drawerOpen,
+    collapsed,
+    groupPanelOpen,
+    setGroupPanelOpen,
+    setRepoOpen,
+    groupRunning,
+    groupState,
+    groupCodesRef,
+    groupClaimErrorsRef,
+    inboxFocus,
+    mobilePage,
+    inboxState,
+    inboxOpen,
+    inboxNotice,
+    repoOpen,
+    rootRef,
+    sessionTitle,
+    props
+  };
+}
+
+// src/client/room-navigation.js
+function createRoomNavigation(state) {
+  const {
+    setCollapsed,
+    selectedGroupId,
+    roomMetaById,
+    selectedId,
+    roomMetaByAnchor,
     t,
-    className: "ec-remote",
-    topbar,
-    notice: props.notice
-  }, body);
+    reloadRooms,
+    roomTitleHint,
+    setSelectedGroupId,
+    setSelectedId,
+    abortHandoff,
+    setGroupMode,
+    setDrawerOpen,
+    setMobilePage,
+    setInboxFocus,
+    healthAvailable,
+    setEmployee,
+    setActionError,
+    setInboxOpen,
+    loadInbox,
+    setInboxNotice,
+    inboxFocusSeqRef,
+    setViewPrefs,
+    groupMode,
+    effectiveEmployee
+  } = state;
+  const updateCollapsed = function(v) {
+    setCollapsed(!!v);
+    writeLocal(LS_COLLAPSED, v ? "1" : "0");
+  };
+  const currentRoomId = function() {
+    if (selectedGroupId && (roomMetaById.has(selectedGroupId) || !selectedId)) return selectedGroupId;
+    if (selectedId) {
+      const byAnchor = roomMetaByAnchor.get(selectedId);
+      return byAnchor && byAnchor.id ? byAnchor.id : roomIdForAnchor(selectedId);
+    }
+    return "";
+  };
+  const ensureLegacyAnchorFor = function(roomId) {
+    const meta = roomMetaById.get(roomId);
+    if (meta && meta.anchorSessionId) return Promise.resolve(meta.anchorSessionId);
+    return postJsonRemote(ROOM_ANCHOR_URL, { room_id: roomId }).then(function(json) {
+      const sid = json && typeof json.anchor_session_id === "string" ? json.anchor_session_id : "";
+      if (!sid) throw Object.assign(new Error(t("roomAnchorFailed")), { serverMessage: t("roomAnchorFailed") });
+      reloadRooms();
+      return sid;
+    });
+  };
+  const applyRoomMode = function(roomId, mode, anchorId, persist) {
+    const normalized = normalizeRoomMode(mode) || "group";
+    if (!roomId) return Promise.resolve(false);
+    if (persist) {
+      writeRoomMode(roomId, normalized);
+      const payload = { room_id: roomId, mode: normalized };
+      if (anchorId) payload.anchor_session_id = anchorId;
+      if (roomTitleHint) payload.title = roomTitleHint;
+      postJsonRemote(ROOM_MODE_URL, payload).then(function() {
+        reloadRooms();
+      }, function() {
+      });
+    }
+    setSelectedGroupId(roomId);
+    if (anchorId) setSelectedId(anchorId);
+    else if (normalized === "group") setSelectedId("");
+    if (normalized === "group") {
+      abortHandoff();
+      setGroupMode(true);
+      setDrawerOpen(false);
+      setMobilePage("chat");
+      setInboxFocus(null);
+      return Promise.resolve(true);
+    }
+    let emp = roomModeToEmployee(normalized);
+    if (emp === "ds_intranet" && !healthAvailable) emp = "deepseek";
+    if (emp === "deepseek" && normalized !== "dm:deepseek") writeRoomMode(roomId, "dm:deepseek");
+    if (emp !== "deepseek") abortHandoff();
+    setGroupMode(false);
+    setEmployee(emp);
+    writeLocal(LS_LAST_EMPLOYEE, emp);
+    setDrawerOpen(false);
+    setMobilePage("chat");
+    setActionError(null);
+    setInboxFocus(null);
+    return Promise.resolve(true);
+  };
+  const errorTextForRoom = function(e, fallbackKey) {
+    const msg = e && typeof e.serverMessage === "string" && e.serverMessage ? e.serverMessage : "";
+    return msg || t(fallbackKey || "roomModeFailed");
+  };
+  const openInbox = function() {
+    setInboxOpen(true);
+    loadInbox();
+  };
+  const closeInbox = function() {
+    setInboxOpen(false);
+  };
+  const jumpFromInbox = function(item) {
+    setInboxOpen(false);
+    setInboxNotice("");
+    if (!item || typeof item !== "object") return;
+    const gid = typeof item.groupId === "string" ? item.groupId : "";
+    const token = inboxFocusSeqRef.current += 1;
+    if (item.type === "remote_approval" && item.source === "remote" && !gid) {
+      const sid = typeof item.callerSessionId === "string" ? item.callerSessionId : "";
+      if (!sid) {
+        setInboxNotice(t("groupInboxRemoteNoSession"));
+        return;
+      }
+      if (!healthAvailable) {
+        setInboxNotice(t("groupInboxRemoteOffline"));
+        return;
+      }
+      const rid = roomIdForAnchor(sid);
+      applyRoomMode(rid, "dm:ds_intranet", sid, false);
+      return;
+    }
+    if (!gid) {
+      setInboxNotice(t("groupInboxJumpMissing"));
+      return;
+    }
+    const meta = roomMetaById.get(gid);
+    const anchor = meta && typeof meta.anchorSessionId === "string" ? meta.anchorSessionId : "";
+    applyRoomMode(gid, "group", anchor, false).then(function() {
+      setInboxFocus({
+        kind: "run",
+        groupId: gid,
+        runId: typeof item.runId === "string" ? item.runId : "",
+        memberId: typeof item.memberId === "string" ? item.memberId : "",
+        remoteRequestId: typeof item.remoteRequestId === "string" ? item.remoteRequestId : "",
+        jumpSeq: token
+      });
+    });
+  };
+  const switchEmployee = function(id) {
+    if (id !== "gemini" && id !== "deepseek" && id !== "ds_intranet" && id !== "codex") return;
+    if (id === "ds_intranet" && !healthAvailable) return;
+    const rid = currentRoomId();
+    const meta = rid ? roomMetaById.get(rid) : null;
+    if (meta && meta.kind === "legacy-group" && !meta.anchorSessionId) {
+      ensureLegacyAnchorFor(rid).then(function(anchor2) {
+        return applyRoomMode(rid, "dm:" + id, anchor2, true);
+      }).catch(function(e) {
+        setActionError({ sessionId: selectedId, text: errorTextForRoom(e, "roomAnchorFailed") });
+      });
+      return;
+    }
+    const anchor = selectedId || meta && meta.anchorSessionId || "";
+    applyRoomMode(rid, "dm:" + id, anchor, true);
+  };
+  const setViewMode = function(nextMode) {
+    const normalized = normalizeGroupBy(nextMode);
+    if (!normalized) return;
+    setViewPrefs(function(prev) {
+      if (prev.groupBy === normalized) return prev;
+      const next = { groupBy: normalized, collapsed: prev.collapsed };
+      writeSessionViewPrefs(next);
+      return next;
+    });
+  };
+  const toggleWorkspace = function(workspaceId) {
+    if (!workspaceId) return;
+    setViewPrefs(function(prev) {
+      const nextCollapsed = Object.assign({}, prev.collapsed);
+      if (nextCollapsed[workspaceId]) delete nextCollapsed[workspaceId];
+      else nextCollapsed[workspaceId] = true;
+      const next = { groupBy: prev.groupBy, collapsed: nextCollapsed };
+      writeSessionViewPrefs(next);
+      return next;
+    });
+  };
+  const selectSession = function(id) {
+    if (!id) return;
+    if (id !== selectedId) abortHandoff();
+    setDrawerOpen(false);
+    setActionError(null);
+    setInboxFocus(null);
+    const localModes = readRoomModes();
+    if (String(id).indexOf("room:") === 0) {
+      const rid2 = String(id).slice(5);
+      const meta = roomMetaById.get(rid2);
+      const modeWanted2 = localModes[rid2] || meta && normalizeRoomMode(meta.lastMode) || "group";
+      if (modeWanted2.indexOf("dm:") === 0) {
+        const anchor = meta && meta.anchorSessionId ? meta.anchorSessionId : "";
+        if (anchor) {
+          applyRoomMode(rid2, modeWanted2, anchor, false);
+        } else {
+          ensureLegacyAnchorFor(rid2).then(function(sid) {
+            return applyRoomMode(rid2, modeWanted2, sid, false);
+          }).catch(function(e) {
+            setActionError({ sessionId: selectedId, text: errorTextForRoom(e, "roomAnchorFailed") });
+          });
+        }
+      } else {
+        applyRoomMode(rid2, "group", meta && meta.anchorSessionId || "", false);
+      }
+      return;
+    }
+    const byAnchor = roomMetaByAnchor.get(id);
+    const rid = byAnchor && byAnchor.id ? byAnchor.id : roomIdForAnchor(id);
+    let modeWanted = localModes[rid] || byAnchor && normalizeRoomMode(byAnchor.lastMode) || roomModeFromState(groupMode, effectiveEmployee);
+    if (modeWanted.indexOf("dm:") === 0) {
+      applyRoomMode(rid, modeWanted, id, false);
+    } else {
+      applyRoomMode(rid, "group", id, false);
+    }
+  };
+  return {
+    currentRoomId,
+    applyRoomMode,
+    switchEmployee,
+    errorTextForRoom,
+    selectSession,
+    setViewMode,
+    toggleWorkspace,
+    updateCollapsed,
+    openInbox,
+    closeInbox,
+    jumpFromInbox
+  };
+}
+
+// src/client/draft-handoff.js
+function handoffTextFromGemini(reply) {
+  const body = String(reply === null || reply === void 0 ? "" : reply).replace(/\s+$/, "");
+  if (!body.trim()) return "";
+  return HANDOFF_GEMINI_HEADER + "\n\n" + body;
+}
+function mergeDraftText(existing, incoming) {
+  const inc = String(incoming === null || incoming === void 0 ? "" : incoming);
+  if (!inc) return String(existing || "");
+  const prev = String(existing || "");
+  if (!prev.trim()) return inc;
+  return prev.replace(/\s+$/, "") + "\n\n" + inc;
+}
+function readNativeDraft(input) {
+  try {
+    const state = input && input.state;
+    if (state && typeof state.getSnapshot === "function") {
+      const snap = state.getSnapshot();
+      if (snap && typeof snap.draft === "string") return snap.draft;
+    }
+  } catch (e) {
+  }
+  return "";
+}
+function fillDeepSeekDraftWith(resolveSessions, sessionId, text, signal, timing) {
+  const retryMs = timing && Number.isFinite(timing.retryMs) ? timing.retryMs : FILL_DRAFT_RETRY_MS;
+  const timeoutMs = timing && Number.isFinite(timing.timeoutMs) ? timing.timeoutMs : FILL_DRAFT_TIMEOUT_MS;
+  const isAborted = function() {
+    return !!(signal && signal.aborted);
+  };
+  const wait = function(ms) {
+    return new Promise(function(resolve) {
+      setTimeout(resolve, ms);
+    });
+  };
+  return new Promise(function(resolve) {
+    if (!sessionId || typeof text !== "string" || !text) {
+      resolve({ status: "aborted", reason: "invalid" });
+      return;
+    }
+    if (isAborted()) {
+      resolve({ status: "aborted" });
+      return;
+    }
+    const deadline = Date.now() + timeoutMs;
+    let settled = false;
+    const finish = function(result) {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    const attempt = async function() {
+      if (isAborted()) {
+        finish({ status: "aborted" });
+        return;
+      }
+      try {
+        const svc = typeof resolveSessions === "function" ? resolveSessions() : null;
+        if (svc && typeof svc.scope === "function") {
+          const scope = svc.scope(sessionId);
+          const conv = scope && typeof scope.get === "function" ? scope.get("conversation") : scope ? scope.conversation : null;
+          const input = conv && conv.input && typeof conv.input.for === "function" ? conv.input.for(scope) : null;
+          if (input && typeof input.setDraft === "function") {
+            if (isAborted()) {
+              finish({ status: "aborted" });
+              return;
+            }
+            const existing = readNativeDraft(input);
+            if (existing.trim()) {
+              if (existing.indexOf(text) !== -1) {
+                try {
+                  if (typeof input.focus === "function") input.focus();
+                } catch (e) {
+                }
+                finish({ status: "merged", draft: existing, unchanged: true });
+                return;
+              }
+              const merged = existing.replace(/\s+$/, "") + "\n\n" + text;
+              input.setDraft(merged);
+              try {
+                if (typeof input.focus === "function") input.focus();
+              } catch (e) {
+              }
+              finish({ status: "merged", draft: merged });
+              return;
+            }
+            input.setDraft(text);
+            try {
+              if (typeof input.focus === "function") input.focus();
+            } catch (e) {
+            }
+            finish({ status: "filled", draft: text });
+            return;
+          }
+        }
+      } catch (e) {
+      }
+      if (isAborted()) {
+        finish({ status: "aborted" });
+        return;
+      }
+      if (Date.now() >= deadline) {
+        finish({ status: "timeout" });
+        return;
+      }
+      await wait(retryMs);
+      if (isAborted()) {
+        finish({ status: "aborted" });
+        return;
+      }
+      return attempt();
+    };
+    attempt().catch(function() {
+      finish({ status: "timeout" });
+    });
+  });
+}
+
+// src/client/private-actions.js
+function createPrivateActions(state) {
+  const {
+    selectedId,
+    draftsRef,
+    setDraftTick,
+    setFocusTick,
+    setComposerError,
+    setModel,
+    codexDraftsRef,
+    setCodexComposerError,
+    codexSendingFor,
+    codexStoppingFor,
+    t,
+    codexRunningHere,
+    codexSnap,
+    setCodexSendingFor,
+    setCodexActionError,
+    setCodexAwaiting,
+    setScrollReset,
+    setCodexStoppingFor,
+    setHandoffNotice,
+    reloadGroups,
+    setSummaryNonce,
+    abortHandoff,
+    handoffAbortRef,
+    setEmployee,
+    setActionError,
+    setDrawerOpen,
+    employeeRef,
+    selectedIdRef,
+    fillDeepSeekDraft,
+    sendingFor,
+    awaiting,
+    stoppingFor,
+    busyOther,
+    runningHere,
+    turns,
+    setSendingFor,
+    model,
+    setAwaiting,
+    snap,
+    setStoppingFor,
+    remoteDraftsRef,
+    setRemoteDraftTick,
+    setRemoteComposerError,
+    remoteSendingFor,
+    remoteConfigured,
+    remoteHook,
+    remoteConn,
+    remoteApprovalIntranet,
+    setRemoteSendingFor,
+    remoteCodesRef,
+    setRemoteCodesTick,
+    setRemoteNotice
+  } = state;
+  const changeDraft = function(text) {
+    const sid = selectedId;
+    if (!sid) return;
+    if (text) draftsRef.current.set(sid, text);
+    else draftsRef.current.delete(sid);
+    setDraftTick(function(v) {
+      return v + 1;
+    });
+  };
+  const fillDraft = function(text) {
+    const sid = selectedId;
+    if (!sid) return;
+    const next = String(text || "");
+    if (next) draftsRef.current.set(sid, next);
+    else draftsRef.current.delete(sid);
+    setDraftTick(function(v) {
+      return v + 1;
+    });
+    setFocusTick(function(v) {
+      return v + 1;
+    });
+    setComposerError(null);
+  };
+  const pickStarter = function(text) {
+    const sid = selectedId;
+    if (!sid) return;
+    const cur = draftsRef.current.get(sid) || "";
+    const next = cur.trim() ? cur.replace(/\s+$/, "") + "\n" + text : text;
+    draftsRef.current.set(sid, next);
+    setDraftTick(function(v) {
+      return v + 1;
+    });
+    setFocusTick(function(v) {
+      return v + 1;
+    });
+  };
+  const changeModel = function(v) {
+    setModel(v);
+    writeLocal(LS_MODEL, v);
+  };
+  const changeCodexDraft = function(text) {
+    const sid = selectedId;
+    if (!sid) return;
+    if (text) codexDraftsRef.current.set(sid, text);
+    else codexDraftsRef.current.delete(sid);
+    setDraftTick(function(v) {
+      return v + 1;
+    });
+  };
+  const pickCodexStarter = function(text) {
+    const sid = selectedId;
+    if (!sid) return;
+    const cur = codexDraftsRef.current.get(sid) || "";
+    const next = cur.trim() ? cur.replace(/\s+$/, "") + "\n" + text : text;
+    codexDraftsRef.current.set(sid, next);
+    setDraftTick(function(v) {
+      return v + 1;
+    });
+    setFocusTick(function(v) {
+      return v + 1;
+    });
+  };
+  const fillCodexDraft = function(text) {
+    const sid = selectedId;
+    if (!sid) return;
+    const next = String(text || "");
+    if (next) codexDraftsRef.current.set(sid, next);
+    else codexDraftsRef.current.delete(sid);
+    setDraftTick(function(v) {
+      return v + 1;
+    });
+    setFocusTick(function(v) {
+      return v + 1;
+    });
+    setCodexComposerError(null);
+  };
+  const sendCodex = function(payload) {
+    const sid = selectedId;
+    if (!sid) return Promise.resolve(null);
+    if (codexSendingFor === sid || codexStoppingFor === sid) return Promise.resolve(null);
+    const opts = payload && typeof payload === "object" ? payload : {};
+    const text = typeof opts.text === "string" ? opts.text : codexDraftsRef.current.get(sid) || "";
+    if (!text.trim() && !opts.attachments?.length) return Promise.resolve(null);
+    if (text.length > MAX_MESSAGE_CHARS) {
+      setCodexComposerError({ sessionId: sid, text: t("tooLong") });
+      return Promise.resolve(null);
+    }
+    if (codexRunningHere) return Promise.resolve(null);
+    const body = { dsh_session_id: sid, text, sandbox: typeof opts.sandbox === "string" && opts.sandbox ? opts.sandbox : CODEX_DEFAULT_SANDBOX };
+    if (opts.attachments?.length) body.attachments = opts.attachments;
+    if (typeof opts.model === "string" && opts.model) body.model = opts.model;
+    if (typeof opts.effort === "string" && opts.effort) body.effort = opts.effort;
+    const beforeCount = codexSnap.data && Array.isArray(codexSnap.data.turns) ? codexSnap.data.turns.length : 0;
+    const sentAt = Date.now();
+    setCodexSendingFor(sid);
+    setCodexComposerError(null);
+    setCodexActionError(null);
+    return postJson(CODEX_SEND_URL, body).then(function(json) {
+      if ((codexDraftsRef.current.get(sid) || "") === text) {
+        codexDraftsRef.current.delete(sid);
+        setDraftTick(function(v) {
+          return v + 1;
+        });
+      }
+      setCodexAwaiting({ sessionId: sid, text, beforeCount, sentAt });
+      setCodexSendingFor(function(cur) {
+        return cur === sid ? "" : cur;
+      });
+      setCodexComposerError(null);
+      setScrollReset(function(v) {
+        return v + 1;
+      });
+      codexSnap.reload();
+      return json;
+    }, function(err) {
+      setCodexSendingFor(function(cur) {
+        return cur === sid ? "" : cur;
+      });
+      setCodexComposerError({ sessionId: sid, text: codexErrorText(t, err, "sendFailed") });
+      return null;
+    });
+  };
+  const stopCodex = function() {
+    const sid = selectedId;
+    if (!sid || codexStoppingFor === sid) return Promise.resolve(null);
+    setCodexStoppingFor(sid);
+    setCodexComposerError(null);
+    return postJson(CODEX_CANCEL_URL, { dsh_session_id: sid }).then(function(json) {
+      setCodexStoppingFor(function(cur) {
+        return cur === sid ? "" : cur;
+      });
+      codexSnap.reload();
+      return json;
+    }, function(err) {
+      setCodexStoppingFor(function(cur) {
+        return cur === sid ? "" : cur;
+      });
+      setCodexComposerError({ sessionId: sid, text: codexErrorText(t, err, "stopFailed") });
+      return null;
+    });
+  };
+  const saveCodexSandbox = function(nextSandbox) {
+    const sid = selectedId;
+    if (!sid || !nextSandbox) return Promise.resolve(null);
+    setCodexActionError(null);
+    return postJson(CODEX_PREFS_URL, { dsh_session_id: sid, sandbox: nextSandbox }).then(function(json) {
+      const labelKey = CODEX_SANDBOX_LABEL_KEYS[nextSandbox] || "codexSandboxWorkspaceWrite";
+      setHandoffNotice({
+        text: t(json && json.reset_session ? "codexSandboxSavedReset" : "codexSandboxSaved", { mode: t(labelKey) }),
+        at: Date.now()
+      });
+      codexSnap.reload();
+      reloadGroups();
+      return json;
+    }, function(err) {
+      setCodexActionError({ sessionId: sid, text: codexErrorText(t, err, "codexSandboxSaveFailed") });
+      return null;
+    });
+  };
+  const refreshSummary = function() {
+    setSummaryNonce(function(v) {
+      return v + 1;
+    });
+  };
+  const transferToDeepSeek = function(replyText) {
+    const sid = selectedId;
+    const payload = handoffTextFromGemini(replyText);
+    if (!sid || !payload) return;
+    abortHandoff();
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const token = { controller, aborted: false };
+    handoffAbortRef.current = token;
+    const signal = controller ? controller.signal : void 0;
+    setEmployee("deepseek");
+    writeLocal(LS_LAST_EMPLOYEE, "deepseek");
+    setActionError(null);
+    setDrawerOpen(false);
+    const isCurrent = function() {
+      return handoffAbortRef.current === token && !token.aborted && !(signal && signal.aborted);
+    };
+    const stillSameTarget = function() {
+      return employeeRef.current === "deepseek" && selectedIdRef.current === sid;
+    };
+    const release = function() {
+      if (handoffAbortRef.current === token) handoffAbortRef.current = null;
+    };
+    let fillPromise;
+    try {
+      fillPromise = typeof fillDeepSeekDraft === "function" ? fillDeepSeekDraft(sid, payload, signal) : { status: "timeout", reason: "unavailable" };
+    } catch (e) {
+      fillPromise = { status: "timeout", reason: "threw" };
+    }
+    Promise.resolve(fillPromise).catch(function() {
+      return { status: "timeout", reason: "rejected" };
+    }).then(function(result) {
+      if (!isCurrent()) return;
+      if (result && (result.status === "filled" || result.status === "merged")) {
+        if (!stillSameTarget()) {
+          release();
+          return;
+        }
+        const key = result.status === "filled" ? "handoffFilled" : result.unchanged ? "handoffAlready" : "handoffMerged";
+        setHandoffNotice({ text: t(key), at: Date.now() });
+        release();
+        return;
+      }
+      if (!result || result.status !== "timeout") {
+        release();
+        return;
+      }
+      if (!stillSameTarget()) {
+        release();
+        return;
+      }
+      const fallbackNotice = function(text) {
+        if (!isCurrent() || !stillSameTarget()) {
+          release();
+          return;
+        }
+        setHandoffNotice({ text, at: Date.now() });
+        release();
+      };
+      let canCopy = false;
+      try {
+        if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          canCopy = true;
+          Promise.resolve(navigator.clipboard.writeText(payload)).then(function() {
+            fallbackNotice(t("handoffCopied"));
+          }, function() {
+            fallbackNotice(t("handoffFailedBoth"));
+          });
+        }
+      } catch (e) {
+        canCopy = false;
+      }
+      if (!canCopy) fallbackNotice(t("handoffFailedBoth"));
+    });
+  };
+  const sendMessage = function(attachments) {
+    const sid = selectedId;
+    if (!sid) return;
+    if (sendingFor === sid || awaiting && awaiting.sessionId === sid || stoppingFor === sid) return;
+    if (busyOther || runningHere) return;
+    const text = draftsRef.current.get(sid) || "";
+    if (!text.trim() && !attachments?.length) return;
+    if (text.length > MAX_MESSAGE_CHARS) {
+      setComposerError({ sessionId: sid, text: t("tooLong") });
+      return;
+    }
+    const beforeCount = turns.length;
+    const beforeLastTurnId = turns.length ? String(turns[turns.length - 1].turn_id || "") : "";
+    const sentAt = Date.now();
+    setSendingFor(sid);
+    setComposerError(null);
+    const body = { dsh_session_id: sid, text, model };
+    if (attachments?.length) body.attachments = attachments;
+    return postJson("/agy-panel/api/gemini/send", body).then(function() {
+      if ((draftsRef.current.get(sid) || "") === text) draftsRef.current.delete(sid);
+      setDraftTick(function(v) {
+        return v + 1;
+      });
+      setAwaiting({ sessionId: sid, beforeCount, beforeLastTurnId, sentAt });
+      setSendingFor(function(cur) {
+        return cur === sid ? "" : cur;
+      });
+      refreshSummary();
+      snap.reload();
+      return true;
+    }).catch(function(e) {
+      setSendingFor(function(cur) {
+        return cur === sid ? "" : cur;
+      });
+      setComposerError({ sessionId: sid, text: friendlyError(t, e, "sendFailed") });
+    });
+  };
+  const stopTurn = function() {
+    const sid = selectedId;
+    if (!sid || stoppingFor === sid) return;
+    setStoppingFor(sid);
+    setComposerError(null);
+    postJson("/agy-panel/api/gemini/cancel", { dsh_session_id: sid }).then(function() {
+      setStoppingFor(function(cur) {
+        return cur === sid ? "" : cur;
+      });
+      refreshSummary();
+      snap.reload();
+    }).catch(function(e) {
+      setStoppingFor(function(cur) {
+        return cur === sid ? "" : cur;
+      });
+      setComposerError({ sessionId: sid, text: friendlyError(t, e, "stopFailed") });
+    });
+  };
+  const setRemoteDraftFor = function(sid, text) {
+    if (!sid) return;
+    if (typeof text === "string" && text) remoteDraftsRef.current.set(sid, text);
+    else remoteDraftsRef.current.delete(sid);
+    setRemoteDraftTick(function(v) {
+      return v + 1;
+    });
+  };
+  const setRemoteDraft = function(text) {
+    if (selectedId) setRemoteDraftFor(selectedId, text);
+  };
+  const dismissRemoteComposerError = function() {
+    setRemoteComposerError(null);
+  };
+  const remoteErrorFor = function(err, fallbackKey) {
+    return remoteErrorText(t, err, fallbackKey);
+  };
+  const sendRemote = function() {
+    const sid = selectedId;
+    if (!sid || remoteSendingFor === sid) return;
+    if (!remoteConfigured) {
+      setRemoteComposerError({ sessionId: sid, text: t("remoteUnconfiguredHint") });
+      remoteHook.reload();
+      return;
+    }
+    if (remoteConn && remoteConn.state === "offline") {
+      setRemoteComposerError({
+        sessionId: sid,
+        text: typeof remoteConn.error === "string" && remoteConn.error ? remoteConn.error.slice(0, 300) : t("remoteOfflineGeneric")
+      });
+      remoteHook.reload();
+      return;
+    }
+    const text = remoteDraftsRef.current.get(sid) || "";
+    if (!text.trim()) return;
+    if (text.length > MAX_MESSAGE_CHARS) {
+      setRemoteComposerError({ sessionId: sid, text: t("tooLong") });
+      return;
+    }
+    const approval = remoteApprovalIntranet ? "intranet" : "local";
+    setRemoteSendingFor(sid);
+    setRemoteComposerError(null);
+    postJsonRemote(REMOTE_SEND_URL, { dsh_session_id: sid, text, approval }).then(function(json) {
+      if ((remoteDraftsRef.current.get(sid) || "") === text) {
+        remoteDraftsRef.current.delete(sid);
+        setRemoteDraftTick(function(v) {
+          return v + 1;
+        });
+      }
+      setRemoteSendingFor(function(cur) {
+        return cur === sid ? "" : cur;
+      });
+      const request = json && json.request && typeof json.request === "object" ? json.request : null;
+      const requestId = request && typeof request.id === "string" ? request.id : "";
+      if (requestId && typeof json.verification_code === "string" && json.verification_code) {
+        const expiresAt = typeof json.expires_at === "string" && json.expires_at ? json.expires_at : request && typeof request.expires_at === "string" ? request.expires_at : "";
+        remoteCodesRef.current.set(requestId, { code: json.verification_code, expires_at: expiresAt, createdAt: Date.now() });
+        setRemoteCodesTick(function(v) {
+          return v + 1;
+        });
+      }
+      if (typeof json.warning === "string" && json.warning) {
+        setRemoteNotice({ text: json.warning.slice(0, 300), at: Date.now() });
+      }
+      remoteHook.reload();
+    }).catch(function(err) {
+      setRemoteSendingFor(function(cur) {
+        return cur === sid ? "" : cur;
+      });
+      setRemoteComposerError({ sessionId: sid, text: remoteErrorFor(err, "remoteSendFailed") });
+      if (remoteErrorNeedsRefresh(err)) remoteHook.reload();
+    });
+  };
+  return {
+    setRemoteDraft,
+    dismissRemoteComposerError,
+    sendRemote,
+    fillCodexDraft,
+    changeCodexDraft,
+    sendCodex,
+    stopCodex,
+    saveCodexSandbox,
+    pickCodexStarter,
+    fillDraft,
+    changeDraft,
+    changeModel,
+    sendMessage,
+    stopTurn,
+    pickStarter,
+    transferToDeepSeek
+  };
+}
+
+// src/client/room-actions.js
+function createRoomActions(state, navigation) {
+  const {
+    roomMetaById,
+    selectedId,
+    selectedGroupId,
+    roomTitleHint,
+    reloadGroups,
+    reloadRooms,
+    loadInbox,
+    groupSelectedGroup,
+    sessionTitle,
+    openSession,
+    setActionError,
+    t,
+    abortHandoff,
+    roomMetaByAnchor,
+    setSelectedId,
+    setSelectedGroupId,
+    workspaces,
+    newRoomBusy,
+    setNewRoomBusy,
+    groupMode,
+    effectiveEmployee,
+    setPendingNewAnchor,
+    selected,
+    remoteKnownRef,
+    occupiedId,
+    occupiedVisible,
+    props
+  } = state;
+  const { currentRoomId, applyRoomMode, switchEmployee, errorTextForRoom, selectSession } = navigation;
+  const enterGroupMode = function() {
+    const rid = currentRoomId();
+    if (!rid) return;
+    const meta = roomMetaById.get(rid);
+    const anchor = selectedId || meta && meta.anchorSessionId || "";
+    applyRoomMode(rid, "group", anchor, true);
+  };
+  const withRoomAnchor = function(payload) {
+    const body = Object.assign({}, payload || {});
+    if (selectedId && typeof body.group_id === "string" && body.group_id.indexOf("r-") === 0 && !body.anchor_session_id) body.anchor_session_id = selectedId;
+    if (typeof body.group_id === "string" && body.group_id === selectedGroupId && !body.title && roomTitleHint) body.title = roomTitleHint;
+    return body;
+  };
+  const sendGroupMessage = function(payload) {
+    return postJsonRemote(GROUP_SEND_URL, withRoomAnchor(payload)).then(function(json) {
+      reloadGroups();
+      reloadRooms();
+      loadInbox();
+      return json;
+    });
+  };
+  const cancelGroupRun = function(runId) {
+    const body = { group_id: selectedGroupId };
+    if (typeof runId === "string" && runId) body.run_id = runId;
+    return postJsonRemote(GROUP_CANCEL_URL, body).then(function(json) {
+      reloadGroups();
+      reloadRooms();
+      loadInbox();
+      return json;
+    });
+  };
+  const synthesizeGroupRun = function(payload) {
+    return postJsonRemote(GROUP_SYNTHESIZE_URL, payload || {}).then(function(json) {
+      reloadGroups();
+      return json;
+    }, function(err) {
+      reloadGroups();
+      throw err;
+    });
+  };
+  const updateGroupSettings = function(patch) {
+    const payload = Object.assign({ group_id: selectedGroupId, anchor_session_id: selectedId || groupSelectedGroup && groupSelectedGroup.anchorSessionId || "", title: sessionTitle || groupSelectedGroup && groupSelectedGroup.name || "" }, patch || {});
+    const url = GROUP_UPDATE_URL;
+    return postJsonRemote(url, payload).then(function(json) {
+      reloadGroups();
+      reloadRooms();
+      return json && json.group ? json.group : json;
+    });
+  };
+  const openGroupHub = function(hubId) {
+    try {
+      if (typeof openSession === "function" && hubId) openSession(hubId);
+    } catch (e) {
+    }
+  };
+  const openGroupMemberDm = function(employeeId) {
+    if (employeeId === "gemini" || employeeId === "deepseek" || employeeId === "ds_intranet" || employeeId === "codex") {
+      switchEmployee(employeeId);
+    }
+  };
+  const enterNative = function() {
+    const sid = selectedId;
+    try {
+      if (typeof openSession !== "function") throw new Error("openSession unavailable");
+      openSession(sid);
+      setActionError(null);
+    } catch (e) {
+      setActionError({ sessionId: sid, text: t("dsOpenFailed") });
+    }
+  };
+  const adoptNativeSession = function(id) {
+    if (typeof id === "string" && id) {
+      if (id !== selectedId) abortHandoff();
+      const byAnchor = roomMetaByAnchor.get(id);
+      const rid = byAnchor && byAnchor.id ? byAnchor.id : roomIdForAnchor(id);
+      setSelectedId(id);
+      if (rid) setSelectedGroupId(rid);
+      setActionError(null);
+    }
+  };
+  const newRoom = function(opts) {
+    const targetId = opts && opts.workspaceId;
+    const target = targetId && workspaces && (workspaces.items || []).find(function(w) {
+      return w.workspaceId === targetId;
+    });
+    if (newRoomBusy) return Promise.resolve(null);
+    setNewRoomBusy(true);
+    setActionError(null);
+    const rid0 = currentRoomId();
+    const meta0 = rid0 ? roomMetaById.get(rid0) : null;
+    const payload = {};
+    const source = targetId ? target && target.sessionIds && target.sessionIds[0] : selectedId;
+    if (source) payload.source_session_id = source;
+    if (targetId) payload.require_source = true;
+    if (!targetId && meta0 && meta0.kind === "legacy-group" && rid0) payload.room_id = rid0;
+    const finishNewRoom = function(sid) {
+      if (typeof sid !== "string" || !sid) throw Object.assign(new Error(t("roomNewFailed")), { serverMessage: t("roomNewFailed") });
+      const newRid = roomIdForAnchor(sid);
+      const mode = opts && opts.keepMode === false ? "dm:deepseek" : roomModeFromState(groupMode, effectiveEmployee);
+      setPendingNewAnchor(sid);
+      writeRoomMode(newRid, mode);
+      applyRoomMode(newRid, mode, sid, false);
+      reloadRooms();
+      setNewRoomBusy(false);
+      setActionError(null);
+      return sid;
+    };
+    const failNewRoom = function(e) {
+      setNewRoomBusy(false);
+      setActionError({ sessionId: selectedId, text: errorTextForRoom(e, "roomNewFailed") });
+      return null;
+    };
+    const cwdHint = selected && selected.cwd || meta0 && meta0.cwd || "";
+    let wsId = targetId || "";
+    if (!wsId && cwdHint && workspaces && Array.isArray(workspaces.items)) {
+      const want = normalizePath(cwdHint);
+      for (let i = 0; i < workspaces.items.length; i++) {
+        const item = workspaces.items[i];
+        if (item && normalizePath(item.path) === want && want) {
+          wsId = item.workspaceId;
+          break;
+        }
+      }
+    }
+    if (!wsId && workspaces && Array.isArray(workspaces.items) && workspaces.items[0] && workspaces.items[0].workspaceId) wsId = workspaces.items[0].workspaceId;
+    const createViaHost = function() {
+      if (targetId && !source) return Promise.resolve(failNewRoom(new Error(t("roomNewFailed"))));
+      return postJsonRemote(ROOM_NEW_URL, payload).then(function(json) {
+        return finishNewRoom(json && (json.anchor_session_id || json.session_id));
+      }).catch(failNewRoom);
+    };
+    if (typeof props.createSession === "function" && wsId) {
+      return Promise.resolve().then(function() {
+        return props.createSession({ workspaceId: wsId });
+      }).then(function(sid) {
+        const occupied = !sid || sid === selectedId || roomMetaByAnchor.has(sid) || !!(knownBindings.get(sid) && knownBindings.get(sid).bound) || remoteKnownRef.current.has(sid);
+        if (occupied) {
+          return createViaHost();
+        }
+        return finishNewRoom(sid);
+      }).catch(failNewRoom);
+    }
+    return createViaHost();
+  };
+  const newDeepSeek = function() {
+    return newRoom();
+  };
+  const goOccupied = function() {
+    if (occupiedId && occupiedVisible) selectSession(occupiedId);
+  };
+  return {
+    newRoom,
+    enterNative,
+    newDeepSeek,
+    adoptNativeSession,
+    goOccupied,
+    enterGroupMode,
+    openGroupHub,
+    openGroupMemberDm,
+    sendGroupMessage,
+    cancelGroupRun,
+    synthesizeGroupRun,
+    updateGroupSettings
+  };
+}
+
+// src/client/room-status.js
+var import_react8 = __toESM(require("react"), 1);
+var useEffect8 = import_react8.default.useEffect;
+var useState8 = import_react8.default.useState;
+function useRoomStatus(state, navigation, rooms) {
+  const {
+    selectedId,
+    groupNonce,
+    roomsNonce,
+    summaryNonce,
+    sendingHere,
+    remoteSendingHere,
+    codexSendingHere,
+    codexStoppingHere,
+    t,
+    statuses,
+    codexQuotaState,
+    gemAgg,
+    remoteData,
+    remoteHealth,
+    scheme,
+    roomMetaById,
+    roomMetaByAnchor,
+    workspaces,
+    selectedGroupId,
+    setGroupMode,
+    setSelectedGroupId,
+    setSelectedId,
+    reloadRooms,
+    setHandoffNotice,
+    setActionError,
+    roomRows,
+    props
+  } = state;
+  const { currentRoomId } = navigation;
+  const { newRoom } = rooms;
+  const activity = useRoomStatusSummary(
+    currentRoomId(),
+    selectedId,
+    [groupNonce, roomsNonce, summaryNonce, sendingHere, remoteSendingHere, codexSendingHere, codexStoppingHere].join(":")
+  );
+  const statusFor = function(id) {
+    const state2 = activity?.[id] || (id === "ds_intranet" ? activity?.intranet : null);
+    const dot = (level, key) => ({ level, key, label: t(key), spinning: level === "busy" });
+    if (id === "ds_intranet" && state2?.pendingApproval) return dot("warn", "remoteStatusPending");
+    if (state2?.running || activity?.group?.activeMembers?.includes(id) || id === "codex" && codexSendingHere || id === "gemini" && sendingHere || id === "ds_intranet" && remoteSendingHere) return dot("busy", "dsWorking");
+    if (state2?.lastError) return dot("error", "groupStatusFailed");
+    if (id === "deepseek") {
+      const ds = aggregateDeepSeek([selectedId], statuses);
+      return dot(ds.level === "idle" && statuses?.get(selectedId) ? "ok" : ds.level, ds.key);
+    }
+    if (id === "codex") {
+      if (state2?.available === false) return dot("error", "codexStatusUnknown");
+      if (state2?.loggedIn === false || state2?.quotaCode === "cli-not-logged-in") return dot("warn", "codexStatusLoggedOut");
+      if (state2?.quotaCode === "exhausted") return dot("warn", "codexStatusNoQuota");
+      if (state2?.available && state2.loggedIn) return dot("ok", "codexStatusOk");
+      if (state2 && !state2.available && !state2.loggedIn && !codexQuotaState.data?.quota?.ok) return dot("idle", "codexStatusUnknown");
+      const cs = codexTabStatus(codexQuotaState.error ? null : codexQuotaState.data, null);
+      return dot(cs.level, cs.key);
+    }
+    if (id === "gemini") return state2?.busyOther ? dot("warn", "gsBusy") : state2 ? dot("ok", "gsIdle") : dot(gemAgg.level, gemAgg.key);
+    const localTasks = remoteData?.tasks || [];
+    const pending = (remoteData?.pending || []).filter((row) => row.caller_session_id === selectedId);
+    const ra = aggregateRemote(remoteHealth, remoteData && { ...remoteData, active_count: 0, pending });
+    if (localTasks.some((row) => row.state !== "pending" && REMOTE_ACTIVE_STATES.includes(row.state))) return dot("busy", "remoteStatusActive");
+    return dot(ra.level, ra.key);
+  };
+  const schemeClass = scheme === "dark" ? " ec-dark" : scheme === "light" ? " ec-light" : "";
+  const activeRoomId = currentRoomId();
+  useEffect8(() => {
+    postJson("/agy-panel/api/gemini-web/active", { roomId: activeRoomId }).catch(() => {
+    });
+  }, [activeRoomId]);
+  const activeRoomMeta = activeRoomId ? roomMetaById.get(activeRoomId) || (selectedId ? roomMetaByAnchor.get(selectedId) : null) || null : null;
+  const paneSelectedId = !selectedId && activeRoomId && activeRoomMeta && activeRoomMeta.kind === "legacy-group" ? "room:" + activeRoomId : selectedId;
+  const [archivingSessionId, setArchivingSessionId] = useState8("");
+  const [pendingArchiveConfirm, setPendingArchiveConfirm] = useState8(null);
+  useEffect8(function() {
+    const archived = workspaces && Array.isArray(workspaces.archivedSessionIds) ? workspaces.archivedSessionIds : [];
+    if (!archived.length) return;
+    const set = new Set(archived);
+    const curMeta = selectedGroupId ? roomMetaById.get(selectedGroupId) : null;
+    const activeAnchor = selectedId || curMeta && curMeta.anchorSessionId || "";
+    if (activeAnchor && set.has(activeAnchor)) {
+      setGroupMode(false);
+      setSelectedGroupId("");
+      setSelectedId("");
+    }
+  }, [workspaces, selectedId, selectedGroupId, roomMetaById]);
+  const handleArchiveSession = function(sessionObj, opts) {
+    if (!sessionObj || !sessionObj.id) return;
+    const sid = sessionObj.id;
+    const title = sessionObj.displayTitle || sessionObj.title || shortId(sid, 18);
+    setArchivingSessionId(sid);
+    if (sessionObj.legacyRoom && sessionObj.roomId) {
+      postJsonRemote(ROOM_ARCHIVE_URL, { room_id: sessionObj.roomId, archived: true }).then(function() {
+        setArchivingSessionId("");
+        if (selectedGroupId === sessionObj.roomId) {
+          setGroupMode(false);
+          setSelectedGroupId("");
+          setSelectedId("");
+        }
+        reloadRooms();
+        setHandoffNotice({ text: t("archiveSuccess"), at: Date.now() });
+      }, function(err) {
+        setArchivingSessionId("");
+        setActionError({ sessionId: selectedId, text: err && err.message || t("archiveFailed") });
+      });
+      return;
+    }
+    if (typeof props.archiveSession !== "function") {
+      setArchivingSessionId("");
+      setActionError({ sessionId: selectedId, text: t("archiveFailed") });
+      return;
+    }
+    const owner = workspaces && (workspaces.items || []).find(function(w) {
+      return (w.sessionIds || []).includes(sid);
+    });
+    const replaceLast = owner && owner.workspaceId && !roomRows.some(function(row) {
+      return row.session.id !== sid && owner.sessionIds.includes(row.session.id);
+    });
+    Promise.resolve().then(function() {
+      return props.archiveSession(sid, opts);
+    }).then(function() {
+      setArchivingSessionId("");
+      setPendingArchiveConfirm(null);
+      const rid = roomIdForAnchor(sid);
+      if (replaceLast) {
+        return newRoom({ workspaceId: owner.workspaceId });
+      }
+      if (selectedId === sid || selectedGroupId === rid) {
+        setGroupMode(false);
+        setSelectedGroupId("");
+        setSelectedId("");
+      }
+      reloadRooms();
+      setHandoffNotice({ text: t("archiveSuccess"), at: Date.now() });
+    }, function(err) {
+      setArchivingSessionId("");
+      const rpcCode = err && err.rpcError && typeof err.rpcError.code === "string" ? err.rpcError.code : "";
+      const msg = err && err.message ? String(err.message) : "";
+      if (!(opts && opts.stopActivity) && (rpcCode === "workspace/session-active" || /session-active/i.test(msg))) {
+        setPendingArchiveConfirm({ session: sessionObj, title });
+        return;
+      }
+      setPendingArchiveConfirm(null);
+      setActionError({ sessionId: selectedId, text: t("archiveFailed") });
+    });
+  };
+  return {
+    paneSelectedId,
+    handleArchiveSession,
+    archivingSessionId,
+    statusFor,
+    activeRoomMeta,
+    activeRoomId,
+    activity,
+    pendingArchiveConfirm,
+    setPendingArchiveConfirm,
+    schemeClass
+  };
 }
 
 // src/client/deepseek-embed.js
-var import_react8 = __toESM(require("react"), 1);
-var h7 = import_react8.default.createElement;
-var useState7 = import_react8.default.useState;
-var useEffect7 = import_react8.default.useEffect;
-var useRef6 = import_react8.default.useRef;
+var import_react10 = __toESM(require("react"), 1);
+
+// src/client/navigation.js
+var import_react9 = __toESM(require("react"), 1);
+var h3 = import_react9.default.createElement;
+var useState9 = import_react9.default.useState;
+var useEffect9 = import_react9.default.useEffect;
+function GroupGlyph(props) {
+  const size = props && props.size || 22;
+  return h3(
+    "svg",
+    { width: size, height: size, viewBox: "0 0 24 24", fill: "none", "aria-hidden": true, className: "ec-group-glyph" },
+    h3("circle", { cx: 9, cy: 8.5, r: 3.1, stroke: "currentColor", strokeWidth: 1.7 }),
+    h3("path", { d: "M2.8 19c.5-3.2 2.9-5.1 6.2-5.1s5.7 1.9 6.2 5.1", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" }),
+    h3("circle", { cx: 17.1, cy: 9.5, r: 2.4, stroke: "currentColor", strokeWidth: 1.6 }),
+    h3("path", { d: "M15.2 14.4c2.9.1 4.9 1.6 5.7 4.1", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" })
+  );
+}
+function EmployeeRail(props) {
+  const t = props.t;
+  const list = Array.isArray(props.employees) ? props.employees : EMPLOYEES;
+  const kids = list.map(function(emp) {
+    const st = props.statusFor(emp.id);
+    const active = props.employee === emp.id;
+    const label = (emp.title || emp.name) + " · " + st.label;
+    return h3(
+      "button",
+      {
+        key: emp.id,
+        type: "button",
+        className: "ec-emp" + (active ? " ec-emp--active" : ""),
+        title: label,
+        "aria-label": label,
+        "aria-pressed": active,
+        style: { "--ec-emp-accent": emp.accent },
+        onClick: function() {
+          props.onChange(emp.id);
+        }
+      },
+      h3("span", { className: "ec-emp-ind", "aria-hidden": true }),
+      h3(Avatar, { kind: emp.id, size: 40, alt: emp.name, dot: { level: st.level, label: st.label, spinning: st.spinning === true } })
+    );
+  });
+  if (props.showGroup === true) {
+    const glabel = t("groupEntry") + (props.groupRunning ? " · " + t("groupRunning") : "");
+    kids.push(h3("span", { key: "group-sep", className: "ec-rail-sep", "aria-hidden": true }));
+    kids.push(h3(
+      "button",
+      {
+        key: "group-entry",
+        type: "button",
+        className: "ec-emp ec-emp--group" + (props.groupMode ? " ec-emp--active" : ""),
+        title: t("groupEntryTitle"),
+        "aria-label": glabel,
+        "aria-pressed": !!props.groupMode,
+        onClick: function() {
+          if (typeof props.onGroup === "function") props.onGroup();
+        }
+      },
+      props.groupMode ? null : h3("span", { className: "ec-emp-ind", "aria-hidden": true }),
+      h3(
+        "span",
+        { className: "ec-group-avatar ec-group-avatar--rail" },
+        h3(GroupGlyph, { size: 22 }),
+        props.groupRunning ? h3("span", { className: "ec-group-run-dot" }, h3(Spinner, { small: true })) : null
+      )
+    ));
+  }
+  return h3("nav", { className: "ec-rail" + (props.narrowRail ? " ec-rail--mid" : ""), "aria-label": t("employeesLabel") }, kids);
+}
+function MobileStrip(props) {
+  const t = props.t;
+  const list = Array.isArray(props.employees) ? props.employees : EMPLOYEES;
+  const kids = list.map(function(emp) {
+    const st = props.statusFor(emp.id);
+    const active = props.employee === emp.id;
+    const label = (emp.title || emp.name) + " · " + st.label;
+    return h3(
+      "button",
+      {
+        key: emp.id,
+        type: "button",
+        role: "tab",
+        "aria-selected": active,
+        className: "ec-mstrip-item" + (active ? " ec-mstrip-item--active" : ""),
+        title: label,
+        style: { "--ec-emp-accent": emp.accent },
+        onClick: function() {
+          props.onChange(emp.id);
+        }
+      },
+      h3(Avatar, { kind: emp.id, size: 28, alt: emp.name, dot: { level: st.level, label: st.label, spinning: st.spinning === true } }),
+      h3("span", { className: "ec-mstrip-name" }, emp.name)
+    );
+  });
+  if (props.showGroup === true) {
+    kids.push(h3(
+      "button",
+      {
+        key: "group-entry",
+        type: "button",
+        role: "tab",
+        "aria-selected": !!props.groupMode,
+        className: "ec-mstrip-item ec-mstrip-item--group" + (props.groupMode ? " ec-mstrip-item--active" : ""),
+        title: t("groupEntryTitle"),
+        onClick: function() {
+          if (typeof props.onGroup === "function") props.onGroup();
+        }
+      },
+      h3(
+        "span",
+        { className: "ec-group-avatar ec-group-avatar--strip" },
+        h3(GroupGlyph, { size: 18 }),
+        props.groupRunning ? h3("span", { className: "ec-group-run-dot" }, h3(Spinner, { small: true })) : null
+      ),
+      h3("span", { className: "ec-mstrip-name" }, t("groupEntry"))
+    ));
+  }
+  return h3("div", { className: "ec-mobile-strip", role: "tablist", "aria-label": t("employeesLabel") }, kids);
+}
+function FolderGlyph(props) {
+  const size = props && props.size || 13;
+  return h3(
+    "svg",
+    { width: size, height: size, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true, className: "ec-folder-icon" },
+    h3("path", { d: "M1.8 4.2c0-.7.5-1.2 1.2-1.2h3l1.3 1.5h5.7c.7 0 1.2.5 1.2 1.2v5.8c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2V4.2Z", stroke: "currentColor", strokeWidth: 1.3, strokeLinejoin: "round" })
+  );
+}
+var VIEW_LABEL_KEYS = { "workspace-tree": "viewTree", "workspace": "viewWorkspace", "flat": "viewFlat" };
+var EC_ARCHIVE_SVG = h3(
+  "svg",
+  { width: 14, height: 14, "data-icon": "dsw-icon-archive-outline-regular", "aria-hidden": true },
+  h3("use", { href: "#dsw-icon-archive-outline-regular" })
+);
+var EC_MORE_SVG = h3(
+  "svg",
+  { width: 14, height: 14, "data-icon": "dsw-icon-ellipsis-outline-regular", "aria-hidden": true },
+  h3("use", { href: "#dsw-icon-ellipsis-outline-regular" })
+);
+function SessionsPaneInner(props) {
+  const t = props.t;
+  const variant = props.variant || "inline";
+  const tree = props.tree || { mode: DEFAULT_VIEW_MODE, sections: [], flat: [] };
+  const viewMode = normalizeGroupBy(props.viewMode) || normalizeGroupBy(tree.mode) || DEFAULT_VIEW_MODE;
+  const [fallbackMenu, setFallbackMenu] = useState9(null);
+  useEffect9(function() {
+    if (!fallbackMenu) return void 0;
+    if (typeof document === "undefined" || typeof document.addEventListener !== "function") return void 0;
+    const close = function() {
+      setFallbackMenu(null);
+    };
+    const onKey = function(e) {
+      if (e && e.key === "Escape") setFallbackMenu(null);
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", onKey);
+    return function() {
+      try {
+        document.removeEventListener("pointerdown", close);
+      } catch (e) {
+      }
+      try {
+        document.removeEventListener("keydown", onKey);
+      } catch (e) {
+      }
+    };
+  }, [fallbackMenu]);
+  const openRowMenu = function(s, title, x, y) {
+    if (!s.legacyRoom && typeof props.onOpenSessionMenu === "function") {
+      try {
+        if (props.onOpenSessionMenu(s.id, title, { x, y })) return true;
+      } catch (e) {
+      }
+    }
+    if (typeof props.onArchiveSession === "function") {
+      setFallbackMenu({ session: s, title, x, y });
+      return true;
+    }
+    return false;
+  };
+  const renderRow = function(row) {
+    if (!row || !row.session) return null;
+    const s = row.session;
+    const title = s.displayTitle || s.title || shortId(s.id, 18);
+    const selected = s.id === props.selectedId;
+    const canArchive = typeof props.onArchiveSession === "function";
+    const canMore = !s.legacyRoom && typeof props.onOpenSessionMenu === "function";
+    const hasActions = canArchive || canMore;
+    const archivingThis = !!props.archivingSessionId && props.archivingSessionId === s.id;
+    return h3(
+      "div",
+      {
+        key: "row-" + s.id,
+        role: "button",
+        tabIndex: 0,
+        className: "ec-session" + (selected ? " ec-session--active" : "") + (hasActions ? " ec-session--has-actions" : ""),
+        "aria-current": selected ? "true" : void 0,
+        title,
+        onClick: function() {
+          props.onSelect(s.id);
+        },
+        onKeyDown: function(e) {
+          if (!e || e.target !== e.currentTarget) return;
+          if (e.key === "Enter" || e.key === " ") {
+            if (typeof e.preventDefault === "function") e.preventDefault();
+            props.onSelect(s.id);
+          }
+        },
+        onContextMenu: hasActions ? function(e) {
+          if (!e) return;
+          const x = Number.isFinite(e.clientX) ? e.clientX : 0;
+          const y = Number.isFinite(e.clientY) ? e.clientY : 0;
+          if (openRowMenu(s, title, x, y) && typeof e.preventDefault === "function") e.preventDefault();
+        } : void 0
+      },
+      h3(
+        "span",
+        { className: "ec-session-top" },
+        h3("span", { className: "ec-session-name" }, title),
+        h3(
+          "span",
+          { className: "ec-session-trail" },
+          h3("span", { className: "ec-session-time" }, fmtRowTime(s.updatedAt)),
+          hasActions ? h3(
+            "span",
+            { className: "ec-session-actions" },
+            canArchive ? h3("button", {
+              key: "archive",
+              type: "button",
+              className: "ec-session-act",
+              title: t("archiveSession"),
+              "aria-label": t("archiveSession"),
+              disabled: archivingThis,
+              onClick: function(e) {
+                if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+                props.onArchiveSession(s);
+              }
+            }, EC_ARCHIVE_SVG) : null,
+            canMore ? h3("button", {
+              key: "more",
+              type: "button",
+              className: "ec-session-act",
+              title: t("sessionMoreActions"),
+              "aria-label": t("sessionMoreActions"),
+              onClick: function(e) {
+                if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+                let x = e && Number.isFinite(e.clientX) ? e.clientX : 0;
+                let y = e && Number.isFinite(e.clientY) ? e.clientY : 0;
+                try {
+                  const rect = e && e.currentTarget && typeof e.currentTarget.getBoundingClientRect === "function" ? e.currentTarget.getBoundingClientRect() : null;
+                  if (rect) {
+                    x = rect.right;
+                    y = rect.bottom + 4;
+                  }
+                } catch (err) {
+                }
+                openRowMenu(s, title, x, y);
+              }
+            }, EC_MORE_SVG) : null
+          ) : null
+        )
+      ),
+      h3(
+        "span",
+        { className: "ec-session-sub" },
+        row.employeeRunning ? h3(Spinner, { small: true }) : null,
+        h3("span", { className: "ec-session-summary" }, row.summary),
+        row.showBind ? h3("span", { className: "ec-session-bound", title: t("boundGemini"), "aria-label": t("boundGemini") }, "✦") : null
+      )
+    );
+  };
+  const renderSection = function(section, depth) {
+    if (!section) return null;
+    const collapsed = section.type === "workspace" && !!section.collapsed;
+    const rowCount = section.rows ? section.rows.length : 0;
+    const childCount = section.children ? section.children.length : 0;
+    const canToggle = section.type === "workspace" && (rowCount > 0 || childCount > 0);
+    const headKids2 = [];
+    if (canToggle) {
+      headKids2.push(h3("button", {
+        key: "toggle",
+        type: "button",
+        className: "ec-ws-toggle",
+        "aria-expanded": !collapsed,
+        "aria-label": collapsed ? t("workspaceExpand") : t("workspaceCollapse"),
+        title: collapsed ? t("workspaceExpand") : t("workspaceCollapse"),
+        onClick: function() {
+          if (props.onToggleWorkspace) props.onToggleWorkspace(section.workspaceId);
+        },
+        onDoubleClick: function(e) {
+          if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+        }
+      }, collapsed ? "▸" : "▾"));
+    } else {
+      headKids2.push(h3("span", { key: "toggle", className: "ec-ws-toggle ec-ws-toggle--static", "aria-hidden": true }, section.type === "workspace" ? "▾" : "·"));
+    }
+    if (section.type === "workspace") headKids2.push(h3(FolderGlyph, { key: "folder", size: 13 }));
+    headKids2.push(h3("span", { key: "title", className: "ec-ws-group-title", title: section.path || section.title }, section.title));
+    if (section.running) {
+      headKids2.push(h3("span", { key: "run", className: "ec-ws-run", title: t("workspaceRunning"), "aria-label": t("workspaceRunning") }, h3(Spinner, { small: true })));
+    }
+    headKids2.push(h3("span", { key: "count", className: "ec-ws-count" }, String(section.count)));
+    if (section.type === "workspace" && section.workspaceId && props.onNewRoom) {
+      headKids2.push(h3("button", {
+        key: "create",
+        type: "button",
+        className: "ec-ws-new",
+        disabled: props.newRoomBusy,
+        title: t("roomNewConversation"),
+        "aria-label": section.title + " " + t("roomNewConversation"),
+        onDoubleClick: function(e) {
+          e.stopPropagation();
+        },
+        onClick: function(e) {
+          e.stopPropagation();
+          props.onNewRoom({ workspaceId: section.workspaceId });
+        }
+      }, "+"));
+    }
+    const body2 = [];
+    if (!collapsed) {
+      if (rowCount) body2.push(h3("div", { key: "rows", className: "ec-ws-rows" }, section.rows.map(renderRow)));
+      if (childCount) {
+        for (let i = 0; i < section.children.length; i++) {
+          body2.push(h3(import_react9.default.Fragment, { key: "child-" + (section.children[i].key || i) }, renderSection(section.children[i], depth + 1)));
+        }
+      }
+    }
+    return h3(
+      "div",
+      {
+        key: section.key || "sec-" + depth + "-" + (section.title || ""),
+        className: "ec-ws-group" + (depth > 0 ? " ec-ws-group--nested" : "") + (section.type === "ungrouped" ? " ec-ws-group--ungrouped" : ""),
+        "data-workspace-id": section.workspaceId || void 0
+      },
+      h3("div", {
+        className: "ec-ws-group-head",
+        onDoubleClick: function(e) {
+          if (!canToggle || typeof props.onToggleWorkspace !== "function") return;
+          if (e && typeof e.preventDefault === "function") e.preventDefault();
+          props.onToggleWorkspace(section.workspaceId);
+        }
+      }, headKids2),
+      body2.length ? h3("div", { className: "ec-ws-group-body" }, body2) : null
+    );
+  };
+  const body = [];
+  if (viewMode === "flat") {
+    const flatRows = Array.isArray(tree.flat) ? tree.flat : [];
+    if (flatRows.length) body.push(h3("div", { key: "flat", className: "ec-ws-rows" }, flatRows.map(renderRow)));
+  } else {
+    const sections = Array.isArray(tree.sections) ? tree.sections : [];
+    for (let i = 0; i < sections.length; i++) body.push(h3(import_react9.default.Fragment, { key: "sec-" + (sections[i].key || i) }, renderSection(sections[i], 0)));
+  }
+  if (!body.length) {
+    body.push(h3(
+      "div",
+      { key: "empty", className: "ec-sessions-empty" },
+      h3("span", null, t("sessionsEmpty")),
+      h3("span", { className: "ec-note" }, t("sessionsEmptyHint"))
+    ));
+  }
+  const headKids = [
+    h3("span", { key: "title", className: "ec-sessions-title" }, t("sessionsTitle")),
+    typeof props.onNewRoom === "function" ? h3("button", {
+      key: "new-room",
+      type: "button",
+      className: "ec-sessions-new" + (props.newRoomBusy ? " ec-sessions-new--busy" : ""),
+      title: t("roomNewConversation"),
+      "aria-label": t("roomNewConversation"),
+      disabled: !!props.newRoomBusy,
+      onClick: function() {
+        props.onNewRoom();
+      }
+    }, props.newRoomBusy ? t("roomNewCreating") : "+ " + t("roomNewConversation")) : null,
+    h3(
+      "div",
+      { key: "switch", className: "ec-view-switch", role: "tablist", "aria-label": t("viewModeLabel") },
+      VIEW_MODES.map(function(m) {
+        const active = viewMode === m;
+        return h3("button", {
+          key: m,
+          type: "button",
+          role: "tab",
+          "aria-selected": active,
+          className: "ec-view-btn" + (active ? " ec-view-btn--active" : ""),
+          title: t(VIEW_LABEL_KEYS[m]),
+          onClick: function() {
+            if (props.onViewModeChange && !active) props.onViewModeChange(m);
+          }
+        }, t(VIEW_LABEL_KEYS[m]));
+      })
+    )
+  ];
+  if (props.onCollapse) {
+    headKids.push(h3("button", { key: "collapse", type: "button", className: "ec-icon-btn", title: t("sessionsCollapse"), "aria-label": t("sessionsCollapse"), onClick: props.onCollapse }, "«"));
+  }
+  return h3(
+    "aside",
+    { className: "ec-sessions" + (variant === "inline" ? " ec-inline-sessions" : "") + (variant === "full" ? " ec-sessions--full" : ""), "aria-label": t("sessionsTitle") },
+    h3("div", { className: "ec-sessions-head" }, headKids),
+    h3("div", { className: "ec-sessions-scroll" }, body),
+    fallbackMenu ? h3(
+      "div",
+      {
+        className: "ec-session-menu",
+        role: "menu",
+        style: { left: Math.max(8, fallbackMenu.x) + "px", top: Math.max(8, fallbackMenu.y) + "px" },
+        onPointerDown: function(e) {
+          if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+        }
+      },
+      h3("button", {
+        type: "button",
+        role: "menuitem",
+        className: "ec-session-menu-item",
+        onClick: function() {
+          const target = fallbackMenu.session;
+          setFallbackMenu(null);
+          if (typeof props.onArchiveSession === "function") props.onArchiveSession(target);
+        }
+      }, EC_ARCHIVE_SVG, h3("span", null, t("archiveSession")))
+    ) : null
+  );
+}
+function SessionsPane(props) {
+  const t = props && props.t || translate;
+  const variant = props && props.variant || "inline";
+  const fallback = function(err, retry) {
+    return h3(
+      "aside",
+      { className: "ec-sessions" + (variant === "inline" ? " ec-inline-sessions" : "") + (variant === "full" ? " ec-sessions--full" : ""), "aria-label": t("sessionsTitle") },
+      h3("div", { className: "ec-sessions-head" }, h3("span", { className: "ec-sessions-title" }, t("sessionsTitle"))),
+      h3(
+        "div",
+        { className: "ec-sessions-scroll" },
+        h3(
+          "div",
+          { className: "ec-errorbar", role: "alert" },
+          h3("span", null, t("sessionsError", { msg: String(err && err.message || err || "") })),
+          h3("button", { type: "button", className: "ec-link", onClick: retry }, t("retry"))
+        )
+      )
+    );
+  };
+  return h3(EcErrorBoundary, { renderFallback: fallback }, h3(SessionsPaneInner, props));
+}
+function WorkspaceTopBar(props) {
+  const emp = employeeById(props.employee) || EMPLOYEES[0];
+  return h3(
+    "div",
+    { className: "ec-chat-head ec-shell-bar" },
+    h3(
+      "div",
+      { className: "ec-chat-id" },
+      h3(Avatar, { kind: props.employee, size: 34, alt: emp.name }),
+      h3(
+        "div",
+        { className: "ec-chat-idcol" },
+        h3(
+          "div",
+          { className: "ec-chat-line" },
+          h3("span", { className: "ec-chat-name" }, emp.name),
+          props.nameExtra || null,
+          props.statusPill || null
+        ),
+        h3(
+          "div",
+          { className: "ec-chat-sub" },
+          props.title ? h3("span", { className: "ec-chat-title", title: props.title }, props.title) : null,
+          props.cwd ? h3("span", { className: "ec-chat-cwd", title: props.cwd }, props.cwd) : null,
+          props.subExtra || null
+        )
+      )
+    ),
+    h3("div", { className: "ec-chat-actions" }, props.actions || null)
+  );
+}
+function HandoffNotice(props) {
+  if (!props.text) return null;
+  return h3(
+    "div",
+    { className: "ec-handoff-note", role: "status" },
+    h3("span", { className: "ec-handoff-icon", "aria-hidden": true }, "ⓘ"),
+    h3("span", null, props.text)
+  );
+}
+function WorkspaceShell(props) {
+  return h3(
+    "div",
+    { className: "ec-workspace-shell" + (props.className ? " " + props.className : "") },
+    props.topbar || null,
+    props.notice ? h3(HandoffNotice, { t: props.t, text: props.notice }) : null,
+    h3("div", { className: "ec-ws-shell-body" }, props.children)
+  );
+}
+function DeepSeekStatePill(props) {
+  const t = props.t;
+  const dsStatus = props.dsStatus || { level: "idle", key: "dsIdle" };
+  const pillCls = dsStatus.level === "busy" ? "ec-pill--running" : dsStatus.level === "warn" ? "ec-pill--warn" : "ec-pill--idle";
+  const dot = dsStatus.level === "busy" ? h3(Spinner) : h3("span", { className: "ec-pill-dot", style: dsStatus.level === "warn" ? { background: "var(--dsw-alias-state-warn-primary)" } : void 0 });
+  return h3("span", { className: "ec-pill " + pillCls }, dot, h3("span", null, t(dsStatus.key)));
+}
+function useSessionCopy(sessionId, id, timeout = 0) {
+  const [result, setResult] = useState9(null);
+  const attempt = import_react9.default.useRef(0);
+  useEffect9(() => {
+    setResult(null);
+    return () => {
+      attempt.current++;
+    };
+  }, [sessionId, id]);
+  useEffect9(() => {
+    if (!result || !timeout) return;
+    const timer = setTimeout(() => setResult(null), timeout);
+    return () => clearTimeout(timer);
+  }, [result, timeout]);
+  const copy = () => {
+    if (!id) return;
+    const ticket = ++attempt.current;
+    const finish = (ok) => {
+      if (attempt.current === ticket) setResult({ sessionId, id, ok });
+    };
+    return copyText(id).then(() => finish(true), () => finish(false));
+  };
+  const current = result && result.sessionId === sessionId && result.id === id;
+  return { copy, feedback: current ? result.ok ? " ✓" : " ×" : "", failed: current && !result.ok };
+}
+function SessionChip({ id, label, t }) {
+  const { copy, feedback } = useSessionCopy("", id, 1800);
+  if (!id) return h3("span", { className: "ec-conv-none" }, t("bindingNone"));
+  return h3("button", {
+    type: "button",
+    className: "ec-conv-chip",
+    title: t("copyBinding") + " · " + id,
+    onClick: copy
+  }, (label ? label + " " : "") + shortId(id, 8) + feedback);
+}
+function ChatHeader(props) {
+  const t = props.t;
+  const status = props.status;
+  const convId = props.binding?.conversation_id || props.data?.binding?.conversation_id;
+  const groupId = props.data?.group_conversation_id;
+  const data = props.data || null;
+  const session = data && data.session ? data.session : null;
+  const cwd = session && session.cwd || props.cwd || "";
+  const title = session && (session.title || baseName(session.cwd)) || props.session && (props.session.displayTitle || props.session.title) || baseName(cwd) || "";
+  const both = groupId && convId && groupId !== convId;
+  const subExtra = [h3(SessionChip, { key: groupId || convId || "empty", t, id: groupId || convId, label: both ? t("sessionGroup") : "" })];
+  if (both) subExtra.push(h3(SessionChip, { key: convId, t, id: convId, label: t("sessionPrivate") }));
+  if (status?.detail) subExtra.push(h3("span", { key: "detail", className: "ec-chat-detail", title: String(status.detail) }, String(status.detail)));
+  return h3(WorkspaceTopBar, {
+    t,
+    employee: "gemini",
+    title,
+    cwd,
+    nameExtra: [],
+    statusPill: h3(PanelStatusDot, {
+      t,
+      level: status && (status.state === "thinking" || status.state === "tool") ? "busy" : status && status.state === "failed" ? "error" : "ok",
+      labelKey: status && status.state === "tool" ? "gsTool" : status && status.state === "thinking" ? "gsThinking" : status && status.state === "failed" ? "gsFailed" : "gsIdle"
+    }),
+    subExtra,
+    actions: []
+  });
+}
+function BusyBanner(props) {
+  const t = props.t;
+  return h3(
+    "div",
+    { className: "ec-busy", role: "status" },
+    h3("span", { className: "ec-busy-icon", "aria-hidden": true }, "ⓘ"),
+    h3("span", null, props.title ? t("busyOther", { title: props.title }) : t("busyOtherUnknown")),
+    props.canGo ? h3("button", { type: "button", className: "ec-link-btn", onClick: props.onGo }, t("goView")) : null
+  );
+}
+function WebBridge({ t, roomId, messages, anchor, title }) {
+  const [status, setStatus] = useState9({});
+  const [panel, show] = useState9("");
+  const [notice2, notify] = useState9("");
+  const [prompt, setPrompt] = useState9("");
+  const [busy, setBusy] = useState9(false);
+  const base = "/agy-panel/api/gemini-web/";
+  const refresh = () => getJsonSameOrigin(base + "status").then(setStatus, () => setStatus({}));
+  useEffect9(() => {
+    show("");
+    refresh();
+  }, [roomId]);
+  const button2 = (label, onClick, title2) => h3("button", { type: "button", className: "ec-btn", disabled: busy, onClick, title: title2 }, label);
+  async function run(action, body = {}) {
+    setBusy(true);
+    notify("");
+    try {
+      const result = await postJson(base + action, body);
+      if (result.warning) {
+        setPrompt("");
+        notify(t("webChrome"));
+      } else if (action === "token") {
+        try {
+          await copyText(result.token);
+        } catch {
+          notify(t("webCopyError"));
+          return;
+        }
+        notify(t("webCopied"));
+      } else show("");
+    } catch (err) {
+      show(action === "token" ? "pair" : "research");
+      const code = String(err.code || "");
+      notify(t(code.startsWith("CHROME_") ? "webChrome" : /^(INVALID_ROOM|ROOM_)/.test(code) ? "webRoomError" : code === "QUEUE_FULL" ? "webQueueFull" : "webFailed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return h3(
+    "div",
+    { className: "ec-web-row" },
+    button2(h3("span", null, h3("span", { className: "ec-web-dot" + (status.running ? " ec-web-dot--on" : ""), "aria-hidden": true }, "● "), t("webResearch")), () => {
+      const last = messages?.slice().reverse().find((m) => m.role === "user");
+      setPrompt(groupDrafts.get(roomId) || (last?.text || "").slice(0, 1200));
+      notify("");
+      show("research");
+    }),
+    button2("⚙", () => {
+      refresh();
+      notify("");
+      show("pair");
+    }, t("webPair")),
+    panel ? h3(
+      "div",
+      { className: "ec-web-modal" },
+      h3(
+        "div",
+        { className: "ec-web-box", role: "dialog", "aria-modal": true },
+        h3("strong", null, t(panel === "research" ? "webResearch" : "webPair")),
+        panel === "research" ? [
+          h3("textarea", { value: prompt, onChange: (e) => setPrompt(e.target.value) }),
+          button2(t("webOpenDirect"), () => run("open")),
+          button2(t("webFill"), () => {
+            if (prompt.trim()) run("send-prompt", { roomId, anchor_session_id: anchor, title, prompt, openWindow: true });
+          })
+        ] : [
+          h3("span", null, t("webInstall") + " " + (status.port || "—")),
+          button2(t("webCopy"), () => run("token")),
+          button2(t("webRotate"), () => run("token", { rotate: true }))
+        ],
+        h3("span", { role: "status" }, notice2),
+        button2(t("webClose"), () => show(""))
+      )
+    ) : null
+  );
+}
+function RoomModeBar(props) {
+  const t = props.t;
+  const mode = normalizeRoomMode(props.mode) || "group";
+  const items = [{ key: "group", label: t("roomModeGroup"), title: props.roomDisplayTitle || t("roomModeGroupTitle") }];
+  const ids = ["deepseek", "gemini", "codex"];
+  if (props.healthAvailable) ids.push("ds_intranet");
+  const codexStatus = props.codexStatus || codexTabStatus(props.codexQuota, props.codexSnapshot);
+  const codexStatusLabel = t(codexStatus.key || "codexStatusUnknown");
+  const deepseekStatus = props.deepseekStatus || null;
+  const geminiStatus = props.geminiStatus || null;
+  for (let i = 0; i < ids.length; i++) {
+    const emp = employeeById(ids[i]);
+    if (!emp) continue;
+    if (emp.id === "codex") items.push({ key: "dm:codex", label: emp.name, title: emp.name + " · " + codexStatusLabel, codexStatus });
+    else if (emp.id === "deepseek") items.push({ key: "dm:" + emp.id, label: emp.name, title: emp.name + (deepseekStatus && deepseekStatus.label ? " · " + deepseekStatus.label : ""), panelStatus: deepseekStatus });
+    else if (emp.id === "gemini") items.push({ key: "dm:" + emp.id, label: emp.name, title: emp.name + (geminiStatus && geminiStatus.label ? " · " + geminiStatus.label : ""), panelStatus: geminiStatus });
+    else items.push({ key: "dm:" + emp.id, label: emp.name, title: emp.name, panelStatus: props.intranetStatus });
+  }
+  return h3(
+    "div",
+    { className: "ec-room-bar", role: "group", "aria-label": t("roomModeLabel"), "data-room-id": props.roomId || void 0 },
+    props.sessionControl,
+    h3(
+      "div",
+      { className: "ec-room-modes" },
+      items.map(function(it) {
+        const active = mode === it.key;
+        const badge = restingBadge(props.cooldowns?.[it.key.slice(3)]);
+        return h3(
+          "button",
+          {
+            key: it.key,
+            type: "button",
+            className: "ec-room-mode" + (active ? " ec-room-mode--active" : "") + (it.key === "group" ? " ec-room-mode--group" : ""),
+            "aria-pressed": active ? "true" : "false",
+            title: it.title,
+            onClick: function() {
+              if (!active && typeof props.onMode === "function") props.onMode(it.key);
+            }
+          },
+          it.key === "group" && props.groupRunning ? h3(Spinner, { small: true }) : null,
+          h3("span", null, it.label),
+          badge,
+          !badge && it.codexStatus ? h3(PanelStatusDot, { t, codex: true, level: it.codexStatus.level, label: codexStatusLabel }) : null,
+          !badge && it.panelStatus ? h3(PanelStatusDot, { t, level: it.panelStatus.level === "idle" && it.key !== "dm:ds_intranet" ? "ok" : it.panelStatus.level, label: it.panelStatus.label }) : null
+        );
+      })
+    ),
+    h3("button", { type: "button", className: "ec-link", onClick: props.onMemoryRepo }, t("memoryRepoTitle")),
+    mode === "group" ? h3("button", {
+      type: "button",
+      className: "ec-btn ec-group-members-toggle",
+      "aria-expanded": props.groupPanelOpen !== false,
+      title: props.groupPanelOpen === false ? "展开群面板" : "收起群面板",
+      onClick: props.onToggleGroupPanel
+    }, t("groupMembersToggle")) : null
+  );
+}
+
+// src/client/deepseek-embed.js
+var h4 = import_react10.default.createElement;
+var useState10 = import_react10.default.useState;
+var useEffect10 = import_react10.default.useEffect;
+var useRef6 = import_react10.default.useRef;
 function matchWorkspace(workspaces, cwd) {
   if (!workspaces || !Array.isArray(workspaces.items) || !cwd) return null;
   const want = normalizePath(cwd);
@@ -8186,19 +7963,19 @@ function DeepSeekWorkspace(props) {
   const dsStatus = props.dsStatus || { level: "idle", key: "dsIdle" };
   const error = props.error || "";
   if (!session) {
-    return h7(
+    return h4(
       "div",
       { className: "ec-ds" },
-      h7(
+      h4(
         "div",
         { className: "ec-ds-empty" },
-        h7(Avatar, { kind: "deepseek", size: 64, alt: "DeepSeek" }),
-        h7("div", { className: "ec-empty-title" }, t("dsEmptyTitle")),
-        h7("div", { className: "ec-empty-hint" }, t("dsEmptyHint")),
-        h7("button", { type: "button", className: "ec-btn ec-btn--primary", onClick: props.onNew }, "+ " + t("dsNewChat")),
-        error ? h7("div", { className: "ec-error-item", role: "alert" }, error) : null
+        h4(Avatar, { kind: "deepseek", size: 64, alt: "DeepSeek" }),
+        h4("div", { className: "ec-empty-title" }, t("dsEmptyTitle")),
+        h4("div", { className: "ec-empty-hint" }, t("dsEmptyHint")),
+        h4("button", { type: "button", className: "ec-btn ec-btn--primary", onClick: props.onNew }, "+ " + t("dsNewChat")),
+        error ? h4("div", { className: "ec-error-item", role: "alert" }, error) : null
       ),
-      h7("div", { className: "ec-ds-note" }, t("dsNote"))
+      h4("div", { className: "ec-ds-note" }, t("dsNote"))
     );
   }
   const ws = matchWorkspace(props.workspaces, session.cwd);
@@ -8218,42 +7995,42 @@ function DeepSeekWorkspace(props) {
     { k: "dsModel", v: modelText },
     { k: "dsLastActive", v: fmtTime(session.updatedAt) || "—" }
   ];
-  return h7(
+  return h4(
     "div",
     { className: "ec-ds" },
-    h7(
+    h4(
       "div",
       { className: "ec-ds-card" },
-      h7(
+      h4(
         "div",
         { className: "ec-ds-head" },
-        h7(Avatar, { kind: "deepseek", size: 64, alt: "DeepSeek", dot: { level: dsStatus.level, label: t(dsStatus.key) }, dotSize: 12 }),
-        h7(
+        h4(Avatar, { kind: "deepseek", size: 64, alt: "DeepSeek", dot: { level: dsStatus.level, label: t(dsStatus.key) }, dotSize: 12 }),
+        h4(
           "div",
           { className: "ec-ds-name" },
-          h7("span", { className: "ec-ds-name-text" }, "DeepSeek"),
-          h7(PanelStatusDot, { t, level: dsStatus.level === "busy" ? "busy" : dsStatus.level === "warn" ? "warn" : "ok", labelKey: dsStatus.key || "dsIdle" }),
-          h7("span", { className: "ec-chat-sub" }, t("dsWorkbench"))
+          h4("span", { className: "ec-ds-name-text" }, "DeepSeek"),
+          h4(PanelStatusDot, { t, level: dsStatus.level === "busy" ? "busy" : dsStatus.level === "warn" ? "warn" : "ok", labelKey: dsStatus.key || "dsIdle" }),
+          h4("span", { className: "ec-chat-sub" }, t("dsWorkbench"))
         )
       ),
-      h7("h2", { className: "ec-ds-title" }, title),
-      h7("div", { className: "ec-ds-rows" }, rows.map(function(row) {
-        return h7(
+      h4("h2", { className: "ec-ds-title" }, title),
+      h4("div", { className: "ec-ds-rows" }, rows.map(function(row) {
+        return h4(
           "div",
           { key: row.k, className: "ec-ds-row" },
-          h7("span", { className: "ec-ds-k" }, t(row.k)),
-          h7("span", { className: "ec-ds-v" + (row.mono ? " ec-ds-v--mono" : ""), title: row.title || void 0 }, row.v)
+          h4("span", { className: "ec-ds-k" }, t(row.k)),
+          h4("span", { className: "ec-ds-v" + (row.mono ? " ec-ds-v--mono" : ""), title: row.title || void 0 }, row.v)
         );
       })),
-      h7(
+      h4(
         "div",
         { className: "ec-ds-actions" },
-        h7("button", { type: "button", className: "ec-btn ec-btn--primary", onClick: props.onEnter }, t("dsEnterNative")),
-        h7("button", { type: "button", className: "ec-btn", onClick: props.onNew }, "+ " + t("dsNewChat"))
+        h4("button", { type: "button", className: "ec-btn ec-btn--primary", onClick: props.onEnter }, t("dsEnterNative")),
+        h4("button", { type: "button", className: "ec-btn", onClick: props.onNew }, "+ " + t("dsNewChat"))
       ),
-      error ? h7("div", { className: "ec-error-item", role: "alert" }, error) : null
+      error ? h4("div", { className: "ec-error-item", role: "alert" }, error) : null
     ),
-    h7("div", { className: "ec-ds-note" }, t("dsNote"))
+    h4("div", { className: "ec-ds-note" }, t("dsNote"))
   );
 }
 var diagErrorQueue = [];
@@ -8619,7 +8396,7 @@ function scheduleDiagReport(reason, delayMs) {
   }
 }
 function DeepSeekFixedChatView(props) {
-  return h7(import_react8.default.Fragment, null, props.renderSlot("conversation.session", { view: "chat" }));
+  return h4(import_react10.default.Fragment, null, props.renderSlot("conversation.session", { view: "chat" }));
 }
 function isTimelineJumpClick(target) {
   if (!target || typeof target.closest !== "function") return false;
@@ -8638,7 +8415,7 @@ function DeepSeekNativeConversation(props) {
     return s && s.byId ? s.byId[sessionId] && s.byId[sessionId].blank : void 0;
   }) : void 0;
   if (!session || !conversation || typeof props.renderFactorySlot !== "function") {
-    return h7("div", { className: "ec-native-status", role: "alert" }, "原生对话接口不可用");
+    return h4("div", { className: "ec-native-status", role: "alert" }, "原生对话接口不可用");
   }
   const active = conversation.activeTargets.size > 0 || !session.blank && !session.awaitingFirstTurn || session.running;
   const shellPhase = active ? "active" : session.promptAttempted ? "engaging" : "blank";
@@ -8656,10 +8433,10 @@ function DeepSeekNativeConversation(props) {
     } catch (err) {
     }
   };
-  return h7(
+  return h4(
     "div",
     { className: "ec-native-wrap", "data-native-session": sessionId, onClick: onNativeClick },
-    h7(
+    h4(
       "div",
       { className: "ec-native-surface" },
       props.renderFactorySlot("conversation.content", {
@@ -8678,10 +8455,10 @@ function DeepSeekNativeHost(props) {
   const t = props && props.t || translate;
   const sessionId = typeof props.sessionId === "string" ? props.sessionId : "";
   const heldRef = useRef6(null);
-  const heldPair = useState7(null);
+  const heldPair = useState10(null);
   const held = heldPair[0];
   const setHeld = heldPair[1];
-  useEffect7(function() {
+  useEffect10(function() {
     let active = true;
     let reference = heldRef.current;
     if (!sessionId) {
@@ -8770,16 +8547,16 @@ function DeepSeekNativeHost(props) {
       }
     });
   }
-  if (!sessionId) return h7("div", { className: "ec-native-empty" }, t("noSessionSelected"));
-  if (!held || held.sessionId !== sessionId) return h7("div", { className: "ec-native-status", role: "status" }, t("loading"));
-  if (held.error || !held.reference) return h7("div", { className: "ec-errorbar", role: "alert" }, "原生 DeepSeek 会话暂不可用：" + String(held.error || "no reference"));
+  if (!sessionId) return h4("div", { className: "ec-native-empty" }, t("noSessionSelected"));
+  if (!held || held.sessionId !== sessionId) return h4("div", { className: "ec-native-status", role: "status" }, t("loading"));
+  if (held.error || !held.reference) return h4("div", { className: "ec-errorbar", role: "alert" }, "原生 DeepSeek 会话暂不可用：" + String(held.error || "no reference"));
   if (typeof props.SessionProvider !== "function" || typeof props.renderSlot !== "function") {
-    return h7("div", { className: "ec-errorbar", role: "alert" }, "原生 DeepSeek 会话宿主接口不可用");
+    return h4("div", { className: "ec-errorbar", role: "alert" }, "原生 DeepSeek 会话宿主接口不可用");
   }
-  return h7(
+  return h4(
     "div",
     { className: "ec-native-host", "data-ec-native-host": sessionId },
-    h7(
+    h4(
       props.SessionProvider,
       { session: held.reference },
       props.renderSlot("employeeCenter.deepseek.conversation", { chooseWorkspace })
@@ -8792,20 +8569,20 @@ function DeepSeekWorkspaceNative(props) {
   const dsStatus = props.dsStatus || { level: "idle", key: "dsIdle" };
   const title = selected ? selected.displayTitle || selected.title || shortId(selected.id, 18) : "";
   const cwd = selected && selected.cwd ? selected.cwd : "";
-  const topbar = h7(WorkspaceTopBar, {
+  const topbar = h4(WorkspaceTopBar, {
     t,
     employee: "deepseek",
     title,
     cwd,
-    statusPill: h7(PanelStatusDot, { t, level: dsStatus.level === "busy" ? "busy" : dsStatus.level === "warn" ? "warn" : "ok", labelKey: dsStatus.key || "dsIdle" }),
-    subExtra: h7(SessionChip, { key: selected?.id, t, id: selected?.id }),
+    statusPill: h4(PanelStatusDot, { t, level: dsStatus.level === "busy" ? "busy" : dsStatus.level === "warn" ? "warn" : "ok", labelKey: dsStatus.key || "dsIdle" }),
+    subExtra: h4(SessionChip, { key: selected?.id, t, id: selected?.id }),
     actions: []
   });
   const fallbackCard = function(err, retry) {
-    return h7(
+    return h4(
       "div",
       { className: "ec-ws-fallback" },
-      h7(DeepSeekWorkspace, {
+      h4(DeepSeekWorkspace, {
         t,
         session: selected,
         dsStatus,
@@ -8814,28 +8591,28 @@ function DeepSeekWorkspaceNative(props) {
         onNew: props.onNew,
         error: null
       }),
-      h7(
+      h4(
         "div",
         { className: "ec-errorbar", role: "alert" },
-        h7("span", null, t("dsWorkspaceError", { msg: String(err && err.message || err || "") })),
-        typeof retry === "function" ? h7("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+        h4("span", null, t("dsWorkspaceError", { msg: String(err && err.message || err || "") })),
+        typeof retry === "function" ? h4("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
       )
     );
   };
   let content;
   if (!selected) {
-    content = h7(
+    content = h4(
       "div",
       { className: "ec-ds-workspace-empty" },
-      h7(Avatar, { kind: "deepseek", size: 64, alt: "DeepSeek" }),
-      h7("div", { className: "ec-empty-title" }, t("dsEmptyTitle")),
-      h7("div", { className: "ec-empty-hint" }, t("dsEmptyHint")),
-      h7("button", { type: "button", className: "ec-btn ec-btn--primary", onClick: props.onNew }, "+ " + t("dsNewChat"))
+      h4(Avatar, { kind: "deepseek", size: 64, alt: "DeepSeek" }),
+      h4("div", { className: "ec-empty-title" }, t("dsEmptyTitle")),
+      h4("div", { className: "ec-empty-hint" }, t("dsEmptyHint")),
+      h4("button", { type: "button", className: "ec-btn ec-btn--primary", onClick: props.onNew }, "+ " + t("dsNewChat"))
     );
   } else if (typeof props.renderFactorySlot !== "function") {
     content = fallbackCard(new Error("renderFactorySlot unavailable"));
   } else {
-    content = h7(
+    content = h4(
       EcErrorBoundary,
       { resetKey: selected.id, renderFallback: fallbackCard },
       props.renderFactorySlot("employeeCenter.deepseek.host", {
@@ -8844,423 +8621,528 @@ function DeepSeekWorkspaceNative(props) {
       })
     );
   }
-  return h7(
+  return h4(
     WorkspaceShell,
     { t, className: "ec-dsv2", topbar, notice: props.notice },
-    props.error ? h7("div", { className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" }, h7("span", null, props.error)) : null,
+    props.error ? h4("div", { className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" }, h4("span", null, props.error)) : null,
     content
   );
 }
 setEcErrorReporter(pushDiagError);
 
-// src/client/drawers.js
-var import_react9 = __toESM(require("react"), 1);
-var h8 = import_react9.default.createElement;
-var useState8 = import_react9.default.useState;
-var useEffect8 = import_react9.default.useEffect;
-function PendingInboxBar(props) {
-  const t = props.t;
-  const items = Array.isArray(props.items) ? props.items : [];
-  const count = items.length;
-  const loaded = props.loaded === true;
-  const failed = !loaded && !!props.error;
-  let badge = null;
-  if (failed) badge = h8("span", { className: "ec-inbox-badge ec-inbox-badge--unknown", "aria-hidden": true }, t("groupInboxCountUnknown"));
-  else if (loaded) badge = h8("span", { className: "ec-inbox-badge" + (count > 0 ? "" : " ec-inbox-badge--zero"), "aria-hidden": true }, String(count));
-  const note = typeof props.note === "string" ? props.note : "";
-  return h8(
-    "div",
-    { className: "ec-inbox-bar" },
-    h8("span", { className: "ec-inbox-bar-note", role: note ? "status" : void 0, title: note || void 0 }, note),
-    h8("button", {
-      type: "button",
-      className: "ec-inbox-bar-btn",
-      "aria-haspopup": "dialog",
-      "aria-expanded": !!props.open,
-      "aria-label": loaded ? t("groupInboxOpenAria", { n: count }) : t("groupInboxTitle"),
-      title: t("groupInboxHint"),
-      onClick: props.onOpen
-    }, h8("span", null, t("groupInboxTitle")), badge)
+// src/client/workspace-remote.js
+var import_react14 = __toESM(require("react"), 1);
+
+// src/client/turn-stream.js
+var import_react11 = __toESM(require("react"), 1);
+var h5 = import_react11.default.createElement;
+var useState11 = import_react11.default.useState;
+var useEffect11 = import_react11.default.useEffect;
+var useRef7 = import_react11.default.useRef;
+function privateTurns(turns) {
+  return (Array.isArray(turns) ? turns : []).filter((turn) => turn && turn.source !== "group" && turn.meta?.source !== "group" && !parseGroupSyncPrompt(turn.user_text));
+}
+function SharedTurnBubble(props) {
+  const assistantProps = { key: "assistant", className: props.assistantClassName || "ec-assistant" };
+  if (props.turnStatus) assistantProps["data-turn-status"] = props.turnStatus;
+  const avatarTag = props.avatarTag || "div";
+  return h5(
+    import_react11.default.Fragment,
+    null,
+    h5(
+      "div",
+      { key: "user", className: props.userRowClassName || "ec-user-row" },
+      h5("div", { className: props.userBubbleClassName || "ec-user-bubble" }, props.userContent, h5(MessageAttachments, props))
+    ),
+    h5(
+      "div",
+      assistantProps,
+      h5(avatarTag, { className: "ec-assistant-av" }, h5(Avatar, { kind: props.avatarKind, size: 28, alt: props.avatarAlt })),
+      h5("div", { className: props.assistantBodyClassName || "ec-assistant-body" }, props.children)
+    )
   );
 }
-function PendingInboxDrawer(props) {
+function SharedTurnStream(props) {
   const t = props.t;
-  const open = !!props.open;
-  useEffect8(function() {
-    if (!open || typeof document === "undefined") return void 0;
-    const onKey = function(e) {
-      if (e && e.key === "Escape") {
+  const scrollRef = useRef7(null);
+  const nearRef = useRef7(true);
+  const jumpPair = useState11(false);
+  const showJump = jumpPair[0];
+  const setShowJump = jumpPair[1];
+  const followAlways = props.mode === "always";
+  const scrollToBottom = function(smooth) {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (smooth) {
+      try {
+        el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+      } catch (e) {
+        el.scrollTop = el.scrollHeight;
+      }
+      return;
+    }
+    try {
+      const top = typeof el.scrollHeight === "number" ? el.scrollHeight : 0;
+      if (typeof el.scrollTo === "function") el.scrollTo({ top, behavior: "auto" });
+      else el.scrollTop = top;
+    } catch (e) {
+      try {
+        el.scrollTop = el.scrollHeight;
+      } catch (e2) {
+      }
+    }
+  };
+  const jumpBottom = function() {
+    nearRef.current = true;
+    setShowJump(false);
+    scrollToBottom(props.jumpBehavior === "smooth");
+  };
+  const onScroll = function(e) {
+    if (followAlways) return;
+    const el = e && e.currentTarget || scrollRef.current;
+    if (!el) return;
+    const height = typeof el.scrollHeight === "number" ? el.scrollHeight : 0;
+    const top = typeof el.scrollTop === "number" ? el.scrollTop : 0;
+    const client = typeof el.clientHeight === "number" ? el.clientHeight : 0;
+    const dist = height - top - client;
+    const near = dist < 48;
+    nearRef.current = near;
+    setShowJump(!near);
+  };
+  useEffect11(function() {
+    if (!props.resetDeps) return;
+    nearRef.current = true;
+    setShowJump(false);
+    scrollToBottom(false);
+  }, props.resetDeps || []);
+  useEffect11(function() {
+    if (followAlways) {
+      const el = scrollRef.current;
+      if (el) {
         try {
-          props.onClose();
-        } catch (e2) {
+          el.scrollTop = el.scrollHeight;
+        } catch (e) {
         }
       }
-    };
-    document.addEventListener("keydown", onKey);
-    return function() {
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-  if (!open) return null;
-  const items = Array.isArray(props.items) ? props.items : [];
-  const now = typeof props.now === "number" ? props.now : Date.now();
-  const loadingFirst = !props.loaded && props.loading;
-  const failedFirst = !props.loaded && !!props.error;
-  let body;
-  if (loadingFirst) {
-    body = h8("div", { className: "ec-inbox-empty" }, h8(Spinner, { small: true }), h8("span", null, t("groupInboxLoading")));
-  } else if (failedFirst) {
-    body = h8(
-      "div",
-      { className: "ec-inbox-empty" },
-      h8("span", { role: "alert" }, t("groupInboxLoadFailed", { msg: props.error })),
-      h8("button", { type: "button", className: "ec-link", onClick: props.onRetry }, t("groupInboxRetry"))
-    );
-  } else {
-    body = [
-      props.error ? h8("div", { key: "stale", className: "ec-note", role: "status" }, t("groupInboxStaleNotice") + " " + t("groupInboxLoadFailed", { msg: props.error })) : null,
-      items.length ? h8("div", { key: "list", className: "ec-inbox-list" }, items.map(function(item, idx) {
-        const it = item || {};
-        const where = groupInboxWhere(t, it);
-        const member = typeof it.memberName === "string" && it.memberName ? it.memberName : "";
-        const when = groupInboxWhen(t, it, now);
-        return h8(
-          "button",
-          {
-            key: String(it.id || "inbox-" + idx),
-            type: "button",
-            className: "ec-inbox-item",
-            title: t("groupInboxGo"),
-            onClick: function() {
-              if (typeof props.onJump === "function") props.onJump(it);
-            }
-          },
-          h8(
-            "span",
-            { className: "ec-inbox-item-head" },
-            h8("span", { className: "ec-inbox-item-type ec-inbox-item-type--" + String(it.type || "") }, groupInboxTypeLabel(t, it.type)),
-            h8("span", { className: "ec-inbox-item-where" }, where),
-            h8("span", { className: "ec-inbox-item-go", "aria-hidden": true }, t("groupInboxGo") + " →")
-          ),
-          h8("span", { className: "ec-inbox-item-summary" }, groupInboxSummaryOf(t, it)),
-          h8(
-            "span",
-            { className: "ec-inbox-item-meta" },
-            member ? h8("span", null, t("groupInboxMember", { name: member })) : null,
-            when ? h8("span", null, when) : null,
-            it.hasCode === true ? h8("span", { className: "ec-inbox-code-hint" }, t("groupInboxCodeHint")) : null
-          )
-        );
-      })) : null,
-      !items.length && !props.error ? h8("div", { key: "empty", className: "ec-inbox-empty" }, h8("span", null, t("groupInboxEmpty"))) : null
-    ];
-  }
-  const fallback = function(err) {
-    return h8(
-      "div",
-      { className: "ec-drawer-layer" },
-      h8("div", { className: "ec-drawer-mask", onClick: props.onClose }),
-      h8(
-        "aside",
-        { className: "ec-drawer ec-inbox-drawer", role: "dialog", "aria-modal": "true", "aria-label": t("groupInboxTitle") },
-        h8(
-          "div",
-          { className: "ec-drawer-head" },
-          h8("div", { className: "ec-drawer-title" }, t("groupInboxTitle")),
-          h8("button", { type: "button", className: "ec-icon-btn ec-group-drawer-close", title: t("dismiss"), "aria-label": t("dismiss"), onClick: props.onClose }, "✕")
-        ),
-        h8(
-          "div",
-          { className: "ec-drawer-body" },
-          h8("div", { className: "ec-errorbar", role: "alert" }, h8("span", null, t("groupInboxLoadFailed", { msg: String(err && err.message || err || "") })))
-        )
-      )
-    );
-  };
-  return h8(
-    EcErrorBoundary,
-    { resetKey: open ? "open" : "closed", renderFallback: fallback },
-    h8(
-      "div",
-      { className: "ec-drawer-layer" },
-      h8("div", { className: "ec-drawer-mask", onClick: props.onClose }),
-      h8(
-        "aside",
-        { className: "ec-drawer ec-inbox-drawer", role: "dialog", "aria-modal": "true", "aria-label": t("groupInboxTitleN", { n: items.length }) },
-        h8(
-          "div",
-          { className: "ec-drawer-head" },
-          h8(
-            "div",
-            { className: "ec-drawer-headcol" },
-            h8("div", { className: "ec-drawer-title" }, t("groupInboxTitleN", { n: items.length })),
-            h8("div", { className: "ec-note" }, t("groupInboxHint"))
-          ),
-          h8("button", { type: "button", className: "ec-icon-btn ec-group-drawer-close", title: t("dismiss"), "aria-label": t("dismiss"), onClick: props.onClose }, "✕")
-        ),
-        h8("div", { className: "ec-drawer-body" }, body)
-      )
-    )
-  );
-}
-function buildRows(visible, known, statuses, employee, t, activeSessionId, remoteKnown) {
-  const rows = visible.map(function(s) {
-    const kb = known.get(s.id);
-    const bound = !!(kb && kb.bound);
-    const st = statuses && typeof statuses.get === "function" ? statuses.get(s.id) : null;
-    let summary = "";
-    let remoteBusy = false;
-    if (employee === "gemini") {
-      summary = bound ? kb.excerpt || t("boundGemini") : t("noGeminiYet");
-    } else if (employee === "ds_intranet") {
-      const entry = remoteKnown && typeof remoteKnown.get === "function" ? remoteKnown.get(s.id) : null;
-      const remoteSnap = entry && entry.snapshot ? entry.snapshot : entry;
-      summary = remoteRowSummary(remoteSnap, s.id, t);
-      remoteBusy = entry && entry.busy !== void 0 ? !!entry.busy : remoteRowBusy(remoteSnap, s.id);
-    } else {
-      const dir = baseName(s.cwd);
-      summary = (dir ? dir + " · " : "") + t(dsCodeOfStatus(st).key);
+      return;
     }
-    const running = !!activeSessionId && activeSessionId === s.id || !!(kb && (kb.running || kb.activeTurnId));
-    const employeeRunning = employee === "deepseek" ? !!(st && (st.running || pendingKindOf(st))) : employee === "ds_intranet" ? remoteBusy : running;
-    return {
-      session: s,
-      bound,
-      showBind: employee === "gemini" && bound,
-      summary,
-      running,
-      employeeRunning
-    };
-  });
-  return rows;
-}
-function MemoryRepoDrawer({ t, onClose }) {
-  const [data, setData] = useState8(null);
-  const [error, setError] = useState8("");
-  const [busy, setBusy] = useState8(false);
-  const load = function() {
-    return getJsonSameOrigin("/agy-panel/api/memory-repo/summary").then(setData);
-  };
-  useEffect8(function() {
-    load().catch(function() {
-      setError("记忆库暂不可用");
-    });
-  }, []);
-  const revert = function(hash) {
-    setBusy(true);
-    setError("");
-    postJsonRemote("/agy-panel/api/memory-repo/revert", { hash }).then(load).catch(function() {
-      setError("撤销或刷新失败，请检查本地记忆库");
-    }).finally(function() {
-      setBusy(false);
-    });
-  };
-  const preview = function(file, value) {
-    return h8(
-      "details",
-      { key: file },
-      h8("summary", null, file),
-      h8("pre", { style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, value)
-    );
-  };
-  return h8(
+    if (!nearRef.current) return;
+    scrollToBottom(false);
+  }, props.followDeps || []);
+  const streamProps = { className: props.streamClassName, ref: scrollRef };
+  if (!followAlways) streamProps.onScroll = onScroll;
+  if (props.streamRole) streamProps.role = props.streamRole;
+  if (props.streamAriaLabel) streamProps["aria-label"] = props.streamAriaLabel;
+  if (props.elementKey) streamProps.key = props.elementKey;
+  return h5(
     "div",
-    { className: "ec-drawer-layer" },
-    h8("div", { className: "ec-drawer-mask", onClick: onClose }),
-    h8(
-      "aside",
-      { className: "ec-drawer ec-inbox-drawer", role: "dialog", "aria-label": t("memoryRepoTitle") },
-      h8(
-        "div",
-        { className: "ec-drawer-head" },
-        h8("strong", null, t("memoryRepoTitle")),
-        h8("button", { type: "button", className: "ec-link", onClick: onClose }, t("dismiss"))
-      ),
-      h8(
-        "div",
-        { className: "ec-drawer-body" },
-        error ? h8("div", { role: "alert" }, error) : null,
-        data ? h8(
-          "div",
-          null,
-          h8("code", null, data.repoDir),
-          h8("button", { type: "button", className: "ec-link", onClick: function() {
-            copyText(data.repoDir).catch(function() {
-              setError(t("clipboardFailed"));
-            });
-          } }, t("memoryRepoCopy")),
-          h8("button", { type: "button", className: "ec-link ec-file-link", title: t("groupRevealTitle", { path: data.repoDir }), onClick: function() {
-            revealPath(data.repoDir, {}).then(function() {
-            }, function(err) {
-              setError(revealErrorText(t, err));
-            });
-          } }, t("revealInExplorer")),
-          preview("user_core.md", data.files.userCore),
-          Object.keys(data.files.bonds).map((id) => preview("bonds/" + id + ".md", data.files.bonds[id])),
-          preview("journal · 最近月份", data.files.latestJournal),
-          h8("h4", null, "最近提交"),
-          data.commits.map((c) => h8(
-            "div",
-            { key: c.hash },
-            c.hash.slice(0, 7) + " " + c.message,
-            c.message.startsWith("distill(") ? h8("button", {
-              type: "button",
-              className: "ec-link",
-              disabled: busy,
-              onClick: function() {
-                revert(c.hash);
-              }
-            }, t("memoryRepoRevert")) : null
-          ))
-        ) : null
-      )
-    )
+    { className: props.wrapClassName || "ec-stream-wrap" },
+    h5("div", streamProps, h5("div", { className: props.innerClassName || "ec-stream-inner" }, props.children)),
+    showJump ? h5("button", { key: "jump", type: "button", className: "ec-jump", onClick: jumpBottom }, "↓ " + t("backToLatest")) : null
   );
+}
+function GeminiTurnBlock(props) {
+  const t = props.t;
+  const turn = props.turn || {};
+  const now = props.now;
+  const rawUserText = visibleDmText(String(turn.user_text || ""));
+  const retryUserText = rawUserText;
+  const timeline = Array.isArray(turn.timeline) ? turn.timeline : [];
+  const tools = [];
+  const errors = [];
+  const assistantTexts = [];
+  let textTruncated = false;
+  for (let i = 0; i < timeline.length; i++) {
+    const item = timeline[i];
+    if (!item) continue;
+    if (item.kind === "tool") tools.push(item);
+    else if (item.kind === "error" && item.text) errors.push(item);
+    else if (item.kind === "assistant" && typeof item.text === "string" && item.text.trim()) {
+      assistantTexts.push(item.text);
+      if (item.text_truncated) textTruncated = true;
+    }
+  }
+  const text = assistantTexts.join("\n\n");
+  const finalText = typeof turn.response === "string" && turn.response.trim() ? turn.response : text;
+  const displayText = finalText;
+  const status = turn.status || "";
+  const running = status === "running";
+  const failed = status === "failed";
+  const cancelled = status === "cancelled";
+  const hasRunningTool = tools.some(function(x) {
+    return x && x.state === "running";
+  });
+  const body = [];
+  if (tools.length) body.push(h5(ToolGroup, { key: "tools", tools, turn, now, t }));
+  if (typeof turn.thinkingText === "string" && turn.thinkingText.trim()) {
+    body.push(h5(
+      "details",
+      { key: "thinking-text", className: "ec-thinking-fold" },
+      h5("summary", { className: "ec-sync-fold-btn" }, t("groupProcessThinking")),
+      h5("pre", { className: "ec-sync-fold-body" }, turn.thinkingText.trim())
+    ));
+  }
+  errors.forEach(function(it, i) {
+    body.push(h5("div", { key: "tlerr-" + i, className: "ec-error-item", role: "alert" }, String(it.text || "")));
+  });
+  if (displayText) body.push(h5("div", { key: "text", className: "ec-reply-text" }, displayText));
+  if (text && textTruncated) body.push(h5("div", { key: "trunc", className: "ec-note" }, t("truncated")));
+  if (running && !displayText && !hasRunningTool) {
+    body.push(h5("div", { key: "thinking", className: "ec-thinking" }, h5(Spinner), h5("span", null, t("thinking"))));
+  }
+  if (!running && !failed && !cancelled && !displayText && !tools.length && !errors.length) {
+    body.push(h5("div", { key: "empty", className: "ec-note" }, t("emptyReply")));
+  }
+  if (failed || cancelled) {
+    const msg = turn.error ? String(turn.error) : failed ? t("turnErrorFallback") : t("cancelledNote");
+    body.push(h5(
+      "div",
+      { key: "turnerr", className: "ec-error-item", role: "alert" },
+      h5("div", null, msg),
+      turn.user_text ? h5("button", { type: "button", className: "ec-link", onClick: function() {
+        if (props.onRetryTurn) props.onRetryTurn(retryUserText);
+      } }, t("retrySend")) : null
+    ));
+  }
+  const foot = [];
+  if (turn.finished_at) foot.push(fmtClock(turn.finished_at));
+  else if (turn.started_at) foot.push(fmtClock(turn.started_at));
+  let durSec = null;
+  if (Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) durSec = turn.duration_seconds;
+  else {
+    const a = asDate(turn.started_at);
+    const b = turn.finished_at ? asDate(turn.finished_at) : running ? new Date(now) : null;
+    if (a && b) durSec = Math.max(0, (b.getTime() - a.getTime()) / 1e3);
+  }
+  if (durSec !== null) foot.push(t("duration") + " " + fmtSecs(durSec));
+  const toks = totalTokensOf(turn.usage);
+  if (toks !== null) foot.push(t("tokens", { n: fmtNumber(toks) }));
+  if (turn.model) foot.push(modelDisplay(turn.model));
+  if (foot.length) body.push(h5("div", { key: "foot", className: "ec-foot" }, foot.join(" · ")));
+  if (!running && finalText && typeof props.onHandoffToDeepSeek === "function") {
+    body.push(h5(
+      "div",
+      { key: "handoff", className: "ec-handoff-row" },
+      h5("button", {
+        type: "button",
+        className: "ec-handoff-btn",
+        title: t("handoffToDeepSeek"),
+        onClick: function() {
+          props.onHandoffToDeepSeek(finalText);
+        }
+      }, t("handoffToDeepSeek"))
+    ));
+  }
+  const userBubble = rawUserText;
+  return SharedTurnBubble({
+    attachments: turn.attachments,
+    userContent: [turn.source === "command" ? h5("span", { className: "ec-source-tag" }, t("sourceCommand")) : null, userBubble],
+    avatarKind: "gemini",
+    avatarAlt: "Gemini",
+    children: body
+  });
+}
+function GeminiEmpty(props) {
+  const t = props.t;
+  return h5(
+    "div",
+    { className: "ec-empty" },
+    h5(Avatar, { kind: "gemini", size: 64, alt: "Gemini" }),
+    h5("div", { className: "ec-empty-title" }, t("emptyTitle")),
+    h5("div", { className: "ec-empty-hint" }, t("emptyHint")),
+    h5("div", { className: "ec-starters" }, STARTERS.map(function(key) {
+      return h5("button", {
+        key,
+        type: "button",
+        className: "ec-starter",
+        onClick: function() {
+          if (props.onPickStarter) props.onPickStarter(t(key));
+        }
+      }, t(key));
+    }))
+  );
+}
+function StreamSkeleton(props) {
+  const t = props.t;
+  return h5(
+    "div",
+    { className: "ec-skeleton", role: "status" },
+    h5("div", { className: "ec-skel ec-skel--title" }),
+    h5("div", { className: "ec-skel ec-skel--bubble" }),
+    h5("div", { className: "ec-skel ec-skel--line" }),
+    h5("div", { className: "ec-skel ec-skel--line2" }),
+    h5("div", { className: "ec-skel ec-skel--line3" }),
+    h5("div", { className: "ec-note" }, t("loadingThread"))
+  );
+}
+function cleanGroupTurnPrompt(raw) {
+  let s = visibleDmText(String(raw || ""));
+  const parsed = parseGroupSyncPrompt(s);
+  if (parsed && typeof parsed.body === "string" && parsed.body.trim()) s = parsed.body;
+  s = s.replace(/^\[群聊设定[^\]]*\][\s\S]*?(?:\n\n|$)/, "").replace(/^\[人设\][\s\S]*?(?:\n\n|$)/, "").trim();
+  return s || "（群聊消息）";
+}
+function GroupProcessPanel(props) {
+  const t = props.t;
+  const list = Array.isArray(props.turns) ? props.turns.filter(Boolean) : [];
+  const hasRunning = list.some(function(x) {
+    return x && x.status === "running";
+  });
+  const openPair = useState11(function() {
+    return hasRunning || props.defaultOpen === true;
+  });
+  const open = openPair[0];
+  const setOpen = openPair[1];
+  useEffect11(function() {
+    if (hasRunning || props.defaultOpen === true) setOpen(true);
+  }, [hasRunning, props.defaultOpen]);
+  if (!list.length) return null;
+  const recent = list.slice(-10);
+  const avatarKind = props.kind === "codex" ? "codex" : "gemini";
+  const avatarAlt = avatarKind === "codex" ? "ChatGPT" : "Gemini";
+  const revealCtx = props.sessionId ? { anchorId: props.sessionId } : null;
+  return h5(
+    "div",
+    { className: "ec-group-process-panel" + (hasRunning ? " ec-group-process-panel--running" : ""), "data-group-process": avatarKind },
+    h5(
+      "button",
+      {
+        type: "button",
+        className: "ec-group-process-toggle",
+        "aria-expanded": open ? "true" : "false",
+        onClick: function() {
+          setOpen(function(v) {
+            return !v;
+          });
+        }
+      },
+      hasRunning ? h5(Spinner, { small: true }) : null,
+      h5("span", null, hasRunning ? t("groupProcessRunning") : t("groupProcessToggle", { n: list.length })),
+      h5("span", { className: "ec-group-process-caret", "aria-hidden": true }, open ? "▾" : "▸")
+    ),
+    open ? h5("div", { className: "ec-group-process-list" }, recent.map(function(turn, idx) {
+      const status = typeof turn.status === "string" ? turn.status : "running";
+      const running = status === "running";
+      const tools = Array.isArray(turn.timeline) ? turn.timeline.filter(function(x) {
+        return x && x.kind === "tool";
+      }) : [];
+      const text = typeof turn.response === "string" && turn.response || typeof turn.reply_text === "string" && turn.reply_text || "";
+      const thinking = typeof turn.thinkingText === "string" ? turn.thinkingText.trim() : "";
+      const started = turn.started_at || turn.created_at;
+      const a = asDate(started);
+      const b = turn.finished_at ? asDate(turn.finished_at) : running ? new Date(typeof props.now === "number" ? props.now : Date.now()) : null;
+      const durSec = a && b ? Math.max(0, (b.getTime() - a.getTime()) / 1e3) : null;
+      const foot = [];
+      if (started) {
+        const clk = fmtClock(started);
+        if (clk) foot.push(clk);
+      }
+      if (durSec !== null) foot.push(t("duration") + " " + fmtSecs(durSec));
+      const toks = totalTokensOf(turn.usage);
+      if (toks !== null) foot.push(t("tokens", { n: fmtNumber(toks) }));
+      if (turn.model) foot.push(String(turn.model));
+      if (turn.sandbox) foot.push(String(turn.sandbox));
+      const body = [];
+      if (tools.length) body.push(h5(ToolGroup, { key: "tools", tools, turn: { status, started_at: started, finished_at: turn.finished_at }, now: props.now, t }));
+      if (thinking) {
+        body.push(h5(
+          "details",
+          { key: "think", className: "ec-thinking-fold", open: running && !text ? true : void 0 },
+          h5("summary", { className: "ec-sync-fold-btn" }, t("groupProcessThinking")),
+          h5("pre", { className: "ec-sync-fold-body" }, thinking)
+        ));
+      }
+      if (text) {
+        body.push(h5(
+          "div",
+          { key: "text", className: "ec-reply-text" },
+          h5(CollapsibleText, { t, text, revealContext: revealCtx })
+        ));
+      } else if (running && !tools.length && !thinking) {
+        body.push(h5("div", { key: "wait", className: "ec-thinking" }, h5(Spinner), h5("span", null, avatarKind === "codex" ? t("codexThinking") : t("thinking"))));
+      }
+      if (turn.error) body.push(h5("div", { key: "err", className: "ec-error-item", role: "alert" }, String(turn.error)));
+      if (foot.length) body.push(h5("div", { key: "foot", className: "ec-foot" }, foot.join(" · ")));
+      return h5(
+        "div",
+        { key: turn.turn_id || turn.id || "gp-" + idx, className: "ec-group-process-card", "data-turn-status": status },
+        SharedTurnBubble({
+          attachments: turn.attachments,
+          userContent: [h5("span", { key: "tag", className: "ec-source-tag" }, "群聊"), cleanGroupTurnPrompt(turn.user_text)],
+          avatarKind,
+          avatarAlt,
+          turnStatus: status,
+          children: body
+        })
+      );
+    })) : null
+  );
+}
+function MessageStream(props) {
+  const t = props.t;
+  const data = props.data;
+  const turns = privateTurns(props.turns);
+  const groupTurns = data && Array.isArray(data.group_turns) ? data.group_turns : [];
+  const sessionId = props.sessionId;
+  const awaitingHere = !!props.awaitingHere;
+  const inner = [];
+  if (data && props.error) {
+    inner.push(h5(
+      "div",
+      { key: "refresh-err", className: "ec-errorbar", role: "alert" },
+      h5("span", null, t("refreshFailed")),
+      h5("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry"))
+    ));
+  }
+  if (!data && props.loading) inner.push(h5(StreamSkeleton, { key: "sk", t }));
+  if (!data && !props.loading && props.error) {
+    inner.push(h5(
+      "div",
+      { key: "load-err", className: "ec-empty", role: "alert" },
+      h5("div", { className: "ec-empty-title" }, t("loadFailed", { msg: props.error })),
+      h5("button", { type: "button", className: "ec-btn", onClick: props.onReload }, t("retry"))
+    ));
+  }
+  if (data) {
+    if (turns.length) {
+      let prevDay = null;
+      turns.forEach(function(turn, idx) {
+        const dk = dayKeyOf(turn && turn.started_at);
+        const label = dayLabelOf(turn && turn.started_at, t);
+        if (label && dk !== prevDay) {
+          inner.push(h5("div", { key: "day-" + idx, className: "ec-day" }, label));
+          prevDay = dk;
+        }
+        inner.push(h5(GeminiTurnBlock, {
+          key: turn && turn.turn_id || "turn-" + idx,
+          t,
+          turn,
+          now: props.now,
+          onRetryTurn: props.onRetryTurn,
+          onHandoffToDeepSeek: props.onHandoffToDeepSeek
+        }));
+      });
+    } else if (!awaitingHere && !groupTurns.length) {
+      inner.push(h5(GeminiEmpty, { key: "empty", t, onPickStarter: props.onPickStarter }));
+    }
+    if (groupTurns.length) {
+      inner.push(h5(GroupProcessPanel, { key: "group-process", kind: "gemini", t, turns: groupTurns, now: props.now, sessionId, defaultOpen: turns.length === 0 }));
+    }
+    if (awaitingHere) {
+      inner.push(h5("div", { key: "awaiting", className: "ec-awaiting" }, h5(Spinner), h5("span", null, t("awaiting"))));
+    }
+  }
+  return SharedTurnStream({
+    t,
+    mode: "near",
+    wrapClassName: "ec-stream-wrap",
+    streamClassName: "ec-stream",
+    innerClassName: "ec-stream-inner",
+    streamRole: "log",
+    streamAriaLabel: t("geminiStreamLabel"),
+    resetDeps: [sessionId, props.scrollReset],
+    followDeps: [turns, groupTurns.length, awaitingHere, props.loading, props.error, sessionId, props.now],
+    jumpBehavior: "smooth",
+    children: inner
+  });
 }
 
-// src/client/member-panel.js
-var import_react10 = __toESM(require("react"), 1);
-var h9 = import_react10.default.createElement;
-var sandboxNames = { "read-only": "只读", "workspace-write": "工作区可写", "danger-full-access": "完全访问" };
-var option = (value, text) => h9("option", { key: value, value }, text);
-var button = (text, onClick, disabled) => h9("button", { type: "button", className: "ec-btn", onClick, disabled }, text);
-var field = (label, control) => h9("label", { className: "ec-group-field" }, label, control);
-var notice = (error) => error ? h9("div", { role: "alert", className: "ec-errorbar" }, error) : null;
-function MemberConfigCard({ entry, group, anchor, t, onUpdateGroup, onClose, cardRef }) {
-  const { m, name, label, avatar, mention, dm } = entry;
-  const codex = m.provider === "codex";
-  const gemini = m.provider === "gemini";
-  const remote = m.id === "ds_intranet";
-  const provider = remote ? "内网" : gemini ? "Antigravity" : codex ? "Codex" : "本地";
-  const [displayName, rename] = import_react10.default.useState(name);
-  const [enabled, enable] = import_react10.default.useState(m.enabled !== false);
-  const [modelId, chooseModel] = import_react10.default.useState(m.modelId || (codex ? CODEX_DEFAULT_MODEL : ""));
-  const [effort, chooseEffort] = import_react10.default.useState(m.defaultEffort || (codex ? "medium" : gemini ? "high" : "auto"));
-  const [sandbox, chooseSandbox] = import_react10.default.useState(group.codexSandbox || CODEX_DEFAULT_SANDBOX);
-  const [models, setModels] = import_react10.default.useState([]);
-  const [saving, setSaving] = import_react10.default.useState(false);
-  const [error, setError] = import_react10.default.useState("");
-  const lock = import_react10.default.useRef(false);
-  import_react10.default.useEffect(() => {
-    if (!codex) return;
-    let live = true;
-    getJsonSameOrigin(CODEX_MODELS_URL).then((data) => {
-      if (live) setModels(normalizeCodexModels(data));
-    }, () => {
-    });
-    return () => {
-      live = false;
-    };
-  }, [codex]);
-  const choices = new Map(codex ? models.map((x) => [x.slug, x.display_name]) : MODEL_OPTIONS.map((x) => [x.id, x.label]));
-  if (codex && !choices.has(CODEX_DEFAULT_MODEL)) choices.set(CODEX_DEFAULT_MODEL, CODEX_DEFAULT_MODEL);
-  if (gemini) choices.set("", "跟随默认");
-  if (!choices.has(modelId)) choices.set(modelId, modelId);
-  const known = models.find((x) => x.slug === modelId);
-  const levels = codex ? known?.supported_reasoning_levels.length ? codexEffortChoices(models, modelId) : ["low", "medium", "high", "xhigh"] : gemini ? ["low", "medium", "high"] : ["auto", "normal", "high"];
-  const fallback = known?.default_reasoning_level || (gemini ? "high" : codex ? "medium" : "auto");
-  const selected = levels.includes(effort) ? effort : levels.includes(fallback) ? fallback : levels[0];
-  const effortLabel = (v) => v === "auto" ? "自动" : v === "normal" ? "普通" : t(CODEX_EFFORT_LABEL_KEYS[v]);
-  async function locate() {
-    setError("");
-    try {
-      const { personas } = await getJsonSameOrigin(PERSONA_LIST_URL);
-      const file = personas?.find((x) => x?.memberId === m.id);
-      if (!file?.path) return setError("未找到该成员的人设文件。");
-      await revealPath(file.path, { groupId: group.id, anchorId: anchor });
-    } catch (err) {
-      setError(revealErrorText(t, err));
-    }
-  }
-  async function save() {
-    if (lock.current) return;
-    const clean = displayName.trim();
-    if (!clean || clean.length > 40) return setError("显示名需为 1–40 字。");
-    lock.current = true;
-    setSaving(true);
-    setError("");
-    try {
-      const employee = { id: m.id, displayName: clean, modelId, defaultEffort: remote ? m.defaultEffort || "auto" : selected };
-      await postJsonRemote(EMPLOYEE_SAVE_URL, { group_id: group.id, employee });
-      const members = group.members.map((item) => {
-        const { id, provider: provider2, displayName: displayName2, modelId: modelId2, defaultEffort, defaultChannel, supportedChannels, roleName, prompt, keywords } = item;
-        const member = { id, provider: provider2, displayName: displayName2, modelId: modelId2, defaultEffort, defaultChannel, supportedChannels, roleName, prompt, keywords, enabled: item.enabled !== false };
-        return id === m.id ? { ...member, ...employee, enabled } : member;
-      });
-      const patch = { group_id: group.id, members };
-      if (!enabled && group.synthesis && group.synthesisExecutor === m.id) patch.synthesis = false;
-      if (codex) {
-        if (anchor) await postJsonRemote(CODEX_PREFS_URL, { dsh_session_id: anchor, sandbox });
-        patch.codexSandbox = sandbox;
-      }
-      await onUpdateGroup(patch);
-      onClose();
-    } catch (err) {
-      setError(remoteErrorText(t, err, "groupDistSaveFailed"));
-    } finally {
-      lock.current = false;
-      setSaving(false);
-    }
-  }
-  return h9(
-    "div",
-    { className: "ec-qq-member-card", ref: cardRef, role: "dialog", "aria-label": name },
-    h9(
-      "div",
-      { className: "ec-member-profile" },
-      avatar(44),
-      h9("div", null, h9("strong", null, name), h9("small", null, provider + " · " + label)),
-      button("×", onClose, saving)
-    ),
-    notice(error),
-    h9(ToggleSwitch, { label: t("groupEnableHere"), checked: enabled, disabled: saving, onChange: enable }),
-    h9("small", null, "显示名、模型和思考强度同步到所有群。"),
-    field("显示名", h9("input", {
-      className: "ec-group-input",
-      value: displayName,
-      maxLength: 40,
-      disabled: saving,
-      onChange: (e) => rename(e.target.value)
-    })),
-    field("模型", codex || gemini ? h9("select", {
-      className: "ec-group-select",
-      value: modelId,
-      disabled: saving,
-      onChange: (e) => chooseModel(e.target.value)
-    }, Array.from(choices, ([id, text]) => option(id, text))) : h9("span", null, modelId || (remote ? "内网远端配置" : "跟随本机 DSH"))),
-    field("思考强度", h9("select", {
-      className: "ec-group-select",
-      value: remote ? "" : selected,
-      disabled: saving || remote,
-      onChange: (e) => chooseEffort(e.target.value)
-    }, remote ? option("", "由内网远端控制") : levels.map((v) => option(v, effortLabel(v))))),
-    gemini ? h9("small", null, "选择「跟随默认」时按思考强度匹配 Neon 档位。指定模型时优先使用所选模型。") : null,
-    codex ? field("执行权限", h9("select", {
-      className: "ec-group-select",
-      "data-codex-sandbox": "1",
-      value: sandbox,
-      disabled: saving,
-      onChange: (e) => chooseSandbox(e.target.value)
-    }, CODEX_SANDBOX_MODES.map((v) => option(v, sandboxNames[v])))) : null,
-    button(t("groupShowPersona"), locate, saving),
-    h9("button", { type: "button", className: "ec-btn ec-btn--primary", onClick: save, disabled: saving }, saving ? "保存中…" : t("groupSaveMember")),
-    h9("div", { className: "ec-member-actions" }, button("@TA 发言", mention, saving), button("进入私聊", dm, saving))
-  );
+// src/client/composer-shell.js
+var import_react12 = __toESM(require("react"), 1);
+var h6 = import_react12.default.createElement;
+var accepted = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+function imageMime(file) {
+  if (accepted.includes(file.type)) return file.type;
+  const ext = file.name?.match(/\.(png|jpe?g|webp|gif)$/i)?.[1]?.toLowerCase();
+  return ext ? "image/" + (ext === "jpg" ? "jpeg" : ext) : "";
 }
-function GroupMemberPanel(props) {
-  const { members, busy, t } = props;
-  const [selected, select] = import_react10.default.useState("");
-  const [saving, setSaving] = import_react10.default.useState(false);
-  const [error, setError] = import_react10.default.useState("");
-  const lock = import_react10.default.useRef(false);
-  const card = import_react10.default.useRef(null);
-  import_react10.default.useEffect(() => {
-    if (!selected) return;
+function readFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reader.onabort = reject;
+    reader.onload = () => resolve(reader.result);
+    reader.readAsDataURL(file);
+  });
+}
+function useAttachmentDraft(scope) {
+  const [state, setState] = import_react12.default.useState({ scope, items: [], error: "" });
+  const serial = import_react12.default.useRef(0);
+  const current = import_react12.default.useRef(state);
+  const update = (next) => {
+    current.current = next;
+    setState(next);
+  };
+  if (scope !== state.scope) update({ scope, items: [], error: "" });
+  const { items, error } = current.current;
+  function patch(id, change) {
+    const queue = current.current;
+    if (!queue.items.some((x) => x.id === id)) return;
+    update({ ...queue, items: queue.items.map((x) => x.id === id ? { ...x, ...change } : x) });
+  }
+  function remove(ids, message = "") {
+    const queue = current.current;
+    if (!queue.items.some((x) => ids.includes(x.id))) return;
+    update({ ...queue, items: queue.items.filter((x) => !ids.includes(x.id)), error: message });
+  }
+  const warn = (error2) => update({ ...current.current, error: error2 });
+  async function upload(file, id) {
+    try {
+      const image = imageMime(file);
+      if (!image && file.path) {
+        patch(id, { attachment: { kind: "local_file", path: file.path, name: file.name } });
+        return;
+      }
+      const preview = await readFile(file);
+      if (!current.current.items.some((x) => x.id === id)) return;
+      if (image) patch(id, { preview });
+      const roomKey = scope.replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 80).replace(/\.+$/, "-");
+      const { attachment } = await postJsonRemote("/agy-panel/api/attachments/upload", {
+        roomKey,
+        kind: image ? "image" : "file",
+        name: file.name,
+        mime: image || file.type,
+        dataBase64: preview.split(",")[1]
+      });
+      if (!attachment?.fileName || image && !attachment.url) throw new Error();
+      patch(id, { preview: image ? attachment.url : null, attachment });
+    } catch (err) {
+      remove([id], err?.serverMessage || "附件上传失败，请重新添加。");
+    }
+  }
+  function add(files) {
+    if (current.current.items.length + files.length > 6) return warn("每条消息最多附带 6 个附件。");
+    if (files.some((f) => /\.(exe|bat|cmd|ps1|msi|vbs|scr|com|dll|sh|lnk|pif|hta|cpl|sys|reg|msp|vbe|wsf|wsh)$/i.test(f.name || f.path)))
+      return warn("不支持此类可执行文件。");
+    if (files.some((f) => f.size > 10 * 1024 * 1024)) return warn("单个附件不能超过 10 MiB。");
+    const pending = files.map((f) => ({ id: ++serial.current, name: f.name || f.path?.split(/[\\/]/).pop(), image: !!imageMime(f) }));
+    update({ scope, items: current.current.items.concat(pending), error: "" });
+    files.forEach((file, i) => upload(file, pending[i].id));
+  }
+  return {
+    items,
+    error,
+    warn,
+    add,
+    remove,
+    pending: items.some((x) => !x.attachment),
+    list: items.map((x) => x.attachment).filter(Boolean),
+    clear: () => remove(items.map((x) => x.id))
+  };
+}
+function SharedComposerShell(props) {
+  const t = props.t;
+  const { media, attachmentsDisabled } = props;
+  const picker = import_react12.default.useRef(null);
+  const [drag, setDrag] = import_react12.default.useState(false);
+  const menuRef = import_react12.default.useRef(null);
+  const [showMenu, setShowMenu] = import_react12.default.useState(false);
+  import_react12.default.useEffect(() => {
+    if (!showMenu || typeof document === "undefined") return;
     const outside = (e) => {
-      if (!card.current?.contains(e.target)) select("");
+      if (!menuRef.current?.contains(e.target)) setShowMenu(false);
     };
     const escape = (e) => {
-      if (e.key === "Escape") select("");
+      if (e.key === "Escape") setShowMenu(false);
     };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", escape);
@@ -9268,121 +9150,1895 @@ function GroupMemberPanel(props) {
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("keydown", escape);
     };
-  }, [selected]);
-  const groups = [[], [], []];
-  for (const m of members) {
-    const off = m.enabled === false;
-    const rest = !off && restingBadge(props.cooldowns?.[m.id]);
-    const working = !off && !rest && busy.has(m.id);
-    const label = off ? "已停用" : rest ? rest.props.title : working ? "回复中" : "在线";
-    const level = off ? "idle" : rest ? "warn" : working ? "busy" : "ok";
-    const name = m.displayName || m.id;
-    const avatar = (size) => h9(Avatar, { kind: groupMemberAvatarKind(m), size, alt: name, dot: { level, label } });
-    const mention = () => {
-      select("");
-      props.onMention(name);
-    };
-    const dm = () => {
-      select("");
-      props.onOpenMemberDm(groupMemberDmEmployee({ memberId: m.id }, m));
-    };
-    groups[off ? 2 : rest ? 1 : 0].push({ m, name, label, working, rest, avatar, mention, dm });
+  }, [showMenu]);
+  function receive(e, data) {
+    const entries = Array.from(data?.items || []).filter((x) => x.kind === "file").map((x) => x.getAsFile?.()).filter(Boolean);
+    const files = entries.length ? entries : Array.from(data?.files || []);
+    if (!files.length) return;
+    e.preventDefault();
+    if (attachmentsDisabled) return media.warn("出差 DS 仅支持文字，暂不支持附件。");
+    if (!props.textareaProps.disabled) media.add(files);
   }
-  groups[0].sort((a, b) => Number(b.working) - Number(a.working));
-  function row({ m, name, label, working, rest, avatar, mention, dm }) {
-    return h9(
+  const attach = attachmentsDisabled ? null : h6(
+    "div",
+    { className: "ec-plus-wrap", ref: menuRef },
+    h6("button", {
+      type: "button",
+      className: "ec-plus-btn",
+      title: "添加文件",
+      "aria-label": "添加文件",
+      "aria-haspopup": "menu",
+      "aria-expanded": showMenu,
+      disabled: props.textareaProps.disabled,
+      onClick: () => setShowMenu((v) => !v)
+    }, h6(
+      "svg",
+      { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round", "aria-hidden": true },
+      h6("path", { d: "M8 3.25v9.5M3.25 8h9.5" })
+    )),
+    showMenu ? h6(
       "div",
-      { key: m.id, className: "ec-qq-member-row", title: label },
-      h9(
+      { className: "ec-plus-menu", role: "menu", "aria-label": "添加" },
+      h6("span", null, "添加"),
+      h6(
         "button",
-        { type: "button", onClick: () => {
-          select(m.id);
-          setError("");
-        } },
-        avatar(30),
-        h9("span", { className: "ec-qq-member-name" }, h9("span", { className: "ec-group-head-member-name" }, name)),
-        m.id === "ds_intranet" ? h9("span", { className: "ec-group-head-channel" }, "内网") : null,
-        rest ? h9("small", null, "休假") : working ? h9("small", null, label) : null
-      ),
-      h9("div", { className: "ec-qq-member-quick" }, button("@", mention), button("私聊", dm))
-    );
+        {
+          type: "button",
+          role: "menuitem",
+          disabled: props.textareaProps.disabled,
+          onClick: () => {
+            setShowMenu(false);
+            picker.current?.click();
+          }
+        },
+        h6(
+          "svg",
+          { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7 },
+          h6("path", { d: "M20 11.5l-8.5 8.4a6 6 0 01-8.5-8.5l9-9a4 4 0 015.7 5.7l-9 9a2 2 0 01-2.8-2.8l8-8" })
+        ),
+        "文件",
+        h6("small", null, "file")
+      )
+    ) : null
+  );
+  const strip = media.items.length ? h6(
+    "div",
+    { className: "ec-composer-attachments" },
+    media.items.map((item) => h6(
+      "div",
+      { key: item.id, title: item.name, className: item.image ? void 0 : "ec-file-draft" },
+      !item.image ? h6("span", null, item.name) : item.preview ? h6("img", { src: item.preview, alt: item.name }) : null,
+      !item.attachment ? h6(Spinner) : null,
+      h6("button", { type: "button", "aria-label": item.image ? "移除图片" : "移除文件", onClick: () => media.remove([item.id]) }, "×")
+    ))
+  ) : null;
+  const textarea = Object.assign({
+    className: "ec-textarea ec-native-input",
+    rows: 1,
+    value: props.draft,
+    spellCheck: false,
+    onPaste: (e) => receive(e, e.clipboardData)
+  }, props.textareaProps || {});
+  const errorBar = media.error || props.error ? h6(
+    "div",
+    { className: "ec-composer-error", role: "alert" },
+    h6("span", null, media.error || props.error),
+    props.showDismiss === false ? null : h6("button", {
+      type: "button",
+      className: "ec-icon-btn",
+      title: t("dismiss"),
+      "aria-label": t("dismiss"),
+      onClick: media.error ? () => media.warn("") : props.onDismissError
+    }, "✕")
+  ) : null;
+  return h6(
+    "div",
+    { className: props.wrapClassName, "data-native-composer": props.dataNative },
+    props.top || null,
+    errorBar,
+    h6(
+      "div",
+      {
+        className: "ec-composer ec-native-card" + (drag ? " ec-composer--dragover" : ""),
+        onDragOver: (e) => {
+          if (Array.from(e.dataTransfer?.types || []).includes("Files")) {
+            e.preventDefault();
+            setDrag(true);
+          }
+        },
+        onDragLeave: (e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setDrag(false);
+        },
+        onDrop: (e) => {
+          setDrag(false);
+          if (!e.dataTransfer?.files?.length && !Array.from(e.dataTransfer?.items || []).some((item) => item.kind === "file")) return;
+          e.preventDefault();
+          receive(e, e.dataTransfer);
+        }
+      },
+      !attachmentsDisabled ? h6("input", {
+        hidden: true,
+        type: "file",
+        multiple: true,
+        ref: picker,
+        onChange: (e) => {
+          media.add(Array.from(e.target.files));
+          e.target.value = "";
+        }
+      }) : null,
+      strip,
+      h6("textarea", textarea),
+      props.menu || null,
+      h6(
+        "div",
+        { className: "ec-composer-bottom ec-native-row" + (props.voiceActive ? " ec-native-row--voice" : "") },
+        h6("div", { className: "ec-composer-tools" }, attach, props.hint ? h6("div", { className: "ec-composer-hint" }, props.hint) : null),
+        h6("div", { className: "ec-native-trailing" }, props.trailing)
+      )
+    ),
+    props.dock === void 0 ? h6("div", { className: "ec-native-composer-dock", "data-composer-dock": "", "aria-hidden": "true" }) : props.dock
+  );
+}
+function insertAtSelection(el, draft, text, change) {
+  if (!text || typeof text !== "string" || typeof change !== "function") return;
+  let start = draft.length;
+  let end = start;
+  try {
+    if (Number.isInteger(el?.selectionStart) && Number.isInteger(el.selectionEnd)) {
+      start = el.selectionStart;
+      end = el.selectionEnd;
+    }
+  } catch {
   }
-  const { group, onUpdateGroup } = props;
-  const anchor = group.anchorSessionId || props.anchorId;
-  const local = members.filter((m) => m.enabled !== false && m.id !== "ds_intranet");
-  const current = groups.flat().find((x) => x.m.id === selected);
-  async function update(patch) {
-    if (lock.current) return;
-    lock.current = true;
-    setSaving(true);
-    setError("");
+  if (start < 0 || start > draft.length) start = draft.length;
+  if (end < start || end > draft.length) end = start;
+  const next = draft.slice(0, start) + text + draft.slice(end);
+  change(next);
+  if (!el) return;
+  try {
+    el.focus();
+  } catch {
+    return;
+  }
+  const pos = start + text.length;
+  setTimeout(() => {
+    if (!el.isConnected || el.value !== next) return;
     try {
-      await onUpdateGroup({ group_id: group.id, ...patch });
-    } catch (err) {
-      setError(remoteErrorText(t, err, "groupDistSaveFailed"));
-    } finally {
-      lock.current = false;
-      setSaving(false);
+      el.setSelectionRange(pos, pos);
+    } catch {
+    }
+  }, 0);
+}
+
+// src/client/voice.js
+var import_react13 = __toESM(require("react"), 1);
+var h7 = import_react13.default.createElement;
+var useState12 = import_react13.default.useState;
+var useEffect12 = import_react13.default.useEffect;
+var useRef8 = import_react13.default.useRef;
+function ecVoiceEncodeWave(samples) {
+  const bytes = new Uint8Array(44 + samples.length * 2);
+  const view = new DataView(bytes.buffer);
+  const text = function(at, value) {
+    for (let i = 0; i < value.length; i++) bytes[at + i] = value.charCodeAt(i);
+  };
+  text(0, "RIFF");
+  view.setUint32(4, bytes.length - 8, true);
+  text(8, "WAVE");
+  text(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, 16e3, true);
+  view.setUint32(28, 32e3, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  text(36, "data");
+  view.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const value = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(44 + i * 2, Math.round(value * (value < 0 ? 32768 : 32767)), true);
+  }
+  return bytes;
+}
+function ecVoiceAudioBase64(bytes) {
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+  return btoa(text);
+}
+function createEcVoiceCapture() {
+  let stream = null;
+  let recorder = null;
+  let context = null;
+  let levelSource = null;
+  let analyser = null;
+  let levelData = null;
+  const chunks = [];
+  let disposed = false;
+  let disposal = null;
+  const release = function() {
+    if (disposal) return disposal;
+    disposal = async function() {
+      if (recorder && recorder.state === "recording") {
+        try {
+          recorder.stop();
+        } catch (e) {
+        }
+      }
+      if (stream) {
+        try {
+          stream.getTracks().forEach(function(tr) {
+            tr.stop();
+          });
+        } catch (e) {
+        }
+        stream = null;
+      }
+      try {
+        if (levelSource) levelSource.disconnect();
+      } catch (e) {
+      }
+      levelSource = null;
+      analyser = null;
+      levelData = null;
+      const ctx = context;
+      context = null;
+      try {
+        if (ctx && ctx.state !== "closed") await ctx.close();
+      } catch (e) {
+      }
+    }();
+    return disposal;
+  };
+  return {
+    start: async function(onInterrupted) {
+      if (typeof navigator === "undefined" || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") throw new Error("麦克风不可用");
+      if (typeof MediaRecorder === "undefined") throw new Error("当前环境不支持录音");
+      let s;
+      try {
+        s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+      } catch (e) {
+        const name = e && e.name ? e.name : "";
+        throw new Error(name === "NotAllowedError" ? "麦克风权限被拒绝" : name === "NotFoundError" || name === "OverconstrainedError" ? "未找到可用的麦克风" : "无法打开麦克风");
+      }
+      if (disposed) {
+        try {
+          s.getTracks().forEach(function(tr) {
+            tr.stop();
+          });
+        } catch (e) {
+        }
+        throw new Error("已取消录音");
+      }
+      stream = s;
+      const AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext) || null;
+      if (AC) {
+        try {
+          context = new AC();
+        } catch (e) {
+          context = null;
+        }
+      }
+      if (context) {
+        try {
+          if (context.state === "suspended" && typeof context.resume === "function") {
+            try {
+              await context.resume();
+            } catch (e) {
+            }
+          }
+          levelSource = context.createMediaStreamSource(stream);
+          analyser = context.createAnalyser();
+          analyser.fftSize = 512;
+          analyser.smoothingTimeConstant = 0.65;
+          levelData = new Uint8Array(analyser.fftSize);
+          levelSource.connect(analyser);
+        } catch (e) {
+          levelSource = null;
+          analyser = null;
+          levelData = null;
+        }
+      }
+      try {
+        const tracks = typeof stream.getTracks === "function" ? stream.getTracks() : [];
+        tracks.forEach(function(tr) {
+          if (tr && typeof tr.addEventListener === "function") {
+            tr.addEventListener("ended", function() {
+              if (!disposed && typeof onInterrupted === "function") onInterrupted();
+            });
+          }
+        });
+        recorder = new MediaRecorder(stream);
+        recorder.ondataavailable = function(event) {
+          if (!disposed && event && event.data && event.data.size > 0) chunks.push(event.data);
+        };
+        recorder.onerror = function() {
+          if (!disposed && typeof onInterrupted === "function") onInterrupted();
+        };
+        recorder.start();
+      } catch (e) {
+        await release();
+        throw new Error("无法开始录音");
+      }
+    },
+    amplitude: function() {
+      if (!analyser || !levelData) return 0;
+      try {
+        analyser.getByteTimeDomainData(levelData);
+        let sum = 0;
+        for (let i = 0; i < levelData.length; i++) {
+          const v = (levelData[i] - 128) / 128;
+          sum += v * v;
+        }
+        const rms = Math.sqrt(sum / levelData.length);
+        return Math.max(0, Math.min(1, rms * 4.5));
+      } catch (e) {
+        return 0;
+      }
+    },
+    stop: async function(maxDurationSeconds) {
+      if (!recorder || !context || recorder.state !== "recording") {
+        await release();
+        throw new Error("没有正在进行的录音");
+      }
+      try {
+        await new Promise(function(resolve, reject) {
+          recorder.onstop = function() {
+            resolve();
+          };
+          recorder.onerror = function() {
+            reject(new Error("录音失败"));
+          };
+          recorder.stop();
+        });
+        if (stream) {
+          stream.getTracks().forEach(function(tr) {
+            tr.stop();
+          });
+        }
+        const blob = new Blob(chunks, { type: recorder.mimeType });
+        if (blob.size === 0) throw new Error("没有录到声音");
+        const decoded = await context.decodeAudioData(await blob.arrayBuffer());
+        const OfflineCtx = typeof window !== "undefined" && (window.OfflineAudioContext || window.webkitOfflineAudioContext) || null;
+        if (!OfflineCtx) throw new Error("音频重采样不可用");
+        const off = new OfflineCtx(1, Math.max(1, Math.floor(Math.min(decoded.duration, maxDurationSeconds) * 16e3)), 16e3);
+        const source = off.createBufferSource();
+        source.buffer = decoded;
+        source.connect(off.destination);
+        source.start();
+        const rendered = await off.startRendering();
+        return ecVoiceEncodeWave(rendered.getChannelData(0));
+      } finally {
+        disposed = true;
+        await release();
+      }
+    },
+    dispose: async function() {
+      disposed = true;
+      await release();
+    }
+  };
+}
+function EcVoiceWaveform(props) {
+  const svgRef = useRef8(null);
+  const capRef = props.capRef;
+  useEffect12(function() {
+    if (typeof requestAnimationFrame !== "function" || !svgRef.current) return void 0;
+    const nodes = svgRef.current.querySelectorAll ? Array.from(svgRef.current.querySelectorAll("line")).reverse() : [];
+    if (!nodes.length) return void 0;
+    const bars = nodes.map(function(el) {
+      return { el, level: 0 };
+    });
+    let frameId = 0;
+    let prev = -Infinity;
+    const draw = function(now) {
+      if (now - prev >= 50) {
+        prev = now;
+        const c = capRef && capRef.current ? capRef.current : null;
+        let next = 0;
+        if (c && typeof c.amplitude === "function") {
+          try {
+            next = c.amplitude();
+          } catch (e) {
+            next = 0;
+          }
+        }
+        for (let i = 0; i < bars.length; i++) {
+          const bar = bars[i];
+          const prevLevel = bar.level;
+          bar.level = next;
+          next = prevLevel;
+          const half = 1 + Math.min(1, bar.level * 1.4) * 17;
+          bar.el.setAttribute("y1", String(20 - half));
+          bar.el.setAttribute("y2", String(20 + half));
+        }
+      }
+      frameId = requestAnimationFrame(draw);
+    };
+    frameId = requestAnimationFrame(draw);
+    return function() {
+      if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(frameId);
+    };
+  }, [capRef]);
+  return h7(
+    "span",
+    { className: "ec-voice-wave", role: "img", "aria-label": props.label, title: props.label },
+    h7(
+      "svg",
+      { ref: svgRef, className: "ec-voice-wave-svg", viewBox: "0 0 640 40", preserveAspectRatio: "none", "aria-hidden": true },
+      Array.from({ length: 80 }, function(_, idx) {
+        const x = idx * 8 + 4;
+        return h7("line", {
+          key: idx,
+          x1: x,
+          x2: x,
+          y1: 19,
+          y2: 21,
+          stroke: "currentColor",
+          strokeWidth: 3,
+          strokeLinecap: "round",
+          opacity: 0.25 + idx / 120
+        });
+      })
+    )
+  );
+}
+function EcVoiceButton(props) {
+  const t = props.t;
+  const availableNow = function() {
+    try {
+      return typeof props.available === "function" ? props.available() : props.available;
+    } catch (e) {
+      return void 0;
+    }
+  };
+  const availableAtRender = availableNow();
+  const [phase, setPhase] = useState12("idle");
+  const [message, setMessage] = useState12("");
+  const phaseRef = useRef8("idle");
+  phaseRef.current = phase;
+  const capRef = useRef8(null);
+  const genRef = useRef8(0);
+  const abortRef = useRef8(null);
+  const timerRef = useRef8(null);
+  const onTextRef = useRef8(props.onText);
+  onTextRef.current = props.onText;
+  const onActiveChangeRef = useRef8(props.onActiveChange);
+  onActiveChangeRef.current = props.onActiveChange;
+  const expanded = phase !== "idle";
+  useEffect12(function() {
+    if (typeof onActiveChangeRef.current === "function") {
+      try {
+        onActiveChangeRef.current(expanded);
+      } catch (e) {
+      }
+    }
+  }, [expanded]);
+  useEffect12(function() {
+    return function() {
+      if (typeof onActiveChangeRef.current === "function") {
+        try {
+          onActiveChangeRef.current(false);
+        } catch (e) {
+        }
+      }
+    };
+  }, []);
+  const clearTimer = function() {
+    if (timerRef.current) {
+      try {
+        clearTimeout(timerRef.current);
+      } catch (e) {
+      }
+      timerRef.current = null;
+    }
+  };
+  const reset = function() {
+    genRef.current += 1;
+    clearTimer();
+    const cap = capRef.current;
+    capRef.current = null;
+    if (cap) {
+      try {
+        cap.dispose();
+      } catch (e) {
+      }
+    }
+    if (abortRef.current) {
+      try {
+        abortRef.current.abort();
+      } catch (e) {
+      }
+      abortRef.current = null;
+    }
+    setMessage("");
+    setPhase("idle");
+  };
+  useEffect12(function() {
+    return function() {
+      genRef.current += 1;
+      if (timerRef.current) {
+        try {
+          clearTimeout(timerRef.current);
+        } catch (e) {
+        }
+        timerRef.current = null;
+      }
+      const cap = capRef.current;
+      capRef.current = null;
+      if (cap) {
+        try {
+          cap.dispose();
+        } catch (e) {
+        }
+      }
+      if (abortRef.current) {
+        try {
+          abortRef.current.abort();
+        } catch (e) {
+        }
+      }
+    };
+  }, []);
+  useEffect12(function() {
+    reset();
+  }, [props.sessionId]);
+  useEffect12(function() {
+    if (typeof document === "undefined" || typeof document.addEventListener !== "function") return void 0;
+    const onVisibility = function() {
+      if (document.hidden && phaseRef.current === "recording") reset();
+    };
+    const onBlur = function() {
+      if (phaseRef.current === "recording") reset();
+    };
+    const onEscape = function(e) {
+      if (e && e.key === "Escape" && phaseRef.current !== "idle") {
+        if (typeof e.preventDefault === "function") e.preventDefault();
+        reset();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    document.addEventListener("keydown", onEscape);
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("blur", onBlur);
+    return function() {
+      try {
+        document.removeEventListener("visibilitychange", onVisibility);
+      } catch (e) {
+      }
+      try {
+        document.removeEventListener("keydown", onEscape);
+      } catch (e) {
+      }
+      try {
+        if (typeof window !== "undefined" && typeof window.removeEventListener === "function") window.removeEventListener("blur", onBlur);
+      } catch (e) {
+      }
+    };
+  }, []);
+  const start = async function() {
+    if (props.disabled || phase === "requesting" || phase === "recording" || phase === "transcribing") return;
+    if (availableNow() === false) {
+      setMessage(t("voiceUnavailable"));
+      setPhase("error");
+      return;
+    }
+    if (typeof props.transcribe !== "function") {
+      setMessage(t("voiceUnavailable"));
+      setPhase("error");
+      return;
+    }
+    const gen = ++genRef.current;
+    const cap = createEcVoiceCapture();
+    capRef.current = cap;
+    setMessage("");
+    setPhase("requesting");
+    try {
+      await cap.start(function() {
+        if (gen !== genRef.current || phaseRef.current !== "recording") return;
+        clearTimer();
+        capRef.current = null;
+        try {
+          cap.dispose();
+        } catch (e2) {
+        }
+        setMessage(t("voiceFailed"));
+        setPhase("error");
+      });
+      if (gen !== genRef.current) {
+        try {
+          cap.dispose();
+        } catch (e) {
+        }
+        return;
+      }
+      setPhase("recording");
+      phaseRef.current = "recording";
+      timerRef.current = setTimeout(function() {
+        void stop();
+      }, 12e4);
+    } catch (e) {
+      if (gen !== genRef.current) return;
+      capRef.current = null;
+      try {
+        cap.dispose();
+      } catch (e2) {
+      }
+      const msg = e && e.message ? String(e.message) : "";
+      setMessage(msg && msg.length <= 120 ? msg : t("voiceStartFailed"));
+      setPhase("error");
+    }
+  };
+  const stop = async function() {
+    const cap = capRef.current;
+    if (!cap || phaseRef.current !== "recording") return;
+    clearTimer();
+    const gen = genRef.current;
+    setPhase("transcribing");
+    phaseRef.current = "transcribing";
+    let result = null;
+    try {
+      const bytes = await cap.stop(120);
+      capRef.current = null;
+      if (gen !== genRef.current) return;
+      if (bytes.byteLength > 4 * 1024 * 1024) {
+        setMessage(t("voiceTooLarge"));
+        setPhase("error");
+        return;
+      }
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      abortRef.current = ctrl;
+      result = await props.transcribe({ audioBase64: ecVoiceAudioBase64(bytes) }, ctrl ? ctrl.signal : void 0);
+    } catch (e) {
+      if (gen !== genRef.current) return;
+      capRef.current = null;
+      clearTimer();
+      const msg = e && e.message ? String(e.message) : "";
+      setMessage(msg && msg.length <= 120 ? msg : t("voiceFailed"));
+      setPhase("error");
+      return;
+    }
+    if (gen !== genRef.current) return;
+    abortRef.current = null;
+    if (!result || result.ok !== true) {
+      const msg = result && result.error && typeof result.error.message === "string" ? result.error.message : "";
+      setMessage(msg ? msg.slice(0, 160) : t("voiceFailed"));
+      setPhase("error");
+      return;
+    }
+    const text = result.value && typeof result.value.text === "string" ? result.value.text.trim() : "";
+    if (!text) {
+      setMessage(t("voiceEmpty"));
+      setPhase("error");
+      return;
+    }
+    if (typeof onTextRef.current === "function") onTextRef.current(text);
+    setMessage("");
+    setPhase("idle");
+  };
+  if (phase === "idle") {
+    return h7("button", {
+      type: "button",
+      className: "ec-composer-mic",
+      title: availableAtRender === false ? t("voiceUnavailable") : t("voiceInputTitle"),
+      "aria-label": t("voiceInput"),
+      disabled: !!props.disabled,
+      onClick: start
+    }, EC_MIC_SVG);
+  }
+  const status = phase === "requesting" ? t("voiceRequesting") : phase === "recording" ? t("voiceRecording") : phase === "transcribing" ? t("voiceTranscribing") : message;
+  const wave = phase === "recording" ? h7(EcVoiceWaveform, { capRef, label: t("voiceRecording") }) : h7("span", { className: "ec-voice-status", title: status }, status);
+  return h7(
+    "span",
+    { className: "ec-voice-bar", role: "status", "aria-live": "polite", "data-voice-phase": phase },
+    h7("button", { type: "button", className: "ec-voice-round", title: t("cancel"), "aria-label": t("cancel"), onClick: reset }, "✕"),
+    wave,
+    phase === "recording" ? h7("button", { type: "button", className: "ec-voice-round ec-voice-stop", title: t("voiceStop"), "aria-label": t("voiceStop"), onClick: stop }, h7("span", { className: "ec-voice-square", "aria-hidden": true })) : null,
+    phase === "error" ? h7("button", { type: "button", className: "ec-voice-retry", onClick: start }, t("retry")) : null
+  );
+}
+
+// src/client/workspace-remote.js
+var h8 = import_react14.default.createElement;
+var useState13 = import_react14.default.useState;
+var useRef9 = import_react14.default.useRef;
+var useEffect13 = import_react14.default.useEffect;
+function remoteConnectivityPill(health, connectivity) {
+  if (health && health.configured === false) return { level: "offline", key: "remotePillUnconfigured" };
+  const state = connectivity && typeof connectivity.state === "string" ? connectivity.state : "";
+  if (state === "online") return { level: "ok", key: "remotePillOnline" };
+  if (state === "offline") return { level: "offline", key: "remotePillOffline" };
+  return { level: "offline", key: "remotePillUnknown" };
+}
+function RemoteStatePill(props) {
+  const t = props.t;
+  const info = remoteConnectivityPill(props.health, props.connectivity);
+  const ok = info.level === "ok";
+  return h8(
+    "span",
+    { className: "ec-pill ec-pill--" + (ok ? "ok" : "offline") },
+    h8("span", { className: "ec-pill-dot", style: ok ? void 0 : { background: "var(--dsw-alias-state-idle-primary)" } }),
+    h8("span", null, t(info.key))
+  );
+}
+function RemotePendingItem(props) {
+  const t = props.t;
+  const item = props.item || {};
+  const typeKey = remoteTypeKey(item.type);
+  const title = item.title || item.user_text || item.workspace || item.id || "";
+  const mins = remoteRemainingMinutes(item, props.now);
+  const expired = mins !== null && mins <= 0;
+  return h8(
+    "div",
+    { className: "ec-remote-pending-item" },
+    h8("span", { className: "ec-remote-chip" }, t(typeKey)),
+    h8("span", { className: "ec-remote-pending-line" }, remoteSnippet(title, 80) || t(typeKey)),
+    item.workspace ? h8("span", { className: "ec-remote-meta" }, t("remoteWorkspaceTag", { name: String(item.workspace) })) : null,
+    mins !== null ? h8("span", { className: "ec-remote-remaining" + (expired ? " ec-remote-remaining--expired" : "") }, expired ? t("remoteExpired") : t("remoteRemainingMinutes", { n: mins })) : null
+  );
+}
+function RemotePendingBar(props) {
+  const t = props.t;
+  const data = props.data || null;
+  const pair = useState13(true);
+  const open = pair[0];
+  const setOpen = pair[1];
+  if (!data) {
+    if (props.error) {
+      return h8(
+        "div",
+        { className: "ec-remote-pending ec-remote-pending--error" },
+        h8(
+          "div",
+          { className: "ec-errorbar", role: "alert" },
+          h8("span", null, t("remotePendingError", { msg: String(props.error) })),
+          typeof props.onReload === "function" ? h8("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry")) : null
+        )
+      );
+    }
+    if (props.loading) return h8("div", { className: "ec-remote-pending ec-remote-pending--empty" }, h8("span", { className: "ec-remote-pending-emptytext" }, t("remotePendingLoading")));
+    return null;
+  }
+  const pending = Array.isArray(data.pending) ? data.pending : [];
+  if (!pending.length) return null;
+  const codes = props.codes;
+  const hasTaskCode = pending.some(function(p) {
+    return p && p.type === "task" && p.caller_session_id === props.sessionId && codes && typeof codes.has === "function" && codes.has(p.id);
+  });
+  return h8(
+    "section",
+    { className: "ec-remote-pending", "aria-label": t("remotePendingTitle", { n: pending.length }) },
+    h8("button", {
+      type: "button",
+      className: "ec-remote-pending-head",
+      "aria-expanded": open,
+      onClick: function() {
+        setOpen(function(v) {
+          return !v;
+        });
+      }
+    }, h8("span", null, t("remotePendingTitle", { n: pending.length })), h8("span", { className: "ec-remote-pending-caret", "aria-hidden": true }, open ? "▾" : "▸")),
+    open ? h8("div", { className: "ec-remote-pending-list" }, pending.map(function(item, i) {
+      const key = item && item.id ? String(item.id) : "pending-" + i;
+      return h8(RemotePendingItem, { key, t, item, now: props.now });
+    })) : null,
+    h8(
+      "div",
+      { className: "ec-remote-pending-hint" },
+      h8("span", null, t("remotePendingHint")),
+      hasTaskCode ? h8("span", { className: "ec-remote-pending-extra" }, t("remotePendingTaskCodeHint")) : null
+    )
+  );
+}
+function RemoteApprovalCard(props) {
+  const t = props.t;
+  const entry = props.codeEntry;
+  const pair = useState13("");
+  const copyState = pair[0];
+  const setCopyState = pair[1];
+  if (!entry || typeof entry.code !== "string" || !entry.code) {
+    return h8("div", { className: "ec-remote-wait" }, t("remotePendingNoCode"));
+  }
+  const remaining = remoteCodeRemainingMs(entry, props.now);
+  const expired = remaining !== null && remaining <= 0;
+  const copy = function() {
+    if (expired) return;
+    setCopyState("");
+    Promise.resolve(copyText("/relay " + entry.code)).then(function() {
+      setCopyState("copied");
+    }, function() {
+      setCopyState("failed");
+    });
+  };
+  return h8(
+    "div",
+    { className: "ec-remote-code-card" + (expired ? " ec-remote-code-card--expired" : "") },
+    h8("div", { className: "ec-remote-code-label" }, t("remoteCodeLabel")),
+    h8("div", { className: "ec-remote-code" }, entry.code),
+    h8(
+      "div",
+      { className: "ec-remote-code-row" },
+      h8("button", {
+        type: "button",
+        className: "ec-btn ec-remote-copy-relay",
+        disabled: expired,
+        onClick: copy
+      }, copyState === "copied" ? t("copied") : t("remoteCopyRelay")),
+      remaining !== null ? h8(
+        "span",
+        { className: "ec-remote-code-countdown" + (expired ? " ec-remote-code-expired" : "") },
+        expired ? t("remoteCodeExpired") : t("remoteCodeExpiresIn", { time: formatRemoteCountdown(remaining) })
+      ) : null
+    ),
+    copyState === "failed" ? h8("div", { className: "ec-note", role: "alert" }, t("remoteCopyFailed")) : null
+  );
+}
+function RemoteTask(props) {
+  const t = props.t;
+  const task = props.task || {};
+  const state = typeof task.state === "string" ? task.state : "";
+  const userText = typeof task.user_text === "string" && task.user_text ? task.user_text : typeof task.title === "string" ? task.title : "";
+  const cardKids = [];
+  if (state === "pending") {
+    cardKids.push(h8(
+      "div",
+      { key: "pending", className: "ec-remote-pending-card" },
+      h8(RemoteApprovalCard, { t, codeEntry: props.codeEntry, now: props.now })
+    ));
+  } else if (REMOTE_ACTIVE_STATES.indexOf(state) !== -1) {
+    cardKids.push(h8(Spinner, { key: "active", small: true }));
+    if (typeof task.progress === "string" && task.progress) {
+      cardKids.push(h8(CollapsibleText, { key: "progress", t, text: task.progress, className: "ec-remote-progress" }));
+    }
+    cardKids.push(h8("button", {
+      key: "stop",
+      type: "button",
+      className: "ec-btn ec-remote-stop",
+      disabled: true,
+      title: t("remoteStopUnsupported")
+    }, t("remoteStopUnsupported")));
+  } else if (state === "completed") {
+    const result = typeof task.result === "string" ? task.result : "";
+    cardKids.push(result ? h8(CollapsibleText, { key: "result", t, text: result, className: "ec-remote-result" }) : h8("div", { key: "noresult", className: "ec-note" }, t("remoteNoResult")));
+  } else if (state === "failed" || state === "denied" || state === "expired") {
+    const fallbackKey = state === "denied" ? "remoteTaskDeniedFallback" : state === "expired" ? "remoteTaskExpiredFallback" : "remoteTaskFailedFallback";
+    const errText = typeof task.error === "string" && task.error ? task.error : typeof task.progress === "string" && task.progress ? task.progress : t(fallbackKey);
+    cardKids.push(h8(
+      "div",
+      { key: "err", className: "ec-error-item ec-remote-error", role: "alert" },
+      h8("div", { className: "ec-remote-error-state" }, t(remoteStateKey(state))),
+      h8("div", { className: "ec-remote-error-text" }, String(errText))
+    ));
+  } else if (state === "cancelled") {
+    cardKids.push(h8("div", { key: "cancel", className: "ec-note" }, t("remoteStateCancelled") + (task.error ? " · " + String(task.error) : "")));
+  } else {
+    cardKids.push(h8("div", { key: "unknown", className: "ec-note" }, t("remoteUnknownStateNote", { state: String(state || "?").slice(0, 40) })));
+  }
+  const metaParts = [];
+  if (task.workspace) metaParts.push(t("remoteWorkspaceTag", { name: String(task.workspace) }));
+  if (task.approval === "intranet") metaParts.push(t("remoteApprovalIntranetTag"));
+  else if (task.approval === "local") metaParts.push(t("remoteApprovalLocalTag"));
+  const created = task.created_at ? fmtTime(task.created_at) : "";
+  const finished = task.finished_at ? fmtTime(task.finished_at) : "";
+  if (created) metaParts.push(created);
+  if (finished && finished !== created) metaParts.push("→ " + finished);
+  if (REMOTE_ACTIVE_STATES.includes(state)) metaParts.unshift(t(remoteStateKey(state)));
+  const card = h8(
+    "div",
+    { className: "ec-group-msg-card" },
+    cardKids.length ? cardKids : null,
+    metaParts.length ? h8("div", { className: "ec-remote-meta-row" }, metaParts.join(" · ")) : null
+  );
+  return SharedTurnBubble({
+    userRowClassName: "ec-user-row ec-remote-user-row",
+    userBubbleClassName: "ec-user-bubble ec-remote-user-bubble",
+    userContent: [
+      task.source === "tool" ? h8("div", { className: "ec-remote-via-row" }, h8("span", { className: "ec-source-tag" }, t("remoteViaDeepSeek"))) : null,
+      h8(CollapsibleText, { t, text: userText, className: "ec-remote-user-text" })
+    ],
+    assistantClassName: "ec-assistant ec-remote-assistant",
+    avatarTag: "span",
+    avatarKind: "intranet",
+    avatarAlt: t("remoteEmployeeName"),
+    assistantBodyClassName: "ec-assistant-body ec-remote-assistant-body",
+    children: card
+  });
+}
+function RemoteComposer(props) {
+  const t = props.t;
+  const draft = typeof props.draft === "string" ? props.draft : "";
+  const hasSession = !!props.sessionId;
+  const overLimit = draft.length > MAX_MESSAGE_CHARS;
+  const sending = !!props.sending;
+  const disabledReason = props.disabledReason || "";
+  const canSend = hasSession && !sending && !disabledReason && !overLimit && draft.trim().length > 0;
+  const taRef = useRef9(null);
+  const composingRef = useRef9(false);
+  const voiceActivePair = useState13(false);
+  const voiceActive = voiceActivePair[0];
+  const setVoiceActive = voiceActivePair[1];
+  useEffect13(function() {
+    resizeNativeTextarea(taRef.current, draft);
+  }, [draft]);
+  const submit = function() {
+    if (!canSend) return;
+    if (typeof props.onSend === "function") props.onSend();
+  };
+  const onKeyDown = function(e) {
+    if (e.key !== "Enter") return;
+    if (e.shiftKey) return;
+    const native = e.nativeEvent || {};
+    if (native.isComposing || e.keyCode === 229 || composingRef.current) return;
+    e.preventDefault();
+    submit();
+  };
+  const insertRemoteVoiceText = (text) => insertAtSelection(taRef.current, draft, text, props.onChange);
+  const voiceDisabled = !hasSession || sending || !!disabledReason;
+  let hint;
+  if (overLimit) hint = h8("span", { className: "ec-over-limit", role: "alert" }, t("tooLong"));
+  else if (disabledReason) hint = h8("span", { className: "ec-remote-hint-warn" }, disabledReason);
+  else if (draft.length > 27e3) hint = h8("span", null, t("charCount", { n: draft.length }));
+  else hint = null;
+  return SharedComposerShell({
+    t,
+    wrapClassName: "ec-composer-wrap ec-native-composer ec-remote-composer",
+    dataNative: "intranet",
+    attachmentsDisabled: true,
+    media: useAttachmentDraft(props.sessionId),
+    top: h8(
+      "div",
+      { className: "ec-remote-composer-top" },
+      h8(
+        "span",
+        { className: "ec-remote-workspace-label", title: props.workspaceTitle || "" },
+        t("remoteComposerWorkspace", { name: props.workspaceName || t("remoteComposerNoWorkspace") })
+      ),
+      h8(
+        "label",
+        { className: "ec-remote-approval" },
+        h8("input", {
+          type: "checkbox",
+          checked: !!props.approvalIntranet,
+          disabled: sending,
+          onChange: function(e) {
+            if (typeof props.onApprovalChange === "function") props.onApprovalChange(!!(e && e.target && e.target.checked));
+          }
+        }),
+        h8("span", null, t("remoteApprovalToggle"))
+      )
+    ),
+    error: props.error,
+    showDismiss: true,
+    onDismissError: function() {
+      if (typeof props.onDismissError === "function") props.onDismissError();
+    },
+    draft,
+    textareaProps: {
+      ref: taRef,
+      value: draft,
+      placeholder: props.placeholder || t("remotePlaceholder"),
+      disabled: !hasSession,
+      "aria-label": props.placeholder || t("remotePlaceholder"),
+      onChange: function(e) {
+        if (typeof props.onChange === "function") props.onChange(e && e.target ? e.target.value : "");
+      },
+      onKeyDown,
+      onCompositionStart: function() {
+        composingRef.current = true;
+      },
+      onCompositionEnd: function() {
+        composingRef.current = false;
+      }
+    },
+    hint,
+    voiceActive,
+    trailing: [
+      h8(EcVoiceButton, { t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertRemoteVoiceText, onActiveChange: setVoiceActive }),
+      h8("button", { type: "button", className: "ec-send-btn ec-native-primary", title: sending ? t("sending") : t("send"), "aria-label": sending ? t("sending") : t("send"), "aria-busy": sending ? "true" : void 0, disabled: !canSend, onClick: submit }, EC_SEND_SVG)
+    ]
+  });
+}
+function RemoteWorkspace(props) {
+  const t = props.t;
+  const data = props.data || null;
+  const sessionId = props.sessionId || "";
+  const selected = props.session || null;
+  const health = props.health || { available: true, configured: true };
+  const session = data && data.session ? data.session : null;
+  const connectivity = data && data.connectivity ? data.connectivity : null;
+  const tasks = data && Array.isArray(data.tasks) ? data.tasks : [];
+  const pending = data && Array.isArray(data.pending) ? data.pending : [];
+  const codes = props.codes && typeof props.codes.get === "function" && typeof props.codes.has === "function" ? props.codes : /* @__PURE__ */ new Map();
+  const pendingNew = !!(session && session.pending_new_session === true) || !!(props.pendingNew && props.pendingNew.sessionId === sessionId && sessionId);
+  const contentSig = tasks.map(function(t2) {
+    if (!t2) return "";
+    return [t2.id || "", t2.state || "", t2.progress || "", t2.result || "", t2.error || "", t2.finished_at || ""].join("");
+  }).join("") + "" + codes.size + "" + Array.from(codes.keys()).join(",") + "" + (pendingNew ? "1" : "0") + "" + (props.sending ? "1" : "0") + "" + (props.loading ? "1" : "0") + "" + (props.error || "");
+  const needsTick = pending.length > 0 || !!(data && Number(data.active_count) > 0) || codes.size > 0;
+  const tickNow = useNow(!!needsTick);
+  const now = needsTick ? tickNow : Date.now();
+  const latestTask = remoteLastTask(data);
+  const remoteSessionId = session && typeof session.remote_session_id === "string" && session.remote_session_id ? session.remote_session_id : "";
+  const workspaceName = (selected && selected.cwd ? baseName(selected.cwd) : "") || latestTask && latestTask.workspace || "";
+  const title = workspaceName || selected && selected.displayTitle || t("remoteWorkspaceFallbackTitle");
+  const remoteCopy = useSessionCopy(sessionId, remoteSessionId);
+  const subKids = [];
+  if (remoteSessionId) {
+    subKids.push(h8("button", {
+      key: "rid",
+      type: "button",
+      className: "ec-conv-chip",
+      title: remoteSessionId + " · " + t("remoteCopyRemoteSession"),
+      onClick: props.unavailable ? void 0 : remoteCopy.copy
+    }, h8("span", null, shortId(remoteSessionId, 8)), remoteCopy.feedback));
+  } else {
+    subKids.push(h8("span", { key: "rid", className: "ec-conv-none" }, t("remoteNoRemoteSession")));
+  }
+  if (remoteCopy.failed) subKids.push(h8("span", { key: "copyfail", className: "ec-note", role: "alert" }, t("remoteCopyFailed")));
+  if (sessionId) subKids.push(h8("span", { key: "lsid", className: "ec-note" }, t("remoteLocalSessionShort", { id: shortId(sessionId, 8) })));
+  const topbar = h8(WorkspaceTopBar, {
+    t,
+    employee: "ds_intranet",
+    title,
+    cwd: selected && selected.cwd || "",
+    statusPill: h8(RemoteStatePill, { t, health, connectivity }),
+    subExtra: subKids,
+    actions: []
+  });
+  const body = [];
+  if (props.actionError) {
+    body.push(h8("div", { key: "actionerr", className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" }, h8("span", null, props.actionError)));
+  }
+  if (props.error) {
+    body.push(h8(
+      "div",
+      { key: "snaperr", className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" },
+      h8("span", null, t("remoteSnapshotFailed", { msg: String(props.error) })),
+      typeof props.onReload === "function" ? h8("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry")) : null
+    ));
+  }
+  body.push(h8(EcErrorBoundary, {
+    key: "remote-pending-boundary",
+    renderFallback: function(err, retry) {
+      const msg = String(err && err.message || err || "").slice(0, 200);
+      return h8(
+        "div",
+        { className: "ec-remote-pending ec-remote-pending--empty" },
+        h8(
+          "div",
+          { className: "ec-errorbar", role: "alert" },
+          h8("span", null, t("remotePendingBarError", { msg })),
+          typeof retry === "function" ? h8("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+        )
+      );
+    }
+  }, h8(RemotePendingBar, { t, sessionId, data, error: props.error, loading: props.loading, now, codes, onReload: props.onReload })));
+  const streamKids = [];
+  if (!data) {
+    if (props.loading) streamKids.push(h8("div", { key: "loading", className: "ec-remote-loading" }, h8(Spinner), h8("span", null, t("remoteLoading"))));
+    else if (!props.error) streamKids.push(h8("div", { key: "loading", className: "ec-remote-loading" }, h8(Spinner), h8("span", null, t("remoteLoading"))));
+  } else if (!tasks.length) {
+    streamKids.push(h8(
+      "div",
+      { key: "empty", className: "ec-empty" },
+      h8(Avatar, { kind: "intranet", size: 64, alt: t("remoteEmployeeName") }),
+      h8("div", { className: "ec-empty-title" }, t("remoteEmptyTitle")),
+      h8("div", { className: "ec-empty-hint" }, t("remoteEmptyHint"))
+    ));
+  } else {
+    tasks.forEach(function(task, i) {
+      const taskId = task && task.id ? String(task.id) : "task-" + i;
+      streamKids.push(h8(EcErrorBoundary, {
+        key: "task-" + taskId,
+        renderFallback: function(err, retry) {
+          const msg = String(err && err.message || err || "").slice(0, 200);
+          return h8(
+            "div",
+            { className: "ec-remote-card" },
+            h8("div", { className: "ec-error-item", role: "alert" }, t("remoteTaskCardError", { msg })),
+            typeof retry === "function" ? h8("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+          );
+        }
+      }, h8(RemoteTask, { t, task, codeEntry: taskId ? codes.get(taskId) : null, now })));
+    });
+  }
+  if (pendingNew) {
+    const resetAt = props.pendingNew && props.pendingNew.sessionId === sessionId && props.pendingNew.reset_at ? props.pendingNew.reset_at : session && session.reset_at ? session.reset_at : "";
+    streamKids.push(h8(
+      "div",
+      { key: "new-marker", className: "ec-remote-marker", role: "status" },
+      h8("span", null, t("remoteNewMarker")),
+      resetAt ? h8("span", { className: "ec-remote-meta" }, t("remoteNewResetAt", { time: fmtTime(resetAt) })) : null
+    ));
+  }
+  body.push(SharedTurnStream({
+    t,
+    mode: "near",
+    elementKey: "stream-wrap",
+    wrapClassName: "ec-remote-stream-wrap",
+    streamClassName: "ec-remote-stream",
+    innerClassName: "ec-remote-stream-inner",
+    resetDeps: [sessionId],
+    followDeps: [contentSig],
+    jumpBehavior: "auto",
+    children: streamKids
+  }));
+  body.push(h8(EcErrorBoundary, {
+    key: "remote-composer-boundary",
+    renderFallback: function(err, retry) {
+      const msg = String(err && err.message || err || "").slice(0, 200);
+      return h8(
+        "div",
+        { className: "ec-composer-wrap ec-remote-composer" },
+        h8("div", { className: "ec-remote-loading" }, t("remoteComposerError", { msg })),
+        typeof retry === "function" ? h8("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+      );
+    }
+  }, h8(RemoteComposer, {
+    t,
+    sessionId,
+    draft: props.draft,
+    onChange: props.onDraftChange,
+    onSend: props.onSend,
+    workspaceName,
+    workspaceTitle: selected && selected.cwd || "",
+    approvalIntranet: props.approvalIntranet,
+    onApprovalChange: props.onApprovalChange,
+    sending: !!props.sending,
+    disabledReason: props.disabledReason,
+    placeholder: props.placeholder,
+    error: props.composerError,
+    onDismissError: props.onDismissComposerError,
+    voiceTranscribe: props.voiceTranscribe,
+    voiceAvailable: props.voiceAvailable
+  })));
+  return h8(WorkspaceShell, {
+    t,
+    className: "ec-remote",
+    topbar,
+    notice: props.notice
+  }, body);
+}
+
+// src/client/workspace-codex.js
+var import_react15 = __toESM(require("react"), 1);
+var h9 = import_react15.default.createElement;
+var useRef10 = import_react15.default.useRef;
+var useState14 = import_react15.default.useState;
+var useEffect14 = import_react15.default.useEffect;
+function CodexHeader(props) {
+  const t = props.t;
+  const running = props.runningHere === true;
+  return h9(WorkspaceTopBar, {
+    t,
+    employee: "codex",
+    title: props.title || "",
+    cwd: props.cwd || "",
+    nameExtra: [],
+    subExtra: h9(SessionChip, { key: props.codexSessionId, t, id: props.codexSessionId }),
+    statusPill: h9(PanelStatusDot, { t, level: running ? "busy" : props.status?.level || "idle", labelKey: running ? "codexRunning" : props.status?.key || "codexIdle" }),
+    actions: []
+  });
+}
+function CodexTurnBlock(props) {
+  const t = props.t;
+  const turn = props.turn || {};
+  const status = typeof turn.status === "string" ? turn.status : "";
+  const running = status === "running";
+  const failed = status === "failed";
+  const cancelled = status === "cancelled";
+  const userText = String(turn.user_text === null || turn.user_text === void 0 ? "" : turn.user_text);
+  const replyText = String(turn.reply_text === null || turn.reply_text === void 0 ? "" : turn.reply_text);
+  const body = [];
+  const tools = Array.isArray(turn.timeline) ? turn.timeline.filter(function(x) {
+    return x && x.kind === "tool";
+  }) : [];
+  if (tools.length) body.push(h9(ToolGroup, { key: "tools", tools, turn: { status, started_at: turn.created_at, finished_at: turn.finished_at }, now: props.now, t }));
+  if (typeof turn.thinkingText === "string" && turn.thinkingText.trim()) {
+    body.push(h9(
+      "details",
+      { key: "thinking-text", className: "ec-thinking-fold" },
+      h9("summary", { className: "ec-sync-fold-btn" }, t("groupProcessThinking")),
+      h9("pre", { className: "ec-sync-fold-body" }, turn.thinkingText.trim())
+    ));
+  }
+  if (replyText) body.push(h9("div", { key: "text", className: "ec-reply-text" }, replyText));
+  if (running && !replyText && !tools.length) body.push(h9("div", { key: "thinking", className: "ec-thinking" }, h9(Spinner), h9("span", null, t("codexThinking"))));
+  if (failed || cancelled) {
+    const msg = sanitizeCodexErrorText(turn.error) || (failed ? t("codexTurnErrorFallback") : t("cancelledNote"));
+    body.push(h9(
+      "div",
+      { key: "turnerr", className: "ec-error-item", role: "alert" },
+      h9("div", null, msg),
+      turn.source !== "group" && userText && typeof props.onRetry === "function" ? h9("button", { type: "button", className: "ec-link", onClick: function() {
+        props.onRetry(userText);
+      } }, t("retrySend")) : null
+    ));
+  }
+  if (!running && !failed && !cancelled && !replyText) body.push(h9("div", { key: "empty", className: "ec-note" }, t("codexEmptyReply")));
+  const foot = [];
+  const stamp = turn.finished_at || turn.created_at;
+  if (stamp) {
+    const clock = fmtClock(stamp);
+    if (clock) foot.push(clock);
+  }
+  let durSec = null;
+  if ((!running || !asDate(turn.created_at)) && Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) durSec = turn.duration_seconds;
+  else {
+    const a = asDate(turn.created_at);
+    const b = turn.finished_at ? asDate(turn.finished_at) : running ? new Date(typeof props.now === "number" ? props.now : Date.now()) : null;
+    if (a && b) durSec = Math.max(0, (b.getTime() - a.getTime()) / 1e3);
+  }
+  if (durSec !== null) foot.push(t("duration") + " " + fmtSecs(durSec));
+  const toks = totalTokensOf(turn.usage);
+  if (toks !== null) foot.push(t("tokens", { n: fmtNumber(toks) }));
+  if (turn.model) foot.push(String(turn.model));
+  if (turn.effort) foot.push(t("codexEffortTag", { level: String(turn.effort) }));
+  if (turn.sandbox) foot.push(String(turn.sandbox));
+  if (foot.length) body.push(h9("div", { key: "foot", className: "ec-foot" }, foot.join(" · ")));
+  return SharedTurnBubble({
+    attachments: turn.attachments,
+    userContent: userText,
+    assistantClassName: "ec-assistant ec-codex-assistant",
+    turnStatus: status || void 0,
+    avatarKind: "codex",
+    avatarAlt: "ChatGPT",
+    assistantBodyClassName: "ec-assistant-body ec-codex-turn-body",
+    children: body
+  });
+}
+function CodexEmpty(props) {
+  const t = props.t;
+  return h9(
+    "div",
+    { className: "ec-empty" },
+    h9(Avatar, { kind: "codex", size: 64, alt: "ChatGPT" }),
+    h9("div", { className: "ec-empty-title" }, t("codexEmptyTitle")),
+    h9("div", { className: "ec-empty-hint" }, t("codexEmptyHint")),
+    h9("div", { className: "ec-starters" }, STARTERS.map(function(key) {
+      return h9("button", {
+        key,
+        type: "button",
+        className: "ec-starter",
+        onClick: function() {
+          if (typeof props.onPickStarter === "function") props.onPickStarter(t(key));
+        }
+      }, t(key));
+    }))
+  );
+}
+function CodexStatsDock(props) {
+  const t = props.t;
+  const m = props.metrics || { hasAny: false, input: null, cached: null, cacheWrite: null, output: null, reasoning: null };
+  const quota = props.quota || null;
+  const pills = [];
+  if (m.hasAny) {
+    const addStat = function(key, labelKey, value) {
+      if (value === null || value === void 0) return;
+      pills.push(h9(
+        "span",
+        {
+          key: "stat-" + key,
+          className: "ec-stat-pill ec-codex-stat",
+          title: t(labelKey) + " · " + fmtNumber(value),
+          "data-codex-stat": key
+        },
+        h9("span", { className: "ec-codex-stat-label" }, t(labelKey)),
+        h9("span", { className: "ec-codex-stat-val" }, formatCompactTokens(value))
+      ));
+    };
+    addStat("input", "codexUsageInput", m.input);
+    addStat("cached", "codexUsageCached", m.cached);
+    addStat("cacheWrite", "codexUsageCacheWrite", m.cacheWrite);
+    addStat("output", "codexUsageOutput", m.output);
+    addStat("reasoning", "codexUsageReasoning", m.reasoning);
+  } else {
+    pills.push(h9("span", { key: "stat-none", className: "ec-stat-pill ec-codex-stat ec-codex-stat--empty" }, t("codexUsageNone")));
+  }
+  let quotaText = t("codexQuotaUnknown");
+  let quotaTitle = t("codexQuotaUnknown");
+  let quotaEmpty = false;
+  if (quota && quota.ok) {
+    const bits = [];
+    if (quota.fiveH && quota.fiveH.remainingPct !== null) bits.push(t("codexQuotaFiveShort", { pct: formatCodexPct(quota.fiveH.remainingPct) }));
+    if (quota.weekly && quota.weekly.remainingPct !== null) bits.push(t("codexQuotaWeeklyShort", { pct: formatCodexPct(quota.weekly.remainingPct) }));
+    if (bits.length) {
+      quotaText = bits.join(" · ");
+      quotaTitle = quotaText;
+      const fiveReset = quota.fiveH && quota.fiveH.resetsAt ? fmtTime(quota.fiveH.resetsAt) : "";
+      const weekReset = quota.weekly && quota.weekly.resetsAt ? fmtTime(quota.weekly.resetsAt) : "";
+      if (fiveReset || weekReset) quotaTitle += " · " + t("codexQuotaResetsShort", { five: fiveReset || "—", weekly: weekReset || "—" });
+      if (quota.stale) quotaTitle += " · " + t("codexQuotaStale");
+      quotaEmpty = quota.available === false;
+    } else {
+      quotaText = t("codexQuotaEmpty");
+      quotaTitle = t("codexQuotaEmpty");
+      quotaEmpty = true;
     }
   }
+  pills.push(h9(
+    "span",
+    {
+      key: "stat-quota",
+      className: "ec-stat-pill ec-codex-quota-pill" + (quotaEmpty ? " ec-codex-quota-pill--empty" : ""),
+      title: quotaTitle,
+      "data-codex-stat": "quota"
+    },
+    h9("span", { className: "ec-codex-quota-label" }, t("codexQuotaLabel")),
+    h9("span", { className: "ec-codex-quota-val" }, quotaText)
+  ));
+  return MemberStatsDock({ className: "ec-codex-dock", pills });
+}
+function CodexComposer(props) {
+  const t = props.t;
+  const draft = typeof props.draft === "string" ? props.draft : "";
+  const taRef = useRef10(null);
+  const composingRef = useRef10(false);
+  const voicePair = useState14(false);
+  const voiceActive = voicePair[0];
+  const setVoiceActive = voicePair[1];
+  const overLimit = draft.length > MAX_MESSAGE_CHARS;
+  const hasSession = !!props.sessionId;
+  const runningHere = !!props.runningHere;
+  const sending = !!props.sending;
+  const awaitingHere = !!props.awaitingHere;
+  const stopping = !!props.stopping;
+  const media = useAttachmentDraft("codex-" + props.sessionId);
+  const canSend = hasSession && !runningHere && !sending && !awaitingHere && !stopping && !overLimit && !media.pending && (draft.trim().length > 0 || media.list.length > 0);
+  useEffect14(function() {
+    resizeNativeTextarea(taRef.current, draft);
+  }, [draft]);
+  const submit = function() {
+    if (!canSend) return;
+    if (typeof props.onSend !== "function") return;
+    if (media.list.length) {
+      const payload = { text: draft, model: props.model || "", effort: props.effort || "", sandbox: props.sandbox || CODEX_DEFAULT_SANDBOX, attachments: media.list };
+      Promise.resolve(props.onSend(payload)).then((ok) => {
+        if (ok) media.clear();
+      });
+      return;
+    }
+    props.onSend({ text: draft, model: props.model || "", effort: props.effort || "", sandbox: props.sandbox || CODEX_DEFAULT_SANDBOX });
+  };
+  const onKeyDown = function(e) {
+    if (!e || e.key !== "Enter") return;
+    if (e.shiftKey) return;
+    const native = e.nativeEvent || {};
+    if (native.isComposing || e.keyCode === 229 || composingRef.current) return;
+    if (typeof e.preventDefault === "function") e.preventDefault();
+    submit();
+  };
+  const insertVoiceText = (text) => insertAtSelection(taRef.current, draft, text, props.setDraft);
+  const models = Array.isArray(props.models) ? props.models : [];
+  const effortOptions = Array.isArray(props.effortOptions) && props.effortOptions.length ? props.effortOptions : CODEX_EFFORT_FALLBACK;
+  const errorText = props.error || props.modelsError || "";
+  const showDismiss = !!(props.error && typeof props.onDismissError === "function");
+  let hint = null;
+  if (overLimit) hint = h9("span", { className: "ec-over-limit", role: "alert" }, t("tooLong"));
+  else if (draft.length > 27e3) hint = h9("span", null, t("charCount", { n: draft.length }));
+  else if (props.sandboxHint === true) hint = h9("span", { className: "ec-codex-sandbox-hint", role: "status" }, t("codexSandboxHint"));
+  const modelOptions = [];
+  const modelOptionSeen = {};
+  const pushModelOption = function(slug, label) {
+    if (!slug || modelOptionSeen[slug]) return;
+    modelOptionSeen[slug] = true;
+    modelOptions.push(h9("option", { key: "m-" + slug, value: slug }, label || codexModelDisplay(models, slug)));
+  };
+  if (!models.some(function(m) {
+    return m && m.slug === CODEX_DEFAULT_MODEL;
+  })) {
+    pushModelOption(CODEX_DEFAULT_MODEL, CODEX_DEFAULT_MODEL_LABEL);
+  }
+  models.forEach(function(m) {
+    if (m && m.slug) pushModelOption(m.slug, codexModelDisplay(models, m.slug));
+  });
+  if (props.model) pushModelOption(props.model);
+  const effortSelectOptions = effortOptions.map(function(lv) {
+    return h9("option", { key: "e-" + lv, value: lv }, t(CODEX_EFFORT_LABEL_KEYS[lv] || "codexEffortMedium"));
+  });
+  const sandboxSelectOptions = CODEX_SANDBOX_MODES.map(function(sb) {
+    return h9("option", { key: "s-" + sb, value: sb }, t(CODEX_SANDBOX_LABEL_KEYS[sb] || "codexSandboxWorkspaceWrite"));
+  });
+  const voiceDisabled = !hasSession || sending || awaitingHere || stopping;
+  return SharedComposerShell({
+    t,
+    wrapClassName: "ec-composer-wrap ec-native-composer ec-codex-composer",
+    dataNative: "codex",
+    media,
+    error: errorText,
+    showDismiss,
+    onDismissError: props.onDismissError,
+    draft,
+    textareaProps: {
+      ref: taRef,
+      value: draft,
+      placeholder: runningHere ? t("codexPlaceholderBusy") : t("codexComposerPlaceholder"),
+      disabled: !hasSession,
+      "aria-label": t("codexComposerPlaceholder"),
+      onChange: function(e) {
+        if (typeof props.setDraft === "function") props.setDraft(e && e.target ? e.target.value : "");
+      },
+      onKeyDown,
+      onCompositionStart: function() {
+        composingRef.current = true;
+      },
+      onCompositionEnd: function() {
+        composingRef.current = false;
+      }
+    },
+    hint,
+    voiceActive,
+    trailing: [
+      h9(
+        "span",
+        { className: "ec-native-model ec-codex-seat" },
+        h9(
+          "select",
+          {
+            className: "ec-model-select ec-native-model-select ec-codex-model-select",
+            value: props.model || "",
+            "aria-label": t("modelLabel"),
+            title: t("modelLabel"),
+            disabled: !hasSession || sending,
+            onChange: function(e) {
+              if (typeof props.onModelChange === "function") props.onModelChange(e && e.target ? e.target.value : "");
+            }
+          },
+          h9("option", { key: "__default", value: "" }, t("codexModelDefault")),
+          modelOptions
+        ),
+        h9("select", {
+          className: "ec-model-select ec-codex-effort-select",
+          value: props.effort || codexDefaultEffort(models, props.model || "", ""),
+          "aria-label": t("codexEffortLabel"),
+          title: t("codexEffortLabel"),
+          disabled: !hasSession || sending,
+          onChange: function(e) {
+            if (typeof props.onEffortChange === "function") props.onEffortChange(e && e.target ? e.target.value : "");
+          }
+        }, effortSelectOptions),
+        h9("select", {
+          className: "ec-model-select ec-codex-sandbox-select",
+          value: props.sandbox || CODEX_DEFAULT_SANDBOX,
+          "aria-label": t("codexSandboxLabel"),
+          title: t("codexSandboxLabel"),
+          disabled: !hasSession || sending,
+          onChange: function(e) {
+            if (typeof props.onSandboxChange === "function") props.onSandboxChange(e && e.target ? e.target.value : "");
+          }
+        }, sandboxSelectOptions)
+      ),
+      h9(EcVoiceButton, { t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertVoiceText, onActiveChange: setVoiceActive }),
+      runningHere ? h9("button", {
+        type: "button",
+        className: "ec-stop-btn ec-native-primary",
+        title: stopping ? t("stopping") : t("stop"),
+        "aria-label": stopping ? t("stopping") : t("stop"),
+        disabled: stopping,
+        onClick: function() {
+          if (typeof props.onStop === "function") props.onStop();
+        }
+      }, EC_STOP_SVG) : h9("button", {
+        type: "button",
+        className: "ec-send-btn ec-native-primary",
+        title: sending ? t("sending") : t("send"),
+        "aria-label": sending ? t("sending") : t("send"),
+        "aria-busy": sending || awaitingHere ? "true" : void 0,
+        disabled: !canSend,
+        onClick: submit
+      }, EC_SEND_SVG)
+    ],
+    dock: h9(CodexStatsDock, { t, metrics: props.metrics, quota: props.quota })
+  });
+}
+function CodexStream(props) {
+  const t = props.t;
+  const data = props.data;
+  const turns = privateTurns(props.turns);
+  const groupTurns = data && Array.isArray(data.group_turns) ? data.group_turns : Array.isArray(props.turns) ? props.turns.filter(function(x) {
+    return x && x.source === "group";
+  }) : [];
+  const awaiting = props.awaiting || null;
+  const inner = [];
+  if (data && props.error) {
+    inner.push(h9(
+      "div",
+      { key: "refresh-err", className: "ec-errorbar", role: "alert" },
+      h9("span", null, t("codexRefreshFailed")),
+      h9("button", { type: "button", className: "ec-link", onClick: props.onReload }, t("retry"))
+    ));
+  }
+  if (!data && props.loading) {
+    inner.push(h9(
+      "div",
+      { key: "sk", className: "ec-skeleton", role: "status" },
+      h9("div", { className: "ec-skel ec-skel--title" }),
+      h9("div", { className: "ec-skel ec-skel--bubble" }),
+      h9("div", { className: "ec-note" }, t("codexLoadingThread"))
+    ));
+  }
+  if (!data && !props.loading && props.error) {
+    inner.push(h9(
+      "div",
+      { key: "load-err", className: "ec-empty", role: "alert" },
+      h9("div", { className: "ec-empty-title" }, t("codexLoadFailed", { msg: props.error })),
+      h9("button", { type: "button", className: "ec-btn", onClick: props.onReload }, t("retry"))
+    ));
+  }
+  if (data) {
+    if (turns.length) {
+      let prevDay = null;
+      turns.forEach(function(turn, idx) {
+        const dk = dayKeyOf(turn && turn.created_at);
+        const label = dayLabelOf(turn && turn.created_at, t);
+        if (label && dk !== prevDay) {
+          inner.push(h9("div", { key: "day-" + idx, className: "ec-day" }, label));
+          prevDay = dk;
+        }
+        inner.push(h9(CodexTurnBlock, {
+          key: turn && turn.id || "cturn-" + idx,
+          t,
+          turn,
+          now: props.now,
+          onRetry: props.onRetry
+        }));
+      });
+    } else if (!awaiting && !groupTurns.length) {
+      inner.push(h9(CodexEmpty, { key: "empty", t, onPickStarter: props.onPickStarter }));
+    }
+    if (groupTurns.length) {
+      inner.push(h9(GroupProcessPanel, { key: "group-process", kind: "codex", t, turns: groupTurns, now: props.now, sessionId: props.sessionId, defaultOpen: turns.length === 0 }));
+    }
+    if (awaiting) {
+      inner.push(h9(
+        import_react15.default.Fragment,
+        { key: "awaiting" },
+        h9("div", { className: "ec-user-row" }, h9("div", { className: "ec-user-bubble" }, String(awaiting.text || ""))),
+        h9("div", { className: "ec-awaiting" }, h9(Spinner), h9("span", null, t("codexAwaiting")))
+      ));
+    }
+  }
+  return SharedTurnStream({
+    t,
+    mode: "always",
+    wrapClassName: "ec-stream-wrap",
+    streamClassName: "ec-stream ec-codex-stream",
+    innerClassName: "ec-stream-inner",
+    streamRole: "log",
+    streamAriaLabel: t("codexStreamLabel"),
+    followDeps: [props.sessionId, turns.length, groupTurns.length, awaiting && awaiting.text, props.loading, props.scrollReset],
+    children: inner
+  });
+}
+function CodexWorkspace(props) {
+  const t = props.t;
+  const data = props.data || null;
+  const turns = data && Array.isArray(data.turns) ? data.turns : [];
+  const runningHere = !!(props.runningHere || codexIsRunningSnapshot(data));
+  const modelsPair = useState14({ data: [], error: "", loading: true });
+  const modelsState = modelsPair[0];
+  const setModelsState = modelsPair[1];
+  useEffect14(function() {
+    let alive = true;
+    setModelsState(function(prev) {
+      return { data: prev.data, error: "", loading: true };
+    });
+    Promise.resolve().then(function() {
+      return getJsonSameOrigin(CODEX_MODELS_URL);
+    }).then(function(json) {
+      if (alive) setModelsState({ data: normalizeCodexModels(json), error: "", loading: false });
+    }, function(err) {
+      if (!alive) return;
+      const msg = sanitizeCodexErrorText(err && (err.serverMessage || err.message));
+      setModelsState(function(prev) {
+        return { data: prev.data, error: msg || t("codexModelsFailed"), loading: false };
+      });
+    });
+    return function() {
+      alive = false;
+    };
+  }, [props.sessionId]);
+  const models = Array.isArray(props.models) ? props.models : modelsState.data;
+  const modelsError = props.modelsError !== void 0 ? props.modelsError : modelsState.error || "";
+  const modelPair = useState14("");
+  const modelChoice = modelPair[0];
+  const setModelChoice = modelPair[1];
+  const modelTouchedPair = useState14(false);
+  const modelTouched = modelTouchedPair[0];
+  const setModelTouched = modelTouchedPair[1];
+  const effortPair = useState14("");
+  const effortChoice = effortPair[0];
+  const setEffortChoice = effortPair[1];
+  const effortTouchedPair = useState14(false);
+  const effortTouched = effortTouchedPair[0];
+  const setEffortTouched = effortTouchedPair[1];
+  const sandboxPair = useState14("");
+  const sandboxChoice = sandboxPair[0];
+  const setSandboxChoice = sandboxPair[1];
+  useEffect14(function() {
+    setModelChoice("");
+    setModelTouched(false);
+    setEffortChoice("");
+    setEffortTouched(false);
+    setSandboxChoice("");
+  }, [props.sessionId]);
+  const snapshotModel = data && typeof data.model === "string" ? data.model : "";
+  useEffect14(function() {
+    if (modelTouched) return;
+    setModelChoice(function(prev) {
+      return prev === snapshotModel ? prev : snapshotModel;
+    });
+  }, [snapshotModel, modelTouched]);
+  const selectedModel = modelTouched ? modelChoice : modelChoice || snapshotModel || CODEX_DEFAULT_MODEL;
+  const effortOptions = codexEffortChoices(models, selectedModel);
+  const snapshotEffort = data && typeof data.effort === "string" ? data.effort : "";
+  const selectedEffort = effortTouched && effortChoice && effortOptions.indexOf(effortChoice) !== -1 ? effortChoice : codexDefaultEffort(models, selectedModel, snapshotEffort);
+  const snapshotSandbox = data && typeof data.sandbox === "string" && CODEX_SANDBOX_MODES.indexOf(data.sandbox) !== -1 ? data.sandbox : "";
+  const selectedSandbox = sandboxChoice || snapshotSandbox || CODEX_DEFAULT_SANDBOX;
+  const sandboxHint = selectedSandbox !== (snapshotSandbox || CODEX_DEFAULT_SANDBOX);
+  const onModelChange = function(v) {
+    setModelTouched(true);
+    setModelChoice(String(v || ""));
+    setEffortTouched(false);
+    setEffortChoice("");
+  };
+  const onEffortChange = function(v) {
+    setEffortTouched(true);
+    setEffortChoice(String(v || ""));
+  };
+  const onSandboxChange = function(v) {
+    const next = String(v || "");
+    setSandboxChoice(next);
+    if (next && typeof props.onSaveSandbox === "function") props.onSaveSandbox(next);
+  };
+  const metrics = codexTurnMetrics(turns);
+  const quota = normalizeCodexQuota(props.quota);
+  const session = props.session || null;
+  const title = session ? session.displayTitle || session.title || "" : "";
+  const cwd = session && session.cwd || "";
   return h9(
-    "aside",
-    { className: "ec-qq-member-panel" },
-    h9(
-      "section",
-      { className: "ec-group-side-settings" },
-      h9("h4", null, t("groupDistributionTitle")),
-      notice(error),
-      h9("label", { className: "ec-group-side-row" }, t("groupModelLabel"), h9("select", {
-        className: "ec-group-select ec-group-side-select",
-        "data-synthesis-select": "1",
-        disabled: saving,
-        value: group.synthesis ? group.synthesisExecutor : "",
-        onChange: (e) => update(e.target.value ? { synthesis: true, synthesisExecutor: e.target.value } : { synthesis: false })
-      }, option("", t("groupSynthesisOff")), local.map((m) => option(m.id, m.displayName || m.id)))),
-      h9(ToggleSwitch, {
-        label: t("groupAutoRelay"),
-        checked: group.autoHandoff !== false,
-        disabled: saving,
-        onChange: (autoHandoff) => update({ autoHandoff, autoHandoffMaxHops: 10 })
-      }),
-      h9(ToggleSwitch, {
-        label: t("groupCleanVoice"),
-        checked: group.voiceCleanup !== false,
-        disabled: saving,
-        onChange: (voiceCleanup) => update({ voiceCleanup })
-      }),
-      h9(WebBridge, { t, roomId: group.id, messages: group.messages || [], anchor, title: props.sessionTitle || group.name })
-    ),
-    h9(
-      "section",
-      { className: "ec-group-side-members" },
-      groups.map((items, i) => items.length ? h9(
-        "section",
-        { key: i },
-        h9("h4", null, ["在线 / 工作中", "休假中", "已停用"][i] + " · " + items.length),
-        items.map(row)
-      ) : null)
-    ),
-    current ? h9(MemberConfigCard, {
-      key: current.m.id,
-      entry: current,
-      group,
-      anchor,
+    WorkspaceShell,
+    {
       t,
-      onUpdateGroup,
-      cardRef: card,
-      onClose: () => select("")
-    }) : null
+      className: "ec-codex",
+      notice: props.notice,
+      topbar: h9(CodexHeader, {
+        status: props.status,
+        t,
+        title,
+        cwd,
+        runningHere,
+        codexSessionId: data && data.session_id
+      })
+    },
+    props.actionError ? h9("div", { key: "action-err", className: "ec-errorbar", role: "alert", style: { margin: "8px 16px 0" } }, h9("span", null, props.actionError)) : null,
+    h9(CodexStream, {
+      key: "stream",
+      t,
+      data,
+      turns,
+      sessionId: props.sessionId,
+      loading: props.snapLoading,
+      error: props.snapError,
+      onReload: props.onReload,
+      awaiting: props.awaitingHere ? { text: props.awaitingText || "" } : null,
+      now: props.now,
+      onRetry: props.onRetryTurn,
+      onPickStarter: props.onPickStarter,
+      scrollReset: props.scrollReset
+    }),
+    h9(CodexComposer, {
+      key: "composer",
+      t,
+      sessionId: props.sessionId,
+      draft: props.draft,
+      setDraft: props.setDraft,
+      models,
+      modelsError,
+      model: selectedModel,
+      effort: selectedEffort,
+      effortOptions,
+      sandbox: selectedSandbox,
+      sandboxHint,
+      onModelChange,
+      onEffortChange,
+      onSandboxChange,
+      runningHere,
+      sending: props.sendingHere === true,
+      awaitingHere: props.awaitingHere === true,
+      stopping: props.stoppingHere === true,
+      error: props.composerError || "",
+      onDismissError: props.onDismissError,
+      onSend: props.onSend,
+      onStop: props.onStop,
+      metrics,
+      quota,
+      voiceTranscribe: props.voiceTranscribe,
+      voiceAvailable: props.voiceAvailable
+    })
+  );
+}
+
+// src/client/workspace-gemini.js
+var import_react16 = __toESM(require("react"), 1);
+var useRef11 = import_react16.default.useRef;
+var useState15 = import_react16.default.useState;
+var useEffect15 = import_react16.default.useEffect;
+var h10 = import_react16.default.createElement;
+var DEEPSEEK_MODEL_SEP = "";
+function ComposerBox(props) {
+  const t = props.t;
+  const draft = typeof props.draft === "string" ? props.draft : "";
+  const taRef = useRef11(null);
+  const composingRef = useRef11(false);
+  const voiceActivePair = useState15(false);
+  const voiceActive = voiceActivePair[0];
+  const setVoiceActive = voiceActivePair[1];
+  const overLimit = draft.length > MAX_MESSAGE_CHARS;
+  const hasSession = !!props.sessionId;
+  const runningHere = !!props.runningHere;
+  const busyOther = !!props.busyOther;
+  const sending = !!props.sending;
+  const awaitingHere = !!props.awaitingHere;
+  const stopping = !!props.stopping;
+  const media = useAttachmentDraft("gemini-" + props.sessionId);
+  const canSend = hasSession && !runningHere && !busyOther && !sending && !awaitingHere && !overLimit && !media.pending && (draft.trim().length > 0 || media.list.length > 0);
+  useEffect15(function() {
+    resizeNativeTextarea(taRef.current, draft);
+  }, [draft]);
+  const focusTick = props.focusTick || 0;
+  useEffect15(function() {
+    if (!focusTick) return;
+    if (taRef.current) {
+      try {
+        taRef.current.focus();
+      } catch (e) {
+      }
+    }
+  }, [focusTick]);
+  const submit = function() {
+    if (!canSend) return;
+    if (!media.list.length) return props.onSend();
+    Promise.resolve(props.onSend(media.list)).then((ok) => {
+      if (ok) media.clear();
+    });
+  };
+  const onKeyDown = function(e) {
+    if (e.key !== "Enter") return;
+    if (e.shiftKey) return;
+    const native = e.nativeEvent || {};
+    if (native.isComposing || e.keyCode === 229 || composingRef.current) return;
+    e.preventDefault();
+    submit();
+  };
+  const placeholder = !hasSession ? t("placeholderNoSession") : busyOther ? t("placeholderBusy") : t("geminiComposerPlaceholder");
+  let hint;
+  if (overLimit) hint = h10("span", { className: "ec-over-limit", role: "alert" }, t("tooLong"));
+  else if (draft.length > 27e3) hint = h10("span", null, t("charCount", { n: draft.length }));
+  else hint = busyOther ? h10("span", null, t("busySendDisabled")) : null;
+  const metrics = geminiComposerMetrics(props.data);
+  const insertVoiceText = (text) => insertAtSelection(taRef.current, draft, text, props.setDraft);
+  const voiceDisabled = !hasSession || sending || busyOther || awaitingHere || stopping;
+  const modelSeat = h10(
+    "span",
+    { className: "ec-native-model" },
+    h10("select", {
+      id: "ec-model-select",
+      className: "ec-model-select ec-native-model-select",
+      value: props.model,
+      "aria-label": t("modelLabel"),
+      disabled: !hasSession,
+      onChange: function(e) {
+        props.setModel(e.target.value);
+      }
+    }, MODEL_OPTIONS.map(function(m) {
+      return h10("option", { key: m.id, value: m.id }, m.label);
+    })),
+    h10("span", { className: "ec-native-model-chevron", "aria-hidden": true }, h10("svg", { viewBox: "0 0 12 12", width: 12, height: 12, fill: "none" }, h10("path", { d: "M3 4.5L6 7.5L9 4.5", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round" })))
+  );
+  return SharedComposerShell({
+    t,
+    wrapClassName: "ec-composer-wrap ec-native-composer",
+    dataNative: "gemini",
+    media,
+    error: props.error,
+    showDismiss: true,
+    onDismissError: props.onDismissError,
+    draft,
+    textareaProps: {
+      ref: taRef,
+      value: draft,
+      placeholder,
+      disabled: !hasSession,
+      "aria-label": t("geminiComposerPlaceholder"),
+      onChange: function(e) {
+        props.setDraft(e.target.value);
+      },
+      onKeyDown,
+      onCompositionStart: function() {
+        composingRef.current = true;
+      },
+      onCompositionEnd: function() {
+        composingRef.current = false;
+      }
+    },
+    hint,
+    voiceActive,
+    trailing: [
+      modelSeat,
+      h10(EcVoiceButton, { t, sessionId: props.sessionId, disabled: voiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertVoiceText, onActiveChange: setVoiceActive }),
+      runningHere ? h10("button", { type: "button", className: "ec-stop-btn ec-native-primary", title: stopping ? t("stopping") : t("stop"), "aria-label": stopping ? t("stopping") : t("stop"), disabled: stopping, onClick: props.onStop }, EC_STOP_SVG) : h10("button", { type: "button", className: "ec-send-btn ec-native-primary", title: t("send"), "aria-label": t("send"), "aria-busy": sending || awaitingHere ? "true" : void 0, disabled: !canSend, onClick: submit }, EC_SEND_SVG)
+    ],
+    dock: h10(GeminiStatsDock, { t, metrics })
+  });
+}
+function GeminiWorkspace(props) {
+  const t = props.t;
+  const data = props.data;
+  const turns = data && Array.isArray(data.turns) ? data.turns : [];
+  const cwd = data && data.session && data.session.cwd || props.session && props.session.cwd || "";
+  return h10(
+    WorkspaceShell,
+    {
+      t,
+      className: "ec-gem",
+      notice: props.notice,
+      topbar: h10(ChatHeader, {
+        t,
+        data,
+        status: data && data.status,
+        binding: data && data.binding,
+        session: props.session,
+        cwd
+      })
+    },
+    props.busyOther ? h10(BusyBanner, { t, title: props.busyTitle, canGo: props.occupiedVisible, onGo: props.onGoOccupied }) : null,
+    props.actionError ? h10("div", { className: "ec-errorbar", style: { margin: "8px 16px 0" }, role: "alert" }, h10("span", null, props.actionError)) : null,
+    h10(MessageStream, {
+      t,
+      data,
+      turns,
+      sessionId: props.sessionId,
+      loading: props.snapLoading,
+      error: props.snapError,
+      onReload: props.onReload,
+      awaitingHere: props.awaitingHere,
+      now: props.now,
+      onRetryTurn: props.onRetryTurn,
+      onPickStarter: props.onPickStarter,
+      scrollReset: props.scrollReset,
+      onHandoffToDeepSeek: props.onHandoffToDeepSeek
+    }),
+    h10(ComposerBox, {
+      t,
+      sessionId: props.sessionId,
+      draft: props.draft,
+      setDraft: props.setDraft,
+      model: props.model,
+      setModel: props.setModel,
+      runningHere: props.runningHere,
+      busyOther: props.busyOther,
+      sending: props.sendingHere,
+      awaitingHere: props.awaitingHere,
+      stopping: props.stoppingHere,
+      error: props.composerError,
+      onDismissError: props.onDismissError,
+      onSend: props.onSend,
+      onStop: props.onStop,
+      focusTick: props.focusTick,
+      data: props.data,
+      voiceTranscribe: props.voiceTranscribe,
+      voiceAvailable: props.voiceAvailable
+    })
   );
 }
 
 // src/client/group.js
-var import_react11 = __toESM(require("react"), 1);
-var h10 = import_react11.default.createElement;
-var useState9 = import_react11.default.useState;
-var useEffect9 = import_react11.default.useEffect;
-var useRef7 = import_react11.default.useRef;
+var import_react20 = __toESM(require("react"), 1);
+
+// src/client/group-messages.js
+var import_react17 = __toESM(require("react"), 1);
+var h11 = import_react17.default.createElement;
+var useState16 = import_react17.default.useState;
 function GroupRunPill(props) {
   const t = props.t;
   const status = typeof props.status === "string" ? props.status : "";
@@ -9390,16 +11046,16 @@ function GroupRunPill(props) {
   const cls = status === "running" ? "running" : status === "queued" || status === "pending_approval" || status === "needs_user" || status === "partial" || status === "waiting_handoff" || status === "needs_handoff" || status === "skipped" ? "warn" : status === "failed" || status === "timeout" ? "failed" : status === "done" ? "ok" : "idle";
   const spin = status === "running";
   const dotStyle = cls === "warn" ? { background: "var(--dsw-alias-state-warn-primary)" } : cls === "failed" ? { background: "var(--dsw-alias-state-error-primary)" } : cls === "idle" ? { background: "var(--dsw-alias-state-idle-primary)" } : void 0;
-  return h10(
+  return h11(
     "span",
     {
       className: "ec-pill ec-pill--" + cls,
       title: reason || void 0,
       "data-route-reason": reason || void 0
     },
-    spin ? h10(Spinner, { small: true }) : h10("span", { className: "ec-pill-dot", style: dotStyle }),
-    h10("span", null, t(groupStatusKey(status))),
-    reason && props.showReason === true ? h10("span", { className: "ec-group-run-pill-reason" }, reason) : null
+    spin ? h11(Spinner, { small: true }) : h11("span", { className: "ec-pill-dot", style: dotStyle }),
+    h11("span", null, t(groupStatusKey(status))),
+    reason && props.showReason === true ? h11("span", { className: "ec-group-run-pill-reason" }, reason) : null
   );
 }
 function GROUP_channelLabel(t, channel) {
@@ -9422,7 +11078,7 @@ function GroupMemberRunCard(props) {
   const status = member.status || "queued";
   const memberId = member.memberId || meta.id || "";
   const channel = member.channel || "local";
-  const copyPair = useState9("");
+  const copyPair = useState16("");
   const copyState = copyPair[0];
   const setCopyState = copyPair[1];
   const key = (props.run && props.run.id ? props.run.id : "") + "|" + memberId;
@@ -9448,51 +11104,51 @@ function GroupMemberRunCard(props) {
   };
   const errMentionsDm = typeof member.error === "string" && member.error.indexOf("私聊") !== -1;
   const kids = [];
-  kids.push(h10(
+  kids.push(h11(
     "div",
     { key: "head", className: "ec-group-member-run-head" },
-    h10(Avatar, { kind: groupMemberAvatarKind(meta), size: 26, alt: meta.displayName || memberId }),
-    h10("span", { className: "ec-group-member-run-name" }, meta.displayName || memberId),
-    channelLabel ? h10("span", { className: "ec-group-tag" + (channel === "intranet" ? " ec-group-tag--intranet" : "") }, channelLabel) : null,
-    h10(GroupRunPill, { t, status })
+    h11(Avatar, { kind: groupMemberAvatarKind(meta), size: 26, alt: meta.displayName || memberId }),
+    h11("span", { className: "ec-group-member-run-name" }, meta.displayName || memberId),
+    channelLabel ? h11("span", { className: "ec-group-tag" + (channel === "intranet" ? " ec-group-tag--intranet" : "") }, channelLabel) : null,
+    h11(GroupRunPill, { t, status })
   ));
   if (status === "queued") {
-    kids.push(h10("div", { key: "queued", className: "ec-group-note" }, t("groupQueuedText") + (member.waitReason ? " · " + String(member.waitReason) : "") + (member.error ? " · " + String(member.error) : "")));
+    kids.push(h11("div", { key: "queued", className: "ec-group-note" }, t("groupQueuedText") + (member.waitReason ? " · " + String(member.waitReason) : "") + (member.error ? " · " + String(member.error) : "")));
   } else if (status === "running") {
-    kids.push(h10(
+    kids.push(h11(
       "div",
       { key: "running", className: "ec-group-note" },
-      h10(Spinner, { small: true }),
+      h11(Spinner, { small: true }),
       " " + t("groupRunningText") + (member.waitReason ? " · " + String(member.waitReason) : ""),
-      canOpenDm ? h10("button", { type: "button", className: "ec-link ec-group-open-dm", onClick: openDm }, t("groupOpenMemberDm")) : null
+      canOpenDm ? h11("button", { type: "button", className: "ec-link ec-group-open-dm", onClick: openDm }, t("groupOpenMemberDm")) : null
     ));
   } else if (status === "pending_approval") {
-    kids.push(h10("div", { key: "wait", className: "ec-note" }, member.waitReason ? String(member.waitReason) : t("groupStatusPendingApproval")));
+    kids.push(h11("div", { key: "wait", className: "ec-note" }, member.waitReason ? String(member.waitReason) : t("groupStatusPendingApproval")));
     if (codeEntry && typeof codeEntry.code === "string" && codeEntry.code) {
-      kids.push(h10(
+      kids.push(h11(
         "div",
         { key: "code", className: "ec-remote-code-card" + (expired ? " ec-remote-code-card--expired" : "") },
-        h10("div", { className: "ec-remote-code-label" }, t("remoteCodeLabel")),
-        h10("div", { className: "ec-remote-code" }, codeEntry.code),
-        h10(
+        h11("div", { className: "ec-remote-code-label" }, t("remoteCodeLabel")),
+        h11("div", { className: "ec-remote-code" }, codeEntry.code),
+        h11(
           "div",
           { className: "ec-remote-code-row" },
-          h10("button", { type: "button", className: "ec-btn ec-remote-copy-relay", disabled: expired, onClick: copyCode }, copyState === "copied" ? t("copied") : t("remoteCopyRelay")),
-          remaining !== null && Number.isFinite(remaining) ? h10("span", { className: "ec-remote-code-countdown" + (expired ? " ec-remote-code-expired" : "") }, expired ? t("remoteCodeExpired") : t("remoteCodeExpiresIn", { time: formatRemoteCountdown(remaining) })) : null
+          h11("button", { type: "button", className: "ec-btn ec-remote-copy-relay", disabled: expired, onClick: copyCode }, copyState === "copied" ? t("copied") : t("remoteCopyRelay")),
+          remaining !== null && Number.isFinite(remaining) ? h11("span", { className: "ec-remote-code-countdown" + (expired ? " ec-remote-code-expired" : "") }, expired ? t("remoteCodeExpired") : t("remoteCodeExpiresIn", { time: formatRemoteCountdown(remaining) })) : null
         ),
-        copyState === "failed" ? h10("div", { className: "ec-note", role: "alert" }, t("remoteCopyFailed")) : null
+        copyState === "failed" ? h11("div", { className: "ec-note", role: "alert" }, t("remoteCopyFailed")) : null
       ));
     } else if (claimError) {
-      kids.push(h10("div", { key: "claimerr", className: "ec-note ec-group-claim-error", role: "alert" }, String(claimError)));
+      kids.push(h11("div", { key: "claimerr", className: "ec-note ec-group-claim-error", role: "alert" }, String(claimError)));
     } else {
-      kids.push(h10("div", { key: "claiming", className: "ec-note" }, h10(Spinner, { small: true }), " " + t("groupClaimingCode")));
+      kids.push(h11("div", { key: "claiming", className: "ec-note" }, h11(Spinner, { small: true }), " " + t("groupClaimingCode")));
     }
   } else if (status === "needs_user") {
-    kids.push(h10(
+    kids.push(h11(
       "div",
       { key: "needs", className: "ec-group-needs" },
-      h10("div", null, t("groupNeedsUserText") + (member.waitReason ? " · " + String(member.waitReason) : "")),
-      h10("button", {
+      h11("div", null, t("groupNeedsUserText") + (member.waitReason ? " · " + String(member.waitReason) : "")),
+      h11("button", {
         type: "button",
         className: "ec-btn ec-group-open-hub ec-group-open-dm",
         disabled: !canOpenDm,
@@ -9500,32 +11156,32 @@ function GroupMemberRunCard(props) {
       }, canOpenDm ? t("groupOpenInDmApproval") : t("groupOpenInHub"))
     ));
   } else if (status === "failed" || status === "timeout") {
-    kids.push(h10(
+    kids.push(h11(
       "div",
       { key: "failed", className: "ec-error-item ec-group-member-error", role: "alert" },
-      h10("div", { className: "ec-group-member-error-title" }, t(groupStatusKey(status))),
-      h10(
+      h11("div", { className: "ec-group-member-error-title" }, t(groupStatusKey(status))),
+      h11(
         "div",
         null,
         member.error ? String(member.error) : t(status === "timeout" ? "groupMemberTimeoutFallback" : "groupMemberFailedFallback"),
-        canOpenDm && errMentionsDm ? h10("button", { type: "button", className: "ec-link ec-group-open-dm", onClick: openDm }, t("groupOpenMemberDmView")) : null
+        canOpenDm && errMentionsDm ? h11("button", { type: "button", className: "ec-link ec-group-open-dm", onClick: openDm }, t("groupOpenMemberDmView")) : null
       )
     ));
   } else if (status === "cancelled") {
-    kids.push(h10(
+    kids.push(h11(
       "div",
       { key: "cancelled", className: "ec-group-cancel-note" },
       t("groupStatusCancelled") + (member.error ? " · " + String(member.error) : ""),
-      canOpenDm && errMentionsDm ? h10("button", { type: "button", className: "ec-link ec-group-open-dm", onClick: openDm }, t("groupOpenMemberDmView")) : null
+      canOpenDm && errMentionsDm ? h11("button", { type: "button", className: "ec-link ec-group-open-dm", onClick: openDm }, t("groupOpenMemberDmView")) : null
     ));
   } else if (status === "done") {
-    if (!props.hasMessage && member.text) kids.push(h10(CollapsibleText, { key: "done-text", t, text: String(member.text), className: "ec-group-msg-text" }));
-    else if (!props.hasMessage) kids.push(h10("div", { key: "done-note", className: "ec-note" }, t("groupDoneInMessages")));
-    else kids.push(h10("div", { key: "done-note", className: "ec-note" }, t("groupDoneInMessages")));
+    if (!props.hasMessage && member.text) kids.push(h11(CollapsibleText, { key: "done-text", t, text: String(member.text), className: "ec-group-msg-text" }));
+    else if (!props.hasMessage) kids.push(h11("div", { key: "done-note", className: "ec-note" }, t("groupDoneInMessages")));
+    else kids.push(h11("div", { key: "done-note", className: "ec-note" }, t("groupDoneInMessages")));
   } else {
-    kids.push(h10("div", { key: "unknown", className: "ec-note" }, t("groupStatusUnknown") + (member.error ? " · " + String(member.error) : "")));
+    kids.push(h11("div", { key: "unknown", className: "ec-note" }, t("groupStatusUnknown") + (member.error ? " · " + String(member.error) : "")));
   }
-  return h10("div", {
+  return h11("div", {
     className: "ec-group-member-run" + (props.highlight === true ? " ec-group-member-highlight" : ""),
     "data-member-id": memberId,
     "data-remote-request-id": typeof member.remoteRequestId === "string" && member.remoteRequestId ? member.remoteRequestId : void 0
@@ -9557,10 +11213,10 @@ function GroupRunCard(props) {
   const synthLabel = synth && typeof synth.roleName === "string" && synth.roleName ? synth.roleName : configuredSynthMember && configuredSynthMember.displayName ? configuredSynthMember.displayName + "·整合" : groupSynthesisRoleName(configuredSynthProvider);
   const synthAvatarKind = configuredSynthProvider === "gemini" ? "gemini" : configuredSynthProvider === "codex" ? "codex" : "deepseek";
   const hasSynthMessage = groupRunHasSynthesisMessage(messages, run.id);
-  const integPair = useState9(false);
+  const integPair = useState16(false);
   const integrating = integPair[0];
   const setIntegrating = integPair[1];
-  const integErrPair = useState9("");
+  const integErrPair = useState16("");
   const integErr = integErrPair[0];
   const setIntegErr = integErrPair[1];
   const doneMemberCount = allowed.filter(function(m) {
@@ -9583,7 +11239,7 @@ function GroupRunCard(props) {
       setIntegErr(remoteErrorText(t, err, "groupIntegrateFailed"));
     });
   };
-  const tracePair = useState9(false);
+  const tracePair = useState16(false);
   const traceOpen = tracePair[0];
   const setTraceOpen = tracePair[1];
   const rawTraces = run.contextTraces && typeof run.contextTraces === "object" ? run.contextTraces : null;
@@ -9595,22 +11251,22 @@ function GroupRunCard(props) {
     }) || null;
     return { memberId: m.memberId, name: meta && meta.displayName || (m.displayName || m.memberId), trace };
   }).filter(Boolean) : [];
-  return h10(
+  return h11(
     "div",
     {
       className: "ec-group-run-card" + (props.terminal ? " ec-group-run-card--terminal" : "") + (props.highlight === true ? " ec-group-highlight" : ""),
       "data-run-id": run.id
     },
-    h10(
+    h11(
       "div",
       { className: "ec-group-run-head" },
-      h10(GroupRunPill, { t, status: run.status || "queued", reason: routeText || void 0 }),
-      h10("span", { className: "ec-group-run-title" }, t(props.terminal ? "groupLastRunTitle" : "groupCurrentRunTitle")),
-      h10("span", { className: "ec-pill ec-pill--idle" }, h10("span", null, t(groupCallModeKey(run.callMode)))),
-      h10("button", { type: "button", className: "ec-link ec-group-run-refresh", onClick: function() {
+      h11(GroupRunPill, { t, status: run.status || "queued", reason: routeText || void 0 }),
+      h11("span", { className: "ec-group-run-title" }, t(props.terminal ? "groupLastRunTitle" : "groupCurrentRunTitle")),
+      h11("span", { className: "ec-pill ec-pill--idle" }, h11("span", null, t(groupCallModeKey(run.callMode)))),
+      h11("button", { type: "button", className: "ec-link ec-group-run-refresh", onClick: function() {
         if (typeof props.onReload === "function") props.onReload();
       } }, t("refresh")),
-      !props.terminal && typeof props.onCancel === "function" ? h10("button", {
+      !props.terminal && typeof props.onCancel === "function" ? h11("button", {
         type: "button",
         className: "ec-link ec-group-run-cancel",
         disabled: props.canceling === true,
@@ -9619,47 +11275,47 @@ function GroupRunCard(props) {
         }
       }, props.canceling === true ? t("groupCancelling") : t("groupRunCancelBtn")) : null
     ),
-    routeText ? h10("div", { className: "ec-group-route-reason" }, t("groupRouteReasonLabel") + "：" + routeText) : null,
-    allowed.length ? h10("div", { className: "ec-group-run-members" }, allowed.map(function(m) {
+    routeText ? h11("div", { className: "ec-group-route-reason" }, t("groupRouteReasonLabel") + "：" + routeText) : null,
+    allowed.length ? h11("div", { className: "ec-group-run-members" }, allowed.map(function(m) {
       const meta = modelList.find(function(x) {
         return x && x.id === m.memberId;
       }) || null;
       const key = "m-" + m.memberId;
       const hasMsg = groupRunHasMemberMessage(messages, run.id, m);
-      return h10(GroupMemberRunCard, { key, t, groupId: group.id, run, member: m, meta, hasMessage: hasMsg, codes: props.codes, claimErrors: props.claimErrors, now: props.now, onOpenHub: props.onOpenHub, onOpenMemberDm: props.onOpenMemberDm, onReload: props.onReload, onCancel: props.onCancel, canceling: props.canceling, highlight: !!(props.highlight === true && (props.highlightMemberId && props.highlightMemberId === m.memberId || props.highlightRemoteRequestId && props.highlightRemoteRequestId === m.remoteRequestId)) });
+      return h11(GroupMemberRunCard, { key, t, groupId: group.id, run, member: m, meta, hasMessage: hasMsg, codes: props.codes, claimErrors: props.claimErrors, now: props.now, onOpenHub: props.onOpenHub, onOpenMemberDm: props.onOpenMemberDm, onReload: props.onReload, onCancel: props.onCancel, canceling: props.canceling, highlight: !!(props.highlight === true && (props.highlightMemberId && props.highlightMemberId === m.memberId || props.highlightRemoteRequestId && props.highlightRemoteRequestId === m.remoteRequestId)) });
     })) : null,
-    synth ? h10(
+    synth ? h11(
       "div",
       { className: "ec-group-synth" },
-      h10(
+      h11(
         "div",
         { className: "ec-group-synth-head" },
-        h10(Avatar, { kind: synthAvatarKind, size: 22, alt: synthLabel }),
-        h10("span", { className: "ec-group-synth-name" }, synthLabel),
-        h10(GroupRunPill, { t, status: synth.status })
+        h11(Avatar, { kind: synthAvatarKind, size: 22, alt: synthLabel }),
+        h11("span", { className: "ec-group-synth-name" }, synthLabel),
+        h11(GroupRunPill, { t, status: synth.status })
       ),
-      synth.status === "done" ? hasSynthMessage ? h10("div", { className: "ec-note" }, t("groupDoneInMessages")) : synth.text ? h10(CollapsibleText, { t, text: String(synth.text), className: "ec-group-msg-text" }) : null : synth.status === "failed" ? h10("div", { className: "ec-error-item", role: "alert" }, synth.error ? String(synth.error) : t("groupSynthesisFailedFallback")) : synth.status === "cancelled" ? h10("div", { className: "ec-group-cancel-note" }, synth.error ? String(synth.error) : t("groupSynthesisCancelledFallback")) : h10("div", { className: "ec-note" }, synth.status === "queued" ? t("groupStatusQueued") : t("groupStatusRunning"))
+      synth.status === "done" ? hasSynthMessage ? h11("div", { className: "ec-note" }, t("groupDoneInMessages")) : synth.text ? h11(CollapsibleText, { t, text: String(synth.text), className: "ec-group-msg-text" }) : null : synth.status === "failed" ? h11("div", { className: "ec-error-item", role: "alert" }, synth.error ? String(synth.error) : t("groupSynthesisFailedFallback")) : synth.status === "cancelled" ? h11("div", { className: "ec-group-cancel-note" }, synth.error ? String(synth.error) : t("groupSynthesisCancelledFallback")) : h11("div", { className: "ec-note" }, synth.status === "queued" ? t("groupStatusQueued") : t("groupStatusRunning"))
     ) : null,
     // v5: while the handoff is unresolved the synthesis card states that it is
     // waiting — no fake "generating" spinner.
-    !synth && run.status === "waiting_handoff" ? h10(
+    !synth && run.status === "waiting_handoff" ? h11(
       "div",
       { className: "ec-group-synth ec-group-synth--waiting", role: "status" },
-      h10(
+      h11(
         "div",
         { className: "ec-group-synth-head" },
-        h10(Avatar, { kind: synthAvatarKind, size: 22, alt: synthLabel }),
-        h10("span", { className: "ec-group-synth-name" }, synthLabel),
-        h10("span", { className: "ec-group-tag ec-group-tag--waiting" }, t("groupStatusWaitingHandoff"))
+        h11(Avatar, { kind: synthAvatarKind, size: 22, alt: synthLabel }),
+        h11("span", { className: "ec-group-synth-name" }, synthLabel),
+        h11("span", { className: "ec-group-tag ec-group-tag--waiting" }, t("groupStatusWaitingHandoff"))
       ),
-      h10("div", { className: "ec-note" }, t(calledCount >= 2 ? "groupHandoffWaitSynthesisMulti" : "groupHandoffWaitSynthesisSingle"))
+      h11("div", { className: "ec-note" }, t(calledCount >= 2 ? "groupHandoffWaitSynthesisMulti" : "groupHandoffWaitSynthesisSingle"))
     ) : null,
     // Slim default: synthesis is OFF; an explicit one-click integration is
     // offered only for finished runs with at least two successful members.
-    canIntegrate ? h10(
+    canIntegrate ? h11(
       "div",
       { className: "ec-group-integrate-row" },
-      h10("button", {
+      h11("button", {
         type: "button",
         className: "ec-btn ec-group-integrate-btn",
         disabled: integrating,
@@ -9667,12 +11323,12 @@ function GroupRunCard(props) {
         "aria-busy": integrating ? "true" : void 0,
         onClick: doIntegrate
       }, integrating ? t("groupIntegrateRunning") : t("groupIntegrateBtn")),
-      integErr ? h10("span", { className: "ec-group-integrate-error", role: "alert" }, integErr) : null
+      integErr ? h11("span", { className: "ec-group-integrate-error", role: "alert" }, integErr) : null
     ) : null,
-    traceRows.length ? h10(
+    traceRows.length ? h11(
       "div",
       { className: "ec-group-context-trace" },
-      h10("button", {
+      h11("button", {
         type: "button",
         className: "ec-link ec-group-context-btn",
         "aria-expanded": traceOpen ? "true" : "false",
@@ -9680,7 +11336,7 @@ function GroupRunCard(props) {
           setTraceOpen(!traceOpen);
         }
       }, t("groupContextTraceBtn") + (traceOpen ? " ▾" : " ▸")),
-      traceOpen ? h10(
+      traceOpen ? h11(
         "div",
         { className: "ec-group-context-list" },
         traceRows.map(function(row) {
@@ -9690,16 +11346,16 @@ function GroupRunCard(props) {
           const cards = recent.cards && typeof recent.cards === "object" ? recent.cards : {};
           const expanded = Array.isArray(recent.expanded) ? recent.expanded : [];
           const omitted = (Number(hot.omittedCount) || 0) + (Number(cards.omittedCount) || 0);
-          return h10(
+          return h11(
             "div",
             { key: "trace-" + row.memberId, className: "ec-group-context-member", "data-member-id": row.memberId },
-            h10(
+            h11(
               "div",
               { className: "ec-group-context-head" },
-              h10("strong", null, row.name),
-              h10("span", { className: "ec-note" }, t("groupContextTraceSummary", { cards: Array.isArray(cards.turnIds) ? cards.turnIds.length : 0, expand: expanded.length }))
+              h11("strong", null, row.name),
+              h11("span", { className: "ec-note" }, t("groupContextTraceSummary", { cards: Array.isArray(cards.turnIds) ? cards.turnIds.length : 0, expand: expanded.length }))
             ),
-            h10("div", { className: "ec-note" }, t("groupContextTraceHot", { hot: Array.isArray(hot.messageIds) ? hot.messageIds.length : 0, trunc: Array.isArray(hot.truncatedMessageIds) ? hot.truncatedMessageIds.length : 0 }) + (omitted ? " · " + t("groupContextTraceOmitted", { n: omitted }) : ""))
+            h11("div", { className: "ec-note" }, t("groupContextTraceHot", { hot: Array.isArray(hot.messageIds) ? hot.messageIds.length : 0, trunc: Array.isArray(hot.truncatedMessageIds) ? hot.truncatedMessageIds.length : 0 }) + (omitted ? " · " + t("groupContextTraceOmitted", { n: omitted }) : ""))
           );
         })
       ) : null
@@ -9710,10 +11366,10 @@ function GroupTurnCards(props) {
   const t = props.t;
   const turns = Array.isArray(props.turns) ? props.turns : [];
   const messages = Array.isArray(props.messages) ? props.messages : [];
-  const pair = useState9(false);
+  const pair = useState16(false);
   const open = pair[0];
   const setOpen = pair[1];
-  const expandedPair = useState9("");
+  const expandedPair = useState16("");
   const expandedId = expandedPair[0];
   const setExpandedId = expandedPair[1];
   if (!turns.length) return null;
@@ -9725,10 +11381,10 @@ function GroupTurnCards(props) {
   const tap = function(id) {
     setExpandedId(expandedId === id ? "" : id);
   };
-  return h10(
+  return h11(
     "div",
     { className: "ec-group-turn-cards" },
-    h10("button", {
+    h11("button", {
       type: "button",
       className: "ec-link ec-group-turn-cards-toggle",
       "aria-expanded": open ? "true" : "false",
@@ -9736,7 +11392,7 @@ function GroupTurnCards(props) {
         setOpen(!open);
       }
     }, (open ? t("groupTurnCardsHide") : t("groupTurnCardsToggle", { n: turns.length })) + (open ? " ▾" : " ▸")),
-    open ? h10("div", { className: "ec-group-turn-cards-list" }, shown.map(function(card) {
+    open ? h11("div", { className: "ec-group-turn-cards-list" }, shown.map(function(card) {
       if (!card || !card.turnId) return null;
       const rows = [];
       const addRow = function(key, label, status, summary, messageId) {
@@ -9745,19 +11401,19 @@ function GroupTurnCards(props) {
         const full = entry && typeof entry.text === "string" ? entry.text : "";
         const isOpen = expandedId === rowKey;
         rows.push(
-          h10(
+          h11(
             "div",
             { key: rowKey, className: "ec-group-turn-row", "data-member-id": key },
-            h10(
+            h11(
               "div",
               { className: "ec-group-turn-row-head" },
-              h10("span", { className: "ec-group-turn-row-name" }, label + "（" + (status || "") + "）"),
-              h10("span", { className: "ec-group-turn-row-summary" }, summary || t("groupTurnNoText")),
-              messageId ? h10("button", { type: "button", className: "ec-link ec-group-turn-expand", "aria-expanded": isOpen ? "true" : "false", onClick: function() {
+              h11("span", { className: "ec-group-turn-row-name" }, label + "（" + (status || "") + "）"),
+              h11("span", { className: "ec-group-turn-row-summary" }, summary || t("groupTurnNoText")),
+              messageId ? h11("button", { type: "button", className: "ec-link ec-group-turn-expand", "aria-expanded": isOpen ? "true" : "false", onClick: function() {
                 tap(rowKey);
               } }, isOpen ? t("groupTurnCollapse") : t("groupTurnExpand")) : null
             ),
-            isOpen ? h10("div", { className: "ec-group-turn-original" }, full || t("groupTurnOriginalMissing")) : null
+            isOpen ? h11("div", { className: "ec-group-turn-original" }, full || t("groupTurnOriginalMissing")) : null
           )
         );
       };
@@ -9769,16 +11425,16 @@ function GroupTurnCards(props) {
         const s = card.synthesisRef;
         addRow("synthesis", s.roleName || s.displayName || "整合", s.status || "done", s.localSummary, s.messageId);
       }
-      return h10(
+      return h11(
         "div",
         { key: "turn-" + card.turnId, className: "ec-group-turn-card", "data-turn-id": card.turnId },
-        h10(
+        h11(
           "div",
           { className: "ec-group-turn-head" },
-          h10("span", { className: "ec-group-turn-id" }, t("groupTurnCardTitle", { id: card.turnId })),
-          h10("span", { className: "ec-pill ec-pill--idle" }, card.status || "")
+          h11("span", { className: "ec-group-turn-id" }, t("groupTurnCardTitle", { id: card.turnId })),
+          h11("span", { className: "ec-pill ec-pill--idle" }, card.status || "")
         ),
-        h10("div", { className: "ec-group-turn-user" }, h10("span", { className: "ec-note" }, t("groupTurnUserLabel")), card.userModelTextExcerpt || t("groupTurnNoText")),
+        h11("div", { className: "ec-group-turn-user" }, h11("span", { className: "ec-note" }, t("groupTurnUserLabel")), card.userModelTextExcerpt || t("groupTurnNoText")),
         rows
       );
     })) : null
@@ -9786,7 +11442,7 @@ function GroupTurnCards(props) {
 }
 function GroupMessageActions(props) {
   const t = props.t;
-  const pair = useState9("");
+  const pair = useState16("");
   const copyState = pair[0];
   const setCopyState = pair[1];
   const doCopy = function() {
@@ -9797,11 +11453,11 @@ function GroupMessageActions(props) {
       setCopyState("failed");
     });
   };
-  return h10(
+  return h11(
     "div",
     { className: "ec-group-msg-actions" },
-    h10("button", { type: "button", className: "ec-link ec-group-msg-action", onClick: doCopy }, copyState === "copied" ? t("copied") : t("copy")),
-    copyState === "failed" ? h10("span", { className: "ec-note", role: "alert" }, t("groupCopyFailed")) : null
+    h11("button", { type: "button", className: "ec-link ec-group-msg-action", onClick: doCopy }, copyState === "copied" ? t("copied") : t("copy")),
+    copyState === "failed" ? h11("span", { className: "ec-note", role: "alert" }, t("groupCopyFailed")) : null
   );
 }
 function groupHandoffTarget(group, handoff) {
@@ -9827,10 +11483,10 @@ function groupHandoffInstruction(handoff) {
 function GroupHandoffCard(props) {
   const t = props.t;
   const info = props.info;
-  const busyPair = useState9(false);
+  const busyPair = useState16(false);
   const busy = busyPair[0];
   const setBusy = busyPair[1];
-  const errPair = useState9("");
+  const errPair = useState16("");
   const error = errPair[0];
   const setError = errPair[1];
   if (!info) return null;
@@ -9868,36 +11524,36 @@ function GroupHandoffCard(props) {
       setError(t("groupHandoffFailed"));
     });
   };
-  return h10(
+  return h11(
     "div",
     { className: "ec-group-handoff-card", "data-handoff-to": info.to },
-    h10(
+    h11(
       "div",
       { className: "ec-group-handoff-head" },
-      h10("span", { className: "ec-group-handoff-badge" }, t("groupHandoffBadge")),
-      info.effort ? h10("span", { className: "ec-group-handoff-effort" }, t(info.effort === "high" ? "groupHandoffEffortHigh" : "groupHandoffEffortNormal")) : null,
-      h10("span", { className: "ec-group-handoff-task" }, t("groupHandoffSuggestion", { name, task: info.task }))
+      h11("span", { className: "ec-group-handoff-badge" }, t("groupHandoffBadge")),
+      info.effort ? h11("span", { className: "ec-group-handoff-effort" }, t(info.effort === "high" ? "groupHandoffEffortHigh" : "groupHandoffEffortNormal")) : null,
+      h11("span", { className: "ec-group-handoff-task" }, t("groupHandoffSuggestion", { name, task: info.task }))
     ),
-    info.report ? h10("div", { className: "ec-group-handoff-report" }, t("groupHandoffReport", { path: info.report })) : null,
-    status ? h10("div", { className: "ec-group-handoff-hint", role: "status" }, status) : null,
-    h10(
+    info.report ? h11("div", { className: "ec-group-handoff-report" }, t("groupHandoffReport", { path: info.report })) : null,
+    status ? h11("div", { className: "ec-group-handoff-hint", role: "status" }, status) : null,
+    h11(
       "div",
       { className: "ec-group-handoff-actions" },
-      canCancel ? h10("button", { type: "button", className: "ec-btn", onClick: function() {
+      canCancel ? h11("button", { type: "button", className: "ec-btn", onClick: function() {
         Promise.resolve().then(function() {
           return props.onHandoffCancel(props.sourceMessageId);
         }).catch(function() {
           setError(t("groupHandoffFailed"));
         });
       } }, t("cancel")) : null,
-      checking || dispatched ? null : h10("button", {
+      checking || dispatched ? null : h11("button", {
         type: "button",
         className: "ec-btn ec-btn--primary ec-group-handoff-go",
         disabled: busy || running,
         title: running ? t("groupHandoffRunningHint") : void 0,
         onClick: doSend
       }, busy ? t("groupHandoffSending") : countdown ? t("groupRelayNow") : t("groupHandoffGo", { name })),
-      canCancel || dispatched ? null : h10("button", {
+      canCancel || dispatched ? null : h11("button", {
         type: "button",
         className: "ec-btn ec-group-handoff-fill",
         disabled: busy,
@@ -9906,8 +11562,8 @@ function GroupHandoffCard(props) {
         }
       }, t("groupHandoffFill"))
     ),
-    running ? h10("div", { className: "ec-group-handoff-hint" }, t("groupHandoffRunningHint")) : null,
-    error && !dispatched && card.state !== "cancelled" ? h10("div", { className: "ec-group-handoff-error", role: "alert" }, error) : null
+    running ? h11("div", { className: "ec-group-handoff-hint" }, t("groupHandoffRunningHint")) : null,
+    error && !dispatched && card.state !== "cancelled" ? h11("div", { className: "ec-group-handoff-error", role: "alert" }, error) : null
   );
 }
 function GroupMessageItem(props) {
@@ -9915,59 +11571,59 @@ function GroupMessageItem(props) {
   const msg = props.msg || {};
   const role = msg.role === "user" ? "user" : msg.role === "system" ? "system" : "member";
   const text = typeof msg.text === "string" ? msg.text : "";
-  const cleanupPair = useState9(false);
+  const cleanupPair = useState16(false);
   const cleanupOpen = cleanupPair[0];
   const setCleanupOpen = cleanupPair[1];
-  const revealErrPair = useState9("");
+  const revealErrPair = useState16("");
   const revealError = revealErrPair[0];
   const setRevealError = revealErrPair[1];
   const revealContext = { groupId: props.group && props.group.id || "", anchorId: props.anchorId || "" };
-  if (msg.meta?.kind === "quota_notice") return h10(
+  if (msg.meta?.kind === "quota_notice") return h11(
     "div",
     { className: "ec-assistant" },
-    h10(Avatar, { kind: groupMemberAvatarKind({ id: msg.memberId }), size: 28 }),
-    h10(
+    h11(Avatar, { kind: groupMemberAvatarKind({ id: msg.memberId }), size: 28 }),
+    h11(
       "div",
       { className: "ec-group-msg-card" },
-      h10("strong", null, msg.displayName || msg.memberId),
-      h10("small", { className: "ec-group-tag" }, "休假通知"),
-      h10("div", null, text)
+      h11("strong", null, msg.displayName || msg.memberId),
+      h11("small", { className: "ec-group-tag" }, "休假通知"),
+      h11("div", null, text)
     )
   );
   if (role === "system") {
     const report = msg.meta?.externalReport;
-    if (report) return h10(
+    if (report) return h11(
       "div",
       { className: "ec-web-box" },
-      h10("small", null, t("webReport")),
-      h10("strong", null, report.title),
-      h10("span", null, text.split("\n").slice(1, -1).join("\n")),
-      h10("button", { type: "button", className: "ec-link ec-file-link", title: t("groupRevealTitle", { path: report.relPath }), onClick: function() {
+      h11("small", null, t("webReport")),
+      h11("strong", null, report.title),
+      h11("span", null, text.split("\n").slice(1, -1).join("\n")),
+      h11("button", { type: "button", className: "ec-link ec-file-link", title: t("groupRevealTitle", { path: report.relPath }), onClick: function() {
         revealPath(report.relPath, revealContext).then(function() {
         }, function(err) {
           setRevealError(revealErrorText(t, err));
         });
       } }, report.relPath),
-      h10("button", { type: "button", className: "ec-link", onClick: () => copyText(report.relPath).catch(() => {
+      h11("button", { type: "button", className: "ec-link", onClick: () => copyText(report.relPath).catch(() => {
       }) }, t("copy")),
-      revealError ? h10("div", { className: "ec-note ec-group-reveal-error", role: "alert" }, revealError) : null
+      revealError ? h11("div", { className: "ec-note ec-group-reveal-error", role: "alert" }, revealError) : null
     );
     const rec = msg.handoffRecord;
-    return h10("div", { className: "ec-group-sys" }, h10("span", null, rec ? t(rec.auto ? "groupRelayRecord" : "groupRelayConfirm", rec) : text));
+    return h11("div", { className: "ec-group-sys" }, h11("span", null, rec ? t(rec.auto ? "groupRelayRecord" : "groupRelayConfirm", rec) : text));
   }
   if (role === "user") {
     const cleanup = msg.cleanup && msg.cleanup.changed === true && typeof msg.modelText === "string" && msg.modelText !== text ? msg.cleanup : null;
-    return h10(
+    return h11(
       "div",
       { className: "ec-user-row ec-group-user-row" },
-      h10(
+      h11(
         "div",
         { className: "ec-group-user-col" },
-        h10("div", { className: "ec-user-bubble ec-group-user-bubble" }, h10(MessageAttachments, { attachments: msg.attachments }), h10(CollapsibleText, { t, text, className: "ec-group-msg-text", mentionMembers: props.group && Array.isArray(props.group.members) ? props.group.members : [], revealContext })),
-        cleanup ? h10(
+        h11("div", { className: "ec-user-bubble ec-group-user-bubble" }, h11(MessageAttachments, { attachments: msg.attachments }), h11(CollapsibleText, { t, text, className: "ec-group-msg-text", mentionMembers: props.group && Array.isArray(props.group.members) ? props.group.members : [], revealContext })),
+        cleanup ? h11(
           "div",
           { className: "ec-group-cleanup" },
-          h10("button", {
+          h11("button", {
             type: "button",
             className: "ec-link ec-group-cleanup-badge",
             "aria-expanded": cleanupOpen ? "true" : "false",
@@ -9975,14 +11631,14 @@ function GroupMessageItem(props) {
               setCleanupOpen(!cleanupOpen);
             }
           }, cleanupOpen ? t("groupVoiceCleanupHide") : t("groupVoiceCleanupBadge", { n: Number(cleanup.removedChars) || 0 })),
-          cleanupOpen ? h10(
+          cleanupOpen ? h11(
             "div",
             { className: "ec-group-cleanup-diff" },
-            h10("div", { className: "ec-note" }, t("groupVoiceCleanupSent")),
-            h10("div", { className: "ec-group-cleanup-sent" }, msg.modelText)
+            h11("div", { className: "ec-note" }, t("groupVoiceCleanupSent")),
+            h11("div", { className: "ec-group-cleanup-sent" }, msg.modelText)
           ) : null
         ) : null,
-        h10(GroupMessageActions, {
+        h11(GroupMessageActions, {
           t,
           text,
           onReload: props.onReload
@@ -9998,24 +11654,24 @@ function GroupMessageItem(props) {
   const isSynth = isGroupSynthesisRoleName(msg.roleName);
   const isGeminiApp = msg.channel === "gemini-app";
   const kind = memberMeta ? groupMemberAvatarKind(memberMeta) : msg.memberId === "gemini" ? "gemini" : "deepseek";
-  return h10(
+  return h11(
     "div",
     { className: "ec-assistant ec-group-assistant", "data-channel": typeof msg.channel === "string" ? msg.channel : void 0 },
-    h10("span", { className: "ec-assistant-av" }, h10(Avatar, { kind, size: 28, alt: displayName })),
-    h10(
+    h11("span", { className: "ec-assistant-av" }, h11(Avatar, { kind, size: 28, alt: displayName })),
+    h11(
       "div",
       { className: "ec-assistant-body ec-group-msg-col" },
-      h10(
+      h11(
         "div",
         { className: "ec-group-msg-head" },
         // v5 manual import: the source badge IS the name ("Gemini · 经 Gemini App（手动）"),
         // so the header never reads as an ordinary Antigravity reply.
-        h10("span", { className: "ec-group-msg-name" + (isGeminiApp ? " ec-group-msg-name--gemini-app" : "") }, isGeminiApp ? t("groupChannelGeminiApp") : displayName),
-        isSynth ? h10("span", { className: "ec-group-tag ec-group-tag--integration" }, roleName || t("groupIntegrationTag")) : null,
-        msg.channel === "intranet" ? h10("span", { className: "ec-group-tag ec-group-tag--intranet" }, t("groupChannelIntranet")) : null
+        h11("span", { className: "ec-group-msg-name" + (isGeminiApp ? " ec-group-msg-name--gemini-app" : "") }, isGeminiApp ? t("groupChannelGeminiApp") : displayName),
+        isSynth ? h11("span", { className: "ec-group-tag ec-group-tag--integration" }, roleName || t("groupIntegrationTag")) : null,
+        msg.channel === "intranet" ? h11("span", { className: "ec-group-tag ec-group-tag--intranet" }, t("groupChannelIntranet")) : null
       ),
-      h10("div", { className: "ec-group-msg-card" }, h10(CollapsibleText, { t, text, className: "ec-group-msg-text", mentionMembers: props.group && Array.isArray(props.group.members) ? props.group.members : [], revealContext })),
-      h10(GroupMessageActions, {
+      h11("div", { className: "ec-group-msg-card" }, h11(CollapsibleText, { t, text, className: "ec-group-msg-text", mentionMembers: props.group && Array.isArray(props.group.members) ? props.group.members : [], revealContext })),
+      h11(GroupMessageActions, {
         t,
         text,
         onReload: props.onReload
@@ -10023,7 +11679,7 @@ function GroupMessageItem(props) {
       function() {
         const hInfo = groupHandoffTarget(props.group, msg.handoff);
         const hRunning = props.busyMemberIds && typeof props.busyMemberIds.has === "function" ? !!hInfo && props.busyMemberIds.has(hInfo.to) : props.groupRunning === true;
-        return h10(GroupHandoffCard, {
+        return h11(GroupHandoffCard, {
           t,
           info: hInfo,
           sourceMessageId: msg.id,
@@ -10041,6 +11697,13 @@ function GroupMessageItem(props) {
     )
   );
 }
+
+// src/client/group-composer.js
+var import_react18 = __toESM(require("react"), 1);
+var useState17 = import_react18.default.useState;
+var useRef12 = import_react18.default.useRef;
+var useEffect16 = import_react18.default.useEffect;
+var h12 = import_react18.default.createElement;
 function groupMentionAt(text, caret) {
   const s = typeof text === "string" ? text : "";
   const raw = Number.isFinite(caret) ? caret : s.length;
@@ -10095,34 +11758,34 @@ function GroupComposer(props) {
   const t = props.t;
   const group = props.group || null;
   const groupId = group && typeof group.id === "string" ? group.id : "";
-  const draftPair = useState9("");
+  const draftPair = useState17("");
   const draft = draftPair[0];
   const setDraftState = (value) => {
     groupDrafts.set(groupId, value);
     draftPair[1](value);
   };
-  const draftRef = useRef7("");
+  const draftRef = useRef12("");
   draftRef.current = draft;
-  const groupRef = useRef7(groupId);
+  const groupRef = useRef12(groupId);
   groupRef.current = groupId;
-  const confirmPair = useState9(null);
+  const confirmPair = useState17(null);
   const pendingConfirm = confirmPair[0];
   const setPendingConfirm = confirmPair[1];
-  const sendPair = useState9(false);
+  const sendPair = useState17(false);
   const sending = sendPair[0];
   const setSending = sendPair[1];
-  const errPair = useState9("");
+  const errPair = useState17("");
   const error = errPair[0];
   const setError = errPair[1];
-  const voiceActivePair = useState9(false);
+  const voiceActivePair = useState17(false);
   const voiceActive = voiceActivePair[0];
   const setVoiceActive = voiceActivePair[1];
-  const taRef = useRef7(null);
-  const composingRef = useRef7(false);
-  const sendingRef = useRef7(false);
-  const opLockRef = useRef7(false);
-  const seqRef = useRef7(0);
-  const mentionPair = useState9(null);
+  const taRef = useRef12(null);
+  const composingRef = useRef12(false);
+  const sendingRef = useRef12(false);
+  const opLockRef = useRef12(false);
+  const seqRef = useRef12(0);
+  const mentionPair = useState17(null);
   const mention = mentionPair[0];
   const setMention = mentionPair[1];
   const updateMentionFrom = function(text, caret) {
@@ -10133,7 +11796,7 @@ function GroupComposer(props) {
     }
     setMention({ start: seg.start, end: seg.end, query: seg.query, index: 0 });
   };
-  useEffect9(function() {
+  useEffect16(function() {
     seqRef.current += 1;
     opLockRef.current = false;
     sendingRef.current = false;
@@ -10144,18 +11807,18 @@ function GroupComposer(props) {
     setSending(false);
     setError("");
   }, [groupId]);
-  useEffect9(function() {
+  useEffect16(function() {
     return function() {
       seqRef.current += 1;
       opLockRef.current = false;
       sendingRef.current = false;
     };
   }, []);
-  useEffect9(function() {
+  useEffect16(function() {
     resizeNativeTextarea(taRef.current, draft);
   }, [draft]);
-  const fillSeqRef = useRef7(0);
-  useEffect9(function() {
+  const fillSeqRef = useRef12(0);
+  useEffect16(function() {
     const fill = props.fillDraft;
     if (!fill || typeof fill !== "object") return;
     const seq = typeof fill.seq === "number" ? fill.seq : 0;
@@ -10186,7 +11849,7 @@ function GroupComposer(props) {
   if (autoRoute.error) routeErrorText = t(groupRouteErrorKey(autoRoute.error));
   const runningHere = props.runningHere === true;
   const canSend = !!groupId && !runningHere && !props.stopping && !sending && !overLimit && !media.pending && (draft.trim().length > 0 || media.list.length > 0) && !routeErrorText && calledIds.length > 0;
-  useEffect9(() => {
+  useEffect16(() => {
     if (runningHere) setPendingConfirm(null);
   }, [runningHere]);
   const mentionItems = mention ? groupMentionCandidates(enabledMembers, mention.query, t) : [];
@@ -10334,8 +11997,8 @@ function GroupComposer(props) {
     submit();
   };
   let hint;
-  if (overLimit) hint = h10("span", { className: "ec-over-limit", role: "alert" }, t("groupTextTooLong", { max: GROUP_MAX_TEXT_CHARS }));
-  else if (draft.length > 17e3) hint = h10("span", null, t("charCount", { n: draft.length }));
+  if (overLimit) hint = h12("span", { className: "ec-over-limit", role: "alert" }, t("groupTextTooLong", { max: GROUP_MAX_TEXT_CHARS }));
+  else if (draft.length > 17e3) hint = h12("span", null, t("charCount", { n: draft.length }));
   else hint = null;
   const sendTitle = sending ? t("sending") : t("send");
   return SharedComposerShell({
@@ -10345,14 +12008,14 @@ function GroupComposer(props) {
     media,
     // Sending without an explicit @member calls everyone enabled: confirm first.
     top: [
-      pendingConfirm ? h10(
+      pendingConfirm ? h12(
         "div",
         { className: "ec-group-confirm-all", role: "alertdialog", "aria-label": t("groupConfirmAllLabel") },
-        h10("span", { className: "ec-group-confirm-all-text" }, t("groupConfirmAllText", { names: pendingConfirm.calledNames.join("、") })),
-        h10("button", { type: "button", className: "ec-btn ec-btn--primary ec-group-confirm-all-send", disabled: !canSend, onClick: confirmAllSend }, t("groupConfirmAllSend")),
-        h10("button", { type: "button", className: "ec-btn ec-group-confirm-all-cancel", disabled: sending, onClick: cancelConfirmAll }, t("groupConfirmAllCancel"))
+        h12("span", { className: "ec-group-confirm-all-text" }, t("groupConfirmAllText", { names: pendingConfirm.calledNames.join("、") })),
+        h12("button", { type: "button", className: "ec-btn ec-btn--primary ec-group-confirm-all-send", disabled: !canSend, onClick: confirmAllSend }, t("groupConfirmAllSend")),
+        h12("button", { type: "button", className: "ec-btn ec-group-confirm-all-cancel", disabled: sending, onClick: cancelConfirmAll }, t("groupConfirmAllCancel"))
       ) : null,
-      routeErrorText ? h10("div", { className: "ec-group-route-error", role: "alert" }, routeErrorText) : null
+      routeErrorText ? h12("div", { className: "ec-group-route-error", role: "alert" }, routeErrorText) : null
     ],
     error,
     showDismiss: true,
@@ -10409,12 +12072,12 @@ function GroupComposer(props) {
         }
       }
     },
-    menu: mention && mentionItems.length ? h10(
+    menu: mention && mentionItems.length ? h12(
       "div",
       { id: "ec-group-mention-menu", className: "ec-group-mention-menu", role: "listbox", "aria-label": t("groupMentionMenuLabel") },
       mentionItems.map(function(item, ii) {
         const active = ii === mentionActive;
-        return h10("button", {
+        return h12("button", {
           key: item.key,
           id: "ec-group-mention-opt-" + ii,
           type: "button",
@@ -10430,24 +12093,289 @@ function GroupComposer(props) {
           onClick: function() {
             selectMention(item);
           }
-        }, h10("span", { className: "ec-group-mention-name" }, "@" + item.insert));
+        }, h12("span", { className: "ec-group-mention-name" }, "@" + item.insert));
       })
     ) : null,
     hint,
     voiceActive,
     trailing: [
-      h10(EcVoiceButton, { t, sessionId: groupId, disabled: groupVoiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertGroupVoiceText, onActiveChange: setVoiceActive }),
-      runningHere ? h10("button", {
+      h12(EcVoiceButton, { t, sessionId: groupId, disabled: groupVoiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertGroupVoiceText, onActiveChange: setVoiceActive }),
+      runningHere ? h12("button", {
         type: "button",
         className: "ec-stop-btn ec-native-primary",
         disabled: !!props.stopping,
         "aria-label": t("stop"),
         title: t(props.stopping ? "stopping" : "stop"),
         onClick: () => props.onStop()
-      }, EC_STOP_SVG) : h10("button", { type: "button", className: "ec-send-btn ec-native-primary", title: sendTitle, "aria-label": sendTitle, "aria-busy": sending ? "true" : void 0, disabled: !canSend, onClick: submit }, EC_SEND_SVG)
+      }, EC_STOP_SVG) : h12("button", { type: "button", className: "ec-send-btn ec-native-primary", title: sendTitle, "aria-label": sendTitle, "aria-busy": sending ? "true" : void 0, disabled: !canSend, onClick: submit }, EC_SEND_SVG)
     ]
   });
 }
+
+// src/client/member-panel.js
+var import_react19 = __toESM(require("react"), 1);
+var h13 = import_react19.default.createElement;
+var sandboxNames = { "read-only": "只读", "workspace-write": "工作区可写", "danger-full-access": "完全访问" };
+var option = (value, text) => h13("option", { key: value, value }, text);
+var button = (text, onClick, disabled) => h13("button", { type: "button", className: "ec-btn", onClick, disabled }, text);
+var field = (label, control) => h13("label", { className: "ec-group-field" }, label, control);
+var notice = (error) => error ? h13("div", { role: "alert", className: "ec-errorbar" }, error) : null;
+function MemberConfigCard({ entry, group, anchor, t, onUpdateGroup, onClose, cardRef }) {
+  const { m, name, label, avatar, mention, dm } = entry;
+  const codex = m.provider === "codex";
+  const gemini = m.provider === "gemini";
+  const remote = m.id === "ds_intranet";
+  const provider = remote ? "内网" : gemini ? "Antigravity" : codex ? "Codex" : "本地";
+  const [displayName, rename] = import_react19.default.useState(name);
+  const [enabled, enable] = import_react19.default.useState(m.enabled !== false);
+  const [modelId, chooseModel] = import_react19.default.useState(m.modelId || (codex ? CODEX_DEFAULT_MODEL : ""));
+  const [effort, chooseEffort] = import_react19.default.useState(m.defaultEffort || (codex ? "medium" : gemini ? "high" : "auto"));
+  const [sandbox, chooseSandbox] = import_react19.default.useState(group.codexSandbox || CODEX_DEFAULT_SANDBOX);
+  const [models, setModels] = import_react19.default.useState([]);
+  const [saving, setSaving] = import_react19.default.useState(false);
+  const [error, setError] = import_react19.default.useState("");
+  const lock = import_react19.default.useRef(false);
+  import_react19.default.useEffect(() => {
+    if (!codex) return;
+    let live = true;
+    getJsonSameOrigin(CODEX_MODELS_URL).then((data) => {
+      if (live) setModels(normalizeCodexModels(data));
+    }, () => {
+    });
+    return () => {
+      live = false;
+    };
+  }, [codex]);
+  const choices = new Map(codex ? models.map((x) => [x.slug, x.display_name]) : MODEL_OPTIONS.map((x) => [x.id, x.label]));
+  if (codex && !choices.has(CODEX_DEFAULT_MODEL)) choices.set(CODEX_DEFAULT_MODEL, CODEX_DEFAULT_MODEL);
+  if (gemini) choices.set("", "跟随默认");
+  if (!choices.has(modelId)) choices.set(modelId, modelId);
+  const known = models.find((x) => x.slug === modelId);
+  const levels = codex ? known?.supported_reasoning_levels.length ? codexEffortChoices(models, modelId) : ["low", "medium", "high", "xhigh"] : gemini ? ["low", "medium", "high"] : ["auto", "normal", "high"];
+  const fallback = known?.default_reasoning_level || (gemini ? "high" : codex ? "medium" : "auto");
+  const selected = levels.includes(effort) ? effort : levels.includes(fallback) ? fallback : levels[0];
+  const effortLabel = (v) => v === "auto" ? "自动" : v === "normal" ? "普通" : t(CODEX_EFFORT_LABEL_KEYS[v]);
+  async function locate() {
+    setError("");
+    try {
+      const { personas } = await getJsonSameOrigin(PERSONA_LIST_URL);
+      const file = personas?.find((x) => x?.memberId === m.id);
+      if (!file?.path) return setError("未找到该成员的人设文件。");
+      await revealPath(file.path, { groupId: group.id, anchorId: anchor });
+    } catch (err) {
+      setError(revealErrorText(t, err));
+    }
+  }
+  async function save() {
+    if (lock.current) return;
+    const clean = displayName.trim();
+    if (!clean || clean.length > 40) return setError("显示名需为 1–40 字。");
+    lock.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      const employee = { id: m.id, displayName: clean, modelId, defaultEffort: remote ? m.defaultEffort || "auto" : selected };
+      await postJsonRemote(EMPLOYEE_SAVE_URL, { group_id: group.id, employee });
+      const members = group.members.map((item) => {
+        const { id, provider: provider2, displayName: displayName2, modelId: modelId2, defaultEffort, defaultChannel, supportedChannels, roleName, prompt, keywords } = item;
+        const member = { id, provider: provider2, displayName: displayName2, modelId: modelId2, defaultEffort, defaultChannel, supportedChannels, roleName, prompt, keywords, enabled: item.enabled !== false };
+        return id === m.id ? { ...member, ...employee, enabled } : member;
+      });
+      const patch = { group_id: group.id, members };
+      if (!enabled && group.synthesis && group.synthesisExecutor === m.id) patch.synthesis = false;
+      if (codex) {
+        if (anchor) await postJsonRemote(CODEX_PREFS_URL, { dsh_session_id: anchor, sandbox });
+        patch.codexSandbox = sandbox;
+      }
+      await onUpdateGroup(patch);
+      onClose();
+    } catch (err) {
+      setError(remoteErrorText(t, err, "groupDistSaveFailed"));
+    } finally {
+      lock.current = false;
+      setSaving(false);
+    }
+  }
+  return h13(
+    "div",
+    { className: "ec-qq-member-card", ref: cardRef, role: "dialog", "aria-label": name },
+    h13(
+      "div",
+      { className: "ec-member-profile" },
+      avatar(44),
+      h13("div", null, h13("strong", null, name), h13("small", null, provider + " · " + label)),
+      button("×", onClose, saving)
+    ),
+    notice(error),
+    h13(ToggleSwitch, { label: t("groupEnableHere"), checked: enabled, disabled: saving, onChange: enable }),
+    h13("small", null, "显示名、模型和思考强度同步到所有群。"),
+    field("显示名", h13("input", {
+      className: "ec-group-input",
+      value: displayName,
+      maxLength: 40,
+      disabled: saving,
+      onChange: (e) => rename(e.target.value)
+    })),
+    field("模型", codex || gemini ? h13("select", {
+      className: "ec-group-select",
+      value: modelId,
+      disabled: saving,
+      onChange: (e) => chooseModel(e.target.value)
+    }, Array.from(choices, ([id, text]) => option(id, text))) : h13("span", null, modelId || (remote ? "内网远端配置" : "跟随本机 DSH"))),
+    field("思考强度", h13("select", {
+      className: "ec-group-select",
+      value: remote ? "" : selected,
+      disabled: saving || remote,
+      onChange: (e) => chooseEffort(e.target.value)
+    }, remote ? option("", "由内网远端控制") : levels.map((v) => option(v, effortLabel(v))))),
+    gemini ? h13("small", null, "选择「跟随默认」时按思考强度匹配 Neon 档位。指定模型时优先使用所选模型。") : null,
+    codex ? field("执行权限", h13("select", {
+      className: "ec-group-select",
+      "data-codex-sandbox": "1",
+      value: sandbox,
+      disabled: saving,
+      onChange: (e) => chooseSandbox(e.target.value)
+    }, CODEX_SANDBOX_MODES.map((v) => option(v, sandboxNames[v])))) : null,
+    button(t("groupShowPersona"), locate, saving),
+    h13("button", { type: "button", className: "ec-btn ec-btn--primary", onClick: save, disabled: saving }, saving ? "保存中…" : t("groupSaveMember")),
+    h13("div", { className: "ec-member-actions" }, button("@TA 发言", mention, saving), button("进入私聊", dm, saving))
+  );
+}
+function GroupMemberPanel(props) {
+  const { members, busy, t } = props;
+  const [selected, select] = import_react19.default.useState("");
+  const [saving, setSaving] = import_react19.default.useState(false);
+  const [error, setError] = import_react19.default.useState("");
+  const lock = import_react19.default.useRef(false);
+  const card = import_react19.default.useRef(null);
+  import_react19.default.useEffect(() => {
+    if (!selected) return;
+    const outside = (e) => {
+      if (!card.current?.contains(e.target)) select("");
+    };
+    const escape = (e) => {
+      if (e.key === "Escape") select("");
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [selected]);
+  const groups = [[], [], []];
+  for (const m of members) {
+    const off = m.enabled === false;
+    const rest = !off && restingBadge(props.cooldowns?.[m.id]);
+    const working = !off && !rest && busy.has(m.id);
+    const label = off ? "已停用" : rest ? rest.props.title : working ? "回复中" : "在线";
+    const level = off ? "idle" : rest ? "warn" : working ? "busy" : "ok";
+    const name = m.displayName || m.id;
+    const avatar = (size) => h13(Avatar, { kind: groupMemberAvatarKind(m), size, alt: name, dot: { level, label } });
+    const mention = () => {
+      select("");
+      props.onMention(name);
+    };
+    const dm = () => {
+      select("");
+      props.onOpenMemberDm(groupMemberDmEmployee({ memberId: m.id }, m));
+    };
+    groups[off ? 2 : rest ? 1 : 0].push({ m, name, label, working, rest, avatar, mention, dm });
+  }
+  groups[0].sort((a, b) => Number(b.working) - Number(a.working));
+  function row({ m, name, label, working, rest, avatar, mention, dm }) {
+    return h13(
+      "div",
+      { key: m.id, className: "ec-qq-member-row", title: label },
+      h13(
+        "button",
+        { type: "button", onClick: () => {
+          select(m.id);
+          setError("");
+        } },
+        avatar(30),
+        h13("span", { className: "ec-qq-member-name" }, h13("span", { className: "ec-group-head-member-name" }, name)),
+        m.id === "ds_intranet" ? h13("span", { className: "ec-group-head-channel" }, "内网") : null,
+        rest ? h13("small", null, "休假") : working ? h13("small", null, label) : null
+      ),
+      h13("div", { className: "ec-qq-member-quick" }, button("@", mention), button("私聊", dm))
+    );
+  }
+  const { group, onUpdateGroup } = props;
+  const anchor = group.anchorSessionId || props.anchorId;
+  const local = members.filter((m) => m.enabled !== false && m.id !== "ds_intranet");
+  const current = groups.flat().find((x) => x.m.id === selected);
+  async function update(patch) {
+    if (lock.current) return;
+    lock.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      await onUpdateGroup({ group_id: group.id, ...patch });
+    } catch (err) {
+      setError(remoteErrorText(t, err, "groupDistSaveFailed"));
+    } finally {
+      lock.current = false;
+      setSaving(false);
+    }
+  }
+  return h13(
+    "aside",
+    { className: "ec-qq-member-panel" },
+    h13(
+      "section",
+      { className: "ec-group-side-settings" },
+      h13("h4", null, t("groupDistributionTitle")),
+      notice(error),
+      h13("label", { className: "ec-group-side-row" }, t("groupModelLabel"), h13("select", {
+        className: "ec-group-select ec-group-side-select",
+        "data-synthesis-select": "1",
+        disabled: saving,
+        value: group.synthesis ? group.synthesisExecutor : "",
+        onChange: (e) => update(e.target.value ? { synthesis: true, synthesisExecutor: e.target.value } : { synthesis: false })
+      }, option("", t("groupSynthesisOff")), local.map((m) => option(m.id, m.displayName || m.id)))),
+      h13(ToggleSwitch, {
+        label: t("groupAutoRelay"),
+        checked: group.autoHandoff !== false,
+        disabled: saving,
+        onChange: (autoHandoff) => update({ autoHandoff, autoHandoffMaxHops: 10 })
+      }),
+      h13(ToggleSwitch, {
+        label: t("groupCleanVoice"),
+        checked: group.voiceCleanup !== false,
+        disabled: saving,
+        onChange: (voiceCleanup) => update({ voiceCleanup })
+      }),
+      h13(WebBridge, { t, roomId: group.id, messages: group.messages || [], anchor, title: props.sessionTitle || group.name })
+    ),
+    h13(
+      "section",
+      { className: "ec-group-side-members" },
+      groups.map((items, i) => items.length ? h13(
+        "section",
+        { key: i },
+        h13("h4", null, ["在线 / 工作中", "休假中", "已停用"][i] + " · " + items.length),
+        items.map(row)
+      ) : null)
+    ),
+    current ? h13(MemberConfigCard, {
+      key: current.m.id,
+      entry: current,
+      group,
+      anchor,
+      t,
+      onUpdateGroup,
+      cardRef: card,
+      onClose: () => select("")
+    }) : null
+  );
+}
+
+// src/client/group.js
+var useState18 = import_react20.default.useState;
+var useRef13 = import_react20.default.useRef;
+var useEffect17 = import_react20.default.useEffect;
+var h14 = import_react20.default.createElement;
 function GroupWorkspace(props) {
   const t = props.t;
   const group = props.group && typeof props.group === "object" ? props.group : null;
@@ -10470,21 +12398,21 @@ function GroupWorkspace(props) {
   });
   const tickNow = useNow(!!needsTick);
   const now = needsTick ? tickNow : Date.now();
-  const composerFillPair = useState9(null);
+  const composerFillPair = useState18(null);
   const composerFill = composerFillPair[0];
   const setComposerFill = composerFillPair[1];
-  const cancelPair = useState9(false);
+  const cancelPair = useState18(false);
   const canceling = cancelPair[0];
   const setCanceling = cancelPair[1];
-  const actionErrPair = useState9("");
+  const actionErrPair = useState18("");
   const actionError = actionErrPair[0];
   const setActionError = actionErrPair[1];
-  const streamRef = useRef7(null);
-  const nearBottomRef = useRef7(true);
-  const anchorPair = useState9(null);
+  const streamRef = useRef13(null);
+  const nearBottomRef = useRef13(true);
+  const anchorPair = useState18(null);
   const anchorHighlight = anchorPair[0];
   const setAnchorHighlight = anchorPair[1];
-  const jumpPair = useState9(false);
+  const jumpPair = useState18(false);
   const showJump = jumpPair[0];
   const setShowJump = jumpPair[1];
   const contentSig = messages.map(function(m) {
@@ -10522,7 +12450,7 @@ function GroupWorkspace(props) {
     nearBottomRef.current = true;
     setShowJump(false);
   };
-  useEffect9(function() {
+  useEffect17(function() {
     nearBottomRef.current = true;
     setShowJump(false);
     scrollGroupToBottom();
@@ -10531,11 +12459,11 @@ function GroupWorkspace(props) {
     setActionError("");
     setAnchorHighlight(null);
   }, [groupId]);
-  useEffect9(function() {
+  useEffect17(function() {
     if (!nearBottomRef.current) return;
     scrollGroupToBottom();
   }, [contentSig]);
-  useEffect9(function() {
+  useEffect17(function() {
     const ft = props.focusTarget;
     if (!ft || ft.groupId !== groupId) return void 0;
     const jumpSeq = ft.jumpSeq || 0;
@@ -10614,39 +12542,39 @@ function GroupWorkspace(props) {
   };
   if (!group) {
     let body2;
-    if (props.loading) body2 = h10("div", { className: "ec-empty" }, h10(Spinner), h10("div", { className: "ec-empty-hint" }, t("groupLoading")));
-    else if (props.error) body2 = h10(
+    if (props.loading) body2 = h14("div", { className: "ec-empty" }, h14(Spinner), h14("div", { className: "ec-empty-hint" }, t("groupLoading")));
+    else if (props.error) body2 = h14(
       "div",
       { className: "ec-errorbar", role: "alert", style: { margin: "12px 16px 0" } },
-      h10("span", null, t("groupLoadFailed", { msg: props.error || t("groupLoadErrorGeneric") })),
-      typeof props.onRetry === "function" ? h10("button", { type: "button", className: "ec-link", onClick: props.onRetry }, t("retry")) : null
+      h14("span", null, t("groupLoadFailed", { msg: props.error || t("groupLoadErrorGeneric") })),
+      typeof props.onRetry === "function" ? h14("button", { type: "button", className: "ec-link", onClick: props.onRetry }, t("retry")) : null
     );
-    else body2 = h10("div", { className: "ec-empty" }, h10(GroupGlyph, { size: 44 }), h10("div", { className: "ec-empty-title" }, t("groupEmptyRoomTitle")), h10("div", { className: "ec-empty-hint" }, t("groupEmptyRoomHint")));
-    return h10(WorkspaceShell, { t, className: "ec-group" }, body2);
+    else body2 = h14("div", { className: "ec-empty" }, h14(GroupGlyph, { size: 44 }), h14("div", { className: "ec-empty-title" }, t("groupEmptyRoomTitle")), h14("div", { className: "ec-empty-hint" }, t("groupEmptyRoomHint")));
+    return h14(WorkspaceShell, { t, className: "ec-group" }, body2);
   }
   const streamKids = [];
   if (!messages.length && !activeRuns.length && !terminalRun) {
-    streamKids.push(h10(
+    streamKids.push(h14(
       "div",
       { key: "empty", className: "ec-empty ec-group-empty" },
-      h10(GroupGlyph, { size: 40 }),
-      h10("div", { className: "ec-empty-title" }, t("groupEmptyRoomTitle")),
-      h10("div", { className: "ec-empty-hint" }, t("groupEmptyRoomHint"))
+      h14(GroupGlyph, { size: 40 }),
+      h14("div", { className: "ec-empty-title" }, t("groupEmptyRoomTitle")),
+      h14("div", { className: "ec-empty-hint" }, t("groupEmptyRoomHint"))
     ));
   }
   messages.forEach(function(msg, i) {
     const key = msg && msg.id ? String(msg.id) : "msg-" + i;
-    streamKids.push(h10(EcErrorBoundary, {
+    streamKids.push(h14(EcErrorBoundary, {
       key: "msg-" + key,
       renderFallback: function(err, retry) {
-        return h10(
+        return h14(
           "div",
           { className: "ec-group-msg-error", role: "alert" },
           t("groupMessageRenderFailed", { msg: String(err && err.message || err || "") }),
-          typeof retry === "function" ? h10("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+          typeof retry === "function" ? h14("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
         );
       }
-    }, h10(GroupMessageItem, {
+    }, h14(GroupMessageItem, {
       t,
       msg,
       group,
@@ -10661,19 +12589,19 @@ function GroupWorkspace(props) {
     })));
   });
   const runFallback = function(err, retry) {
-    return h10(
+    return h14(
       "div",
       { className: "ec-group-run-card" },
-      h10("div", { className: "ec-error-item", role: "alert" }, t("groupRunRenderFailed", { msg: String(err && err.message || err || "") })),
-      typeof retry === "function" ? h10("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+      h14("div", { className: "ec-error-item", role: "alert" }, t("groupRunRenderFailed", { msg: String(err && err.message || err || "") })),
+      typeof retry === "function" ? h14("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
     );
   };
   if (activeRuns.length) {
     activeRuns.forEach(function(aRun) {
-      streamKids.push(h10(
+      streamKids.push(h14(
         EcErrorBoundary,
         { key: "run-" + aRun.id, resetKey: aRun.id, renderFallback: runFallback },
-        h10(GroupRunCard, {
+        h14(GroupRunCard, {
           t,
           group,
           run: aRun,
@@ -10696,10 +12624,10 @@ function GroupWorkspace(props) {
       ));
     });
   } else if (terminalRun) {
-    streamKids.push(h10(
+    streamKids.push(h14(
       EcErrorBoundary,
       { key: "run-terminal-" + terminalRun.id, resetKey: terminalRun.id, renderFallback: runFallback },
-      h10(GroupRunCard, {
+      h14(GroupRunCard, {
         t,
         group,
         run: terminalRun,
@@ -10720,51 +12648,51 @@ function GroupWorkspace(props) {
       })
     ));
   }
-  const stream = h10("div", {
+  const stream = h14("div", {
     key: "stream",
     ref: streamRef,
     className: "ec-remote-stream ec-group-stream",
     onScroll: onStreamScroll
-  }, h10("div", { className: "ec-remote-stream-inner" }, streamKids));
-  const jump = showJump ? h10("button", { key: "jump", type: "button", className: "ec-jump", onClick: function() {
+  }, h14("div", { className: "ec-remote-stream-inner" }, streamKids));
+  const jump = showJump ? h14("button", { key: "jump", type: "button", className: "ec-jump", onClick: function() {
     scrollGroupToBottom();
   } }, "↓ " + t("backToLatest")) : null;
   const body = [];
   if (props.error) {
-    body.push(h10(
+    body.push(h14(
       "div",
       { key: "refresh-err", className: "ec-errorbar", role: "alert", style: { margin: "8px 16px 0" } },
-      h10("span", null, t("groupRefreshFailed", { msg: props.error || t("groupLoadErrorGeneric") })),
-      typeof props.onRetry === "function" ? h10("button", { type: "button", className: "ec-link", onClick: props.onRetry }, t("retry")) : null
+      h14("span", null, t("groupRefreshFailed", { msg: props.error || t("groupLoadErrorGeneric") })),
+      typeof props.onRetry === "function" ? h14("button", { type: "button", className: "ec-link", onClick: props.onRetry }, t("retry")) : null
     ));
   }
   if (actionError) {
-    body.push(h10(
+    body.push(h14(
       "div",
       { key: "action-err", className: "ec-errorbar", role: "alert", style: { margin: "8px 16px 0" } },
-      h10("span", null, actionError),
-      h10("button", { type: "button", className: "ec-link", onClick: function() {
+      h14("span", null, actionError),
+      h14("button", { type: "button", className: "ec-link", onClick: function() {
         setActionError("");
       } }, t("dismiss"))
     ));
   }
-  body.push(h10(GroupTurnCards, {
+  body.push(h14(GroupTurnCards, {
     key: "turn-cards",
     t,
     turns: Array.isArray(group.turns) ? group.turns : [],
     messages
   }));
-  body.push(h10("div", { key: "stream-wrap", className: "ec-remote-stream-wrap" }, stream, jump));
-  body.push(h10(EcErrorBoundary, {
+  body.push(h14("div", { key: "stream-wrap", className: "ec-remote-stream-wrap" }, stream, jump));
+  body.push(h14(EcErrorBoundary, {
     key: "group-composer-boundary",
     renderFallback: function(err, retry) {
-      return h10(
+      return h14(
         "div",
         { className: "ec-composer-wrap ec-group-composer" },
-        h10("div", { className: "ec-errorbar", role: "alert" }, h10("span", null, t("groupComposerError", { msg: String(err && err.message || err || "") })), typeof retry === "function" ? h10("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null)
+        h14("div", { className: "ec-errorbar", role: "alert" }, h14("span", null, t("groupComposerError", { msg: String(err && err.message || err || "") })), typeof retry === "function" ? h14("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null)
       );
     }
-  }, h10(GroupComposer, {
+  }, h14(GroupComposer, {
     t,
     group,
     onSend: props.onSendGroup,
@@ -10775,18 +12703,18 @@ function GroupWorkspace(props) {
     voiceTranscribe: props.voiceTranscribe,
     voiceAvailable: props.voiceAvailable
   })));
-  return h10(
+  return h14(
     WorkspaceShell,
     { t, className: "ec-group" },
-    h10(
+    h14(
       "div",
       { className: "ec-group-main-layout" },
-      h10("div", { className: "ec-group-chat-col" }, body),
-      props.groupPanelOpen !== false ? h10(EcErrorBoundary, {
+      h14("div", { className: "ec-group-chat-col" }, body),
+      props.groupPanelOpen !== false ? h14(EcErrorBoundary, {
         key: "group-panel",
         resetKey: groupId,
-        renderFallback: (_, retry) => h10("button", { type: "button", className: "ec-btn", onClick: retry }, t("groupPanelRetry"))
-      }, h10(GroupMemberPanel, {
+        renderFallback: (_, retry) => h14("button", { type: "button", className: "ec-btn", onClick: retry }, t("groupPanelRetry"))
+      }, h14(GroupMemberPanel, {
         key: groupId,
         t,
         members: modelMembers,
@@ -10803,1505 +12731,152 @@ function GroupWorkspace(props) {
   );
 }
 
-// src/client/styles.css
-var styles_default = '.ec-root{--ec-gemini-accent:#6d4fd6;position:relative;display:flex;flex-direction:column;width:100%;height:100%;flex:1 1 auto;min-width:0;min-height:0;overflow:hidden;box-sizing:border-box;container-type:inline-size;container-name:ec;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5;text-align:left;font-family:inherit}\nbody[data-ds-dark-theme] .ec-root:not(.ec-light),.ec-root.ec-dark{--ec-gemini-accent:#b39bff}\n.ec-root *,.ec-root *::before,.ec-root *::after{box-sizing:border-box}\n.ec-root button,.ec-root select,.ec-root textarea{font-family:inherit}\n.ec-root button:focus-visible,.ec-root select:focus-visible,.ec-root textarea:focus-visible{outline:2px solid var(--ec-gemini-accent);outline-offset:1px}\n@keyframes ec-spin{to{transform:rotate(360deg)}}\n@keyframes ec-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}\n@keyframes ec-slide-in{from{transform:translateX(28px);opacity:0}to{transform:translateX(0);opacity:1}}\n@keyframes ec-dot-pulse{0%,100%{opacity:1}50%{opacity:.3}}\n@media (prefers-reduced-motion: reduce){.ec-spin,.ec-skel,.ec-statusdot--busy{animation-duration:3s}.ec-codex-dot--busy{animation:none}.ec-drawer{animation:none}}\n.ec-spin{width:13px;height:13px;border-radius:50%;border:1.8px solid currentColor;border-right-color:transparent;display:inline-block;flex:none;animation:ec-spin .8s linear infinite}\n.ec-spin--sm{width:10px;height:10px;border-width:1.6px}\n.ec-note{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-muted{font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-mobile-strip{display:flex;align-items:center;gap:6px;height:48px;flex:none;padding:0 10px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);overflow-x:auto;scrollbar-width:none}\n.ec-mstrip-item{position:relative;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 10px 0 5px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer;flex:none}\n.ec-mstrip-item:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-mstrip-item--active{color:var(--dsw-alias-label-primary);font-weight:600;background:color-mix(in srgb,var(--ec-emp-accent) 12%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--ec-emp-accent) 30%,var(--dsw-alias-border-l1))}\n.ec-mstrip-name{white-space:nowrap}\n.ec-body{display:flex;flex:1 1 auto;min-width:0;min-height:0;overflow:hidden}\n.ec-rail{width:64px;flex:none;display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 0;background:var(--dsw-alias-bg-layer-1);border-right:1px solid var(--dsw-alias-border-l1);overflow-y:auto;scrollbar-width:none}\n.ec-rail--mid{width:56px}\n.ec-emp{position:relative;display:flex;align-items:center;justify-content:center;width:48px;height:48px;flex:none;padding:0;border:0;border-radius:14px;background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer}\n.ec-emp:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-emp--active{background:color-mix(in srgb,var(--ec-emp-accent) 13%,var(--dsw-alias-bg-layer-1))}\n.ec-emp-ind{display:none;position:absolute;left:-8px;top:50%;transform:translateY(-50%);width:3px;height:20px;border-radius:0 2px 2px 0;background:var(--ec-emp-accent)}\n.ec-emp--active .ec-emp-ind{display:block}\n.ec-rail--mid .ec-emp-ind{left:-4px}\n.ec-avatar{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-weight:700;line-height:1;user-select:none}\n.ec-avatar-img{display:block;width:100%;height:100%;object-fit:cover}\n.ec-avatar-fallback{display:flex;align-items:center;justify-content:center;width:100%;height:100%;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);font-weight:700}\n.ec-statusdot{position:absolute;right:-3px;bottom:-3px;display:block;border:2px solid var(--dsw-alias-bg-layer-1);border-radius:50%;background:var(--dsw-alias-state-success-primary)}\n.ec-statusdot--busy{background:transparent;border-color:var(--dsw-alias-bg-layer-1);border-right-color:var(--ec-emp-accent);border-bottom-color:var(--ec-emp-accent);animation:ec-spin .8s linear infinite}\n.ec-statusdot--warn{background:var(--dsw-alias-state-warn-primary)}\n.ec-statusdot--error{background:var(--dsw-alias-state-error-primary)}\n.ec-statusdot--idle{background:var(--dsw-alias-state-success-primary)}\n.ec-sessions{width:224px;flex:none;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--dsw-alias-bg-layer-1);border-right:1px solid var(--dsw-alias-border-l1)}\n.ec-sessions--full{width:100%;flex:1 1 auto;border-right:0}\n.ec-sessions-head{display:flex;align-items:center;justify-content:space-between;gap:6px;height:40px;padding:0 8px 0 14px;flex:none;min-width:0}\n.ec-sessions-title{font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-sessions-new{appearance:none;flex:none;height:24px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;line-height:1.2;white-space:nowrap;cursor:pointer}\n.ec-sessions-new:hover:not(:disabled){color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}\n.ec-sessions-new:disabled{opacity:.5;cursor:default}\n.ec-sessions-new--busy{opacity:.6;cursor:default}\n.ec-sessions-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 8px 14px;scrollbar-width:thin}\n.ec-icon-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;flex:none;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1;cursor:pointer}\n.ec-icon-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}\n.ec-session{position:relative;box-sizing:border-box;display:flex;flex-direction:column;gap:3px;width:100%;min-width:0;padding:8px 10px;margin:0 0 1px;border:0;border-radius:9px;background:transparent;color:var(--dsw-alias-label-primary);text-align:left;font:inherit;cursor:pointer;user-select:none}\n.ec-session:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-session--active{background:color-mix(in srgb,var(--ec-gemini-accent) 12%,var(--dsw-alias-bg-layer-2))}\n.ec-session-top{display:flex;align-items:center;gap:6px;min-width:0}\n.ec-session-name{flex:1 1 auto;min-width:0;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-session-trail{display:inline-flex;align-items:center;justify-content:flex-end;flex:none;min-height:20px}\n.ec-session-time{flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}\n.ec-session-actions{display:none;align-items:center;gap:2px;flex:none}\n.ec-session:hover .ec-session-actions,.ec-session:focus-within .ec-session-actions{display:inline-flex}\n.ec-session--has-actions:hover .ec-session-time,.ec-session--has-actions:focus-within .ec-session-time{display:none}\n.ec-session-act{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:0;border-radius:var(--dsw-radius-xs,4px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none}\n.ec-session-act:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}\n.ec-session-act:disabled{opacity:.45;cursor:default}\n.ec-session-menu{position:fixed;z-index:1100;min-width:140px;padding:4px;border:0;border-radius:var(--dsw-radius-md,12px);background:var(--dsw-specific-menu,var(--dsw-alias-bg-layer-2));backdrop-filter:var(--dsw-menu-backdrop-filter,none);--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);box-shadow:var(--dsw-elevation-prominent,var(--dsw-elevation-soft,none));display:flex;flex-direction:column;gap:2px}\n.ec-session-menu-item{appearance:none;display:flex;align-items:center;gap:8px;width:100%;padding:6px 10px;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;line-height:18px;text-align:left;cursor:pointer;white-space:nowrap}\n.ec-session-menu-item:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-session-menu-item svg{width:14px;height:14px;flex:none;color:var(--dsw-alias-label-secondary)}\n.ec-archive-confirm-modal{width:min(380px,calc(100% - 32px))}\n.ec-archive-confirm-desc{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-session-sub{display:flex;align-items:center;gap:5px;min-width:0;font-size:11.5px;line-height:1.4;color:var(--dsw-alias-label-secondary)}\n.ec-session-summary{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-session-bound{flex:none;color:var(--ec-gemini-accent);font-size:10px;line-height:1}\n.ec-session-divider{display:flex;align-items:center;gap:8px;margin:8px 4px 5px;font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}\n.ec-session-divider::before,.ec-session-divider::after{content:"";flex:1 1 auto;height:1px;background:var(--dsw-alias-border-l1)}\n.ec-sessions-empty{padding:18px 10px;text-align:center;font-size:12px;color:var(--dsw-alias-label-secondary);display:flex;flex-direction:column;gap:4px}\n.ec-ws{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative;background:var(--dsw-alias-bg-base)}\n.ec-root--wide .ec-ws{min-width:420px}\n.ec-ws-topbar{display:flex;align-items:center;gap:8px;height:44px;flex:none;min-width:0;padding:0 10px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);position:relative;z-index:24}\n.ec-ws-title-btn{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;height:30px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;font-weight:600;cursor:pointer}\n.ec-ws-title-btn:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-ws-title-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-ws-caret{flex:none;color:var(--dsw-alias-label-secondary);font-size:11px}\n.ec-ws-topbar-spacer{flex:1 1 auto}\n.ec-back-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;height:30px;flex:none;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;cursor:pointer}\n.ec-back-btn:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-ws-topbar-title{flex:1 1 auto;min-width:0;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-drop-mask{position:absolute;left:0;right:0;top:44px;bottom:0;z-index:26;background:transparent}\n.ec-session-drop{position:absolute;left:10px;top:42px;z-index:28;width:320px;max-width:calc(100% - 20px);max-height:min(70%,520px);display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 14px 36px color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent)}\n.ec-session-drop .ec-sessions{width:100%;flex:1 1 auto;border-right:0;background:transparent;max-height:100%;min-height:0}\n.ec-gem{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}\n.ec-chat-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;flex:none;padding:10px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base)}\n.ec-chat-id{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 220px}\n.ec-chat-idcol{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}\n.ec-chat-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-chat-name{font-size:14px;font-weight:700;letter-spacing:.01em}\n.ec-chat-sub{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-chat-title{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-chat-detail{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-tertiary)}\n.ec-chat-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:none}\n.ec-pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:1px 8px 1px 7px;font-size:11.5px;font-weight:600;line-height:20px;border:1px solid transparent;white-space:nowrap}\n.ec-pill--running{color:var(--ec-gemini-accent);background:color-mix(in srgb,var(--ec-gemini-accent) 13%,transparent);border-color:color-mix(in srgb,var(--ec-gemini-accent) 30%,transparent)}\n.ec-pill--failed{color:var(--dsw-alias-state-error-primary);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 30%,transparent)}\n.ec-pill--idle{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l1)}\n.ec-pill--warn{color:var(--dsw-alias-state-warn-primary);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 12%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,transparent)}\n.ec-pill-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-success-primary);flex:none}\n.ec-conv-chip{appearance:none;display:inline-flex;align-items:center;gap:4px;max-width:140px;height:20px;padding:0 7px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:10.5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-conv-chip:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}\n.ec-conv-none{font-size:11px;color:var(--dsw-alias-label-tertiary)}\n.ec-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1.2;cursor:pointer;white-space:nowrap}\n.ec-btn:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-btn:disabled{opacity:.5;cursor:default}\n.ec-btn--new{border-color:color-mix(in srgb,var(--ec-gemini-accent) 38%,var(--dsw-alias-border-l1));color:var(--ec-gemini-accent);background:color-mix(in srgb,var(--ec-gemini-accent) 9%,var(--dsw-alias-bg-layer-1))}\n.ec-btn--primary{height:34px;padding:0 14px;border-color:transparent;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base);font-size:13px;font-weight:600}\n.ec-btn--primary:hover{background:var(--dsw-alias-brand-primary);filter:brightness(1.06)}\n.ec-link-btn{appearance:none;padding:0;border:0;background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}\n.ec-busy{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:none;padding:7px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 10%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:12px}\n.ec-busy-icon{color:var(--dsw-alias-state-warn-primary);font-size:13px;line-height:1}\n.ec-errorbar{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;padding:7px 10px;border-left:3px solid var(--dsw-alias-state-error-primary);border-radius:6px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:12px;overflow-wrap:anywhere}\n.ec-errorbar .ec-link{margin-left:auto;flex:none}\n.ec-link{appearance:none;border:0;background:transparent;padding:0;color:var(--dsw-alias-brand-primary);font:inherit;font-size:12px;cursor:pointer;text-align:left;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}\n.ec-stream-wrap{position:relative;flex:1 1 auto;min-height:0;min-width:0;display:flex}\n.ec-stream{flex:1 1 auto;min-height:0;min-width:0;margin-right:2px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;padding:16px 16px 8px;display:flex;flex-direction:column;scrollbar-width:thin}\n.ec-stream-inner{flex:1 1 auto;width:100%;max-width:min(calc(100% - 32px),880px);margin:0 auto;display:flex;flex-direction:column;gap:14px;min-width:0}\n.ec-empty{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:32px 12px;text-align:center;min-height:240px}\n.ec-empty-title{font-size:15px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-empty-hint{font-size:12.5px;color:var(--dsw-alias-label-secondary);max-width:360px}\n.ec-starters{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:4px}\n.ec-starter{appearance:none;padding:5px 12px;border:1px solid color-mix(in srgb,var(--ec-gemini-accent) 30%,var(--dsw-alias-border-l1));border-radius:999px;background:color-mix(in srgb,var(--ec-gemini-accent) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer}\n.ec-starter:hover{background:color-mix(in srgb,var(--ec-gemini-accent) 15%,var(--dsw-alias-bg-layer-1))}\n.ec-skeleton{display:flex;flex-direction:column;gap:10px;padding:20px 4px}\n.ec-skel{height:14px;border-radius:7px;background:linear-gradient(90deg,var(--dsw-alias-bg-layer-2),var(--dsw-alias-bg-layer-3),var(--dsw-alias-bg-layer-2));background-size:200% 100%;animation:ec-shimmer 1.4s linear infinite}\n.ec-skel--title{width:34%;height:18px}\n.ec-skel--line{width:82%}\n.ec-skel--line2{width:64%}\n.ec-skel--line3{width:73%}\n.ec-skel--bubble{width:46%;height:34px;align-self:flex-end;border-radius:12px}\n.ec-day{display:flex;align-items:center;gap:10px;font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;padding:2px 0}\n.ec-day::before,.ec-day::after{content:"";flex:1 1 auto;height:1px;background:var(--dsw-alias-border-l1)}\n.ec-user-row{display:flex;justify-content:flex-end;padding-left:38px;min-width:0}\n.ec-user-bubble{max-width:min(80%,560px);padding:9px 12px;border-radius:14px 14px 4px 14px;background:color-mix(in srgb,var(--ec-gemini-accent) 11%,var(--dsw-alias-bg-layer-2));border:1px solid color-mix(in srgb,var(--ec-gemini-accent) 20%,var(--dsw-alias-border-l1));color:var(--dsw-alias-label-primary);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:13.5px;line-height:1.6;min-width:0}\n.ec-source-tag{display:inline-block;margin-right:6px;padding:0 4px;border:1px solid var(--dsw-alias-border-l2);border-radius:4px;font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:10px;line-height:16px;color:var(--dsw-alias-label-secondary);vertical-align:1px}\n.ec-assistant{display:flex;align-items:flex-start;gap:10px;min-width:0}\n.ec-assistant-av{flex:none;padding-top:1px}\n.ec-assistant-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:6px}\n.ec-reply-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:inherit;font-size:13.5px;line-height:1.65;color:var(--dsw-alias-label-primary);min-width:0}\n.ec-thinking{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-toolgroup{display:flex;flex-direction:column;gap:6px;align-items:flex-start;min-width:0;max-width:100%}\n.ec-tool-run{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;line-height:22px;color:var(--dsw-alias-label-secondary);min-width:0}\n.ec-tool-run .ec-spin{color:var(--ec-gemini-accent)}\n.ec-tool-run-name{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-weight:600;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}\n.ec-tool-run-time{font-size:11px;color:var(--dsw-alias-label-tertiary)}\n.ec-tools-capsule{appearance:none;display:inline-flex;align-items:center;align-self:flex-start;max-width:100%;padding:4px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1.4;text-align:left;cursor:pointer;overflow-wrap:anywhere}\n.ec-tools-capsule:hover{color:var(--dsw-alias-label-primary)}\n.ec-tools-capsule--error{color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,var(--dsw-alias-border-l1))}\n.ec-tools-expanded{display:flex;flex-direction:column;gap:8px;min-width:0;width:100%}\n.ec-tool-card{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}\n.ec-tool-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-tool-name{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:12px;font-weight:600;overflow-wrap:anywhere;min-width:0}\n.ec-tool-state{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.ec-tool-state--error{color:var(--dsw-alias-state-error-primary)}\n.ec-k{font-size:11px;color:var(--dsw-alias-label-secondary);margin-bottom:2px}\n.ec-code{margin:0;padding:6px 7px;max-height:260px;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:11.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}\n.ec-details{min-width:0}\n.ec-details>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label-secondary);user-select:none;outline-offset:2px}\n.ec-details>summary:hover{color:var(--dsw-alias-label-primary)}\n.ec-details[open]>summary{margin-bottom:4px}\n.ec-error-item{display:flex;flex-direction:column;gap:3px;min-width:0;padding:2px 0 2px 8px;border-left:3px solid var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary);font-size:12px;overflow-wrap:anywhere}\n.ec-foot{display:flex;flex-wrap:wrap;gap:4px 2px;font-size:11px;color:var(--dsw-alias-label-tertiary)}\n.ec-awaiting{display:flex;align-items:center;gap:8px;padding:2px 0 2px 38px;font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-jump{position:absolute;right:16px;bottom:12px;z-index:6;appearance:none;display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 11px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer;box-shadow:0 6px 18px color-mix(in srgb,var(--dsw-alias-label-primary) 14%,transparent)}\n.ec-jump:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-composer-wrap{flex:none;min-width:0;padding:8px 16px 12px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base)}\n.ec-composer{width:100%;max-width:820px;margin:0 auto;display:flex;flex-direction:column;gap:5px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-1)}\n.ec-composer:focus-within{border-color:color-mix(in srgb,var(--ec-gemini-accent) 55%,var(--dsw-alias-border-l2))}\n.ec-composer-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-model-label{font-size:11px;color:var(--dsw-alias-label-secondary)}\n.ec-model-select{appearance:auto;height:26px;max-width:100%;padding:0 6px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer}\n.ec-model-select:disabled{opacity:.5;cursor:default}\n.ec-composer-busy{font-size:11.5px;color:var(--dsw-alias-state-warn-primary);min-width:0}\n.ec-textarea{display:block;width:100%;min-height:26px;max-height:200px;padding:4px 2px;border:0;border-radius:0;outline:0;resize:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13.5px;line-height:1.6;overflow-y:auto}\n.ec-textarea::placeholder{color:var(--dsw-alias-label-tertiary)}\n.ec-textarea:disabled{opacity:.6}\n.ec-composer-bottom{display:flex;align-items:center;gap:8px;min-width:0}\n.ec-composer-hint{flex:1 1 auto;min-width:0;font-size:11px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-over-limit{color:var(--dsw-alias-state-error-primary);white-space:normal}\n.ec-send-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:32px;min-width:64px;padding:0 14px;flex:none;border:1px solid transparent;border-radius:9px;background:var(--ec-gemini-accent);color:var(--dsw-alias-bg-base);font:inherit;font-size:13px;font-weight:600;cursor:pointer}\n.ec-send-btn:hover{filter:brightness(1.06)}\n.ec-send-btn:disabled{opacity:.42;cursor:default;filter:none}\n.ec-stop-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;min-width:64px;padding:0 13px;flex:none;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);border-radius:9px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent);color:var(--dsw-alias-state-error-primary);font:inherit;font-size:13px;font-weight:600;cursor:pointer}\n.ec-stop-btn:disabled{opacity:.5;cursor:default}\n.ec-stop-square{display:inline-block;width:9px;height:9px;border-radius:2px;background:currentColor}\n.ec-composer-error{width:100%;max-width:820px;margin:6px auto 0;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;font-size:12px;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n.ec-composer-error .ec-icon-btn{width:22px;height:22px;font-size:11px;color:inherit}\n/* v9/v12 native-aligned composer (Gemini / group / intranet): mirrors DSH InputBar geometry, hairline stroke, caret, scrollbar-gutter alignment & expanded voice bar. */\n.ec-native-composer{display:flex;flex-direction:column;align-items:center;gap:0;padding:0 calc(8px + var(--dsh-scrollbar-width,8px) + 2px) 4px 8px;border-top:0;background:var(--dsw-alias-bg-base);box-sizing:border-box}\n.ec-native-composer .ec-composer-error{box-sizing:border-box;width:100%;max-width:min(calc(100% - 16px),912px);margin:0 auto 6px}\n.ec-native-composer .ec-composer{box-sizing:border-box;width:100%;max-width:min(calc(100% - 16px),912px);margin:0 auto;display:flex;flex-direction:column;gap:12px;padding:8px 0 0;border:0;--dsw-elevation-stroke-color:var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-panel,16px);background:var(--dsw-specific-input-major,var(--dsw-alias-bg-layer-1));box-shadow:var(--dsw-elevation-soft,none);font-size:var(--dsh-content-font-size,14px);line-height:calc(24px + var(--dsh-content-font-delta,0px));--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2)}\n.ec-native-composer .ec-composer:focus-within{border-color:transparent}\n.ec-native-card{box-sizing:border-box}\n.ec-native-composer .ec-native-input{display:block;box-sizing:border-box;flex:none;width:calc(100% - 4px);min-height:36px;max-height:336px;padding:4px 8px 0 14px;margin:0 4px 0 0;border:0;border-radius:0;outline:0;resize:none;background:transparent;color:var(--dsw-alias-label-primary);caret-color:var(--dsw-alias-state-business-primary);font:inherit;font-size:var(--dsh-content-font-size,14px);line-height:inherit;overflow-y:auto}\n.ec-native-composer .ec-native-input::placeholder{color:var(--dsw-alias-label-caption)}\n.ec-native-composer .ec-native-input:disabled{opacity:.6}\n/* v11/v12: suppress big focus outline on mouse click in native-like composers\n   while keeping keyboard :focus-visible indication on the model select. */\n.ec-native-composer .ec-native-input:focus,.ec-native-composer .ec-native-input:focus-visible{outline:0!important;box-shadow:none!important}\n.ec-native-composer .ec-native-model-select:focus:not(:focus-visible){outline:0!important;box-shadow:none!important}\n.ec-native-composer .ec-composer:focus-within{outline:0!important;border-color:transparent!important;box-shadow:var(--dsw-elevation-soft,none)!important}\n.ec-native-composer .ec-native-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;min-width:0;padding:4px 8px 8px;box-sizing:border-box}\n.ec-native-composer .ec-native-row--voice .ec-composer-tools,.ec-native-composer .ec-native-row--voice .ec-composer-hint,.ec-native-composer .ec-native-row--voice .ec-native-model{display:none}\n.ec-native-composer .ec-native-row--voice .ec-native-trailing{flex:1 1 auto;margin-left:0;width:100%}\n.ec-native-composer .ec-composer-tools{display:flex;align-items:center;gap:12px;min-width:0;flex:1 1 auto}\n.ec-native-composer .ec-composer-hint{flex:0 1 auto;min-width:0;font-size:12px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}\n.ec-native-trailing{display:flex;align-items:center;gap:12px;flex:none;margin-left:auto;min-width:0}\n.ec-native-model{position:relative;display:inline-flex;align-items:center;min-width:0;height:28px;border-radius:var(--dsw-radius-sm,8px);color:var(--dsw-alias-label-secondary)}\n@media (hover:hover){.ec-native-model:hover{background:var(--dsw-alias-interactive-bg-hover)}}\n.ec-native-model-select{appearance:none;-webkit-appearance:none;height:28px;max-width:320px;min-width:0;padding:0 20px 0 8px;border:0;border-radius:var(--dsw-radius-sm,8px);outline:none;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;font-weight:400;cursor:pointer;text-overflow:ellipsis}\n.ec-native-model-select:disabled{color:var(--dsw-alias-label-dimmed);cursor:default}\n.ec-native-model-chevron{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:inline-flex;pointer-events:none;color:var(--dsw-alias-label-caption)}\n.ec-native-primary{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;min-width:32px;padding:0;border:0;border-radius:999px;background:var(--dsw-alias-button-info-fill);color:var(--dsw-alias-label-on-color);font:inherit;cursor:pointer;transition:background-color 100ms ease}\n@media (hover:hover){.ec-native-primary:hover:not(:disabled){background:var(--dsw-alias-button-info-hover)}}\n.ec-native-primary:disabled{opacity:.4;cursor:default}\n.ec-native-composer .ec-stop-btn.ec-native-primary{background:var(--dsw-alias-button-info-fill);border:0;color:var(--dsw-alias-label-on-color)}\n.ec-native-composer-dock{display:flex;align-items:center;justify-content:center;gap:12px;max-width:100%;padding-top:4px;min-height:calc(22px + var(--dsh-content-font-delta-secondary,0px));box-sizing:content-box}\n.ec-native-stat{display:inline-flex;align-items:center;gap:6px;min-height:20px;padding:1px 8px;border-radius:var(--dsw-radius-sm,8px);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px));font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary);white-space:nowrap}\n.ec-native-stat-sep{color:var(--dsw-alias-label-dimmed);margin:0 6px}\n.ec-stat-anchor{position:relative;display:inline-flex;min-width:0;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px))}\n.ec-stat-pill{appearance:none;display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;max-width:100%;padding:1px 8px;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-variant-numeric:tabular-nums;line-height:inherit;white-space:nowrap}\n.ec-stat-pill svg{width:14px;height:14px;flex:none}\nbutton.ec-stat-pill{cursor:pointer}\nbutton.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}\n@media (hover:hover){button.ec-stat-pill:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}}\n.ec-stat-label{min-width:0;overflow:hidden;text-overflow:ellipsis}\n.ec-stat-sep{color:var(--dsw-alias-label-dimmed);margin:0 6px}\n.ec-stat-dialog{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);z-index:1100;box-sizing:border-box;width:max-content;min-width:min(300px,calc(100vw - 24px));max-width:min(440px,calc(100vw - 24px));padding:16px;border:0;border-radius:var(--dsw-radius-lg,16px);background:var(--dsw-specific-menu,var(--dsw-alias-bg-layer-2));backdrop-filter:var(--dsw-menu-backdrop-filter,none);--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);box-shadow:var(--dsw-elevation-prominent,var(--dsw-elevation-soft,none));font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);cursor:default;text-align:left}\n.ec-stat-dialog-title{display:flex;justify-content:space-between;gap:16px;margin-bottom:8px;color:var(--dsw-alias-label-primary);font-weight:500}\n.ec-stat-dialog-label{display:inline-flex;align-items:center;gap:6px;min-width:0}\n.ec-stat-dialog-label svg{width:14px;height:14px;flex:none}\n.ec-stat-dialog-val{font-variant-numeric:tabular-nums}\n.ec-stat-dialog-rule{margin-bottom:10px;border-top:.5px solid var(--dsw-alias-border-l2)}\n.ec-stat-dialog-dl{display:grid;grid-template-columns:minmax(76px,auto) minmax(0,1fr);gap:6px 16px;margin:0;color:var(--dsw-alias-label-tertiary)}\n.ec-stat-dialog-dl dt,.ec-stat-dialog-dl dd{min-width:0;margin:0}\n.ec-stat-dialog-dl dd{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;text-align:right}\n.ec-composer-mic{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;padding:0;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}\n@media (hover:hover){.ec-composer-mic:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}}\n.ec-composer-mic:disabled{opacity:.5;cursor:default}\n.ec-voice-bar{display:flex;align-items:center;gap:10px;flex:1 1 auto;min-width:0;min-height:34px;color:var(--dsw-alias-label-secondary);font-size:12px}\n.ec-voice-status{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}\n.ec-voice-wave{display:flex;align-items:center;flex:1 1 auto;min-width:48px;height:24px;color:var(--dsw-alias-label-secondary);overflow:hidden}\n.ec-voice-wave-svg{display:block;width:100%;height:24px;color:var(--dsw-alias-label-secondary)}\n.ec-voice-wave-bar{display:block;flex:1 1 0;min-width:2px;max-width:4px;border-radius:999px;background:currentColor;opacity:.72}\n.ec-voice-round{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:var(--dsw-specific-selector,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary);font:inherit;cursor:pointer}\n.ec-voice-round:hover{background:var(--dsw-alias-interactive-bg-hover-solid)}\n.ec-voice-stop{background:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-label-on-color)}\n.ec-voice-square{display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--dsw-alias-state-error-primary)}\n.ec-voice-retry{appearance:none;flex:none;border:0;background:transparent;color:var(--dsw-alias-link);font:inherit;font-size:12px;cursor:pointer;padding:2px 6px}\n.ec-native-composer .ec-group-model-select{max-width:260px}\n.ec-group-model-seat{max-width:260px}\n@container ec (max-width: 599px){.ec-native-composer{padding:0 8px 4px}.ec-native-composer .ec-composer{max-width:100%}.ec-native-trailing{gap:8px}.ec-native-model-select{max-width:180px}}\n.ec-ds{flex:1 1 auto;min-height:0;overflow-y:auto;padding:24px 16px;display:flex;flex-direction:column;align-items:center;gap:12px;scrollbar-width:thin}\n.ec-ds-card{width:100%;max-width:680px;display:flex;flex-direction:column;gap:14px;padding:20px;border:1px solid var(--dsw-alias-border-l1);border-radius:16px;background:var(--dsw-alias-bg-layer-1)}\n.ec-ds-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;min-width:0}\n.ec-ds-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-ds-name-text{font-size:18px;font-weight:700}\n.ec-ds-title{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere;min-width:0}\n.ec-ds-rows{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--dsw-alias-border-l1)}\n.ec-ds-row{display:flex;gap:10px;min-width:0;font-size:12.5px}\n.ec-ds-k{flex:none;width:76px;color:var(--dsw-alias-label-secondary)}\n.ec-ds-v{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary)}\n.ec-ds-v--mono{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:12px}\n.ec-ds-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}\n.ec-ds-note{font-size:12px;color:var(--dsw-alias-label-secondary);max-width:680px;text-align:center}\n.ec-dsv2{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}\n.ec-dsv2-bar{flex:none;display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);min-width:0;flex-wrap:wrap}\n.ec-dsv2-id{display:flex;align-items:center;gap:8px;min-width:0}\n.ec-dsv2-name{font-weight:700;font-size:14px;color:var(--dsw-alias-label-primary)}\n.ec-dsv2-meta{display:flex;flex-direction:column;min-width:0;gap:1px}\n.ec-dsv2-title{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:420px}\n.ec-dsv2-path{font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:420px}\n.ec-dsv2-state{font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.ec-dsv2-actions{margin-left:auto;display:flex;align-items:center;gap:6px;flex:none}\n.ec-native-host{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;position:relative;background:var(--dsw-alias-bg-base)}\n.ec-native-wrap{position:relative;flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}\n.ec-native-surface{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}\n/* v12: restore DSH native InputBar inside DeepSeek private workspace so\n   attachments, slash commands, Plan/Permission chips, native ModelSelect,\n   native VoiceInput and native token/context docks work natively. */\n.ec-native-wrap>.ec-deepseek-composer{flex:none}\n.ec-deepseek-model{max-width:260px}\n.ec-deepseek-model-select{max-width:260px}\n.ec-native-status,.ec-native-empty{padding:20px;font-size:13px;color:var(--dsw-alias-label-secondary)}\n.ec-dsv2-fallback{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column}\n.ec-workspace-shell{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}\n.ec-shell-bar{flex:none}\n.ec-ws-shell-body{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column}\n.ec-chat-cwd{min-width:0;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}\n.ec-handoff-note{display:flex;align-items:flex-start;gap:7px;flex:none;padding:6px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:12px;line-height:1.5;overflow-wrap:anywhere}\n.ec-handoff-icon{flex:none;color:var(--dsw-alias-brand-primary);font-size:12px;line-height:1.5}\n.ec-handoff-row{display:flex;justify-content:flex-start;padding-top:2px;min-width:0}\n.ec-handoff-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:3px 9px;border:1px dashed color-mix(in srgb,var(--ec-gemini-accent) 42%,var(--dsw-alias-border-l1));border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;line-height:1.4;text-align:left;cursor:pointer}\n.ec-handoff-btn:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}\n.ec-error-fallback{flex:1 1 auto;min-height:0;height:100%;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:var(--dsw-alias-bg-base)}\n.ec-page-fallback{max-width:460px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:24px;border:1px solid var(--dsw-alias-border-l1);border-radius:16px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}\n.ec-ws-fallback{flex:1 1 auto;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:auto}\n.ec-sessions-head{display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:4px 6px;min-height:40px;height:auto;padding:5px 8px 5px 12px;flex:none;min-width:0}\n.ec-sessions-head .ec-icon-btn{margin-left:auto}\n.ec-view-switch{display:inline-flex;align-items:center;gap:1px;padding:1px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-2);flex:none}\n.ec-view-btn{appearance:none;border:0;background:transparent;padding:1px 5px;border-radius:5px;color:var(--dsw-alias-label-secondary);font:inherit;font-size:10.5px;line-height:18px;cursor:pointer;white-space:nowrap}\n.ec-view-btn:hover{color:var(--dsw-alias-label-primary)}\n.ec-view-btn--active{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-weight:600;box-shadow:0 1px 2px color-mix(in srgb,var(--dsw-alias-label-primary) 15%,transparent)}\n.ec-ws-group{display:flex;flex-direction:column;min-width:0}\n.ec-ws-group--nested{margin-left:10px;padding-left:6px;border-left:1px solid var(--dsw-alias-border-l1)}\n.ec-ws-group-head{display:flex;align-items:center;gap:5px;min-width:0;min-height:26px;padding:3px 4px;border-radius:7px;color:var(--dsw-alias-label-secondary);font-size:11.5px;font-weight:600}\n.ec-ws-new{margin-left:auto;padding:0 5px;border:0;background:transparent;color:inherit;cursor:pointer;font-size:16px;border-radius:4px}\n.ec-ws-new:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-ws-group-head:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-ws-toggle{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:none;padding:0;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:10px;line-height:1;cursor:pointer}\n.ec-ws-toggle:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}\n.ec-ws-toggle--static{cursor:default;opacity:.7}\n.ec-ws-toggle--static:hover{background:transparent;color:var(--dsw-alias-label-tertiary)}\n.ec-folder-icon{flex:none;color:var(--dsw-alias-label-secondary)}\n.ec-ws-group-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary);font-weight:600}\n.ec-ws-count{flex:none;padding:0 4px;border-radius:5px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary);font-size:10.5px;font-weight:600;line-height:16px}\n.ec-ws-run{flex:none;display:inline-flex;align-items:center;color:var(--ec-gemini-accent)}\n.ec-ws-group-body{display:flex;flex-direction:column;min-width:0}\n.ec-ws-rows{display:flex;flex-direction:column;min-width:0}\n.ec-ws-group--ungrouped{margin-top:4px;padding-top:3px;border-top:1px solid var(--dsw-alias-border-l1)}\n.ec-ws-group--ungrouped .ec-ws-group-title{color:var(--dsw-alias-label-secondary);font-weight:600}\n.ec-ds-workspace-empty{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:28px 16px;text-align:center}\n.ec-ds-empty{width:100%;max-width:680px;display:flex;flex-direction:column;align-items:center;gap:10px;padding:40px 20px;border:1px dashed var(--dsw-alias-border-l1);border-radius:16px;background:var(--dsw-alias-bg-layer-1);text-align:center}\n.ec-drawer-layer{position:absolute;inset:0;z-index:60;display:flex;justify-content:flex-end}\n.ec-drawer-mask{position:absolute;inset:0;background:color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent)}\n.ec-drawer{position:relative;display:flex;flex-direction:column;width:min(460px,100%);max-width:100%;height:100%;min-height:0;border-left:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);box-shadow:-12px 0 32px color-mix(in srgb,var(--dsw-alias-label-primary) 14%,transparent);animation:ec-slide-in .18s ease-out}\n.ec-drawer-head{display:flex;align-items:center;gap:8px;flex:none;padding:12px 14px;border-bottom:1px solid var(--dsw-alias-border-l1);min-width:0}\n.ec-drawer-headcol{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px}\n.ec-drawer-title{font-size:14px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-drawer-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 14px 28px;display:flex;flex-direction:column;gap:18px;scrollbar-width:thin}\n.ec-drawer-sec{display:flex;flex-direction:column;gap:8px;min-width:0}\n.ec-drawer-sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-drawer-sec-title{font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--dsw-alias-label-secondary)}\n@container ec (max-width: 879px){.ec-inline-sessions{display:none}.ec-rail{width:56px}}\n@container ec (max-width: 599px){.ec-rail{display:none}.ec-chat-head{padding:8px 10px}.ec-stream{padding:12px 10px 6px}.ec-composer-wrap{padding:6px 10px 10px}.ec-ds{padding:14px 10px}.ec-ds-card{padding:14px}}\n/* ==== v2.1 出差 DS (remote DSH) ==== */\n.ec-avatar-badge{position:absolute;left:-4px;bottom:-4px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;border-radius:50%;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);box-shadow:0 1px 3px color-mix(in srgb,var(--dsw-alias-label-primary) 16%,transparent);pointer-events:none;z-index:2}\n.ec-statusdot--ok{background:var(--dsw-alias-state-success-primary)}\n.ec-statusdot--offline{background:var(--dsw-alias-state-idle-primary)}\n.ec-pill--ok{color:var(--dsw-alias-state-success-primary);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 12%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,transparent)}\n.ec-pill--offline{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l1)}\n.ec-remote{--ec-gemini-accent:var(--dsw-alias-brand-primary)}\n.ec-remote-stream-wrap{position:relative;flex:1 1 auto;min-height:0;display:flex;flex-direction:column}\n.ec-remote-stream{flex:1 1 auto;min-height:0;margin-right:2px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:14px 16px 20px;scrollbar-width:thin}\n.ec-remote-stream-inner{width:100%;max-width:min(calc(100% - 32px),880px);margin:0 auto;display:flex;flex-direction:column;gap:14px;min-width:0}\n.ec-remote-loading{display:flex;align-items:center;justify-content:center;gap:8px;padding:18px 16px;font-size:12.5px;color:var(--dsw-alias-label-secondary);min-width:0}\n.ec-remote-empty{display:flex;flex-direction:column;gap:8px;align-items:flex-start;min-width:0;padding:8px 0;font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-remote-user-row{padding-left:38px}\n.ec-remote-user-bubble{color:var(--dsw-alias-label-primary)}\n.ec-remote-via-row{margin-bottom:4px}\n.ec-remote-user-text{font-size:13px;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap;min-width:0}\n.ec-remote-assistant{min-width:0;max-width:100%}\n.ec-remote-assistant-body{min-width:0;max-width:100%}\n.ec-remote-card{display:flex;flex-direction:column;gap:7px;min-width:0;max-width:100%;padding:9px 11px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base)}\n.ec-remote-card-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-remote-card-title{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);min-width:0;overflow-wrap:anywhere}\n.ec-remote-meta{font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-remote-meta-row{display:flex;flex-wrap:wrap;gap:2px 0;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-tertiary);min-width:0;overflow-wrap:anywhere}\n.ec-remote-progress{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;min-width:0;max-height:190px;overflow-y:auto;overscroll-behavior:contain}\n.ec-remote-result{font-size:13px;line-height:1.6;color:var(--dsw-alias-label-primary);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;min-width:0}\n.ec-remote-fold{display:inline-block;margin-top:3px;font-size:11.5px}\n.ec-remote-stop{opacity:.55;cursor:not-allowed;align-self:flex-start}\n.ec-remote-error{gap:3px}\n.ec-remote-error-state{font-size:11.5px;font-weight:700}\n.ec-remote-error-text{font-size:12.5px;line-height:1.55;overflow-wrap:anywhere;word-break:break-word;white-space:pre-wrap}\n.ec-remote-wait{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;padding:3px 0}\n.ec-remote-pending-card{display:flex;flex-direction:column;gap:6px;min-width:0}\n.ec-remote-code-card{display:flex;flex-direction:column;gap:5px;min-width:0;padding:8px 10px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 40%,var(--dsw-alias-border-l1));border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 8%,var(--dsw-alias-bg-base))}\n.ec-remote-code-card--expired{opacity:.7;border-color:var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}\n.ec-remote-code-label{font-size:11px;color:var(--dsw-alias-label-secondary)}\n.ec-remote-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:20px;font-weight:700;letter-spacing:2.5px;line-height:1.2;color:var(--dsw-alias-label-primary);user-select:all;overflow-wrap:anywhere}\n.ec-remote-code-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-remote-code-countdown{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-remote-code-expired{color:var(--dsw-alias-state-error-primary)}\n.ec-remote-copy-relay{padding:3px 9px;font-size:11.5px}\n.ec-remote-pending{flex:none;min-width:0;margin:8px 16px 0;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base);padding:7px 10px;display:flex;flex-direction:column;gap:5px}\n.ec-remote-pending--empty{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary)}\n.ec-remote-pending--error{background:var(--dsw-alias-bg-layer-1)}\n.ec-remote-pending-emptytext{font-size:11.5px}\n.ec-remote-pending-head{appearance:none;border:0;background:transparent;padding:0;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px;justify-content:space-between;cursor:pointer;min-width:0;text-align:left}\n.ec-remote-pending-caret{font-size:10px;color:var(--dsw-alias-label-tertiary);flex:none}\n.ec-remote-pending-list{display:flex;flex-direction:column;gap:4px;min-width:0;max-height:200px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px}\n.ec-remote-pending-item{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:11.5px;line-height:1.5}\n.ec-remote-chip{display:inline-flex;align-items:center;flex:none;height:18px;padding:0 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:5px;font-size:10.5px;font-weight:600;line-height:1;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);white-space:nowrap}\n.ec-remote-pending-line{flex:1 1 140px;min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary)}\n.ec-remote-remaining{flex:none;font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.ec-remote-remaining--expired{color:var(--dsw-alias-state-error-primary)}\n.ec-remote-pending-hint{display:flex;flex-wrap:wrap;gap:2px 8px;font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary);min-width:0}\n.ec-remote-pending-extra{color:var(--dsw-alias-state-warn-primary)}\n.ec-remote-marker{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;text-align:center;font-size:11.5px;font-weight:600;color:var(--dsw-alias-brand-primary);padding:8px 10px;border-top:1px dashed color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-border-l1));border-bottom:1px dashed color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-border-l1));min-width:0}\n.ec-remote-composer{min-width:0}\n.ec-remote-composer-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;width:100%;max-width:min(calc(100% - 16px),912px);margin:0 auto 6px;min-width:0}\n.ec-remote-workspace-label{font-size:11.5px;color:var(--dsw-alias-label-secondary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-remote-approval{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none;white-space:nowrap}\n.ec-remote-approval input{accent-color:var(--dsw-alias-brand-primary);margin:0;flex:none}\n.ec-remote-hint-warn{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n/* ==== v3 G2 group chat (DeepSeek + Gemini models only) ==== */\n.ec-group-glyph{display:block;flex:none}\n.ec-rail-sep{flex:none;width:26px;height:1px;background:var(--dsw-alias-border-l1);margin:3px 0}\n.ec-emp--group,.ec-mstrip-item--group{--ec-emp-accent:var(--dsw-alias-brand-primary);--ec-gemini-accent:var(--dsw-alias-brand-primary)}\n.ec-group-avatar{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:50%;box-sizing:border-box;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-brand-primary);border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 26%,var(--dsw-alias-border-l1))}\n.ec-group-avatar--rail{width:40px;height:40px}\n.ec-group-avatar--strip{width:30px;height:30px}\n.ec-group-avatar--room{width:34px;height:34px;border-radius:10px}\n.ec-group-run-dot{position:absolute;right:-2px;bottom:-2px;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-brand-primary)}\n.ec-group{--ec-gemini-accent:var(--dsw-alias-brand-primary)}\n.ec-ws--group{min-width:0}\n.ec-ws--room{min-width:0}\n.ec-room-bar{flex:none;display:flex;align-items:center;gap:8px;white-space:nowrap;min-height:38px;box-sizing:border-box;padding:6px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}\n.ec-web-box{padding:14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base);white-space:pre-wrap;overflow-wrap:anywhere;display:grid;gap:9px;min-width:0}\n.ec-web-modal{position:fixed;inset:0;z-index:1000;background:var(--dsw-alias-bg-layer-2);display:grid;place-items:center}\n.ec-web-modal .ec-web-box{width:min(410px,85vw);max-height:80vh;overflow:auto}\n.ec-web-box textarea{resize:vertical;min-height:130px;font:inherit;color:inherit;background:transparent}\n.ec-room-modes{display:flex;align-items:center;gap:6px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:thin}\n.ec-room-bar>button,.ec-room-modes>*{flex:none}\n.ec-room-modes>span{display:flex;gap:4px}\n.ec-room-bar>.ec-ws-title-btn{max-width:22%}\n@container ec (max-width:840px){.ec-ws--group .ec-room-modes>span{order:1}.ec-ws--group .ec-room-bar{gap:5px;padding-inline:6px}}\n.ec-room-mode{appearance:none;display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1.2;cursor:pointer;white-space:nowrap}\n.ec-room-mode:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}\n.ec-room-mode--active{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 38%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent);font-weight:600}\n.ec-room-mode--group.ec-room-mode--active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent)}\n@container ec (max-width: 599px){.ec-room-bar{padding:6px 10px}.ec-room-mode{height:24px;padding:0 8px;font-size:11.5px}}\n.ec-group-pane{min-width:0}\n.ec-group-pane .ec-group-new-btn{flex:none;height:24px;padding:0 8px;font-size:11px;white-space:nowrap}\n.ec-group-pane-state{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:22px 12px;font-size:12px;color:var(--dsw-alias-label-secondary);text-align:center}\n.ec-group-pane-empty{gap:6px}\n.ec-group-row{appearance:none;width:100%;display:flex;flex-direction:column;gap:4px;align-items:stretch;text-align:left;padding:8px 9px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;cursor:pointer;min-width:0;box-sizing:border-box}\n.ec-group-row:hover{background:var(--dsw-alias-bg-layer-1)}\n.ec-group-row--active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 28%,transparent)}\n.ec-group-row-top{display:flex;align-items:center;gap:6px;min-width:0}\n.ec-group-row-name{flex:1 1 auto;min-width:0;font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-group-row-time{flex:none;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}\n.ec-group-row-meta{display:flex;align-items:center;gap:6px;min-width:0}\n.ec-group-row-avs{display:inline-flex;gap:2px;flex:none}\n.ec-group-row-av{display:inline-flex}\n.ec-group-row-preview{flex:1 1 auto;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-group-row-run{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--dsw-alias-brand-primary)}\n.ec-group-modal-layer{align-items:center;justify-content:center}\n.ec-group-modal{position:relative;z-index:1;width:min(420px,calc(100% - 32px));background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;box-shadow:0 12px 36px color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent);display:flex;flex-direction:column;min-width:0;max-height:90%;overflow:hidden}\n.ec-group-modal-body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:8px;min-width:0}\n.ec-group-form-label{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-group-input,.ec-group-select{width:100%;box-sizing:border-box;min-width:0;height:30px;padding:4px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px}\n.ec-group-select{height:32px}\n.ec-group-modal-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:2px}\n.ec-group-member-run{display:flex;flex-direction:column;gap:5px;padding:7px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);min-width:0}\n.ec-group-member-run-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}\n.ec-group-member-run-name{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-role{font-size:11px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-tag{display:inline-flex;align-items:center;height:18px;padding:0 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;font-size:10.5px;line-height:1;font-weight:600;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);white-space:nowrap;flex:none}\n.ec-group-tag--intranet{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent)}\n.ec-group-tag--integration{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,var(--dsw-alias-border-l2))}\n.ec-group-tag--auto{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,var(--dsw-alias-border-l2))}\n.ec-group-tag--pinned{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,var(--dsw-alias-border-l2))}\n.ec-group-note{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-claim-error{color:var(--dsw-alias-state-warn-primary)}\n.ec-group-needs{display:flex;flex-direction:column;gap:6px;align-items:flex-start;font-size:12px;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}\n.ec-group-open-hub{align-self:flex-start}\n.ec-group-member-error-title{font-size:11.5px;font-weight:700}\n.ec-group-cancel-note{font-size:11.5px;color:var(--dsw-alias-label-secondary);padding-left:8px;border-left:3px solid var(--dsw-alias-border-l2);overflow-wrap:anywhere;white-space:pre-wrap}\n.ec-group-msg-text{font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;min-width:0;color:var(--dsw-alias-label-primary)}\n.ec-group-run-card{display:flex;flex-direction:column;gap:7px;min-width:0;padding:9px 10px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base)}\n.ec-group-run-card--terminal{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,var(--dsw-alias-border-l1))}\n.ec-group-run-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-group-run-title{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-run-refresh{margin-left:auto;font-size:11px}\n.ec-group-run-cancel{font-size:11px;color:var(--dsw-alias-state-error-primary)}\n.ec-group-route-reason{font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-run-members{display:flex;flex-direction:column;gap:6px;min-width:0}\n.ec-group-synth{display:flex;flex-direction:column;gap:5px;min-width:0;padding-top:6px;border-top:1px dashed var(--dsw-alias-border-l1)}\n.ec-group-synth-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}\n.ec-group-integrate-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-group-integrate-btn{height:26px;padding:0 10px;font-size:11.5px}\n.ec-group-integrate-error{font-size:11px;line-height:1.45;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n.ec-group-synth-name{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-injected{display:flex;flex-direction:column;gap:4px;min-width:0}\n.ec-group-injected-btn{align-self:flex-start;font-size:11.5px}\n.ec-group-injected-list{display:flex;flex-direction:column;gap:3px;min-width:0;padding:5px 7px;border:1px dashed var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1)}\n.ec-group-injected-item{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0;font-size:11.5px}\n.ec-group-injected-title{min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary)}\n.ec-group-msg-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:1px}\n.ec-group-msg-action{font-size:11px}\n.ec-group-sys{align-self:center;max-width:90%;padding:2px 8px;border-radius:7px;background:var(--dsw-alias-bg-layer-1);font-size:11.5px;color:var(--dsw-alias-label-secondary);text-align:center;overflow-wrap:anywhere;white-space:pre-wrap}\n.ec-group-user-row{padding-left:38px}\n.ec-group-user-col{display:flex;flex-direction:column;align-items:flex-end;gap:4px;min-width:0;max-width:min(82%,600px)}\n.ec-group-user-bubble{max-width:100%;min-width:0}\n.ec-group-assistant{gap:10px}\n.ec-group-msg-col{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:4px}\n.ec-group-msg-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}\n.ec-group-msg-name{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-msg-card{padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base);min-width:0}\n.ec-group-chip{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 5px 0 8px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,var(--dsw-alias-border-l2));border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,transparent);color:var(--dsw-alias-label-primary);font-size:11.5px;white-space:nowrap;box-sizing:border-box}\n.ec-group-chip--intranet{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 45%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 10%,transparent)}\n.ec-group-chip-name{overflow:hidden;text-overflow:ellipsis}\n.ec-group-ds-toggle{appearance:none;border:0;border-left:1px solid var(--dsw-alias-border-l2);background:transparent;padding:0 3px 0 5px;margin-left:1px;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;font-size:10.5px;line-height:1}\n.ec-group-ds-toggle--intranet{color:var(--dsw-alias-state-warn-primary);font-weight:700}\n.ec-group-chip-add{appearance:none;height:24px;padding:0 8px;border:1px dashed var(--dsw-alias-border-l2);border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;font-size:11px;box-sizing:border-box}\n.ec-group-composer{min-width:0}\n.ec-group-composer .ec-composer{position:relative}\n.ec-group-mention-menu{position:absolute;left:8px;bottom:calc(100% + 6px);z-index:40;display:flex;flex-direction:column;gap:2px;min-width:220px;max-width:min(360px,calc(100% - 16px));max-height:220px;overflow:auto;padding:4px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-soft,none)}\n.ec-group-mention-item{appearance:none;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-width:0;box-sizing:border-box;padding:5px 8px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1.4;text-align:left;cursor:pointer}\n.ec-group-mention-item:hover,.ec-group-mention-item--active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);color:var(--dsw-alias-brand-primary)}\n.ec-group-mention-item:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}\n.ec-group-mention-name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}\n.ec-group-composer-top{width:100%;max-width:min(calc(100% - 16px),912px);margin:0 auto;min-width:0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px}\n.ec-group-composer-tip{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-group-confirm-all{width:100%;max-width:min(calc(100% - 16px),912px);margin:2px auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);font-size:12.5px;color:var(--dsw-alias-label-primary)}\n.ec-group-confirm-all-text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;line-height:1.45}\n.ec-group-confirm-all-send,.ec-group-confirm-all-cancel{flex:none}\n.ec-file-link{appearance:none;display:inline;border:0;padding:0;margin:0;background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;line-height:inherit;text-align:left;text-decoration:underline;text-underline-offset:2px;cursor:pointer;overflow-wrap:anywhere;word-break:break-word}\n.ec-file-link:hover{filter:brightness(1.1)}\n.ec-file-link:focus-visible{outline:2px solid var(--ec-gemini-accent);outline-offset:1px;border-radius:3px}\n.ec-ext-link{color:var(--dsw-alias-brand-primary);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere;word-break:break-word}\n.ec-ext-link:hover{filter:brightness(1.1)}\n.ec-group-reveal-error{margin-top:4px;color:var(--dsw-alias-state-error-primary)}\n.ec-group-manual-tag{font-size:10.5px;font-weight:700;color:var(--dsw-alias-state-warn-primary)}\n.ec-group-restore-auto{font-size:11px;margin-left:auto}\n.ec-group-route-error{width:100%;max-width:min(calc(100% - 16px),912px);margin:2px auto 0;font-size:11px;line-height:1.45;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n.ec-group-route-line{width:100%;max-width:min(calc(100% - 16px),912px);margin:2px auto 0;font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-check{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none;min-width:0}\n.ec-group-check input{margin:0;accent-color:var(--dsw-alias-brand-primary);flex:none}\n.ec-group-field{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-group-drawer{width:min(520px,100%)}\n.ec-group-drawer-close{flex:none;margin-left:auto}\n.ec-group-drawer-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding-top:4px}\n.ec-group-danger-link{color:var(--dsw-alias-state-error-primary)}\n.ec-group-head-member-name{white-space:nowrap}\n.ec-group-head-channel{font-size:10px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}\n.ec-group-empty{min-height:240px}\n.ec-group-msg-error,.ec-group-run-card .ec-group-msg-error{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-group-stream{min-width:0}\n.ec-group-name-input{height:32px;font-size:13px}\n.ec-group-member-error{margin-top:2px}\n/* ==== v4 G4.0 About-you memory + preflight confirm ==== */\n.ec-group-tag--confirmed{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 8%,transparent)}\n/* ==== v4 G4.1 work / casual tone mode ==== */\n@container ec (max-width: 599px){.ec-group .ec-chat-actions{flex:1 1 100%;justify-content:flex-start}}\n/* ==== v7 P0 unified inbox + memory exposure ==== */\n.ec-inbox-bar{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:none;min-height:30px;padding:2px 10px;box-sizing:border-box;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);min-width:0}\n.ec-inbox-bar-note{flex:1 1 auto;min-width:0;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-inbox-bar-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;flex:none;height:24px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap}\n.ec-inbox-bar-btn:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-inbox-bar-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n.ec-inbox-badge{display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-label-on-color);font-size:10.5px;font-weight:700;line-height:1}\n.ec-inbox-badge--zero{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary)}\n.ec-inbox-badge--unknown{background:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-label-on-color)}\n.ec-inbox-drawer{width:min(460px,100%)}\n.ec-inbox-list{display:flex;flex-direction:column;gap:7px;min-width:0}\n.ec-inbox-item{appearance:none;display:flex;flex-direction:column;gap:4px;width:100%;min-width:0;box-sizing:border-box;padding:8px 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;text-align:left;cursor:pointer}\n.ec-inbox-item:hover{background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l2)}\n.ec-inbox-item:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n.ec-inbox-item-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}\n.ec-inbox-item-type{display:inline-flex;align-items:center;height:19px;padding:0 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;font-size:10.5px;font-weight:700;color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.ec-inbox-item-type--remote_approval{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 35%,var(--dsw-alias-border-l2))}\n.ec-inbox-item-type--deepseek_needs_user{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l2))}\n.ec-inbox-item-where{font-size:12px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-inbox-item-go{margin-left:auto;flex:none;font-size:10.5px;color:var(--dsw-alias-brand-primary);white-space:nowrap}\n.ec-inbox-item-summary{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}\n.ec-inbox-item-meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}\n.ec-inbox-code-hint{color:var(--dsw-alias-state-warn-primary)}\n.ec-inbox-empty{display:flex;flex-direction:column;align-items:center;gap:5px;padding:24px 12px;text-align:center;font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-group-highlight{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px;border-radius:12px}\n.ec-group-member-highlight{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n/* ==== v5 Gemini App manual handoff (browser mode) ==== */\n.ec-group-row-run--waiting{color:var(--dsw-alias-state-warn-primary)}\n.ec-group-row-waitdot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-warn-primary)}\n.ec-group-tag--waiting{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 9%,transparent)}\n.ec-handoff-card{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding:10px 11px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 42%,var(--dsw-alias-border-l2));border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 8%,var(--dsw-alias-bg-base));min-width:0}\n.ec-handoff-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-handoff-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--dsw-alias-state-warn-primary)}\n.ec-handoff-title{font-size:12.5px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-handoff-explain{color:var(--dsw-alias-label-primary)}\n.ec-handoff-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-handoff-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}\n.ec-handoff-actions .ec-btn{font-size:11.5px;height:26px;padding:0 9px}\n.ec-handoff-prompt-wrap{display:flex;flex-direction:column;gap:4px;min-width:0}\n.ec-handoff-prompt{margin:0;padding:8px 9px;max-height:220px;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;cursor:text}\n.ec-handoff-prompt:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n.ec-handoff-paste-label{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-handoff-paste{width:100%;min-height:74px;box-sizing:border-box;resize:vertical}\n.ec-handoff-paste-count{align-self:flex-end;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}\n.ec-handoff-notice{font-size:11.5px;line-height:1.5;color:var(--dsw-alias-state-success-primary);overflow-wrap:anywhere}\n.ec-handoff-error{font-size:11.5px;overflow-wrap:anywhere}\n.ec-handoff-skip-confirm{display:flex;flex-direction:column;gap:6px;padding:8px 9px;border:1px dashed var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);min-width:0}\n.ec-handoff-copy-open{font-weight:600}\n.ec-handoff-toggle{font-size:11px}\n.ec-handoff-copy,.ec-handoff-open,.ec-handoff-skip-back{font-size:11px}\n.ec-handoff-import,.ec-handoff-retry,.ec-handoff-skip,.ec-handoff-cancel,.ec-handoff-skip-confirm-btn{min-height:26px}\n.ec-handoff-prompt-empty{color:var(--dsw-alias-label-tertiary)}\n.ec-handoff-app-hint{font-size:11px;color:var(--dsw-alias-label-tertiary)}\n.ec-handoff-skipped-note{font-size:11.5px}\n.ec-group-synth--waiting{border-style:dashed}\n.ec-group-msg-name--gemini-app{color:var(--dsw-alias-state-warn-primary)}\n/* v17 Phase A: turn cards, per-member context trace, citations and cleanup badge */\n.ec-group-context-trace{margin:6px 0 0;font-size:12px}\n.ec-group-turn-cards{width:100%;max-width:min(calc(100% - 32px),880px);margin:6px auto 0;font-size:12px;display:flex;flex-direction:column;min-width:0}\n.ec-group-context-btn,.ec-group-turn-cards-toggle{align-self:flex-start}\n.ec-group-context-list,.ec-group-turn-cards-list{margin-top:6px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);display:flex;flex-direction:column;gap:8px}\n.ec-group-context-member{padding:6px 0;border-top:1px dashed var(--dsw-alias-border-l2)}\n.ec-group-context-member:first-child{border-top:0}\n.ec-group-context-head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}\n.ec-group-context-mem{display:flex;flex-direction:column;gap:4px;margin-top:4px}\n.ec-group-turn-card{padding:6px 0;border-top:1px dashed var(--dsw-alias-border-l2);display:flex;flex-direction:column;gap:4px}\n.ec-group-turn-card:first-child{border-top:0}\n.ec-group-turn-head{display:flex;gap:8px;align-items:center}\n.ec-group-turn-id{font-weight:600}\n.ec-group-turn-user{color:var(--dsw-alias-label-secondary)}\n.ec-group-turn-row{display:flex;flex-direction:column;gap:4px;padding-left:8px}\n.ec-group-turn-row-head{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}\n.ec-group-turn-row-name{font-weight:600}\n.ec-group-turn-row-summary{color:var(--dsw-alias-label-secondary)}\n.ec-group-turn-expand,.ec-group-cleanup-badge{align-self:flex-start}\n.ec-group-cleanup{display:flex;flex-direction:column;gap:4px;margin-top:4px}\n.ec-group-cleanup-diff{padding:6px 8px;border:1px dashed var(--dsw-alias-border-l2);border-radius:8px;white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:auto}\n.ec-group-cleanup-sent{font-size:12px;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;word-break:break-word}\n.ec-group-turn-original{margin-top:4px;padding:6px 8px;border-left:2px solid var(--dsw-alias-border-l2);white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;color:var(--dsw-alias-label-secondary)}\n/* v17 Phase B: employee manager and dynamic member pool */\n.ec-employees-drawer{width:min(560px,96vw);max-width:96vw}\n.ec-group-member-add{font-size:12px}\n/* v17 Phase C: persona library, assignment templates/generation, habit feedback */\n.ec-group-restore-default{font-size:11.5px;align-self:flex-start}\n.ec-group-handoff-card{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);min-width:0}\n.ec-group-handoff-head{display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap;min-width:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary)}\n.ec-group-handoff-badge{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;font-size:10.5px;font-weight:700;color:var(--dsw-alias-brand-primary);border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 9%,transparent);white-space:nowrap}\n.ec-group-handoff-effort{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:999px;font-size:10.5px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);white-space:nowrap}\n.ec-group-handoff-task{min-width:0;overflow-wrap:anywhere}\n.ec-group-handoff-report{font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-handoff-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}\n.ec-group-handoff-actions .ec-btn{font-size:11.5px;height:26px;padding:0 9px}\n.ec-group-handoff-error{font-size:11px;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n.ec-group-open-dm{margin-left:6px;font-size:11.5px;white-space:nowrap}\n.ec-sync-fold{display:flex;flex-direction:column;gap:4px;margin-bottom:4px}\n.ec-sync-fold-btn{align-self:flex-start;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);border-radius:999px;padding:1px 8px;font-size:11px;line-height:1.5;cursor:pointer}\n.ec-sync-fold-body{margin:0;padding:6px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.45;white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto}\n.ec-sync-body{white-space:pre-wrap;word-break:break-word}\n.ec-group-handoff-hint{font-size:11px;color:var(--dsw-alias-label-tertiary)}\n/* ==== v22 ChatGPT (Codex) employee + peak/quota routing ==== */\n.ec-codex{--ec-gemini-accent:var(--dsw-alias-brand-primary)}\n.ec-codex-stream .ec-stream-inner{gap:16px}\n.ec-codex-assistant .ec-assistant-av{flex:none}\n.ec-codex-turn-body{display:flex;flex-direction:column;gap:8px;min-width:0}\n.ec-codex-composer .ec-native-model.ec-codex-seat{height:auto;min-height:28px;gap:4px;max-width:100%;min-width:0;flex-wrap:wrap;justify-content:flex-end}\n.ec-codex-model-select{height:26px;font-size:12px;max-width:190px}\n.ec-codex-effort-select{height:26px;font-size:12px;max-width:104px}\n.ec-codex-sandbox-select{height:26px;font-size:12px;max-width:210px}\n.ec-codex-sandbox-hint{color:var(--dsw-alias-state-warn-primary);font-weight:500}\n.ec-codex-dot{display:inline-block;flex:none;width:7px;height:7px;margin-left:1px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}\n.ec-codex-dot--ok{background:var(--dsw-alias-state-success-primary)}\n.ec-codex-dot--warn{background:var(--dsw-alias-state-warn-primary)}\n.ec-codex-dot--error{background:var(--dsw-alias-state-error-primary)}\n.ec-codex-dot--idle{background:var(--dsw-alias-state-idle-primary)}\n.ec-codex-dot--busy{background:var(--dsw-alias-state-business-primary);animation:ec-dot-pulse 1.1s ease-in-out infinite}\n.ec-codex-dock{flex-wrap:wrap;gap:4px 10px;padding-left:8px;padding-right:8px}\n.ec-codex-stat,.ec-codex-quota-pill{gap:4px;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px))}\n.ec-codex-stat-label{color:var(--dsw-alias-label-tertiary)}\n.ec-codex-stat-val{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}\n.ec-codex-stat--empty{color:var(--dsw-alias-label-tertiary)}\n.ec-codex-quota-label{color:var(--dsw-alias-label-tertiary)}\n.ec-codex-quota-val{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}\n.ec-codex-quota-pill--empty .ec-codex-quota-val{color:var(--dsw-alias-state-warn-primary)}\n.ec-thinking-fold{display:flex;flex-direction:column;gap:4px}\n.ec-group-process-panel{display:flex;flex-direction:column;gap:10px;margin-top:4px}\n.ec-group-process-panel--running .ec-group-process-toggle{color:var(--dsw-alias-state-business-primary)}\n.ec-group-process-toggle{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:600;padding:3px 10px;cursor:pointer}\n.ec-group-process-caret{color:var(--dsw-alias-label-tertiary);font-size:11px}\n.ec-group-process-list{display:flex;flex-direction:column;gap:14px}\n.ec-group-process-card{display:flex;flex-direction:column;gap:8px}\n.ec-group-process-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}\n.ec-group-process-text{font-size:12.5px}\n.ec-group-mention{color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);border-radius:4px;padding:0 2px;font-weight:600}\n.ec-group-run-pill-reason{font-weight:400;color:var(--dsw-alias-label-tertiary);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-group-msg-route{display:inline-block;max-width:100%;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}\n@container ec (max-width: 599px){.ec-codex-composer .ec-native-trailing{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}.ec-codex-composer .ec-codex-seat{flex:1 1 100%;justify-content:flex-end}.ec-codex-model-select{max-width:160px}.ec-codex-sandbox-select{max-width:160px}}\n\n/* wave2: behavior-only class hooks (styled via combined ec-btn/ec-link or parent rules). No declarations: zero visual change. */\n.ec-group-handoff-go,.ec-group-handoff-fill,.ec-group-assign-gen,.ec-group-assign-gen-actions,.ec-group-assign-gen-btn,.ec-group-assign-gen-regenerate,.ec-group-assign-gen-apply{}\n\n.ec-group-main-layout{display:flex;flex:1;min-height:0;position:relative}\n.ec-group-chat-col{display:flex;flex:1;min-width:0;flex-direction:column}\n.ec-group-members-toggle[aria-expanded=true]{color:var(--dsw-alias-brand-primary)}\n.ec-qq-member-panel{flex:none;width:244px;box-sizing:border-box;padding:8px;overflow:auto;border-left:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}\n.ec-qq-member-panel h4{font-size:12px;color:var(--dsw-alias-label-secondary);margin:12px 6px 5px}\n.ec-qq-member-row,.ec-qq-member-row>button{display:flex;align-items:center;height:42px;gap:6px}\n.ec-qq-member-row>button{flex:1;min-width:0;cursor:pointer;border:0;background:transparent;font:inherit;color:inherit}\n.ec-qq-member-row:hover,.ec-qq-member-row:focus-within{background:var(--dsw-alias-bg-layer-2);border-radius:8px}\n.ec-qq-member-name{overflow:hidden;text-overflow:ellipsis}\n.ec-qq-member-row[title="已停用"]>button{opacity:.55}\n.ec-qq-member-panel .ec-statusdot--idle{background:var(--dsw-alias-state-idle-primary)}\n.ec-qq-member-panel .ec-statusdot--busy{background:var(--ec-gemini-accent);animation:ec-member-pulse 1s ease-in-out infinite alternate}\n@keyframes ec-member-pulse{to{opacity:.4}}\n.ec-qq-member-quick{display:flex;width:0;overflow:hidden}\n.ec-qq-member-quick .ec-btn{padding:3px 5px;white-space:nowrap}\n.ec-qq-member-row:is(:hover,:focus-within) .ec-qq-member-quick{width:auto}\n.ec-group-side-settings{display:grid;gap:12px;padding:0 8px 16px;border-bottom:1px solid var(--dsw-alias-border-l1)}\n.ec-group-side-settings h4{margin:6px 0 0}\n.ec-group-side-row,.ec-web-row{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap}\n.ec-group-side-select,.ec-web-row>.ec-btn:first-child{flex:1;min-width:0}\n.ec-web-row>.ec-btn:last-of-type{flex:none;padding:0 8px}\n.ec-web-dot{color:var(--dsw-alias-label-tertiary)}\n.ec-web-dot--on{color:var(--dsw-alias-state-success-primary)}\n.ec-group-side-members{padding-bottom:12px}\n.ec-switch{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}\n.ec-switch:disabled{opacity:.55;cursor:default}\n.ec-switch-track{display:flex;width:32px;height:18px;box-sizing:border-box;padding:2px;border-radius:12px;background:var(--dsw-alias-border-l2);transition:background .18s}\n.ec-switch-thumb{width:14px;height:14px;border-radius:50%;background:var(--dsw-alias-bg-base);transition:transform .18s}\n.ec-switch--on .ec-switch-track{background:var(--dsw-alias-brand-primary)}\n.ec-switch--on .ec-switch-thumb{transform:translateX(14px)}\n@media (prefers-reduced-motion:reduce){.ec-switch-track,.ec-switch-thumb{transition:none}}\n.ec-qq-member-card{position:absolute;right:12px;top:12px;width:min(300px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;box-sizing:border-box;z-index:6;display:grid;gap:11px;overflow-wrap:anywhere;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:14px;padding:16px;box-shadow:0 8px 24px var(--dsw-alias-bg-mask-1)}\n.ec-member-profile,.ec-member-actions{display:flex;align-items:center;gap:10px}\n.ec-member-profile>div,.ec-member-actions .ec-btn{flex:1;min-width:0}\n.ec-member-profile small,.ec-qq-member-card>small{display:block;color:var(--dsw-alias-label-secondary)}\n@container ec (max-width:840px){.ec-qq-member-panel{position:absolute;inset:0 0 0 auto;z-index:5}}\n\n.ec-composer--dragover{outline:2px dashed var(--dsw-alias-brand-primary);outline-offset:-3px}\n.ec-msg-att-btn{display:grid;place-items:center;cursor:pointer;background:transparent;border:0;border-radius:9px;color:var(--dsw-alias-label-secondary);padding:0}\n.ec-plus-wrap{position:relative;flex:none}\n.ec-plus-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;transition:background-color .15s,color .15s}\n.ec-plus-btn svg{display:block;flex:none}\n.ec-plus-btn:hover,.ec-root .ec-plus-btn:focus-visible,.ec-plus-btn[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);outline:none}\n.ec-plus-btn:disabled{opacity:.42;cursor:default;background:transparent}\n.ec-plus-menu{position:absolute;bottom:calc(100% + 8px);left:0;z-index:45;display:grid;gap:4px;width:min(248px,65vw);padding:6px;border-radius:12px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-soft,none)}\n.ec-plus-menu>span,.ec-plus-menu small{color:var(--dsw-alias-label-tertiary);font-size:11px}\n.ec-plus-menu>span{padding:2px 6px}\n.ec-plus-menu>button,.ec-file-chip{appearance:none;display:flex;align-items:center;gap:6px;padding:6px 8px;font-size:13px;background:transparent;border:0;border-radius:8px;cursor:pointer;color:var(--dsw-alias-label-primary)}\n.ec-plus-menu>button:hover,.ec-plus-menu>button:focus-visible,.ec-file-chip:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-composer-attachments>div.ec-file-draft,.ec-file-chip{max-width:100%;width:fit-content;height:auto;padding:6px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);overflow-wrap:anywhere}\n.ec-file-draft>span{max-width:200px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}\n.ec-msg-att-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-brand-primary)}\n.ec-composer-attachments,.ec-msg-attachments{display:flex;gap:8px;flex-wrap:wrap}\n.ec-composer-attachments{padding:4px 12px 0}\n.ec-composer-attachments>div{position:relative;display:grid;place-items:center;width:64px;height:64px;border-radius:10px;background:var(--dsw-alias-bg-layer-2)}\n.ec-composer-attachments img{width:100%;height:100%;position:absolute;inset:0;object-fit:cover;border-radius:inherit}\n.ec-composer-attachments .ec-spin{position:relative;background:var(--dsw-alias-bg-layer-1)}\n.ec-composer-attachments button{position:absolute;top:-5px;right:-5px;width:20px;height:20px;border:1px solid var(--dsw-alias-border-l1);border-radius:50%;background:var(--dsw-alias-bg-layer-1);color:inherit;cursor:pointer;padding:0;line-height:1}\n.ec-msg-attachments{margin:4px 0}\n.ec-msg-att-img{display:block;max-width:100%;width:148px;height:108px;object-fit:cover;border-radius:9px}\n.ec-img-lightbox[open]{display:grid;place-items:center;position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;padding:0;border:0;background:transparent}\n.ec-img-lightbox::backdrop{background:var(--dsw-alias-bg-mask-photo)}\n.ec-img-lightbox img{max-width:94vw;max-height:92vh;object-fit:contain;border-radius:8px}\n.ec-img-lightbox button{position:absolute;top:16px;right:16px;font-size:22px;background:var(--dsw-alias-bg-layer-1)}\n';
-
-// src/client/index.js
-var h11 = import_react12.default.createElement;
-var useState10 = import_react12.default.useState;
-var useEffect10 = import_react12.default.useEffect;
-var useRef8 = import_react12.default.useRef;
-var CSS = styles_default;
-var memberPanelKey = "ec.group.members.open.v1";
+// src/client/page-layout.js
+var h15 = import_react21.default.createElement;
+var useEffect18 = import_react21.default.useEffect;
 function EmployeeCenterPage(props) {
-  const t = props && props.t || translate;
-  useLocaleRevision(props.locale);
-  const rootRef = useRef8(null);
-  const openSession = props.openSession;
-  const fillDeepSeekDraft = props.fillDeepSeekDraft;
-  const sessionsState = useStd(props, "useSessions", selectSelf, null);
-  const statuses = useStd(props, "useSessionStatus", selectSelf, null);
-  const workspaces = useStd(props, "useWorkspaces", selectSelf, null);
-  const scheme = useStd(props, "useTheme", function(s) {
-    return s && s.active ? s.active.colorScheme : "";
-  }, "");
-  const mobile = typeof props.useMobile === "function" ? !!props.useMobile() : false;
-  const known = useKnownBindings();
-  const [width, setWidth] = useState10(0);
-  const [employee, setEmployee] = useState10(readStoredEmployee);
-  const [selectedId, setSelectedId] = useState10("");
-  const [mobilePage, setMobilePage] = useState10("list");
-  const collapsedPair = useState10(readCollapsed);
-  const collapsed = collapsedPair[0];
-  const setCollapsed = collapsedPair[1];
-  const [drawerOpen, setDrawerOpen] = useState10(false);
-  const compErrPair = useState10(null);
-  const composerError = compErrPair[0];
-  const setComposerError = compErrPair[1];
-  const actErrPair = useState10(null);
-  const actionError = actErrPair[0];
-  const setActionError = actErrPair[1];
-  const sendPair = useState10("");
-  const sendingFor = sendPair[0];
-  const setSendingFor = sendPair[1];
-  const stopPair = useState10("");
-  const stoppingFor = stopPair[0];
-  const setStoppingFor = stopPair[1];
-  const awaitingPair = useState10(null);
-  const awaiting = awaitingPair[0];
-  const setAwaiting = awaitingPair[1];
-  const modelPair = useState10(readStoredModel);
-  const model = modelPair[0];
-  const setModel = modelPair[1];
-  const focusPair = useState10(0);
-  const focusTick = focusPair[0];
-  const setFocusTick = focusPair[1];
-  const draftTickPair = useState10(0);
-  const setDraftTick = draftTickPair[1];
-  const scrollPair = useState10(0);
-  const scrollReset = scrollPair[0];
-  const setScrollReset = scrollPair[1];
-  const viewPrefsPair = useState10(readInitialSessionView);
-  const viewPrefs = viewPrefsPair[0];
-  const setViewPrefs = viewPrefsPair[1];
-  const noticePair = useState10(null);
-  const handoffNotice = noticePair[0];
-  const setHandoffNotice = noticePair[1];
-  const summaryPair = useState10(0);
-  const summaryNonce = summaryPair[0];
-  const setSummaryNonce = summaryPair[1];
-  const remoteDraftTickPair = useState10(0);
-  const setRemoteDraftTick = remoteDraftTickPair[1];
-  const remoteDraftsRef = useRef8(EcDraftStore("dm:ds_intranet"));
-  const [remoteApprovalIntranet, setRemoteApprovalIntranet] = useState10(false);
-  const [remoteSendingFor, setRemoteSendingFor] = useState10("");
-  const [remoteComposerError, setRemoteComposerError] = useState10(null);
-  const [remoteNotice, setRemoteNotice] = useState10(null);
-  const remoteCodesRef = useRef8(/* @__PURE__ */ new Map());
-  const remoteCodesTickPair = useState10(0);
-  const setRemoteCodesTick = remoteCodesTickPair[1];
-  const remoteKnownRef = useRef8(/* @__PURE__ */ new Map());
-  const remoteHealthHook = useRemoteHealth();
-  const remoteHealth = remoteHealthHook.health;
-  const healthChecked = remoteHealth.checked === true;
-  const healthAvailable = remoteHealth.available === true;
-  const remoteConfigured = remoteHealth.configured !== false;
-  const effectiveEmployee = employee === "ds_intranet" && !healthAvailable ? "deepseek" : employee;
-  const draftsRef = useRef8(EcDraftStore("dm:gemini"));
-  const lastAutoExpandRef = useRef8("");
-  const codexDraftsRef = useRef8(EcDraftStore("dm:codex"));
-  const [codexSendingFor, setCodexSendingFor] = useState10("");
-  const [codexStoppingFor, setCodexStoppingFor] = useState10("");
-  const [codexAwaiting, setCodexAwaiting] = useState10(null);
-  const [codexComposerError, setCodexComposerError] = useState10(null);
-  const [codexActionError, setCodexActionError] = useState10(null);
-  const [codexBindingsVersion, setCodexBindingsVersion] = useState10(0);
-  const handoffAbortRef = useRef8(null);
-  const employeeRef = useRef8(employee);
-  const selectedIdRef = useRef8(selectedId);
-  employeeRef.current = effectiveEmployee;
-  selectedIdRef.current = selectedId;
-  const abortHandoff = function() {
-    const token = handoffAbortRef.current;
-    handoffAbortRef.current = null;
-    if (!token) return;
-    token.aborted = true;
-    if (token.controller) {
-      try {
-        token.controller.abort();
-      } catch (e) {
-      }
-    }
-  };
-  const [groupMode, setGroupMode] = useState10(true);
-  const [inboxOpen, setInboxOpen] = useState10(false);
-  const [inboxState, setInboxState] = useState10({ items: [], loaded: false, loading: true, error: "" });
-  const [inboxNotice, setInboxNotice] = useState10("");
-  const [inboxFocus, setInboxFocus] = useState10(null);
-  const inboxSeqRef = useRef8(0);
-  const inboxFocusSeqRef = useRef8(0);
-  const loadInbox = function() {
-    const seq = ++inboxSeqRef.current;
-    return Promise.resolve().then(function() {
-      return getJsonSameOrigin(INBOX_URL);
-    }).then(function(json) {
-      if (seq !== inboxSeqRef.current) return;
-      const items = Array.isArray(json && json.items) ? json.items.filter(function(x) {
-        return x && typeof x === "object";
-      }) : [];
-      setInboxState({ items, loaded: true, loading: false, error: "" });
-    }, function(err) {
-      if (seq !== inboxSeqRef.current) return;
-      const msg = err && typeof err.serverMessage === "string" && err.serverMessage ? err.serverMessage.slice(0, 200) : t("groupInboxLoadFailedShort");
-      setInboxState(function(prev) {
-        return { items: prev.loaded ? prev.items : [], loaded: prev.loaded, loading: false, error: msg };
-      });
-    });
-  };
-  useEffect10(function() {
-    let stopped = false;
-    let timer = null;
-    let inFlight = false;
-    const isHidden = function() {
-      return typeof document !== "undefined" && document.visibilityState === "hidden";
-    };
-    const clear = function() {
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-    };
-    const schedule = function(ms) {
-      if (stopped) return;
-      clear();
-      timer = setTimeout(tick, ms);
-    };
-    const tick = function() {
-      if (stopped) return;
-      if (isHidden()) {
-        schedule(INBOX_HIDDEN_POLL_MS);
-        return;
-      }
-      if (inFlight) return;
-      inFlight = true;
-      Promise.resolve(loadInbox()).then(function() {
-        inFlight = false;
-        if (!stopped) schedule(INBOX_POLL_MS);
-      }, function() {
-        inFlight = false;
-        if (!stopped) schedule(INBOX_POLL_MS);
-      });
-    };
-    const onVisibility = function() {
-      if (stopped) return;
-      clear();
-      if (isHidden()) schedule(INBOX_HIDDEN_POLL_MS);
-      else tick();
-    };
-    tick();
-    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
-    return function() {
-      stopped = true;
-      clear();
-      inboxSeqRef.current += 1;
-      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [props.locale]);
-  useEffect10(function() {
-    if (!inboxNotice) return void 0;
-    const timer = setTimeout(function() {
-      setInboxNotice("");
-    }, 6e3);
-    return function() {
-      clearTimeout(timer);
-    };
-  }, [inboxNotice]);
-  useBindingsSummary(!groupMode || !!awaiting || !!sendingFor, summaryNonce);
-  const handleRemoteSnapshot = function(json, sid) {
-    mergeRemoteKnown(remoteKnownRef.current, json, sid);
-    if (pruneRemoteCodes(remoteCodesRef.current, json)) setRemoteCodesTick(function(v) {
-      return v + 1;
-    });
-  };
-  const handleRemoteUnavailable = function() {
-    remoteHealthHook.hide();
-  };
-  const remoteHook = useRemoteSnapshot(selectedId, effectiveEmployee, healthAvailable && (!groupMode || remoteKnownRef.current.has(selectedId)), handleRemoteSnapshot, handleRemoteUnavailable);
-  const [selectedGroupId, setSelectedGroupId] = useState10("");
-  const [groupNonce, setGroupNonce] = useState10(0);
-  const [groupPanelOpen, setGroupPanelOpen] = useState10(() => readLocal(memberPanelKey) !== "false");
-  const [repoOpen, setRepoOpen] = useState10(false);
-  const [roomsNonce, setRoomsNonce] = useState10(0);
-  const roomsState = useRoomsSnapshot(true, roomsNonce);
-  const [newRoomBusy, setNewRoomBusy] = useState10(false);
-  const [pendingNewAnchor, setPendingNewAnchor] = useState10("");
-  const reloadRooms = function() {
-    setRoomsNonce(function(v) {
-      return v + 1;
-    });
-  };
-  const roomMetas = Array.isArray(roomsState.rooms) ? roomsState.rooms : [];
-  const roomMetaById = /* @__PURE__ */ new Map();
-  const roomMetaByAnchor = /* @__PURE__ */ new Map();
-  for (let i = 0; i < roomMetas.length; i++) {
-    const rm = roomMetas[i];
-    if (!rm || typeof rm.id !== "string") continue;
-    roomMetaById.set(rm.id, rm);
-    if (typeof rm.anchorSessionId === "string" && rm.anchorSessionId) roomMetaByAnchor.set(rm.anchorSessionId, rm);
-  }
-  const selectedNativeHint = selectedId && sessionsState && sessionsState.byId ? sessionsState.byId[selectedId] : null;
-  const selectedMetaHint = selectedId ? roomMetaByAnchor.get(selectedId) : null;
-  const roomTitleHint = selectedMetaHint && (selectedMetaHint.title || selectedMetaHint.name) || selectedNativeHint && (selectedNativeHint.displayTitle || selectedNativeHint.title) || "";
-  const groupState = useGroupSnapshot(groupMode, selectedGroupId, groupNonce, selectedId, roomTitleHint);
-  const groupSelectedGroup = groupMode && selectedGroupId && groupState.group && groupState.group.id === selectedGroupId ? groupState.group : null;
-  useEffect10(function() {
-    if (!selectedId) return;
-    const byAnchor = roomMetaByAnchor.get(selectedId);
-    const rid = byAnchor && byAnchor.id ? byAnchor.id : roomIdForAnchor(selectedId);
-    if (rid && selectedGroupId !== rid) setSelectedGroupId(rid);
-  }, [selectedId, roomsState.rooms]);
-  useEffect10(function() {
-    if (!groupMode || selectedGroupId) return;
-    if (roomsState.loading) return;
-    const rooms = (Array.isArray(roomsState.rooms) ? roomsState.rooms : []).filter(function(r) {
-      return r && r.id && r.archived !== true;
-    });
-    if (!rooms.length) return;
-    const bySel = selectedId ? roomMetaByAnchor.get(selectedId) : null;
-    let chosen = bySel || null;
-    if (!chosen) {
-      const remembered = readLocal(LS_LAST_SESSION);
-      if (remembered) chosen = rooms.find(function(r) {
-        return r.anchorSessionId === remembered;
-      }) || null;
-    }
-    if (!chosen) chosen = rooms[0];
-    setSelectedGroupId(chosen.id);
-    if (chosen.anchorSessionId) setSelectedId(chosen.anchorSessionId);
-  }, [groupMode, selectedGroupId, roomsState.loading, roomsState.rooms, selectedId]);
-  const groupCodesRef = useRef8(/* @__PURE__ */ new Map());
-  const groupClaimErrorsRef = useRef8(/* @__PURE__ */ new Map());
-  const groupClaimAttemptedRef = useRef8(/* @__PURE__ */ new Set());
-  const groupCodesTickPair = useState10(0);
-  const setGroupCodesTick = groupCodesTickPair[1];
-  const reloadGroups = function() {
-    setGroupNonce(function(v) {
-      return v + 1;
-    });
-  };
-  let groupPendingSig = "";
-  if (groupMode && groupSelectedGroup && groupSelectedGroup.activeRun && typeof groupSelectedGroup.activeRun.id === "string") {
-    const gRun = groupSelectedGroup.activeRun;
-    groupPendingSig = gRun.id + "::" + (Array.isArray(gRun.members) ? gRun.members : []).filter(function(m) {
-      return m && m.status === "pending_approval";
-    }).map(function(m) {
-      return m.memberId;
-    }).join(",");
-  }
-  const groupRunning = (Array.isArray(groupState.groups) ? groupState.groups : []).some(function(g) {
-    return g && (g.activeRunStatus === "running" || g.activeRunStatus === "queued");
-  });
-  useEffect10(function() {
-    const g = groupSelectedGroup;
-    const run = g && g.activeRun;
-    const pendingKeys = /* @__PURE__ */ new Set();
-    if (g && run && Array.isArray(run.members)) run.members.forEach(function(m) {
-      if (m && m.status === "pending_approval") pendingKeys.add(run.id + "|" + m.memberId);
-    });
-    let changed = false;
-    groupCodesRef.current.forEach(function(v, k) {
-      if (!pendingKeys.has(k)) {
-        groupCodesRef.current.delete(k);
-        changed = true;
-      }
-    });
-    groupClaimErrorsRef.current.forEach(function(v, k) {
-      if (!pendingKeys.has(k)) {
-        groupClaimErrorsRef.current.delete(k);
-        changed = true;
-      }
-    });
-    if (changed) setGroupCodesTick(function(v) {
-      return v + 1;
-    });
-  }, [groupMode, groupSelectedGroup]);
-  function claimGroupCode(gid, runId, memberId, key) {
-    postJsonRemote(GROUP_CLAIM_CODE_URL, { group_id: gid, run_id: runId, member_id: memberId }).then(function(json) {
-      if (json && typeof json.code === "string" && json.code) {
-        groupCodesRef.current.set(key, { code: json.code, expiresAt: typeof json.expires_at === "string" ? json.expires_at : "", createdAt: Date.now() });
-      } else {
-        groupClaimErrorsRef.current.set(key, t("groupClaimUnavailable"));
-      }
-      setGroupCodesTick(function(v) {
-        return v + 1;
-      });
-      reloadGroups();
-    }, function(err) {
-      groupClaimErrorsRef.current.set(key, remoteErrorText(t, err, "groupClaimUnavailable"));
-      setGroupCodesTick(function(v) {
-        return v + 1;
-      });
-    });
-  }
-  useEffect10(function() {
-    if (!groupMode || !groupSelectedGroup || !selectedGroupId) return;
-    const run = groupSelectedGroup.activeRun;
-    if (!run || !run.id || !Array.isArray(run.members)) return;
-    run.members.forEach(function(m) {
-      if (!m || m.status !== "pending_approval" || !m.memberId) return;
-      const key = run.id + "|" + m.memberId;
-      if (groupClaimAttemptedRef.current.has(key)) return;
-      groupClaimAttemptedRef.current.add(key);
-      claimGroupCode(groupSelectedGroup.id, run.id, m.memberId, key);
-    });
-  }, [groupMode, selectedGroupId, groupPendingSig]);
-  useEffect10(function() {
-    const el = rootRef.current;
-    if (!el) return void 0;
-    const measure = function() {
-      let w = 0;
-      try {
-        w = el.getBoundingClientRect().width || el.clientWidth || 0;
-      } catch (e) {
-        w = 0;
-      }
-      setWidth(function(prev) {
-        return Math.abs(prev - w) < 1 ? prev : w;
-      });
-    };
-    measure();
-    if (typeof ResizeObserver !== "undefined") {
-      const ro = new ResizeObserver(measure);
-      ro.observe(el);
-      return function() {
-        try {
-          ro.disconnect();
-        } catch (e) {
-        }
-      };
-    }
-    if (typeof window !== "undefined") {
-      window.addEventListener("resize", measure);
-      return function() {
-        window.removeEventListener("resize", measure);
-      };
-    }
-    return void 0;
-  }, []);
-  const mainViewId = currentMainViewSessionId(sessionsState);
-  const visible = import_react12.default.useMemo(function() {
-    const keepIds = [];
-    if (selectedId) keepIds.push(selectedId);
-    else if (mainViewId) keepIds.push(mainViewId);
-    if (pendingNewAnchor) keepIds.push(pendingNewAnchor);
-    for (let i = 0; i < roomMetas.length; i++) {
-      const rm = roomMetas[i];
-      if (rm && typeof rm.anchorSessionId === "string" && rm.anchorSessionId) keepIds.push(rm.anchorSessionId);
-    }
-    if (known && typeof known.forEach === "function") {
-      known.forEach(function(kb, id) {
-        if (id && kb && kb.bound) keepIds.push(id);
-      });
-    }
-    if (remoteKnownRef.current && typeof remoteKnownRef.current.forEach === "function") {
-      remoteKnownRef.current.forEach(function(value, id) {
-        if (id) keepIds.push(id);
-      });
-    }
-    knownCodexBindings.forEach(function(value, id) {
-      if (id) keepIds.push(id);
-    });
-    const base = filterVisibleSessions(sessionsState, workspaces, keepIds);
-    const hidden = Array.isArray(roomsState.hiddenSessionIds) ? roomsState.hiddenSessionIds : [];
-    const hiddenSet = new Set(hidden);
-    return base.filter(function(s) {
-      if (hiddenSet.has(s.id)) return false;
-      return true;
-    });
-  }, [sessionsState, workspaces, selectedId, mainViewId, roomsState.hiddenSessionIds, roomsState.rooms, known, knownBindingsVersion, codexBindingsVersion, pendingNewAnchor]);
-  useEffect10(function() {
-    if (groupMode && selectedGroupId) return;
-    const selectedLegacyMeta = selectedGroupId ? roomMetaById.get(selectedGroupId) : null;
-    if (selectedId && selectedLegacyMeta && selectedLegacyMeta.kind === "legacy-group") return;
-    if (pendingNewAnchor && selectedId === pendingNewAnchor) return;
-    if (!visible.length) {
-      if (selectedId) setSelectedId("");
-      return;
-    }
-    let has = false;
-    for (let i = 0; i < visible.length; i++) if (visible[i].id === selectedId) {
-      has = true;
-      break;
-    }
-    if (has) return;
-    let pick = null;
-    for (let i = 0; i < visible.length; i++) {
-      const rb = visible[i].retainedBy;
-      if (rb && rb.mainView > 0) {
-        pick = visible[i];
-        break;
-      }
-    }
-    if (!pick) {
-      const remembered = readLocal(LS_LAST_SESSION);
-      if (remembered) {
-        for (let i = 0; i < visible.length; i++) if (visible[i].id === remembered) {
-          pick = visible[i];
-          break;
-        }
-      }
-    }
-    if (!pick) {
-      let best = null;
-      let bestAt = -Infinity;
-      for (let i = 0; i < visible.length; i++) {
-        const kb = knownBindings.get(visible[i].id);
-        if (!kb || !kb.bound) continue;
-        const at = Number(visible[i].updatedAt) || 0;
-        if (at > bestAt) {
-          bestAt = at;
-          best = visible[i];
-        }
-      }
-      pick = best;
-    }
-    if (!pick) pick = visible[0];
-    setSelectedId(pick.id);
-  }, [visible, selectedId, pendingNewAnchor]);
-  useEffect10(function() {
-    if (!pendingNewAnchor) return;
-    if (sessionsState && sessionsState.byId && sessionsState.byId[pendingNewAnchor]) setPendingNewAnchor("");
-  }, [sessionsState, pendingNewAnchor]);
-  useEffect10(function() {
-    if (selectedId) writeLocal(LS_LAST_SESSION, selectedId);
-  }, [selectedId]);
-  useEffect10(function() {
-    if (!selectedId) return;
-    if (lastAutoExpandRef.current === selectedId) return;
-    const branchIds = workspaceBranchIdsForSession(selectedId, workspaces);
-    if (!branchIds || !branchIds.length) return;
-    lastAutoExpandRef.current = selectedId;
-    setViewPrefs(function(prev) {
-      let changed = false;
-      const nextCollapsed = Object.assign({}, prev.collapsed);
-      for (let i = 0; i < branchIds.length; i++) {
-        if (nextCollapsed[branchIds[i]]) {
-          delete nextCollapsed[branchIds[i]];
-          changed = true;
-        }
-      }
-      if (!changed) return prev;
-      const next = { groupBy: prev.groupBy, collapsed: nextCollapsed };
-      writeSessionViewPrefs(next);
-      return next;
-    });
-  }, [selectedId, workspaces]);
-  const snap = useSessionSnapshot(selectedId, !!selectedId && !groupMode, { fast: !!awaiting && !groupMode });
-  const data = snap.data;
-  const codexSnap = useCodexSnapshot(selectedId, !!selectedId && !groupMode && effectiveEmployee === "codex");
-  const codexQuotaState = useCodexQuota(true);
-  const mode = mobile || width > 0 && width < 600 ? "narrow" : width > 0 && width < 880 ? "mid" : "wide";
-  const activeTurn = data && data.active_turn && data.active_turn.status === "running" ? data.active_turn : null;
-  const activeSessionId = activeTurn && typeof activeTurn.dsh_session_id === "string" ? activeTurn.dsh_session_id : "";
-  const turns = data && Array.isArray(data.turns) ? data.turns : [];
-  const runningHere = !!(data && (turns.some(isRunningTurn) || data.status && (data.status.state === "thinking" || data.status.state === "tool") || activeTurn && activeTurn.dsh_session_id === selectedId));
-  const occupiedId = activeSessionId;
-  const busyOther = !!activeTurn && activeTurn.dsh_session_id !== selectedId;
-  const occupiedSession = occupiedId && sessionsState && sessionsState.byId ? sessionsState.byId[occupiedId] : null;
-  const busyTitle = occupiedSession ? occupiedSession.displayTitle || occupiedSession.title || occupiedId : occupiedId ? shortId(occupiedId, 16) : "";
-  const occupiedVisible = !!occupiedId && visible.some(function(s) {
-    return s.id === occupiedId;
-  });
-  const selected = selectedId && sessionsState && sessionsState.byId ? sessionsState.byId[selectedId] : null;
-  const selectedStatus = selected && statuses && typeof statuses.get === "function" ? statuses.get(selected.id) : null;
-  const dsStatus = dsCodeOfStatus(selectedStatus);
-  const summaryBusy = anyKnownRunning();
-  const gemAgg = aggregateGemini(data, activeTurn, summaryBusy);
-  const baseRoomRows = buildRows(visible, known, statuses, "deepseek", t, activeSessionId, remoteKnownRef.current);
-  const roomRows = baseRoomRows.map(function(row) {
-    const s = row.session;
-    const derivedId = roomIdForAnchor(s.id);
-    const meta = roomMetaById.get(derivedId) || roomMetaByAnchor.get(s.id) || null;
-    const rid = meta && meta.id ? meta.id : derivedId;
-    const title = meta && (meta.title || meta.name) || s.displayTitle || s.title || shortId(s.id, 18);
-    const metaUpdated = Math.max(Number(meta && meta.updatedAt) || 0, Number(meta && meta.lastMessageAt) || 0);
-    const updatedAt = Math.max(Number(s.updatedAt) || 0, metaUpdated);
-    const groupRunning2 = !!(meta && (meta.activeRunStatus === "running" || meta.activeRunStatus === "queued"));
-    const session = Object.assign({}, s, { title, displayTitle: title, updatedAt, roomId: rid, roomKind: "native" });
-    const summary = meta && meta.lastMessagePreview ? "群聊 · " + String(meta.lastMessagePreview).slice(0, 80) : row.summary;
-    return Object.assign({}, row, {
-      session,
-      roomId: rid,
-      summary,
-      running: !!(row.running || groupRunning2),
-      employeeRunning: !!(row.employeeRunning || groupRunning2),
-      groupRunning: groupRunning2
-    });
-  });
-  const archivedSessionSet = new Set(workspaces && Array.isArray(workspaces.archivedSessionIds) ? workspaces.archivedSessionIds : []);
-  const extraRoomRows = [];
-  for (let i = 0; i < roomMetas.length; i++) {
-    const meta = roomMetas[i];
-    if (!meta || meta.kind !== "legacy-group") continue;
-    if (meta.archived === true) continue;
-    if (meta.anchorSessionId && archivedSessionSet.has(meta.anchorSessionId)) continue;
-    if (meta.anchorSessionId && visible.some(function(s) {
-      return s.id === meta.anchorSessionId;
-    })) continue;
-    const rid = meta.id;
-    const title = meta.title || meta.name || rid;
-    const updatedAt = Math.max(Number(meta.updatedAt) || 0, Number(meta.lastMessageAt) || 0);
-    const groupRunning2 = meta.activeRunStatus === "running" || meta.activeRunStatus === "queued";
-    const synthetic = {
-      id: "room:" + rid,
-      title,
-      displayTitle: title,
-      cwd: meta.cwd || "",
-      updatedAt,
-      roomId: rid,
-      roomKind: "legacy-group",
-      legacyRoom: true,
-      blank: false,
-      origin: ""
-    };
-    extraRoomRows.push({
-      session: synthetic,
-      bound: false,
-      showBind: false,
-      summary: meta.lastMessagePreview ? "群聊 · " + String(meta.lastMessagePreview).slice(0, 80) : "",
-      running: groupRunning2,
-      employeeRunning: groupRunning2,
-      groupRunning: groupRunning2,
-      roomId: rid
-    });
-  }
-  const pinnedIds = workspaces && Array.isArray(workspaces.pinnedSessionIds) ? workspaces.pinnedSessionIds : [];
-  const sessionTree = buildWorkspaceTree(viewPrefs.groupBy, workspaces, roomRows, pinnedIds, viewPrefs.collapsed, t, extraRoomRows);
-  const awaitingHere = !!(awaiting && awaiting.sessionId === selectedId);
-  const composerErr = composerError && composerError.sessionId === selectedId ? composerError.text : "";
-  const actionErr = actionError && actionError.sessionId === selectedId ? actionError.text : "";
-  const sendingHere = !!selectedId && sendingFor === selectedId;
-  const stoppingHere = !!selectedId && stoppingFor === selectedId;
-  const draft = selectedId ? draftsRef.current.get(selectedId) || "" : "";
-  const noticeText = handoffNotice && handoffNotice.text ? handoffNotice.text : "";
-  const codexRunningHere = !!(codexSnap.data && (codexSnap.data.running === true || Array.isArray(codexSnap.data.turns) && codexSnap.data.turns.some(isRunningTurn)));
-  const codexSendingHere = !!selectedId && codexSendingFor === selectedId;
-  const codexStoppingHere = !!selectedId && codexStoppingFor === selectedId;
-  const codexDraft = selectedId ? codexDraftsRef.current.get(selectedId) || "" : "";
-  const codexAwaitingHere = !!(codexAwaiting && codexAwaiting.sessionId === selectedId);
-  const now = useNow(!groupMode && (!!activeTurn || runningHere || awaitingHere || codexRunningHere || codexAwaitingHere));
-  const codexComposerErr = codexComposerError && codexComposerError.sessionId === selectedId ? codexComposerError.text : "";
-  const codexActionErr = codexActionError && codexActionError.sessionId === selectedId ? codexActionError.text : "";
-  const remoteData = remoteHook.data;
-  const remoteLoading = remoteHook.loading;
-  const remoteError = remoteHook.error;
-  const remoteCodes = remoteCodesRef.current;
-  const remoteDraft = selectedId ? remoteDraftsRef.current.get(selectedId) || "" : "";
-  const remoteSendingHere = !!selectedId && remoteSendingFor === selectedId;
-  const remoteConn = remoteData && remoteData.connectivity && typeof remoteData.connectivity === "object" ? remoteData.connectivity : null;
-  const remoteComposerErr = remoteComposerError && remoteComposerError.sessionId === selectedId ? remoteComposerError.text : "";
-  const remoteNoticeText = remoteNotice && remoteNotice.text ? remoteNotice.text : "";
-  let remoteDisabledReason = "";
-  if (!selectedId) remoteDisabledReason = t("placeholderNoSession");
-  else if (!remoteConfigured) remoteDisabledReason = t("remoteUnconfiguredHint");
-  else if (remoteConn && remoteConn.state === "offline") {
-    remoteDisabledReason = typeof remoteConn.error === "string" && remoteConn.error ? remoteConn.error.slice(0, 300) : t("remoteOfflineGeneric");
-  }
-  let remotePlaceholder = t("remotePlaceholder");
-  if (!selectedId) remotePlaceholder = t("placeholderNoSession");
-  else if (!remoteConfigured) remotePlaceholder = t("remotePlaceholderUnconfigured");
-  else if (remoteConn && remoteConn.state === "offline") remotePlaceholder = t("remotePlaceholderOffline");
-  useEffect10(function() {
-    if (!awaiting || awaiting.sessionId !== selectedId || !data) return;
-    const list = Array.isArray(data.turns) ? data.turns : [];
-    const last = list.length ? list[list.length - 1] : null;
-    const lastId = last ? String(last.turn_id || "") : "";
-    const hasRunning = list.some(isRunningTurn);
-    const isNew = list.length > awaiting.beforeCount;
-    const lastChanged = !!lastId && lastId !== (awaiting.beforeLastTurnId || "");
-    if (hasRunning || isNew || lastChanged) setAwaiting(null);
-  }, [data, awaiting, selectedId]);
-  useEffect10(function() {
-    if (!awaiting) return void 0;
-    const target = awaiting;
-    const timer = setTimeout(function() {
-      setAwaiting(function(a) {
-        return a && a.sentAt === target.sentAt ? null : a;
-      });
-      setComposerError(function(cur) {
-        return cur || { sessionId: target.sessionId, text: t("awaitingTimeout") };
-      });
-    }, 15e3);
-    return function() {
-      clearTimeout(timer);
-    };
-  }, [awaiting]);
-  useEffect10(function() {
-    if (!codexAwaiting || codexAwaiting.sessionId !== selectedId || !codexSnap.data) return;
-    const list = Array.isArray(codexSnap.data.turns) ? codexSnap.data.turns : [];
-    const last = list.length ? list[list.length - 1] : null;
-    const hasRunning = codexSnap.data.running === true || list.some(function(x) {
-      return x && x.status === "running";
-    });
-    const isNew = list.length > codexAwaiting.beforeCount;
-    const sameText = !!(last && String(last.user_text || "") === codexAwaiting.text);
-    if (hasRunning || isNew || sameText) setCodexAwaiting(null);
-  }, [codexSnap.data, codexAwaiting, selectedId]);
-  useEffect10(function() {
-    if (!codexAwaiting) return void 0;
-    const target = codexAwaiting;
-    const timer = setTimeout(function() {
-      setCodexAwaiting(function(a) {
-        return a && a.sentAt === target.sentAt ? null : a;
-      });
-      setCodexComposerError(function(cur) {
-        return cur || { sessionId: target.sessionId, text: t("awaitingTimeout") };
-      });
-    }, 15e3);
-    return function() {
-      clearTimeout(timer);
-    };
-  }, [codexAwaiting]);
-  useEffect10(function() {
-    if (!selectedId || !codexSnap.data) return;
-    if (rememberCodexBinding(selectedId, codexSnap.data.bound === true)) setCodexBindingsVersion(function(v) {
-      return v + 1;
-    });
-  }, [selectedId, codexSnap.data]);
-  useEffect10(function() {
-    if (!handoffNotice) return void 0;
-    const timer = setTimeout(function() {
-      setHandoffNotice(null);
-    }, 7e3);
-    return function() {
-      clearTimeout(timer);
-    };
-  }, [handoffNotice]);
-  useEffect10(function() {
-    abortHandoff();
-  }, [selectedId]);
-  useEffect10(function() {
-    return function() {
-      abortHandoff();
-    };
-  }, []);
-  useEffect10(function() {
-    if (employee === "ds_intranet" && healthChecked && !healthAvailable) {
-      setEmployee("deepseek");
-      writeLocal(LS_LAST_EMPLOYEE, "deepseek");
-    }
-  }, [employee, healthChecked, healthAvailable]);
-  useEffect10(function() {
-    if (!remoteNotice) return void 0;
-    const timer = setTimeout(function() {
-      setRemoteNotice(null);
-    }, REMOTE_NOTICE_MS);
-    return function() {
-      clearTimeout(timer);
-    };
-  }, [remoteNotice]);
-  useEffect10(function() {
-    if (mode !== "mid") setDrawerOpen(false);
-  }, [mode]);
-  useEffect10(function() {
-    if (!drawerOpen || typeof document === "undefined") return void 0;
-    const onKey = function(e) {
-      if (e && e.key === "Escape") setDrawerOpen(false);
-    };
-    document.addEventListener("keydown", onKey);
-    return function() {
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [drawerOpen]);
-  const updateCollapsed = function(v) {
-    setCollapsed(!!v);
-    writeLocal(LS_COLLAPSED, v ? "1" : "0");
-  };
-  const currentRoomId = function() {
-    if (selectedGroupId && (roomMetaById.has(selectedGroupId) || !selectedId)) return selectedGroupId;
-    if (selectedId) {
-      const byAnchor = roomMetaByAnchor.get(selectedId);
-      return byAnchor && byAnchor.id ? byAnchor.id : roomIdForAnchor(selectedId);
-    }
-    return "";
-  };
-  const ensureLegacyAnchorFor = function(roomId) {
-    const meta = roomMetaById.get(roomId);
-    if (meta && meta.anchorSessionId) return Promise.resolve(meta.anchorSessionId);
-    return postJsonRemote(ROOM_ANCHOR_URL, { room_id: roomId }).then(function(json) {
-      const sid = json && typeof json.anchor_session_id === "string" ? json.anchor_session_id : "";
-      if (!sid) throw Object.assign(new Error(t("roomAnchorFailed")), { serverMessage: t("roomAnchorFailed") });
-      reloadRooms();
-      return sid;
-    });
-  };
-  const applyRoomMode = function(roomId, mode2, anchorId, persist) {
-    const normalized = normalizeRoomMode(mode2) || "group";
-    if (!roomId) return Promise.resolve(false);
-    if (persist) {
-      writeRoomMode(roomId, normalized);
-      const payload = { room_id: roomId, mode: normalized };
-      if (anchorId) payload.anchor_session_id = anchorId;
-      if (roomTitleHint) payload.title = roomTitleHint;
-      postJsonRemote(ROOM_MODE_URL, payload).then(function() {
-        reloadRooms();
-      }, function() {
-      });
-    }
-    setSelectedGroupId(roomId);
-    if (anchorId) setSelectedId(anchorId);
-    else if (normalized === "group") setSelectedId("");
-    if (normalized === "group") {
-      abortHandoff();
-      setGroupMode(true);
-      setDrawerOpen(false);
-      setMobilePage("chat");
-      setInboxFocus(null);
-      return Promise.resolve(true);
-    }
-    let emp = roomModeToEmployee(normalized);
-    if (emp === "ds_intranet" && !healthAvailable) emp = "deepseek";
-    if (emp === "deepseek" && normalized !== "dm:deepseek") writeRoomMode(roomId, "dm:deepseek");
-    if (emp !== "deepseek") abortHandoff();
-    setGroupMode(false);
-    setEmployee(emp);
-    writeLocal(LS_LAST_EMPLOYEE, emp);
-    setDrawerOpen(false);
-    setMobilePage("chat");
-    setActionError(null);
-    setInboxFocus(null);
-    return Promise.resolve(true);
-  };
-  const errorTextForRoom = function(e, fallbackKey) {
-    const msg = e && typeof e.serverMessage === "string" && e.serverMessage ? e.serverMessage : "";
-    return msg || t(fallbackKey || "roomModeFailed");
-  };
-  const openInbox = function() {
-    setInboxOpen(true);
-    loadInbox();
-  };
-  const closeInbox = function() {
-    setInboxOpen(false);
-  };
-  const jumpFromInbox = function(item) {
-    setInboxOpen(false);
-    setInboxNotice("");
-    if (!item || typeof item !== "object") return;
-    const gid = typeof item.groupId === "string" ? item.groupId : "";
-    const token = inboxFocusSeqRef.current += 1;
-    if (item.type === "remote_approval" && item.source === "remote" && !gid) {
-      const sid = typeof item.callerSessionId === "string" ? item.callerSessionId : "";
-      if (!sid) {
-        setInboxNotice(t("groupInboxRemoteNoSession"));
-        return;
-      }
-      if (!healthAvailable) {
-        setInboxNotice(t("groupInboxRemoteOffline"));
-        return;
-      }
-      const rid = roomIdForAnchor(sid);
-      applyRoomMode(rid, "dm:ds_intranet", sid, false);
-      return;
-    }
-    if (!gid) {
-      setInboxNotice(t("groupInboxJumpMissing"));
-      return;
-    }
-    const meta = roomMetaById.get(gid);
-    const anchor = meta && typeof meta.anchorSessionId === "string" ? meta.anchorSessionId : "";
-    applyRoomMode(gid, "group", anchor, false).then(function() {
-      setInboxFocus({
-        kind: "run",
-        groupId: gid,
-        runId: typeof item.runId === "string" ? item.runId : "",
-        memberId: typeof item.memberId === "string" ? item.memberId : "",
-        remoteRequestId: typeof item.remoteRequestId === "string" ? item.remoteRequestId : "",
-        jumpSeq: token
-      });
-    });
-  };
-  const switchEmployee = function(id) {
-    if (id !== "gemini" && id !== "deepseek" && id !== "ds_intranet" && id !== "codex") return;
-    if (id === "ds_intranet" && !healthAvailable) return;
-    const rid = currentRoomId();
-    const meta = rid ? roomMetaById.get(rid) : null;
-    if (meta && meta.kind === "legacy-group" && !meta.anchorSessionId) {
-      ensureLegacyAnchorFor(rid).then(function(anchor2) {
-        return applyRoomMode(rid, "dm:" + id, anchor2, true);
-      }).catch(function(e) {
-        setActionError({ sessionId: selectedId, text: errorTextForRoom(e, "roomAnchorFailed") });
-      });
-      return;
-    }
-    const anchor = selectedId || meta && meta.anchorSessionId || "";
-    applyRoomMode(rid, "dm:" + id, anchor, true);
-  };
-  const setViewMode = function(nextMode) {
-    const normalized = normalizeGroupBy(nextMode);
-    if (!normalized) return;
-    setViewPrefs(function(prev) {
-      if (prev.groupBy === normalized) return prev;
-      const next = { groupBy: normalized, collapsed: prev.collapsed };
-      writeSessionViewPrefs(next);
-      return next;
-    });
-  };
-  const toggleWorkspace = function(workspaceId) {
-    if (!workspaceId) return;
-    setViewPrefs(function(prev) {
-      const nextCollapsed = Object.assign({}, prev.collapsed);
-      if (nextCollapsed[workspaceId]) delete nextCollapsed[workspaceId];
-      else nextCollapsed[workspaceId] = true;
-      const next = { groupBy: prev.groupBy, collapsed: nextCollapsed };
-      writeSessionViewPrefs(next);
-      return next;
-    });
-  };
-  const selectSession = function(id) {
-    if (!id) return;
-    if (id !== selectedId) abortHandoff();
-    setDrawerOpen(false);
-    setActionError(null);
-    setInboxFocus(null);
-    const localModes = readRoomModes();
-    if (String(id).indexOf("room:") === 0) {
-      const rid2 = String(id).slice(5);
-      const meta = roomMetaById.get(rid2);
-      const modeWanted2 = localModes[rid2] || meta && normalizeRoomMode(meta.lastMode) || "group";
-      if (modeWanted2.indexOf("dm:") === 0) {
-        const anchor = meta && meta.anchorSessionId ? meta.anchorSessionId : "";
-        if (anchor) {
-          applyRoomMode(rid2, modeWanted2, anchor, false);
-        } else {
-          ensureLegacyAnchorFor(rid2).then(function(sid) {
-            return applyRoomMode(rid2, modeWanted2, sid, false);
-          }).catch(function(e) {
-            setActionError({ sessionId: selectedId, text: errorTextForRoom(e, "roomAnchorFailed") });
-          });
-        }
-      } else {
-        applyRoomMode(rid2, "group", meta && meta.anchorSessionId || "", false);
-      }
-      return;
-    }
-    const byAnchor = roomMetaByAnchor.get(id);
-    const rid = byAnchor && byAnchor.id ? byAnchor.id : roomIdForAnchor(id);
-    let modeWanted = localModes[rid] || byAnchor && normalizeRoomMode(byAnchor.lastMode) || roomModeFromState(groupMode, effectiveEmployee);
-    if (modeWanted.indexOf("dm:") === 0) {
-      applyRoomMode(rid, modeWanted, id, false);
-    } else {
-      applyRoomMode(rid, "group", id, false);
-    }
-  };
-  const changeDraft = function(text) {
-    const sid = selectedId;
-    if (!sid) return;
-    if (text) draftsRef.current.set(sid, text);
-    else draftsRef.current.delete(sid);
-    setDraftTick(function(v) {
-      return v + 1;
-    });
-  };
-  const fillDraft = function(text) {
-    const sid = selectedId;
-    if (!sid) return;
-    const next = String(text || "");
-    if (next) draftsRef.current.set(sid, next);
-    else draftsRef.current.delete(sid);
-    setDraftTick(function(v) {
-      return v + 1;
-    });
-    setFocusTick(function(v) {
-      return v + 1;
-    });
-    setComposerError(null);
-  };
-  const pickStarter = function(text) {
-    const sid = selectedId;
-    if (!sid) return;
-    const cur = draftsRef.current.get(sid) || "";
-    const next = cur.trim() ? cur.replace(/\s+$/, "") + "\n" + text : text;
-    draftsRef.current.set(sid, next);
-    setDraftTick(function(v) {
-      return v + 1;
-    });
-    setFocusTick(function(v) {
-      return v + 1;
-    });
-  };
-  const changeModel = function(v) {
-    setModel(v);
-    writeLocal(LS_MODEL, v);
-  };
-  const changeCodexDraft = function(text) {
-    const sid = selectedId;
-    if (!sid) return;
-    if (text) codexDraftsRef.current.set(sid, text);
-    else codexDraftsRef.current.delete(sid);
-    setDraftTick(function(v) {
-      return v + 1;
-    });
-  };
-  const pickCodexStarter = function(text) {
-    const sid = selectedId;
-    if (!sid) return;
-    const cur = codexDraftsRef.current.get(sid) || "";
-    const next = cur.trim() ? cur.replace(/\s+$/, "") + "\n" + text : text;
-    codexDraftsRef.current.set(sid, next);
-    setDraftTick(function(v) {
-      return v + 1;
-    });
-    setFocusTick(function(v) {
-      return v + 1;
-    });
-  };
-  const fillCodexDraft = function(text) {
-    const sid = selectedId;
-    if (!sid) return;
-    const next = String(text || "");
-    if (next) codexDraftsRef.current.set(sid, next);
-    else codexDraftsRef.current.delete(sid);
-    setDraftTick(function(v) {
-      return v + 1;
-    });
-    setFocusTick(function(v) {
-      return v + 1;
-    });
-    setCodexComposerError(null);
-  };
-  const sendCodex = function(payload) {
-    const sid = selectedId;
-    if (!sid) return Promise.resolve(null);
-    if (codexSendingFor === sid || codexStoppingFor === sid) return Promise.resolve(null);
-    const opts = payload && typeof payload === "object" ? payload : {};
-    const text = typeof opts.text === "string" ? opts.text : codexDraftsRef.current.get(sid) || "";
-    if (!text.trim() && !opts.attachments?.length) return Promise.resolve(null);
-    if (text.length > MAX_MESSAGE_CHARS) {
-      setCodexComposerError({ sessionId: sid, text: t("tooLong") });
-      return Promise.resolve(null);
-    }
-    if (codexRunningHere) return Promise.resolve(null);
-    const body2 = { dsh_session_id: sid, text, sandbox: typeof opts.sandbox === "string" && opts.sandbox ? opts.sandbox : CODEX_DEFAULT_SANDBOX };
-    if (opts.attachments?.length) body2.attachments = opts.attachments;
-    if (typeof opts.model === "string" && opts.model) body2.model = opts.model;
-    if (typeof opts.effort === "string" && opts.effort) body2.effort = opts.effort;
-    const beforeCount = codexSnap.data && Array.isArray(codexSnap.data.turns) ? codexSnap.data.turns.length : 0;
-    const sentAt = Date.now();
-    setCodexSendingFor(sid);
-    setCodexComposerError(null);
-    setCodexActionError(null);
-    return postJson(CODEX_SEND_URL, body2).then(function(json) {
-      if ((codexDraftsRef.current.get(sid) || "") === text) {
-        codexDraftsRef.current.delete(sid);
-        setDraftTick(function(v) {
-          return v + 1;
-        });
-      }
-      setCodexAwaiting({ sessionId: sid, text, beforeCount, sentAt });
-      setCodexSendingFor(function(cur) {
-        return cur === sid ? "" : cur;
-      });
-      setCodexComposerError(null);
-      setScrollReset(function(v) {
-        return v + 1;
-      });
-      codexSnap.reload();
-      return json;
-    }, function(err) {
-      setCodexSendingFor(function(cur) {
-        return cur === sid ? "" : cur;
-      });
-      setCodexComposerError({ sessionId: sid, text: codexErrorText(t, err, "sendFailed") });
-      return null;
-    });
-  };
-  const stopCodex = function() {
-    const sid = selectedId;
-    if (!sid || codexStoppingFor === sid) return Promise.resolve(null);
-    setCodexStoppingFor(sid);
-    setCodexComposerError(null);
-    return postJson(CODEX_CANCEL_URL, { dsh_session_id: sid }).then(function(json) {
-      setCodexStoppingFor(function(cur) {
-        return cur === sid ? "" : cur;
-      });
-      codexSnap.reload();
-      return json;
-    }, function(err) {
-      setCodexStoppingFor(function(cur) {
-        return cur === sid ? "" : cur;
-      });
-      setCodexComposerError({ sessionId: sid, text: codexErrorText(t, err, "stopFailed") });
-      return null;
-    });
-  };
-  const saveCodexSandbox = function(nextSandbox) {
-    const sid = selectedId;
-    if (!sid || !nextSandbox) return Promise.resolve(null);
-    setCodexActionError(null);
-    return postJson(CODEX_PREFS_URL, { dsh_session_id: sid, sandbox: nextSandbox }).then(function(json) {
-      const labelKey = CODEX_SANDBOX_LABEL_KEYS[nextSandbox] || "codexSandboxWorkspaceWrite";
-      setHandoffNotice({
-        text: t(json && json.reset_session ? "codexSandboxSavedReset" : "codexSandboxSaved", { mode: t(labelKey) }),
-        at: Date.now()
-      });
-      codexSnap.reload();
-      reloadGroups();
-      return json;
-    }, function(err) {
-      setCodexActionError({ sessionId: sid, text: codexErrorText(t, err, "codexSandboxSaveFailed") });
-      return null;
-    });
-  };
-  const refreshSummary = function() {
-    setSummaryNonce(function(v) {
-      return v + 1;
-    });
-  };
-  const transferToDeepSeek = function(replyText) {
-    const sid = selectedId;
-    const payload = handoffTextFromGemini(replyText);
-    if (!sid || !payload) return;
-    abortHandoff();
-    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const token = { controller, aborted: false };
-    handoffAbortRef.current = token;
-    const signal = controller ? controller.signal : void 0;
-    setEmployee("deepseek");
-    writeLocal(LS_LAST_EMPLOYEE, "deepseek");
-    setActionError(null);
-    setDrawerOpen(false);
-    const isCurrent = function() {
-      return handoffAbortRef.current === token && !token.aborted && !(signal && signal.aborted);
-    };
-    const stillSameTarget = function() {
-      return employeeRef.current === "deepseek" && selectedIdRef.current === sid;
-    };
-    const release = function() {
-      if (handoffAbortRef.current === token) handoffAbortRef.current = null;
-    };
-    let fillPromise;
-    try {
-      fillPromise = typeof fillDeepSeekDraft === "function" ? fillDeepSeekDraft(sid, payload, signal) : { status: "timeout", reason: "unavailable" };
-    } catch (e) {
-      fillPromise = { status: "timeout", reason: "threw" };
-    }
-    Promise.resolve(fillPromise).catch(function() {
-      return { status: "timeout", reason: "rejected" };
-    }).then(function(result) {
-      if (!isCurrent()) return;
-      if (result && (result.status === "filled" || result.status === "merged")) {
-        if (!stillSameTarget()) {
-          release();
-          return;
-        }
-        const key = result.status === "filled" ? "handoffFilled" : result.unchanged ? "handoffAlready" : "handoffMerged";
-        setHandoffNotice({ text: t(key), at: Date.now() });
-        release();
-        return;
-      }
-      if (!result || result.status !== "timeout") {
-        release();
-        return;
-      }
-      if (!stillSameTarget()) {
-        release();
-        return;
-      }
-      const fallbackNotice = function(text) {
-        if (!isCurrent() || !stillSameTarget()) {
-          release();
-          return;
-        }
-        setHandoffNotice({ text, at: Date.now() });
-        release();
-      };
-      let canCopy = false;
-      try {
-        if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-          canCopy = true;
-          Promise.resolve(navigator.clipboard.writeText(payload)).then(function() {
-            fallbackNotice(t("handoffCopied"));
-          }, function() {
-            fallbackNotice(t("handoffFailedBoth"));
-          });
-        }
-      } catch (e) {
-        canCopy = false;
-      }
-      if (!canCopy) fallbackNotice(t("handoffFailedBoth"));
-    });
-  };
-  const sendMessage = function(attachments) {
-    const sid = selectedId;
-    if (!sid) return;
-    if (sendingFor === sid || awaiting && awaiting.sessionId === sid || stoppingFor === sid) return;
-    if (busyOther || runningHere) return;
-    const text = draftsRef.current.get(sid) || "";
-    if (!text.trim() && !attachments?.length) return;
-    if (text.length > MAX_MESSAGE_CHARS) {
-      setComposerError({ sessionId: sid, text: t("tooLong") });
-      return;
-    }
-    const beforeCount = turns.length;
-    const beforeLastTurnId = turns.length ? String(turns[turns.length - 1].turn_id || "") : "";
-    const sentAt = Date.now();
-    setSendingFor(sid);
-    setComposerError(null);
-    const body2 = { dsh_session_id: sid, text, model };
-    if (attachments?.length) body2.attachments = attachments;
-    return postJson("/agy-panel/api/gemini/send", body2).then(function() {
-      if ((draftsRef.current.get(sid) || "") === text) draftsRef.current.delete(sid);
-      setDraftTick(function(v) {
-        return v + 1;
-      });
-      setAwaiting({ sessionId: sid, beforeCount, beforeLastTurnId, sentAt });
-      setSendingFor(function(cur) {
-        return cur === sid ? "" : cur;
-      });
-      refreshSummary();
-      snap.reload();
-      return true;
-    }).catch(function(e) {
-      setSendingFor(function(cur) {
-        return cur === sid ? "" : cur;
-      });
-      setComposerError({ sessionId: sid, text: friendlyError(t, e, "sendFailed") });
-    });
-  };
-  const stopTurn = function() {
-    const sid = selectedId;
-    if (!sid || stoppingFor === sid) return;
-    setStoppingFor(sid);
-    setComposerError(null);
-    postJson("/agy-panel/api/gemini/cancel", { dsh_session_id: sid }).then(function() {
-      setStoppingFor(function(cur) {
-        return cur === sid ? "" : cur;
-      });
-      refreshSummary();
-      snap.reload();
-    }).catch(function(e) {
-      setStoppingFor(function(cur) {
-        return cur === sid ? "" : cur;
-      });
-      setComposerError({ sessionId: sid, text: friendlyError(t, e, "stopFailed") });
-    });
-  };
-  const setRemoteDraftFor = function(sid, text) {
-    if (!sid) return;
-    if (typeof text === "string" && text) remoteDraftsRef.current.set(sid, text);
-    else remoteDraftsRef.current.delete(sid);
-    setRemoteDraftTick(function(v) {
-      return v + 1;
-    });
-  };
-  const setRemoteDraft = function(text) {
-    if (selectedId) setRemoteDraftFor(selectedId, text);
-  };
-  const dismissRemoteComposerError = function() {
-    setRemoteComposerError(null);
-  };
-  const remoteErrorFor = function(err, fallbackKey) {
-    return remoteErrorText(t, err, fallbackKey);
-  };
-  const sendRemote = function() {
-    const sid = selectedId;
-    if (!sid || remoteSendingFor === sid) return;
-    if (!remoteConfigured) {
-      setRemoteComposerError({ sessionId: sid, text: t("remoteUnconfiguredHint") });
-      remoteHook.reload();
-      return;
-    }
-    if (remoteConn && remoteConn.state === "offline") {
-      setRemoteComposerError({
-        sessionId: sid,
-        text: typeof remoteConn.error === "string" && remoteConn.error ? remoteConn.error.slice(0, 300) : t("remoteOfflineGeneric")
-      });
-      remoteHook.reload();
-      return;
-    }
-    const text = remoteDraftsRef.current.get(sid) || "";
-    if (!text.trim()) return;
-    if (text.length > MAX_MESSAGE_CHARS) {
-      setRemoteComposerError({ sessionId: sid, text: t("tooLong") });
-      return;
-    }
-    const approval = remoteApprovalIntranet ? "intranet" : "local";
-    setRemoteSendingFor(sid);
-    setRemoteComposerError(null);
-    postJsonRemote(REMOTE_SEND_URL, { dsh_session_id: sid, text, approval }).then(function(json) {
-      if ((remoteDraftsRef.current.get(sid) || "") === text) {
-        remoteDraftsRef.current.delete(sid);
-        setRemoteDraftTick(function(v) {
-          return v + 1;
-        });
-      }
-      setRemoteSendingFor(function(cur) {
-        return cur === sid ? "" : cur;
-      });
-      const request = json && json.request && typeof json.request === "object" ? json.request : null;
-      const requestId = request && typeof request.id === "string" ? request.id : "";
-      if (requestId && typeof json.verification_code === "string" && json.verification_code) {
-        const expiresAt = typeof json.expires_at === "string" && json.expires_at ? json.expires_at : request && typeof request.expires_at === "string" ? request.expires_at : "";
-        remoteCodesRef.current.set(requestId, { code: json.verification_code, expires_at: expiresAt, createdAt: Date.now() });
-        setRemoteCodesTick(function(v) {
-          return v + 1;
-        });
-      }
-      if (typeof json.warning === "string" && json.warning) {
-        setRemoteNotice({ text: json.warning.slice(0, 300), at: Date.now() });
-      }
-      remoteHook.reload();
-    }).catch(function(err) {
-      setRemoteSendingFor(function(cur) {
-        return cur === sid ? "" : cur;
-      });
-      setRemoteComposerError({ sessionId: sid, text: remoteErrorFor(err, "remoteSendFailed") });
-      if (remoteErrorNeedsRefresh(err)) remoteHook.reload();
-    });
-  };
-  const enterGroupMode = function() {
-    const rid = currentRoomId();
-    if (!rid) return;
-    const meta = roomMetaById.get(rid);
-    const anchor = selectedId || meta && meta.anchorSessionId || "";
-    applyRoomMode(rid, "group", anchor, true);
-  };
-  const withRoomAnchor = function(payload) {
-    const body2 = Object.assign({}, payload || {});
-    if (selectedId && typeof body2.group_id === "string" && body2.group_id.indexOf("r-") === 0 && !body2.anchor_session_id) body2.anchor_session_id = selectedId;
-    if (typeof body2.group_id === "string" && body2.group_id === selectedGroupId && !body2.title && roomTitleHint) body2.title = roomTitleHint;
-    return body2;
-  };
-  const sendGroupMessage = function(payload) {
-    return postJsonRemote(GROUP_SEND_URL, withRoomAnchor(payload)).then(function(json) {
-      reloadGroups();
-      reloadRooms();
-      loadInbox();
-      return json;
-    });
-  };
-  const cancelGroupRun = function(runId) {
-    const body2 = { group_id: selectedGroupId };
-    if (typeof runId === "string" && runId) body2.run_id = runId;
-    return postJsonRemote(GROUP_CANCEL_URL, body2).then(function(json) {
-      reloadGroups();
-      reloadRooms();
-      loadInbox();
-      return json;
-    });
-  };
-  const synthesizeGroupRun = function(payload) {
-    return postJsonRemote(GROUP_SYNTHESIZE_URL, payload || {}).then(function(json) {
-      reloadGroups();
-      return json;
-    }, function(err) {
-      reloadGroups();
-      throw err;
-    });
-  };
-  const updateGroupSettings = function(patch) {
-    const payload = Object.assign({ group_id: selectedGroupId, anchor_session_id: selectedId || groupSelectedGroup && groupSelectedGroup.anchorSessionId || "", title: sessionTitle || groupSelectedGroup && groupSelectedGroup.name || "" }, patch || {});
-    const url = GROUP_UPDATE_URL;
-    return postJsonRemote(url, payload).then(function(json) {
-      reloadGroups();
-      reloadRooms();
-      return json && json.group ? json.group : json;
-    });
-  };
-  const openGroupHub = function(hubId) {
-    try {
-      if (typeof openSession === "function" && hubId) openSession(hubId);
-    } catch (e) {
-    }
-  };
-  const openGroupMemberDm = function(employeeId) {
-    if (employeeId === "gemini" || employeeId === "deepseek" || employeeId === "ds_intranet" || employeeId === "codex") {
-      switchEmployee(employeeId);
-    }
-  };
-  const enterNative = function() {
-    const sid = selectedId;
-    try {
-      if (typeof openSession !== "function") throw new Error("openSession unavailable");
-      openSession(sid);
-      setActionError(null);
-    } catch (e) {
-      setActionError({ sessionId: sid, text: t("dsOpenFailed") });
-    }
-  };
-  const adoptNativeSession = function(id) {
-    if (typeof id === "string" && id) {
-      if (id !== selectedId) abortHandoff();
-      const byAnchor = roomMetaByAnchor.get(id);
-      const rid = byAnchor && byAnchor.id ? byAnchor.id : roomIdForAnchor(id);
-      setSelectedId(id);
-      if (rid) setSelectedGroupId(rid);
-      setActionError(null);
-    }
-  };
-  const newRoom = function(opts) {
-    const targetId = opts && opts.workspaceId;
-    const target = targetId && workspaces && (workspaces.items || []).find(function(w) {
-      return w.workspaceId === targetId;
-    });
-    if (newRoomBusy) return Promise.resolve(null);
-    setNewRoomBusy(true);
-    setActionError(null);
-    const rid0 = currentRoomId();
-    const meta0 = rid0 ? roomMetaById.get(rid0) : null;
-    const payload = {};
-    const source = targetId ? target && target.sessionIds && target.sessionIds[0] : selectedId;
-    if (source) payload.source_session_id = source;
-    if (targetId) payload.require_source = true;
-    if (!targetId && meta0 && meta0.kind === "legacy-group" && rid0) payload.room_id = rid0;
-    const finishNewRoom = function(sid) {
-      if (typeof sid !== "string" || !sid) throw Object.assign(new Error(t("roomNewFailed")), { serverMessage: t("roomNewFailed") });
-      const newRid = roomIdForAnchor(sid);
-      const mode2 = opts && opts.keepMode === false ? "dm:deepseek" : roomModeFromState(groupMode, effectiveEmployee);
-      setPendingNewAnchor(sid);
-      writeRoomMode(newRid, mode2);
-      applyRoomMode(newRid, mode2, sid, false);
-      reloadRooms();
-      setNewRoomBusy(false);
-      setActionError(null);
-      return sid;
-    };
-    const failNewRoom = function(e) {
-      setNewRoomBusy(false);
-      setActionError({ sessionId: selectedId, text: errorTextForRoom(e, "roomNewFailed") });
-      return null;
-    };
-    const cwdHint = selected && selected.cwd || meta0 && meta0.cwd || "";
-    let wsId = targetId || "";
-    if (!wsId && cwdHint && workspaces && Array.isArray(workspaces.items)) {
-      const want = normalizePath(cwdHint);
-      for (let i = 0; i < workspaces.items.length; i++) {
-        const item = workspaces.items[i];
-        if (item && normalizePath(item.path) === want && want) {
-          wsId = item.workspaceId;
-          break;
-        }
-      }
-    }
-    if (!wsId && workspaces && Array.isArray(workspaces.items) && workspaces.items[0] && workspaces.items[0].workspaceId) wsId = workspaces.items[0].workspaceId;
-    const createViaHost = function() {
-      if (targetId && !source) return Promise.resolve(failNewRoom(new Error(t("roomNewFailed"))));
-      return postJsonRemote(ROOM_NEW_URL, payload).then(function(json) {
-        return finishNewRoom(json && (json.anchor_session_id || json.session_id));
-      }).catch(failNewRoom);
-    };
-    if (typeof props.createSession === "function" && wsId) {
-      return Promise.resolve().then(function() {
-        return props.createSession({ workspaceId: wsId });
-      }).then(function(sid) {
-        const occupied = !sid || sid === selectedId || roomMetaByAnchor.has(sid) || !!(knownBindings.get(sid) && knownBindings.get(sid).bound) || remoteKnownRef.current.has(sid);
-        if (occupied) {
-          return createViaHost();
-        }
-        return finishNewRoom(sid);
-      }).catch(failNewRoom);
-    }
-    return createViaHost();
-  };
-  const newDeepSeek = function() {
-    return newRoom();
-  };
-  const goOccupied = function() {
-    if (occupiedId && occupiedVisible) selectSession(occupiedId);
-  };
-  const activity = useRoomStatusSummary(
-    currentRoomId(),
+  const state = usePageState(props);
+  const navigation = createRoomNavigation(state);
+  const privateActions = createPrivateActions(state);
+  const rooms = createRoomActions(state, navigation);
+  const status = useRoomStatus(state, navigation, rooms);
+  const {
+    t,
+    viewPrefs,
+    sessionTree,
+    newRoomBusy,
+    selected,
+    effectiveEmployee,
+    dsStatus,
+    workspaces,
     selectedId,
-    [groupNonce, roomsNonce, summaryNonce, sendingHere, remoteSendingHere, codexSendingHere, codexStoppingHere].join(":")
-  );
-  const statusFor = function(id) {
-    const state = activity?.[id] || (id === "ds_intranet" ? activity?.intranet : null);
-    const dot = (level, key) => ({ level, key, label: t(key), spinning: level === "busy" });
-    if (id === "ds_intranet" && state?.pendingApproval) return dot("warn", "remoteStatusPending");
-    if (state?.running || activity?.group?.activeMembers?.includes(id) || id === "codex" && codexSendingHere || id === "gemini" && sendingHere || id === "ds_intranet" && remoteSendingHere) return dot("busy", "dsWorking");
-    if (state?.lastError) return dot("error", "groupStatusFailed");
-    if (id === "deepseek") {
-      const ds = aggregateDeepSeek([selectedId], statuses);
-      return dot(ds.level === "idle" && statuses?.get(selectedId) ? "ok" : ds.level, ds.key);
-    }
-    if (id === "codex") {
-      if (state?.available === false) return dot("error", "codexStatusUnknown");
-      if (state?.loggedIn === false || state?.quotaCode === "cli-not-logged-in") return dot("warn", "codexStatusLoggedOut");
-      if (state?.quotaCode === "exhausted") return dot("warn", "codexStatusNoQuota");
-      if (state?.available && state.loggedIn) return dot("ok", "codexStatusOk");
-      if (state && !state.available && !state.loggedIn && !codexQuotaState.data?.quota?.ok) return dot("idle", "codexStatusUnknown");
-      const cs = codexTabStatus(codexQuotaState.error ? null : codexQuotaState.data, null);
-      return dot(cs.level, cs.key);
-    }
-    if (id === "gemini") return state?.busyOther ? dot("warn", "gsBusy") : state ? dot("ok", "gsIdle") : dot(gemAgg.level, gemAgg.key);
-    const localTasks = remoteData?.tasks || [];
-    const pending = (remoteData?.pending || []).filter((row) => row.caller_session_id === selectedId);
-    const ra = aggregateRemote(remoteHealth, remoteData && { ...remoteData, active_count: 0, pending });
-    if (localTasks.some((row) => row.state !== "pending" && REMOTE_ACTIVE_STATES.includes(row.state))) return dot("busy", "remoteStatusActive");
-    return dot(ra.level, ra.key);
-  };
-  const schemeClass = scheme === "dark" ? " ec-dark" : scheme === "light" ? " ec-light" : "";
-  const activeRoomId = currentRoomId();
-  useEffect10(() => {
-    postJson("/agy-panel/api/gemini-web/active", { roomId: activeRoomId }).catch(() => {
-    });
-  }, [activeRoomId]);
-  const activeRoomMeta = activeRoomId ? roomMetaById.get(activeRoomId) || (selectedId ? roomMetaByAnchor.get(selectedId) : null) || null : null;
-  const paneSelectedId = !selectedId && activeRoomId && activeRoomMeta && activeRoomMeta.kind === "legacy-group" ? "room:" + activeRoomId : selectedId;
-  const [archivingSessionId, setArchivingSessionId] = useState10("");
-  const [pendingArchiveConfirm, setPendingArchiveConfirm] = useState10(null);
-  useEffect10(function() {
-    const archived = workspaces && Array.isArray(workspaces.archivedSessionIds) ? workspaces.archivedSessionIds : [];
-    if (!archived.length) return;
-    const set = new Set(archived);
-    const curMeta = selectedGroupId ? roomMetaById.get(selectedGroupId) : null;
-    const activeAnchor = selectedId || curMeta && curMeta.anchorSessionId || "";
-    if (activeAnchor && set.has(activeAnchor)) {
-      setGroupMode(false);
-      setSelectedGroupId("");
-      setSelectedId("");
-    }
-  }, [workspaces, selectedId, selectedGroupId, roomMetaById]);
-  const handleArchiveSession = function(sessionObj, opts) {
-    if (!sessionObj || !sessionObj.id) return;
-    const sid = sessionObj.id;
-    const title = sessionObj.displayTitle || sessionObj.title || shortId(sid, 18);
-    setArchivingSessionId(sid);
-    if (sessionObj.legacyRoom && sessionObj.roomId) {
-      postJsonRemote(ROOM_ARCHIVE_URL, { room_id: sessionObj.roomId, archived: true }).then(function() {
-        setArchivingSessionId("");
-        if (selectedGroupId === sessionObj.roomId) {
-          setGroupMode(false);
-          setSelectedGroupId("");
-          setSelectedId("");
-        }
-        reloadRooms();
-        setHandoffNotice({ text: t("archiveSuccess"), at: Date.now() });
-      }, function(err) {
-        setArchivingSessionId("");
-        setActionError({ sessionId: selectedId, text: err && err.message || t("archiveFailed") });
-      });
-      return;
-    }
-    if (typeof props.archiveSession !== "function") {
-      setArchivingSessionId("");
-      setActionError({ sessionId: selectedId, text: t("archiveFailed") });
-      return;
-    }
-    const owner = workspaces && (workspaces.items || []).find(function(w) {
-      return (w.sessionIds || []).includes(sid);
-    });
-    const replaceLast = owner && owner.workspaceId && !roomRows.some(function(row) {
-      return row.session.id !== sid && owner.sessionIds.includes(row.session.id);
-    });
-    Promise.resolve().then(function() {
-      return props.archiveSession(sid, opts);
-    }).then(function() {
-      setArchivingSessionId("");
-      setPendingArchiveConfirm(null);
-      const rid = roomIdForAnchor(sid);
-      if (replaceLast) {
-        return newRoom({ workspaceId: owner.workspaceId });
-      }
-      if (selectedId === sid || selectedGroupId === rid) {
-        setGroupMode(false);
-        setSelectedGroupId("");
-        setSelectedId("");
-      }
-      reloadRooms();
-      setHandoffNotice({ text: t("archiveSuccess"), at: Date.now() });
-    }, function(err) {
-      setArchivingSessionId("");
-      const rpcCode = err && err.rpcError && typeof err.rpcError.code === "string" ? err.rpcError.code : "";
-      const msg = err && err.message ? String(err.message) : "";
-      if (!(opts && opts.stopActivity) && (rpcCode === "workspace/session-active" || /session-active/i.test(msg))) {
-        setPendingArchiveConfirm({ session: sessionObj, title });
-        return;
-      }
-      setPendingArchiveConfirm(null);
-      setActionError({ sessionId: selectedId, text: t("archiveFailed") });
-    });
-  };
+    actionErr,
+    noticeText,
+    remoteHealth,
+    remoteConn,
+    remoteData,
+    remoteLoading,
+    remoteError,
+    remoteHook,
+    remoteCodes,
+    remoteDraft,
+    remoteApprovalIntranet,
+    setRemoteApprovalIntranet,
+    remoteSendingHere,
+    remoteDisabledReason,
+    remotePlaceholder,
+    remoteComposerErr,
+    remoteNoticeText,
+    codexSnap,
+    now,
+    codexRunningHere,
+    codexAwaitingHere,
+    codexAwaiting,
+    codexDraft,
+    codexSendingHere,
+    codexStoppingHere,
+    codexComposerErr,
+    setCodexComposerError,
+    codexActionErr,
+    codexQuotaState,
+    scrollReset,
+    data,
+    snap,
+    busyOther,
+    busyTitle,
+    occupiedVisible,
+    runningHere,
+    awaitingHere,
+    draft,
+    model,
+    sendingHere,
+    stoppingHere,
+    composerErr,
+    setComposerError,
+    focusTick,
+    groupSelectedGroup,
+    mode,
+    setMobilePage,
+    setDrawerOpen,
+    groupMode,
+    drawerOpen,
+    collapsed,
+    groupPanelOpen,
+    setGroupPanelOpen,
+    setRepoOpen,
+    healthAvailable,
+    groupRunning,
+    selectedGroupId,
+    groupState,
+    reloadGroups,
+    groupCodesRef,
+    groupClaimErrorsRef,
+    reloadRooms,
+    inboxFocus,
+    mobilePage,
+    inboxState,
+    inboxOpen,
+    inboxNotice,
+    repoOpen,
+    loadInbox,
+    scheme,
+    rootRef,
+    sessionTitle
+  } = state;
+  const {
+    setViewMode,
+    selectSession,
+    toggleWorkspace,
+    updateCollapsed,
+    switchEmployee,
+    openInbox,
+    closeInbox,
+    jumpFromInbox
+  } = navigation;
+  const {
+    setRemoteDraft,
+    dismissRemoteComposerError,
+    sendRemote,
+    fillCodexDraft,
+    changeCodexDraft,
+    sendCodex,
+    stopCodex,
+    saveCodexSandbox,
+    pickCodexStarter,
+    fillDraft,
+    changeDraft,
+    changeModel,
+    sendMessage,
+    stopTurn,
+    pickStarter,
+    transferToDeepSeek
+  } = privateActions;
+  const {
+    newRoom,
+    enterNative,
+    newDeepSeek,
+    adoptNativeSession,
+    goOccupied,
+    enterGroupMode,
+    openGroupHub,
+    openGroupMemberDm,
+    sendGroupMessage,
+    cancelGroupRun,
+    synthesizeGroupRun,
+    updateGroupSettings
+  } = rooms;
+  const {
+    paneSelectedId,
+    handleArchiveSession,
+    archivingSessionId,
+    statusFor,
+    activeRoomMeta,
+    activeRoomId,
+    activity,
+    pendingArchiveConfirm,
+    setPendingArchiveConfirm,
+    schemeClass
+  } = status;
   const paneProps = {
     t,
     viewMode: viewPrefs.groupBy,
@@ -12316,14 +12891,13 @@ function EmployeeCenterPage(props) {
     onOpenSessionMenu: props.openSessionMenu,
     archivingSessionId
   };
-  const sessionTitle = selected ? selected.displayTitle || selected.title || shortId(selected.id, 18) : "";
   const wsKids = [];
   if (effectiveEmployee === "deepseek") {
     const dsFallback = function(err, retry) {
-      return h11(
+      return h15(
         "div",
         { className: "ec-ws-fallback" },
-        h11(DeepSeekWorkspace, {
+        h15(DeepSeekWorkspace, {
           t,
           session: selected,
           dsStatus,
@@ -12332,18 +12906,18 @@ function EmployeeCenterPage(props) {
           onNew: newDeepSeek,
           error: null
         }),
-        h11(
+        h15(
           "div",
           { className: "ec-errorbar", role: "alert" },
-          h11("span", null, t("dsWorkspaceError", { msg: String(err && err.message || err || "") })),
-          typeof retry === "function" ? h11("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+          h15("span", null, t("dsWorkspaceError", { msg: String(err && err.message || err || "") })),
+          typeof retry === "function" ? h15("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
         )
       );
     };
-    wsKids.push(h11(
+    wsKids.push(h15(
       EcErrorBoundary,
       { key: "ds-workspace", resetKey: selectedId, renderFallback: dsFallback },
-      h11(DeepSeekWorkspaceNative, {
+      h15(DeepSeekWorkspaceNative, {
         key: "ds",
         t,
         session: selected,
@@ -12361,31 +12935,31 @@ function EmployeeCenterPage(props) {
     if (selectedId) {
       const rfTitle = (selected && selected.cwd ? baseName(selected.cwd) : "") || sessionTitle || t("remoteWorkspaceFallbackTitle");
       const remoteFallback = function(err, retry) {
-        return h11(
+        return h15(
           WorkspaceShell,
           {
             t,
             className: "ec-remote",
-            topbar: h11(WorkspaceTopBar, {
+            topbar: h15(WorkspaceTopBar, {
               t,
               employee: "ds_intranet",
               title: rfTitle,
               cwd: selected && selected.cwd ? selected.cwd : "",
-              statusPill: h11(RemoteStatePill, { t, health: remoteHealth, connectivity: remoteConn })
+              statusPill: h15(RemoteStatePill, { t, health: remoteHealth, connectivity: remoteConn })
             })
           },
-          h11(
+          h15(
             "div",
             { className: "ec-errorbar", style: { margin: "12px 16px 0" }, role: "alert" },
-            h11("span", null, t("remoteWorkspaceError", { msg: String(err && err.message || err || "") })),
-            typeof retry === "function" ? h11("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+            h15("span", null, t("remoteWorkspaceError", { msg: String(err && err.message || err || "") })),
+            typeof retry === "function" ? h15("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
           )
         );
       };
-      wsKids.push(h11(
+      wsKids.push(h15(
         EcErrorBoundary,
         { key: "remote-workspace", resetKey: selectedId, renderFallback: remoteFallback },
-        h11(RemoteWorkspace, {
+        h15(RemoteWorkspace, {
           key: "remote",
           t,
           sessionId: selectedId,
@@ -12412,36 +12986,36 @@ function EmployeeCenterPage(props) {
         })
       ));
     } else {
-      wsKids.push(h11(NoSessionPlaceholder, { key: "none", t, kind: "intranet" }));
+      wsKids.push(h15(NoSessionPlaceholder, { key: "none", t, kind: "intranet" }));
     }
   } else if (effectiveEmployee === "codex") {
     if (selectedId) {
       const codexFallback = function(err, retry) {
-        return h11(
+        return h15(
           WorkspaceShell,
           {
             t,
             className: "ec-codex",
             notice: noticeText,
-            topbar: h11(WorkspaceTopBar, {
+            topbar: h15(WorkspaceTopBar, {
               t,
               employee: "codex",
               title: sessionTitle,
               cwd: selected && selected.cwd ? selected.cwd : ""
             })
           },
-          h11(
+          h15(
             "div",
             { className: "ec-errorbar", style: { margin: "12px 16px 0" }, role: "alert" },
-            h11("span", null, t("codexWorkspaceError", { msg: String(err && err.message || err || "") })),
-            typeof retry === "function" ? h11("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+            h15("span", null, t("codexWorkspaceError", { msg: String(err && err.message || err || "") })),
+            typeof retry === "function" ? h15("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
           )
         );
       };
-      wsKids.push(h11(
+      wsKids.push(h15(
         EcErrorBoundary,
         { key: "codex-workspace", resetKey: selectedId, renderFallback: codexFallback },
-        h11(CodexWorkspace, {
+        h15(CodexWorkspace, {
           status: statusFor("codex"),
           key: "codex-" + selectedId,
           t,
@@ -12477,35 +13051,35 @@ function EmployeeCenterPage(props) {
         })
       ));
     } else {
-      wsKids.push(h11(NoSessionPlaceholder, { key: "none", t, kind: "codex" }));
+      wsKids.push(h15(NoSessionPlaceholder, { key: "none", t, kind: "codex" }));
     }
   } else if (selectedId) {
     const gemFallback = function(err, retry) {
-      return h11(
+      return h15(
         WorkspaceShell,
         {
           t,
           className: "ec-gem",
           notice: noticeText,
-          topbar: h11(WorkspaceTopBar, {
+          topbar: h15(WorkspaceTopBar, {
             t,
             employee: "gemini",
             title: sessionTitle,
             cwd: selected && selected.cwd ? selected.cwd : ""
           })
         },
-        h11(
+        h15(
           "div",
           { className: "ec-errorbar", style: { margin: "12px 16px 0" }, role: "alert" },
-          h11("span", null, t("geminiError", { msg: String(err && err.message || err || "") })),
-          typeof retry === "function" ? h11("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+          h15("span", null, t("geminiError", { msg: String(err && err.message || err || "") })),
+          typeof retry === "function" ? h15("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
         )
       );
     };
-    wsKids.push(h11(
+    wsKids.push(h15(
       EcErrorBoundary,
       { key: "gem-workspace", resetKey: selectedId, renderFallback: gemFallback },
-      h11(GeminiWorkspace, {
+      h15(GeminiWorkspace, {
         key: "gem",
         t,
         sessionId: selectedId,
@@ -12545,13 +13119,13 @@ function EmployeeCenterPage(props) {
       })
     ));
   } else {
-    wsKids.push(h11(NoSessionPlaceholder, { key: "none", t, kind: "gemini" }));
+    wsKids.push(h15(NoSessionPlaceholder, { key: "none", t, kind: "gemini" }));
   }
   const groupTitle = groupSelectedGroup ? groupSelectedGroup.name || t("groupUnnamed") : t("groupEntry");
   const roomDisplayTitle = activeRoomMeta && (activeRoomMeta.title || activeRoomMeta.name) || sessionTitle || groupSelectedGroup && (groupSelectedGroup.name || t("groupUnnamed")) || groupTitle || t("noSessionSelected");
   let sessionControl = null;
   if (mode === "narrow") {
-    sessionControl = h11("button", {
+    sessionControl = h15("button", {
       type: "button",
       className: "ec-back-btn",
       title: t("sessionsBack"),
@@ -12561,7 +13135,7 @@ function EmployeeCenterPage(props) {
       }
     }, groupMode ? "←" : t("sessionsBack"));
   } else if (mode === "mid") {
-    sessionControl = h11(
+    sessionControl = h15(
       "button",
       {
         type: "button",
@@ -12571,11 +13145,11 @@ function EmployeeCenterPage(props) {
         title: t("sessionMenuTitle"),
         onClick: () => setDrawerOpen((v) => !v)
       },
-      h11("span", { className: "ec-ws-title-text" }, roomDisplayTitle),
-      h11("span", { className: "ec-ws-caret", "aria-hidden": true }, "▾")
+      h15("span", { className: "ec-ws-title-text" }, roomDisplayTitle),
+      h15("span", { className: "ec-ws-caret", "aria-hidden": true }, "▾")
     );
   } else if (mode === "wide" && collapsed) {
-    sessionControl = h11("button", {
+    sessionControl = h15("button", {
       type: "button",
       className: "ec-back-btn",
       title: t("sessionsExpand"),
@@ -12583,13 +13157,13 @@ function EmployeeCenterPage(props) {
     }, t("sessionsExpand"));
   }
   const inlineNavigation = groupMode && !!(selectedId || activeRoomId);
-  const topbar = sessionControl && !inlineNavigation ? h11(
+  const topbar = sessionControl && !inlineNavigation ? h15(
     "div",
     { className: "ec-ws-topbar" },
     sessionControl,
-    mode !== "mid" ? h11("span", { className: "ec-ws-topbar-title" }, roomDisplayTitle) : null
+    mode !== "mid" ? h15("span", { className: "ec-ws-topbar-title" }, roomDisplayTitle) : null
   ) : null;
-  const roomModeBar = selectedId || activeRoomId ? h11(RoomModeBar, {
+  const roomModeBar = selectedId || activeRoomId ? h15(RoomModeBar, {
     sessionControl: inlineNavigation ? sessionControl : null,
     roomDisplayTitle,
     groupPanelOpen,
@@ -12621,21 +13195,21 @@ function EmployeeCenterPage(props) {
   let groupRoom = null;
   if (groupMode && selectedGroupId) {
     const groupFallback = function(err, retry) {
-      return h11(
+      return h15(
         WorkspaceShell,
         { t, className: "ec-group" },
-        h11(
+        h15(
           "div",
           { className: "ec-errorbar", role: "alert", style: { margin: "12px 16px 0" } },
-          h11("span", null, t("groupWorkspaceError", { msg: String(err && err.message || err || "") })),
-          typeof retry === "function" ? h11("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
+          h15("span", null, t("groupWorkspaceError", { msg: String(err && err.message || err || "") })),
+          typeof retry === "function" ? h15("button", { type: "button", className: "ec-link", onClick: retry }, t("retry")) : null
         )
       );
     };
-    groupRoom = h11(
+    groupRoom = h15(
       EcErrorBoundary,
       { key: "group-workspace", resetKey: selectedGroupId, renderFallback: groupFallback },
-      h11(GroupWorkspace, {
+      h15(GroupWorkspace, {
         cooldowns: activity?.cooldowns,
         key: "group-room",
         groupPanelOpen,
@@ -12673,13 +13247,13 @@ function EmployeeCenterPage(props) {
   let drop = null;
   if (mode === "mid" && drawerOpen) {
     drop = [
-      h11("div", { key: "mask", className: "ec-drop-mask", onClick: function() {
+      h15("div", { key: "mask", className: "ec-drop-mask", onClick: function() {
         setDrawerOpen(false);
       } }),
-      h11(
+      h15(
         "div",
         { key: "drop", className: "ec-session-drop", role: "dialog", "aria-label": t("sessionMenuTitle") },
-        h11(SessionsPane, Object.assign({
+        h15(SessionsPane, Object.assign({
           variant: "drop",
           // Mid-width dropdown: the small collapse button only closes the
           // dropdown; it must not touch ec.panel.collapsed / wide collapse.
@@ -12690,31 +13264,31 @@ function EmployeeCenterPage(props) {
       )
     ];
   }
-  const activeWsKids = groupMode ? groupRoom ? [groupRoom] : [h11(
+  const activeWsKids = groupMode ? groupRoom ? [groupRoom] : [h15(
     "div",
     { key: "group-empty", className: "ec-empty ec-group-empty" },
-    h11(GroupGlyph, { size: 40 }),
-    h11("div", { className: "ec-empty-title" }, t("groupEmptyRoomTitle")),
-    h11("div", { className: "ec-empty-hint" }, t("groupEmptyRoomHint"))
+    h15(GroupGlyph, { size: 40 }),
+    h15("div", { className: "ec-empty-title" }, t("groupEmptyRoomTitle")),
+    h15("div", { className: "ec-empty-hint" }, t("groupEmptyRoomHint"))
   )] : wsKids;
-  const workspaceNode = h11("div", { key: "ws", className: "ec-ws" + (groupMode ? " ec-ws--group" : "") + " ec-ws--room" }, topbar, roomModeBar, activeWsKids, drop);
+  const workspaceNode = h15("div", { key: "ws", className: "ec-ws" + (groupMode ? " ec-ws--group" : "") + " ec-ws--room" }, topbar, roomModeBar, activeWsKids, drop);
   let body;
   if (mode === "narrow") {
     if (mobilePage === "list") {
-      body = h11(
+      body = h15(
         "div",
         { key: "body", className: "ec-body" },
-        h11(SessionsPane, Object.assign({ variant: "full" }, paneProps))
+        h15(SessionsPane, Object.assign({ variant: "full" }, paneProps))
       );
     } else {
-      body = h11("div", { key: "body", className: "ec-body" }, workspaceNode);
+      body = h15("div", { key: "body", className: "ec-body" }, workspaceNode);
     }
   } else {
     const inline = mode === "wide" && !collapsed;
-    body = h11(
+    body = h15(
       "div",
       { key: "body", className: "ec-body" },
-      inline ? h11(SessionsPane, Object.assign({
+      inline ? h15(SessionsPane, Object.assign({
         variant: "inline",
         onCollapse: function() {
           updateCollapsed(true);
@@ -12724,7 +13298,7 @@ function EmployeeCenterPage(props) {
     );
   }
   const rootKids = [];
-  rootKids.push(h11(PendingInboxBar, {
+  rootKids.push(h15(PendingInboxBar, {
     key: "inbox-bar",
     t,
     items: inboxState.items,
@@ -12735,11 +13309,11 @@ function EmployeeCenterPage(props) {
     onOpen: openInbox
   }));
   rootKids.push(body);
-  if (repoOpen) rootKids.push(h11(MemoryRepoDrawer, { key: "repo", t, onClose: function() {
+  if (repoOpen) rootKids.push(h15(MemoryRepoDrawer, { key: "repo", t, onClose: function() {
     setRepoOpen(false);
   } }));
   if (inboxOpen) {
-    rootKids.push(h11(PendingInboxDrawer, {
+    rootKids.push(h15(PendingInboxDrawer, {
       key: "inbox-drawer",
       t,
       open: true,
@@ -12757,34 +13331,34 @@ function EmployeeCenterPage(props) {
   }
   if (pendingArchiveConfirm) {
     const busyArc = !!archivingSessionId;
-    rootKids.push(h11(
+    rootKids.push(h15(
       "div",
       { key: "archive-confirm", className: "ec-drawer-layer ec-group-modal-layer" },
-      h11("div", { className: "ec-drawer-mask", onClick: function() {
+      h15("div", { className: "ec-drawer-mask", onClick: function() {
         if (!busyArc) setPendingArchiveConfirm(null);
       } }),
-      h11(
+      h15(
         "div",
         { className: "ec-group-modal ec-archive-confirm-modal", role: "dialog", "aria-modal": "true", "aria-label": t("archiveConfirmTitle") },
-        h11(
+        h15(
           "div",
           { className: "ec-drawer-head" },
-          h11("div", { className: "ec-drawer-title" }, t("archiveConfirmTitle")),
-          h11("button", { type: "button", className: "ec-icon-btn", title: t("dismiss"), "aria-label": t("dismiss"), disabled: busyArc, onClick: function() {
+          h15("div", { className: "ec-drawer-title" }, t("archiveConfirmTitle")),
+          h15("button", { type: "button", className: "ec-icon-btn", title: t("dismiss"), "aria-label": t("dismiss"), disabled: busyArc, onClick: function() {
             setPendingArchiveConfirm(null);
           } }, "✕")
         ),
-        h11(
+        h15(
           "div",
           { className: "ec-group-modal-body" },
-          h11("div", { className: "ec-archive-confirm-desc" }, t("archiveConfirmDesc", { title: pendingArchiveConfirm.title })),
-          h11(
+          h15("div", { className: "ec-archive-confirm-desc" }, t("archiveConfirmDesc", { title: pendingArchiveConfirm.title })),
+          h15(
             "div",
             { className: "ec-group-modal-actions" },
-            h11("button", { type: "button", className: "ec-btn", disabled: busyArc, onClick: function() {
+            h15("button", { type: "button", className: "ec-btn", disabled: busyArc, onClick: function() {
               setPendingArchiveConfirm(null);
             } }, t("cancel")),
-            h11("button", {
+            h15("button", {
               type: "button",
               className: "ec-btn ec-btn--primary",
               disabled: busyArc,
@@ -12797,7 +13371,7 @@ function EmployeeCenterPage(props) {
       )
     ));
   }
-  useEffect10(function() {
+  useEffect18(function() {
     const codexFlags = codexDiagFlags(codexQuotaState.data, codexSnap.data);
     setDiagLastActive({
       panel: "employees",
@@ -12813,27 +13387,34 @@ function EmployeeCenterPage(props) {
     });
     scheduleDiagReport("page-state", 450);
   }, [effectiveEmployee, groupMode, mode, scheme, selectedId, codexQuotaState.data, codexSnap.data]);
-  return h11("div", { ref: rootRef, className: "ec-root ec-root--" + mode + schemeClass }, rootKids);
+  return h15("div", { ref: rootRef, className: "ec-root ec-root--" + mode + schemeClass }, rootKids);
 }
+
+// src/client/styles.css
+var styles_default = '.ec-root{--ec-gemini-accent:#6d4fd6;position:relative;display:flex;flex-direction:column;width:100%;height:100%;flex:1 1 auto;min-width:0;min-height:0;overflow:hidden;box-sizing:border-box;container-type:inline-size;container-name:ec;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5;text-align:left;font-family:inherit}\nbody[data-ds-dark-theme] .ec-root:not(.ec-light),.ec-root.ec-dark{--ec-gemini-accent:#b39bff}\n.ec-root *,.ec-root *::before,.ec-root *::after{box-sizing:border-box}\n.ec-root button,.ec-root select,.ec-root textarea{font-family:inherit}\n.ec-root button:focus-visible,.ec-root select:focus-visible,.ec-root textarea:focus-visible{outline:2px solid var(--ec-gemini-accent);outline-offset:1px}\n@keyframes ec-spin{to{transform:rotate(360deg)}}\n@keyframes ec-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}\n@keyframes ec-slide-in{from{transform:translateX(28px);opacity:0}to{transform:translateX(0);opacity:1}}\n@keyframes ec-dot-pulse{0%,100%{opacity:1}50%{opacity:.3}}\n@media (prefers-reduced-motion: reduce){.ec-spin,.ec-skel,.ec-statusdot--busy{animation-duration:3s}.ec-codex-dot--busy{animation:none}.ec-drawer{animation:none}}\n.ec-spin{width:13px;height:13px;border-radius:50%;border:1.8px solid currentColor;border-right-color:transparent;display:inline-block;flex:none;animation:ec-spin .8s linear infinite}\n.ec-spin--sm{width:10px;height:10px;border-width:1.6px}\n.ec-note{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-muted{font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-mobile-strip{display:flex;align-items:center;gap:6px;height:48px;flex:none;padding:0 10px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);overflow-x:auto;scrollbar-width:none}\n.ec-mstrip-item{position:relative;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 10px 0 5px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer;flex:none}\n.ec-mstrip-item:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-mstrip-item--active{color:var(--dsw-alias-label-primary);font-weight:600;background:color-mix(in srgb,var(--ec-emp-accent) 12%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--ec-emp-accent) 30%,var(--dsw-alias-border-l1))}\n.ec-mstrip-name{white-space:nowrap}\n.ec-body{display:flex;flex:1 1 auto;min-width:0;min-height:0;overflow:hidden}\n.ec-rail{width:64px;flex:none;display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 0;background:var(--dsw-alias-bg-layer-1);border-right:1px solid var(--dsw-alias-border-l1);overflow-y:auto;scrollbar-width:none}\n.ec-rail--mid{width:56px}\n.ec-emp{position:relative;display:flex;align-items:center;justify-content:center;width:48px;height:48px;flex:none;padding:0;border:0;border-radius:14px;background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer}\n.ec-emp:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-emp--active{background:color-mix(in srgb,var(--ec-emp-accent) 13%,var(--dsw-alias-bg-layer-1))}\n.ec-emp-ind{display:none;position:absolute;left:-8px;top:50%;transform:translateY(-50%);width:3px;height:20px;border-radius:0 2px 2px 0;background:var(--ec-emp-accent)}\n.ec-emp--active .ec-emp-ind{display:block}\n.ec-rail--mid .ec-emp-ind{left:-4px}\n.ec-avatar{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-weight:700;line-height:1;user-select:none}\n.ec-avatar-img{display:block;width:100%;height:100%;object-fit:cover}\n.ec-avatar-fallback{display:flex;align-items:center;justify-content:center;width:100%;height:100%;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);font-weight:700}\n.ec-statusdot{position:absolute;right:-3px;bottom:-3px;display:block;border:2px solid var(--dsw-alias-bg-layer-1);border-radius:50%;background:var(--dsw-alias-state-success-primary)}\n.ec-statusdot--busy{background:transparent;border-color:var(--dsw-alias-bg-layer-1);border-right-color:var(--ec-emp-accent);border-bottom-color:var(--ec-emp-accent);animation:ec-spin .8s linear infinite}\n.ec-statusdot--warn{background:var(--dsw-alias-state-warn-primary)}\n.ec-statusdot--error{background:var(--dsw-alias-state-error-primary)}\n.ec-statusdot--idle{background:var(--dsw-alias-state-success-primary)}\n.ec-sessions{width:224px;flex:none;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--dsw-alias-bg-layer-1);border-right:1px solid var(--dsw-alias-border-l1)}\n.ec-sessions--full{width:100%;flex:1 1 auto;border-right:0}\n.ec-sessions-head{display:flex;align-items:center;justify-content:space-between;gap:6px;height:40px;padding:0 8px 0 14px;flex:none;min-width:0}\n.ec-sessions-title{font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-sessions-new{appearance:none;flex:none;height:24px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;line-height:1.2;white-space:nowrap;cursor:pointer}\n.ec-sessions-new:hover:not(:disabled){color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}\n.ec-sessions-new:disabled{opacity:.5;cursor:default}\n.ec-sessions-new--busy{opacity:.6;cursor:default}\n.ec-sessions-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 8px 14px;scrollbar-width:thin}\n.ec-icon-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;flex:none;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1;cursor:pointer}\n.ec-icon-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}\n.ec-session{position:relative;box-sizing:border-box;display:flex;flex-direction:column;gap:3px;width:100%;min-width:0;padding:8px 10px;margin:0 0 1px;border:0;border-radius:9px;background:transparent;color:var(--dsw-alias-label-primary);text-align:left;font:inherit;cursor:pointer;user-select:none}\n.ec-session:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-session--active{background:color-mix(in srgb,var(--ec-gemini-accent) 12%,var(--dsw-alias-bg-layer-2))}\n.ec-session-top{display:flex;align-items:center;gap:6px;min-width:0}\n.ec-session-name{flex:1 1 auto;min-width:0;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-session-trail{display:inline-flex;align-items:center;justify-content:flex-end;flex:none;min-height:20px}\n.ec-session-time{flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}\n.ec-session-actions{display:none;align-items:center;gap:2px;flex:none}\n.ec-session:hover .ec-session-actions,.ec-session:focus-within .ec-session-actions{display:inline-flex}\n.ec-session--has-actions:hover .ec-session-time,.ec-session--has-actions:focus-within .ec-session-time{display:none}\n.ec-session-act{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:0;border-radius:var(--dsw-radius-xs,4px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none}\n.ec-session-act:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}\n.ec-session-act:disabled{opacity:.45;cursor:default}\n.ec-session-menu{position:fixed;z-index:1100;min-width:140px;padding:4px;border:0;border-radius:var(--dsw-radius-md,12px);background:var(--dsw-specific-menu,var(--dsw-alias-bg-layer-2));backdrop-filter:var(--dsw-menu-backdrop-filter,none);--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);box-shadow:var(--dsw-elevation-prominent,var(--dsw-elevation-soft,none));display:flex;flex-direction:column;gap:2px}\n.ec-session-menu-item{appearance:none;display:flex;align-items:center;gap:8px;width:100%;padding:6px 10px;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;line-height:18px;text-align:left;cursor:pointer;white-space:nowrap}\n.ec-session-menu-item:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-session-menu-item svg{width:14px;height:14px;flex:none;color:var(--dsw-alias-label-secondary)}\n.ec-archive-confirm-modal{width:min(380px,calc(100% - 32px))}\n.ec-archive-confirm-desc{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-session-sub{display:flex;align-items:center;gap:5px;min-width:0;font-size:11.5px;line-height:1.4;color:var(--dsw-alias-label-secondary)}\n.ec-session-summary{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-session-bound{flex:none;color:var(--ec-gemini-accent);font-size:10px;line-height:1}\n.ec-session-divider{display:flex;align-items:center;gap:8px;margin:8px 4px 5px;font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}\n.ec-session-divider::before,.ec-session-divider::after{content:"";flex:1 1 auto;height:1px;background:var(--dsw-alias-border-l1)}\n.ec-sessions-empty{padding:18px 10px;text-align:center;font-size:12px;color:var(--dsw-alias-label-secondary);display:flex;flex-direction:column;gap:4px}\n.ec-ws{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative;background:var(--dsw-alias-bg-base)}\n.ec-root--wide .ec-ws{min-width:420px}\n.ec-ws-topbar{display:flex;align-items:center;gap:8px;height:44px;flex:none;min-width:0;padding:0 10px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);position:relative;z-index:24}\n.ec-ws-title-btn{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;height:30px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;font-weight:600;cursor:pointer}\n.ec-ws-title-btn:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-ws-title-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-ws-caret{flex:none;color:var(--dsw-alias-label-secondary);font-size:11px}\n.ec-ws-topbar-spacer{flex:1 1 auto}\n.ec-back-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;height:30px;flex:none;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;cursor:pointer}\n.ec-back-btn:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-ws-topbar-title{flex:1 1 auto;min-width:0;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-drop-mask{position:absolute;left:0;right:0;top:44px;bottom:0;z-index:26;background:transparent}\n.ec-session-drop{position:absolute;left:10px;top:42px;z-index:28;width:320px;max-width:calc(100% - 20px);max-height:min(70%,520px);display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 14px 36px color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent)}\n.ec-session-drop .ec-sessions{width:100%;flex:1 1 auto;border-right:0;background:transparent;max-height:100%;min-height:0}\n.ec-gem{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}\n.ec-chat-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;flex:none;padding:10px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base)}\n.ec-chat-id{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 220px}\n.ec-chat-idcol{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}\n.ec-chat-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-chat-name{font-size:14px;font-weight:700;letter-spacing:.01em}\n.ec-chat-sub{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-chat-title{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-chat-detail{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-tertiary)}\n.ec-chat-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:none}\n.ec-pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:1px 8px 1px 7px;font-size:11.5px;font-weight:600;line-height:20px;border:1px solid transparent;white-space:nowrap}\n.ec-pill--running{color:var(--ec-gemini-accent);background:color-mix(in srgb,var(--ec-gemini-accent) 13%,transparent);border-color:color-mix(in srgb,var(--ec-gemini-accent) 30%,transparent)}\n.ec-pill--failed{color:var(--dsw-alias-state-error-primary);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 30%,transparent)}\n.ec-pill--idle{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l1)}\n.ec-pill--warn{color:var(--dsw-alias-state-warn-primary);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 12%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,transparent)}\n.ec-pill-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--dsw-alias-state-success-primary);flex:none}\n.ec-conv-chip{appearance:none;display:inline-flex;align-items:center;gap:4px;max-width:140px;height:20px;padding:0 7px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:10.5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.ec-conv-chip:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}\n.ec-conv-none{font-size:11px;color:var(--dsw-alias-label-tertiary)}\n.ec-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1.2;cursor:pointer;white-space:nowrap}\n.ec-btn:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-btn:disabled{opacity:.5;cursor:default}\n.ec-btn--new{border-color:color-mix(in srgb,var(--ec-gemini-accent) 38%,var(--dsw-alias-border-l1));color:var(--ec-gemini-accent);background:color-mix(in srgb,var(--ec-gemini-accent) 9%,var(--dsw-alias-bg-layer-1))}\n.ec-btn--primary{height:34px;padding:0 14px;border-color:transparent;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base);font-size:13px;font-weight:600}\n.ec-btn--primary:hover{background:var(--dsw-alias-brand-primary);filter:brightness(1.06)}\n.ec-link-btn{appearance:none;padding:0;border:0;background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}\n.ec-busy{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:none;padding:7px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 10%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:12px}\n.ec-busy-icon{color:var(--dsw-alias-state-warn-primary);font-size:13px;line-height:1}\n.ec-errorbar{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;padding:7px 10px;border-left:3px solid var(--dsw-alias-state-error-primary);border-radius:6px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:12px;overflow-wrap:anywhere}\n.ec-errorbar .ec-link{margin-left:auto;flex:none}\n.ec-link{appearance:none;border:0;background:transparent;padding:0;color:var(--dsw-alias-brand-primary);font:inherit;font-size:12px;cursor:pointer;text-align:left;text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}\n.ec-stream-wrap{position:relative;flex:1 1 auto;min-height:0;min-width:0;display:flex}\n.ec-stream{flex:1 1 auto;min-height:0;min-width:0;margin-right:2px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;padding:16px 16px 8px;display:flex;flex-direction:column;scrollbar-width:thin}\n.ec-stream-inner{flex:1 1 auto;width:100%;max-width:min(calc(100% - 32px),880px);margin:0 auto;display:flex;flex-direction:column;gap:14px;min-width:0}\n.ec-empty{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:32px 12px;text-align:center;min-height:240px}\n.ec-empty-title{font-size:15px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-empty-hint{font-size:12.5px;color:var(--dsw-alias-label-secondary);max-width:360px}\n.ec-starters{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:4px}\n.ec-starter{appearance:none;padding:5px 12px;border:1px solid color-mix(in srgb,var(--ec-gemini-accent) 30%,var(--dsw-alias-border-l1));border-radius:999px;background:color-mix(in srgb,var(--ec-gemini-accent) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer}\n.ec-starter:hover{background:color-mix(in srgb,var(--ec-gemini-accent) 15%,var(--dsw-alias-bg-layer-1))}\n.ec-skeleton{display:flex;flex-direction:column;gap:10px;padding:20px 4px}\n.ec-skel{height:14px;border-radius:7px;background:linear-gradient(90deg,var(--dsw-alias-bg-layer-2),var(--dsw-alias-bg-layer-3),var(--dsw-alias-bg-layer-2));background-size:200% 100%;animation:ec-shimmer 1.4s linear infinite}\n.ec-skel--title{width:34%;height:18px}\n.ec-skel--line{width:82%}\n.ec-skel--line2{width:64%}\n.ec-skel--line3{width:73%}\n.ec-skel--bubble{width:46%;height:34px;align-self:flex-end;border-radius:12px}\n.ec-day{display:flex;align-items:center;gap:10px;font-size:11px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;padding:2px 0}\n.ec-day::before,.ec-day::after{content:"";flex:1 1 auto;height:1px;background:var(--dsw-alias-border-l1)}\n.ec-user-row{display:flex;justify-content:flex-end;padding-left:38px;min-width:0}\n.ec-user-bubble{max-width:min(80%,560px);padding:9px 12px;border-radius:14px 14px 4px 14px;background:color-mix(in srgb,var(--ec-gemini-accent) 11%,var(--dsw-alias-bg-layer-2));border:1px solid color-mix(in srgb,var(--ec-gemini-accent) 20%,var(--dsw-alias-border-l1));color:var(--dsw-alias-label-primary);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:13.5px;line-height:1.6;min-width:0}\n.ec-source-tag{display:inline-block;margin-right:6px;padding:0 4px;border:1px solid var(--dsw-alias-border-l2);border-radius:4px;font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:10px;line-height:16px;color:var(--dsw-alias-label-secondary);vertical-align:1px}\n.ec-assistant{display:flex;align-items:flex-start;gap:10px;min-width:0}\n.ec-assistant-av{flex:none;padding-top:1px}\n.ec-assistant-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:6px}\n.ec-reply-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:inherit;font-size:13.5px;line-height:1.65;color:var(--dsw-alias-label-primary);min-width:0}\n.ec-thinking{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-toolgroup{display:flex;flex-direction:column;gap:6px;align-items:flex-start;min-width:0;max-width:100%}\n.ec-tool-run{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;line-height:22px;color:var(--dsw-alias-label-secondary);min-width:0}\n.ec-tool-run .ec-spin{color:var(--ec-gemini-accent)}\n.ec-tool-run-name{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-weight:600;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}\n.ec-tool-run-time{font-size:11px;color:var(--dsw-alias-label-tertiary)}\n.ec-tools-capsule{appearance:none;display:inline-flex;align-items:center;align-self:flex-start;max-width:100%;padding:4px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1.4;text-align:left;cursor:pointer;overflow-wrap:anywhere}\n.ec-tools-capsule:hover{color:var(--dsw-alias-label-primary)}\n.ec-tools-capsule--error{color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,var(--dsw-alias-border-l1))}\n.ec-tools-expanded{display:flex;flex-direction:column;gap:8px;min-width:0;width:100%}\n.ec-tool-card{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}\n.ec-tool-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-tool-name{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:12px;font-weight:600;overflow-wrap:anywhere;min-width:0}\n.ec-tool-state{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.ec-tool-state--error{color:var(--dsw-alias-state-error-primary)}\n.ec-k{font-size:11px;color:var(--dsw-alias-label-secondary);margin-bottom:2px}\n.ec-code{margin:0;padding:6px 7px;max-height:260px;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:11.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}\n.ec-details{min-width:0}\n.ec-details>summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label-secondary);user-select:none;outline-offset:2px}\n.ec-details>summary:hover{color:var(--dsw-alias-label-primary)}\n.ec-details[open]>summary{margin-bottom:4px}\n.ec-error-item{display:flex;flex-direction:column;gap:3px;min-width:0;padding:2px 0 2px 8px;border-left:3px solid var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary);font-size:12px;overflow-wrap:anywhere}\n.ec-foot{display:flex;flex-wrap:wrap;gap:4px 2px;font-size:11px;color:var(--dsw-alias-label-tertiary)}\n.ec-awaiting{display:flex;align-items:center;gap:8px;padding:2px 0 2px 38px;font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-jump{position:absolute;right:16px;bottom:12px;z-index:6;appearance:none;display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 11px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer;box-shadow:0 6px 18px color-mix(in srgb,var(--dsw-alias-label-primary) 14%,transparent)}\n.ec-jump:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-composer-wrap{flex:none;min-width:0;padding:8px 16px 12px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base)}\n.ec-composer{width:100%;max-width:820px;margin:0 auto;display:flex;flex-direction:column;gap:5px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-1)}\n.ec-composer:focus-within{border-color:color-mix(in srgb,var(--ec-gemini-accent) 55%,var(--dsw-alias-border-l2))}\n.ec-composer-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-model-label{font-size:11px;color:var(--dsw-alias-label-secondary)}\n.ec-model-select{appearance:auto;height:26px;max-width:100%;padding:0 6px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer}\n.ec-model-select:disabled{opacity:.5;cursor:default}\n.ec-composer-busy{font-size:11.5px;color:var(--dsw-alias-state-warn-primary);min-width:0}\n.ec-textarea{display:block;width:100%;min-height:26px;max-height:200px;padding:4px 2px;border:0;border-radius:0;outline:0;resize:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13.5px;line-height:1.6;overflow-y:auto}\n.ec-textarea::placeholder{color:var(--dsw-alias-label-tertiary)}\n.ec-textarea:disabled{opacity:.6}\n.ec-composer-bottom{display:flex;align-items:center;gap:8px;min-width:0}\n.ec-composer-hint{flex:1 1 auto;min-width:0;font-size:11px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-over-limit{color:var(--dsw-alias-state-error-primary);white-space:normal}\n.ec-send-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:32px;min-width:64px;padding:0 14px;flex:none;border:1px solid transparent;border-radius:9px;background:var(--ec-gemini-accent);color:var(--dsw-alias-bg-base);font:inherit;font-size:13px;font-weight:600;cursor:pointer}\n.ec-send-btn:hover{filter:brightness(1.06)}\n.ec-send-btn:disabled{opacity:.42;cursor:default;filter:none}\n.ec-stop-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;min-width:64px;padding:0 13px;flex:none;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);border-radius:9px;background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent);color:var(--dsw-alias-state-error-primary);font:inherit;font-size:13px;font-weight:600;cursor:pointer}\n.ec-stop-btn:disabled{opacity:.5;cursor:default}\n.ec-stop-square{display:inline-block;width:9px;height:9px;border-radius:2px;background:currentColor}\n.ec-composer-error{width:100%;max-width:820px;margin:6px auto 0;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;font-size:12px;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n.ec-composer-error .ec-icon-btn{width:22px;height:22px;font-size:11px;color:inherit}\n/* v9/v12 native-aligned composer (Gemini / group / intranet): mirrors DSH InputBar geometry, hairline stroke, caret, scrollbar-gutter alignment & expanded voice bar. */\n.ec-native-composer{display:flex;flex-direction:column;align-items:center;gap:0;padding:0 calc(8px + var(--dsh-scrollbar-width,8px) + 2px) 4px 8px;border-top:0;background:var(--dsw-alias-bg-base);box-sizing:border-box}\n.ec-native-composer .ec-composer-error{box-sizing:border-box;width:100%;max-width:min(calc(100% - 16px),912px);margin:0 auto 6px}\n.ec-native-composer .ec-composer{box-sizing:border-box;width:100%;max-width:min(calc(100% - 16px),912px);margin:0 auto;display:flex;flex-direction:column;gap:12px;padding:8px 0 0;border:0;--dsw-elevation-stroke-color:var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-panel,16px);background:var(--dsw-specific-input-major,var(--dsw-alias-bg-layer-1));box-shadow:var(--dsw-elevation-soft,none);font-size:var(--dsh-content-font-size,14px);line-height:calc(24px + var(--dsh-content-font-delta,0px));--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2)}\n.ec-native-composer .ec-composer:focus-within{border-color:transparent}\n.ec-native-card{box-sizing:border-box}\n.ec-native-composer .ec-native-input{display:block;box-sizing:border-box;flex:none;width:calc(100% - 4px);min-height:36px;max-height:336px;padding:4px 8px 0 14px;margin:0 4px 0 0;border:0;border-radius:0;outline:0;resize:none;background:transparent;color:var(--dsw-alias-label-primary);caret-color:var(--dsw-alias-state-business-primary);font:inherit;font-size:var(--dsh-content-font-size,14px);line-height:inherit;overflow-y:auto}\n.ec-native-composer .ec-native-input::placeholder{color:var(--dsw-alias-label-caption)}\n.ec-native-composer .ec-native-input:disabled{opacity:.6}\n/* v11/v12: suppress big focus outline on mouse click in native-like composers\n   while keeping keyboard :focus-visible indication on the model select. */\n.ec-native-composer .ec-native-input:focus,.ec-native-composer .ec-native-input:focus-visible{outline:0!important;box-shadow:none!important}\n.ec-native-composer .ec-native-model-select:focus:not(:focus-visible){outline:0!important;box-shadow:none!important}\n.ec-native-composer .ec-composer:focus-within{outline:0!important;border-color:transparent!important;box-shadow:var(--dsw-elevation-soft,none)!important}\n.ec-native-composer .ec-native-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;min-width:0;padding:4px 8px 8px;box-sizing:border-box}\n.ec-native-composer .ec-native-row--voice .ec-composer-tools,.ec-native-composer .ec-native-row--voice .ec-composer-hint,.ec-native-composer .ec-native-row--voice .ec-native-model{display:none}\n.ec-native-composer .ec-native-row--voice .ec-native-trailing{flex:1 1 auto;margin-left:0;width:100%}\n.ec-native-composer .ec-composer-tools{display:flex;align-items:center;gap:12px;min-width:0;flex:1 1 auto}\n.ec-native-composer .ec-composer-hint{flex:0 1 auto;min-width:0;font-size:12px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}\n.ec-native-trailing{display:flex;align-items:center;gap:12px;flex:none;margin-left:auto;min-width:0}\n.ec-native-model{position:relative;display:inline-flex;align-items:center;min-width:0;height:28px;border-radius:var(--dsw-radius-sm,8px);color:var(--dsw-alias-label-secondary)}\n@media (hover:hover){.ec-native-model:hover{background:var(--dsw-alias-interactive-bg-hover)}}\n.ec-native-model-select{appearance:none;-webkit-appearance:none;height:28px;max-width:320px;min-width:0;padding:0 20px 0 8px;border:0;border-radius:var(--dsw-radius-sm,8px);outline:none;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;font-weight:400;cursor:pointer;text-overflow:ellipsis}\n.ec-native-model-select:disabled{color:var(--dsw-alias-label-dimmed);cursor:default}\n.ec-native-model-chevron{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:inline-flex;pointer-events:none;color:var(--dsw-alias-label-caption)}\n.ec-native-primary{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;min-width:32px;padding:0;border:0;border-radius:999px;background:var(--dsw-alias-button-info-fill);color:var(--dsw-alias-label-on-color);font:inherit;cursor:pointer;transition:background-color 100ms ease}\n@media (hover:hover){.ec-native-primary:hover:not(:disabled){background:var(--dsw-alias-button-info-hover)}}\n.ec-native-primary:disabled{opacity:.4;cursor:default}\n.ec-native-composer .ec-stop-btn.ec-native-primary{background:var(--dsw-alias-button-info-fill);border:0;color:var(--dsw-alias-label-on-color)}\n.ec-native-composer-dock{display:flex;align-items:center;justify-content:center;gap:12px;max-width:100%;padding-top:4px;min-height:calc(22px + var(--dsh-content-font-delta-secondary,0px));box-sizing:content-box}\n.ec-native-stat{display:inline-flex;align-items:center;gap:6px;min-height:20px;padding:1px 8px;border-radius:var(--dsw-radius-sm,8px);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px));font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary);white-space:nowrap}\n.ec-native-stat-sep{color:var(--dsw-alias-label-dimmed);margin:0 6px}\n.ec-stat-anchor{position:relative;display:inline-flex;min-width:0;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px))}\n.ec-stat-pill{appearance:none;display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;max-width:100%;padding:1px 8px;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-variant-numeric:tabular-nums;line-height:inherit;white-space:nowrap}\n.ec-stat-pill svg{width:14px;height:14px;flex:none}\nbutton.ec-stat-pill{cursor:pointer}\nbutton.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}\n@media (hover:hover){button.ec-stat-pill:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}}\n.ec-stat-label{min-width:0;overflow:hidden;text-overflow:ellipsis}\n.ec-stat-sep{color:var(--dsw-alias-label-dimmed);margin:0 6px}\n.ec-stat-dialog{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);z-index:1100;box-sizing:border-box;width:max-content;min-width:min(300px,calc(100vw - 24px));max-width:min(440px,calc(100vw - 24px));padding:16px;border:0;border-radius:var(--dsw-radius-lg,16px);background:var(--dsw-specific-menu,var(--dsw-alias-bg-layer-2));backdrop-filter:var(--dsw-menu-backdrop-filter,none);--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);box-shadow:var(--dsw-elevation-prominent,var(--dsw-elevation-soft,none));font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);cursor:default;text-align:left}\n.ec-stat-dialog-title{display:flex;justify-content:space-between;gap:16px;margin-bottom:8px;color:var(--dsw-alias-label-primary);font-weight:500}\n.ec-stat-dialog-label{display:inline-flex;align-items:center;gap:6px;min-width:0}\n.ec-stat-dialog-label svg{width:14px;height:14px;flex:none}\n.ec-stat-dialog-val{font-variant-numeric:tabular-nums}\n.ec-stat-dialog-rule{margin-bottom:10px;border-top:.5px solid var(--dsw-alias-border-l2)}\n.ec-stat-dialog-dl{display:grid;grid-template-columns:minmax(76px,auto) minmax(0,1fr);gap:6px 16px;margin:0;color:var(--dsw-alias-label-tertiary)}\n.ec-stat-dialog-dl dt,.ec-stat-dialog-dl dd{min-width:0;margin:0}\n.ec-stat-dialog-dl dd{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;text-align:right}\n.ec-composer-mic{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;padding:0;border:0;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}\n@media (hover:hover){.ec-composer-mic:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}}\n.ec-composer-mic:disabled{opacity:.5;cursor:default}\n.ec-voice-bar{display:flex;align-items:center;gap:10px;flex:1 1 auto;min-width:0;min-height:34px;color:var(--dsw-alias-label-secondary);font-size:12px}\n.ec-voice-status{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}\n.ec-voice-wave{display:flex;align-items:center;flex:1 1 auto;min-width:48px;height:24px;color:var(--dsw-alias-label-secondary);overflow:hidden}\n.ec-voice-wave-svg{display:block;width:100%;height:24px;color:var(--dsw-alias-label-secondary)}\n.ec-voice-wave-bar{display:block;flex:1 1 0;min-width:2px;max-width:4px;border-radius:999px;background:currentColor;opacity:.72}\n.ec-voice-round{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:50%;background:var(--dsw-specific-selector,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary);font:inherit;cursor:pointer}\n.ec-voice-round:hover{background:var(--dsw-alias-interactive-bg-hover-solid)}\n.ec-voice-stop{background:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-label-on-color)}\n.ec-voice-square{display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--dsw-alias-state-error-primary)}\n.ec-voice-retry{appearance:none;flex:none;border:0;background:transparent;color:var(--dsw-alias-link);font:inherit;font-size:12px;cursor:pointer;padding:2px 6px}\n.ec-native-composer .ec-group-model-select{max-width:260px}\n.ec-group-model-seat{max-width:260px}\n@container ec (max-width: 599px){.ec-native-composer{padding:0 8px 4px}.ec-native-composer .ec-composer{max-width:100%}.ec-native-trailing{gap:8px}.ec-native-model-select{max-width:180px}}\n.ec-ds{flex:1 1 auto;min-height:0;overflow-y:auto;padding:24px 16px;display:flex;flex-direction:column;align-items:center;gap:12px;scrollbar-width:thin}\n.ec-ds-card{width:100%;max-width:680px;display:flex;flex-direction:column;gap:14px;padding:20px;border:1px solid var(--dsw-alias-border-l1);border-radius:16px;background:var(--dsw-alias-bg-layer-1)}\n.ec-ds-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;min-width:0}\n.ec-ds-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-ds-name-text{font-size:18px;font-weight:700}\n.ec-ds-title{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere;min-width:0}\n.ec-ds-rows{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--dsw-alias-border-l1)}\n.ec-ds-row{display:flex;gap:10px;min-width:0;font-size:12.5px}\n.ec-ds-k{flex:none;width:76px;color:var(--dsw-alias-label-secondary)}\n.ec-ds-v{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary)}\n.ec-ds-v--mono{font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:12px}\n.ec-ds-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}\n.ec-ds-note{font-size:12px;color:var(--dsw-alias-label-secondary);max-width:680px;text-align:center}\n.ec-dsv2{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}\n.ec-dsv2-bar{flex:none;display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);min-width:0;flex-wrap:wrap}\n.ec-dsv2-id{display:flex;align-items:center;gap:8px;min-width:0}\n.ec-dsv2-name{font-weight:700;font-size:14px;color:var(--dsw-alias-label-primary)}\n.ec-dsv2-meta{display:flex;flex-direction:column;min-width:0;gap:1px}\n.ec-dsv2-title{font-size:13px;font-weight:600;color:var(--dsw-alias-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:420px}\n.ec-dsv2-path{font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:420px}\n.ec-dsv2-state{font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.ec-dsv2-actions{margin-left:auto;display:flex;align-items:center;gap:6px;flex:none}\n.ec-native-host{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;position:relative;background:var(--dsw-alias-bg-base)}\n.ec-native-wrap{position:relative;flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}\n.ec-native-surface{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}\n/* v12: restore DSH native InputBar inside DeepSeek private workspace so\n   attachments, slash commands, Plan/Permission chips, native ModelSelect,\n   native VoiceInput and native token/context docks work natively. */\n.ec-native-wrap>.ec-deepseek-composer{flex:none}\n.ec-deepseek-model{max-width:260px}\n.ec-deepseek-model-select{max-width:260px}\n.ec-native-status,.ec-native-empty{padding:20px;font-size:13px;color:var(--dsw-alias-label-secondary)}\n.ec-dsv2-fallback{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column}\n.ec-workspace-shell{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}\n.ec-shell-bar{flex:none}\n.ec-ws-shell-body{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column}\n.ec-chat-cwd{min-width:0;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}\n.ec-handoff-note{display:flex;align-items:flex-start;gap:7px;flex:none;padding:6px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:12px;line-height:1.5;overflow-wrap:anywhere}\n.ec-handoff-icon{flex:none;color:var(--dsw-alias-brand-primary);font-size:12px;line-height:1.5}\n.ec-handoff-row{display:flex;justify-content:flex-start;padding-top:2px;min-width:0}\n.ec-handoff-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:3px 9px;border:1px dashed color-mix(in srgb,var(--ec-gemini-accent) 42%,var(--dsw-alias-border-l1));border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11.5px;line-height:1.4;text-align:left;cursor:pointer}\n.ec-handoff-btn:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}\n.ec-error-fallback{flex:1 1 auto;min-height:0;height:100%;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:var(--dsw-alias-bg-base)}\n.ec-page-fallback{max-width:460px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:24px;border:1px solid var(--dsw-alias-border-l1);border-radius:16px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}\n.ec-ws-fallback{flex:1 1 auto;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:auto}\n.ec-sessions-head{display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:4px 6px;min-height:40px;height:auto;padding:5px 8px 5px 12px;flex:none;min-width:0}\n.ec-sessions-head .ec-icon-btn{margin-left:auto}\n.ec-view-switch{display:inline-flex;align-items:center;gap:1px;padding:1px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-2);flex:none}\n.ec-view-btn{appearance:none;border:0;background:transparent;padding:1px 5px;border-radius:5px;color:var(--dsw-alias-label-secondary);font:inherit;font-size:10.5px;line-height:18px;cursor:pointer;white-space:nowrap}\n.ec-view-btn:hover{color:var(--dsw-alias-label-primary)}\n.ec-view-btn--active{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-weight:600;box-shadow:0 1px 2px color-mix(in srgb,var(--dsw-alias-label-primary) 15%,transparent)}\n.ec-ws-group{display:flex;flex-direction:column;min-width:0}\n.ec-ws-group--nested{margin-left:10px;padding-left:6px;border-left:1px solid var(--dsw-alias-border-l1)}\n.ec-ws-group-head{display:flex;align-items:center;gap:5px;min-width:0;min-height:26px;padding:3px 4px;border-radius:7px;color:var(--dsw-alias-label-secondary);font-size:11.5px;font-weight:600}\n.ec-ws-new{margin-left:auto;padding:0 5px;border:0;background:transparent;color:inherit;cursor:pointer;font-size:16px;border-radius:4px}\n.ec-ws-new:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-ws-group-head:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-ws-toggle{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:none;padding:0;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:10px;line-height:1;cursor:pointer}\n.ec-ws-toggle:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}\n.ec-ws-toggle--static{cursor:default;opacity:.7}\n.ec-ws-toggle--static:hover{background:transparent;color:var(--dsw-alias-label-tertiary)}\n.ec-folder-icon{flex:none;color:var(--dsw-alias-label-secondary)}\n.ec-ws-group-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary);font-weight:600}\n.ec-ws-count{flex:none;padding:0 4px;border-radius:5px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary);font-size:10.5px;font-weight:600;line-height:16px}\n.ec-ws-run{flex:none;display:inline-flex;align-items:center;color:var(--ec-gemini-accent)}\n.ec-ws-group-body{display:flex;flex-direction:column;min-width:0}\n.ec-ws-rows{display:flex;flex-direction:column;min-width:0}\n.ec-ws-group--ungrouped{margin-top:4px;padding-top:3px;border-top:1px solid var(--dsw-alias-border-l1)}\n.ec-ws-group--ungrouped .ec-ws-group-title{color:var(--dsw-alias-label-secondary);font-weight:600}\n.ec-ds-workspace-empty{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:28px 16px;text-align:center}\n.ec-ds-empty{width:100%;max-width:680px;display:flex;flex-direction:column;align-items:center;gap:10px;padding:40px 20px;border:1px dashed var(--dsw-alias-border-l1);border-radius:16px;background:var(--dsw-alias-bg-layer-1);text-align:center}\n.ec-drawer-layer{position:absolute;inset:0;z-index:60;display:flex;justify-content:flex-end}\n.ec-drawer-mask{position:absolute;inset:0;background:color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent)}\n.ec-drawer{position:relative;display:flex;flex-direction:column;width:min(460px,100%);max-width:100%;height:100%;min-height:0;border-left:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);box-shadow:-12px 0 32px color-mix(in srgb,var(--dsw-alias-label-primary) 14%,transparent);animation:ec-slide-in .18s ease-out}\n.ec-drawer-head{display:flex;align-items:center;gap:8px;flex:none;padding:12px 14px;border-bottom:1px solid var(--dsw-alias-border-l1);min-width:0}\n.ec-drawer-headcol{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px}\n.ec-drawer-title{font-size:14px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-drawer-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 14px 28px;display:flex;flex-direction:column;gap:18px;scrollbar-width:thin}\n.ec-drawer-sec{display:flex;flex-direction:column;gap:8px;min-width:0}\n.ec-drawer-sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-drawer-sec-title{font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--dsw-alias-label-secondary)}\n@container ec (max-width: 879px){.ec-inline-sessions{display:none}.ec-rail{width:56px}}\n@container ec (max-width: 599px){.ec-rail{display:none}.ec-chat-head{padding:8px 10px}.ec-stream{padding:12px 10px 6px}.ec-composer-wrap{padding:6px 10px 10px}.ec-ds{padding:14px 10px}.ec-ds-card{padding:14px}}\n/* ==== v2.1 出差 DS (remote DSH) ==== */\n.ec-avatar-badge{position:absolute;left:-4px;bottom:-4px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;border-radius:50%;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);box-shadow:0 1px 3px color-mix(in srgb,var(--dsw-alias-label-primary) 16%,transparent);pointer-events:none;z-index:2}\n.ec-statusdot--ok{background:var(--dsw-alias-state-success-primary)}\n.ec-statusdot--offline{background:var(--dsw-alias-state-idle-primary)}\n.ec-pill--ok{color:var(--dsw-alias-state-success-primary);background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 12%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,transparent)}\n.ec-pill--offline{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l1)}\n.ec-remote{--ec-gemini-accent:var(--dsw-alias-brand-primary)}\n.ec-remote-stream-wrap{position:relative;flex:1 1 auto;min-height:0;display:flex;flex-direction:column}\n.ec-remote-stream{flex:1 1 auto;min-height:0;margin-right:2px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:14px 16px 20px;scrollbar-width:thin}\n.ec-remote-stream-inner{width:100%;max-width:min(calc(100% - 32px),880px);margin:0 auto;display:flex;flex-direction:column;gap:14px;min-width:0}\n.ec-remote-loading{display:flex;align-items:center;justify-content:center;gap:8px;padding:18px 16px;font-size:12.5px;color:var(--dsw-alias-label-secondary);min-width:0}\n.ec-remote-empty{display:flex;flex-direction:column;gap:8px;align-items:flex-start;min-width:0;padding:8px 0;font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-remote-user-row{padding-left:38px}\n.ec-remote-user-bubble{color:var(--dsw-alias-label-primary)}\n.ec-remote-via-row{margin-bottom:4px}\n.ec-remote-user-text{font-size:13px;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap;min-width:0}\n.ec-remote-assistant{min-width:0;max-width:100%}\n.ec-remote-assistant-body{min-width:0;max-width:100%}\n.ec-remote-card{display:flex;flex-direction:column;gap:7px;min-width:0;max-width:100%;padding:9px 11px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base)}\n.ec-remote-card-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-remote-card-title{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);min-width:0;overflow-wrap:anywhere}\n.ec-remote-meta{font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-remote-meta-row{display:flex;flex-wrap:wrap;gap:2px 0;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-tertiary);min-width:0;overflow-wrap:anywhere}\n.ec-remote-progress{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;min-width:0;max-height:190px;overflow-y:auto;overscroll-behavior:contain}\n.ec-remote-result{font-size:13px;line-height:1.6;color:var(--dsw-alias-label-primary);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;min-width:0}\n.ec-remote-fold{display:inline-block;margin-top:3px;font-size:11.5px}\n.ec-remote-stop{opacity:.55;cursor:not-allowed;align-self:flex-start}\n.ec-remote-error{gap:3px}\n.ec-remote-error-state{font-size:11.5px;font-weight:700}\n.ec-remote-error-text{font-size:12.5px;line-height:1.55;overflow-wrap:anywhere;word-break:break-word;white-space:pre-wrap}\n.ec-remote-wait{font-size:12.5px;line-height:1.55;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;padding:3px 0}\n.ec-remote-pending-card{display:flex;flex-direction:column;gap:6px;min-width:0}\n.ec-remote-code-card{display:flex;flex-direction:column;gap:5px;min-width:0;padding:8px 10px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 40%,var(--dsw-alias-border-l1));border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 8%,var(--dsw-alias-bg-base))}\n.ec-remote-code-card--expired{opacity:.7;border-color:var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}\n.ec-remote-code-label{font-size:11px;color:var(--dsw-alias-label-secondary)}\n.ec-remote-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:20px;font-weight:700;letter-spacing:2.5px;line-height:1.2;color:var(--dsw-alias-label-primary);user-select:all;overflow-wrap:anywhere}\n.ec-remote-code-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-remote-code-countdown{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-remote-code-expired{color:var(--dsw-alias-state-error-primary)}\n.ec-remote-copy-relay{padding:3px 9px;font-size:11.5px}\n.ec-remote-pending{flex:none;min-width:0;margin:8px 16px 0;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base);padding:7px 10px;display:flex;flex-direction:column;gap:5px}\n.ec-remote-pending--empty{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary)}\n.ec-remote-pending--error{background:var(--dsw-alias-bg-layer-1)}\n.ec-remote-pending-emptytext{font-size:11.5px}\n.ec-remote-pending-head{appearance:none;border:0;background:transparent;padding:0;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px;justify-content:space-between;cursor:pointer;min-width:0;text-align:left}\n.ec-remote-pending-caret{font-size:10px;color:var(--dsw-alias-label-tertiary);flex:none}\n.ec-remote-pending-list{display:flex;flex-direction:column;gap:4px;min-width:0;max-height:200px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px}\n.ec-remote-pending-item{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:11.5px;line-height:1.5}\n.ec-remote-chip{display:inline-flex;align-items:center;flex:none;height:18px;padding:0 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:5px;font-size:10.5px;font-weight:600;line-height:1;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);white-space:nowrap}\n.ec-remote-pending-line{flex:1 1 140px;min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary)}\n.ec-remote-remaining{flex:none;font-size:11px;color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.ec-remote-remaining--expired{color:var(--dsw-alias-state-error-primary)}\n.ec-remote-pending-hint{display:flex;flex-wrap:wrap;gap:2px 8px;font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary);min-width:0}\n.ec-remote-pending-extra{color:var(--dsw-alias-state-warn-primary)}\n.ec-remote-marker{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;text-align:center;font-size:11.5px;font-weight:600;color:var(--dsw-alias-brand-primary);padding:8px 10px;border-top:1px dashed color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-border-l1));border-bottom:1px dashed color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-border-l1));min-width:0}\n.ec-remote-composer{min-width:0}\n.ec-remote-composer-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;width:100%;max-width:min(calc(100% - 16px),912px);margin:0 auto 6px;min-width:0}\n.ec-remote-workspace-label{font-size:11.5px;color:var(--dsw-alias-label-secondary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-remote-approval{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none;white-space:nowrap}\n.ec-remote-approval input{accent-color:var(--dsw-alias-brand-primary);margin:0;flex:none}\n.ec-remote-hint-warn{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n/* ==== v3 G2 group chat (DeepSeek + Gemini models only) ==== */\n.ec-group-glyph{display:block;flex:none}\n.ec-rail-sep{flex:none;width:26px;height:1px;background:var(--dsw-alias-border-l1);margin:3px 0}\n.ec-emp--group,.ec-mstrip-item--group{--ec-emp-accent:var(--dsw-alias-brand-primary);--ec-gemini-accent:var(--dsw-alias-brand-primary)}\n.ec-group-avatar{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:50%;box-sizing:border-box;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-brand-primary);border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 26%,var(--dsw-alias-border-l1))}\n.ec-group-avatar--rail{width:40px;height:40px}\n.ec-group-avatar--strip{width:30px;height:30px}\n.ec-group-avatar--room{width:34px;height:34px;border-radius:10px}\n.ec-group-run-dot{position:absolute;right:-2px;bottom:-2px;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-brand-primary)}\n.ec-group{--ec-gemini-accent:var(--dsw-alias-brand-primary)}\n.ec-ws--group{min-width:0}\n.ec-ws--room{min-width:0}\n.ec-room-bar{flex:none;display:flex;align-items:center;gap:8px;white-space:nowrap;min-height:38px;box-sizing:border-box;padding:6px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}\n.ec-web-box{padding:14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base);white-space:pre-wrap;overflow-wrap:anywhere;display:grid;gap:9px;min-width:0}\n.ec-web-modal{position:fixed;inset:0;z-index:1000;background:var(--dsw-alias-bg-layer-2);display:grid;place-items:center}\n.ec-web-modal .ec-web-box{width:min(410px,85vw);max-height:80vh;overflow:auto}\n.ec-web-box textarea{resize:vertical;min-height:130px;font:inherit;color:inherit;background:transparent}\n.ec-room-modes{display:flex;align-items:center;gap:6px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:thin}\n.ec-room-bar>button,.ec-room-modes>*{flex:none}\n.ec-room-modes>span{display:flex;gap:4px}\n.ec-room-bar>.ec-ws-title-btn{max-width:22%}\n@container ec (max-width:840px){.ec-ws--group .ec-room-modes>span{order:1}.ec-ws--group .ec-room-bar{gap:5px;padding-inline:6px}}\n.ec-room-mode{appearance:none;display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1.2;cursor:pointer;white-space:nowrap}\n.ec-room-mode:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}\n.ec-room-mode--active{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 38%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent);font-weight:600}\n.ec-room-mode--group.ec-room-mode--active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent)}\n@container ec (max-width: 599px){.ec-room-bar{padding:6px 10px}.ec-room-mode{height:24px;padding:0 8px;font-size:11.5px}}\n.ec-group-pane{min-width:0}\n.ec-group-pane .ec-group-new-btn{flex:none;height:24px;padding:0 8px;font-size:11px;white-space:nowrap}\n.ec-group-pane-state{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:22px 12px;font-size:12px;color:var(--dsw-alias-label-secondary);text-align:center}\n.ec-group-pane-empty{gap:6px}\n.ec-group-row{appearance:none;width:100%;display:flex;flex-direction:column;gap:4px;align-items:stretch;text-align:left;padding:8px 9px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;cursor:pointer;min-width:0;box-sizing:border-box}\n.ec-group-row:hover{background:var(--dsw-alias-bg-layer-1)}\n.ec-group-row--active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 28%,transparent)}\n.ec-group-row-top{display:flex;align-items:center;gap:6px;min-width:0}\n.ec-group-row-name{flex:1 1 auto;min-width:0;font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-group-row-time{flex:none;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}\n.ec-group-row-meta{display:flex;align-items:center;gap:6px;min-width:0}\n.ec-group-row-avs{display:inline-flex;gap:2px;flex:none}\n.ec-group-row-av{display:inline-flex}\n.ec-group-row-preview{flex:1 1 auto;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-group-row-run{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--dsw-alias-brand-primary)}\n.ec-group-modal-layer{align-items:center;justify-content:center}\n.ec-group-modal{position:relative;z-index:1;width:min(420px,calc(100% - 32px));background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;box-shadow:0 12px 36px color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent);display:flex;flex-direction:column;min-width:0;max-height:90%;overflow:hidden}\n.ec-group-modal-body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:8px;min-width:0}\n.ec-group-form-label{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-group-input,.ec-group-select{width:100%;box-sizing:border-box;min-width:0;height:30px;padding:4px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px}\n.ec-group-select{height:32px}\n.ec-group-modal-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:2px}\n.ec-group-member-run{display:flex;flex-direction:column;gap:5px;padding:7px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);min-width:0}\n.ec-group-member-run-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}\n.ec-group-member-run-name{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-role{font-size:11px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-tag{display:inline-flex;align-items:center;height:18px;padding:0 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;font-size:10.5px;line-height:1;font-weight:600;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1);white-space:nowrap;flex:none}\n.ec-group-tag--intranet{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent)}\n.ec-group-tag--integration{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,var(--dsw-alias-border-l2))}\n.ec-group-tag--auto{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,var(--dsw-alias-border-l2))}\n.ec-group-tag--pinned{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,var(--dsw-alias-border-l2))}\n.ec-group-note{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-claim-error{color:var(--dsw-alias-state-warn-primary)}\n.ec-group-needs{display:flex;flex-direction:column;gap:6px;align-items:flex-start;font-size:12px;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}\n.ec-group-open-hub{align-self:flex-start}\n.ec-group-member-error-title{font-size:11.5px;font-weight:700}\n.ec-group-cancel-note{font-size:11.5px;color:var(--dsw-alias-label-secondary);padding-left:8px;border-left:3px solid var(--dsw-alias-border-l2);overflow-wrap:anywhere;white-space:pre-wrap}\n.ec-group-msg-text{font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;min-width:0;color:var(--dsw-alias-label-primary)}\n.ec-group-run-card{display:flex;flex-direction:column;gap:7px;min-width:0;padding:9px 10px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base)}\n.ec-group-run-card--terminal{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,var(--dsw-alias-border-l1))}\n.ec-group-run-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-group-run-title{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-run-refresh{margin-left:auto;font-size:11px}\n.ec-group-run-cancel{font-size:11px;color:var(--dsw-alias-state-error-primary)}\n.ec-group-route-reason{font-size:11.5px;line-height:1.5;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-run-members{display:flex;flex-direction:column;gap:6px;min-width:0}\n.ec-group-synth{display:flex;flex-direction:column;gap:5px;min-width:0;padding-top:6px;border-top:1px dashed var(--dsw-alias-border-l1)}\n.ec-group-synth-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}\n.ec-group-integrate-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}\n.ec-group-integrate-btn{height:26px;padding:0 10px;font-size:11.5px}\n.ec-group-integrate-error{font-size:11px;line-height:1.45;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n.ec-group-synth-name{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-injected{display:flex;flex-direction:column;gap:4px;min-width:0}\n.ec-group-injected-btn{align-self:flex-start;font-size:11.5px}\n.ec-group-injected-list{display:flex;flex-direction:column;gap:3px;min-width:0;padding:5px 7px;border:1px dashed var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1)}\n.ec-group-injected-item{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0;font-size:11.5px}\n.ec-group-injected-title{min-width:0;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary)}\n.ec-group-msg-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:1px}\n.ec-group-msg-action{font-size:11px}\n.ec-group-sys{align-self:center;max-width:90%;padding:2px 8px;border-radius:7px;background:var(--dsw-alias-bg-layer-1);font-size:11.5px;color:var(--dsw-alias-label-secondary);text-align:center;overflow-wrap:anywhere;white-space:pre-wrap}\n.ec-group-user-row{padding-left:38px}\n.ec-group-user-col{display:flex;flex-direction:column;align-items:flex-end;gap:4px;min-width:0;max-width:min(82%,600px)}\n.ec-group-user-bubble{max-width:100%;min-width:0}\n.ec-group-assistant{gap:10px}\n.ec-group-msg-col{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:4px}\n.ec-group-msg-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}\n.ec-group-msg-name{font-size:12px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-group-msg-card{padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-base);min-width:0}\n.ec-group-chip{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 5px 0 8px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,var(--dsw-alias-border-l2));border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,transparent);color:var(--dsw-alias-label-primary);font-size:11.5px;white-space:nowrap;box-sizing:border-box}\n.ec-group-chip--intranet{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 45%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 10%,transparent)}\n.ec-group-chip-name{overflow:hidden;text-overflow:ellipsis}\n.ec-group-ds-toggle{appearance:none;border:0;border-left:1px solid var(--dsw-alias-border-l2);background:transparent;padding:0 3px 0 5px;margin-left:1px;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;font-size:10.5px;line-height:1}\n.ec-group-ds-toggle--intranet{color:var(--dsw-alias-state-warn-primary);font-weight:700}\n.ec-group-chip-add{appearance:none;height:24px;padding:0 8px;border:1px dashed var(--dsw-alias-border-l2);border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;font-size:11px;box-sizing:border-box}\n.ec-group-composer{min-width:0}\n.ec-group-composer .ec-composer{position:relative}\n.ec-group-mention-menu{position:absolute;left:8px;bottom:calc(100% + 6px);z-index:40;display:flex;flex-direction:column;gap:2px;min-width:220px;max-width:min(360px,calc(100% - 16px));max-height:220px;overflow:auto;padding:4px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-soft,none)}\n.ec-group-mention-item{appearance:none;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-width:0;box-sizing:border-box;padding:5px 8px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1.4;text-align:left;cursor:pointer}\n.ec-group-mention-item:hover,.ec-group-mention-item--active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);color:var(--dsw-alias-brand-primary)}\n.ec-group-mention-item:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}\n.ec-group-mention-name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}\n.ec-group-composer-top{width:100%;max-width:min(calc(100% - 16px),912px);margin:0 auto;min-width:0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px}\n.ec-group-composer-tip{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-group-confirm-all{width:100%;max-width:min(calc(100% - 16px),912px);margin:2px auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);font-size:12.5px;color:var(--dsw-alias-label-primary)}\n.ec-group-confirm-all-text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;line-height:1.45}\n.ec-group-confirm-all-send,.ec-group-confirm-all-cancel{flex:none}\n.ec-file-link{appearance:none;display:inline;border:0;padding:0;margin:0;background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;line-height:inherit;text-align:left;text-decoration:underline;text-underline-offset:2px;cursor:pointer;overflow-wrap:anywhere;word-break:break-word}\n.ec-file-link:hover{filter:brightness(1.1)}\n.ec-file-link:focus-visible{outline:2px solid var(--ec-gemini-accent);outline-offset:1px;border-radius:3px}\n.ec-ext-link{color:var(--dsw-alias-brand-primary);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere;word-break:break-word}\n.ec-ext-link:hover{filter:brightness(1.1)}\n.ec-group-reveal-error{margin-top:4px;color:var(--dsw-alias-state-error-primary)}\n.ec-group-manual-tag{font-size:10.5px;font-weight:700;color:var(--dsw-alias-state-warn-primary)}\n.ec-group-restore-auto{font-size:11px;margin-left:auto}\n.ec-group-route-error{width:100%;max-width:min(calc(100% - 16px),912px);margin:2px auto 0;font-size:11px;line-height:1.45;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n.ec-group-route-line{width:100%;max-width:min(calc(100% - 16px),912px);margin:2px auto 0;font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-check{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none;min-width:0}\n.ec-group-check input{margin:0;accent-color:var(--dsw-alias-brand-primary);flex:none}\n.ec-group-field{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-group-drawer{width:min(520px,100%)}\n.ec-group-drawer-close{flex:none;margin-left:auto}\n.ec-group-drawer-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding-top:4px}\n.ec-group-danger-link{color:var(--dsw-alias-state-error-primary)}\n.ec-group-head-member-name{white-space:nowrap}\n.ec-group-head-channel{font-size:10px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}\n.ec-group-empty{min-height:240px}\n.ec-group-msg-error,.ec-group-run-card .ec-group-msg-error{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-group-stream{min-width:0}\n.ec-group-name-input{height:32px;font-size:13px}\n.ec-group-member-error{margin-top:2px}\n/* ==== v4 G4.0 About-you memory + preflight confirm ==== */\n.ec-group-tag--confirmed{color:var(--dsw-alias-state-success-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 30%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 8%,transparent)}\n/* ==== v4 G4.1 work / casual tone mode ==== */\n@container ec (max-width: 599px){.ec-group .ec-chat-actions{flex:1 1 100%;justify-content:flex-start}}\n/* ==== v7 P0 unified inbox + memory exposure ==== */\n.ec-inbox-bar{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:none;min-height:30px;padding:2px 10px;box-sizing:border-box;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);min-width:0}\n.ec-inbox-bar-note{flex:1 1 auto;min-width:0;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-inbox-bar-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;flex:none;height:24px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap}\n.ec-inbox-bar-btn:hover{background:var(--dsw-alias-bg-layer-2)}\n.ec-inbox-bar-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n.ec-inbox-badge{display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-label-on-color);font-size:10.5px;font-weight:700;line-height:1}\n.ec-inbox-badge--zero{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-tertiary)}\n.ec-inbox-badge--unknown{background:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-label-on-color)}\n.ec-inbox-drawer{width:min(460px,100%)}\n.ec-inbox-list{display:flex;flex-direction:column;gap:7px;min-width:0}\n.ec-inbox-item{appearance:none;display:flex;flex-direction:column;gap:4px;width:100%;min-width:0;box-sizing:border-box;padding:8px 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;text-align:left;cursor:pointer}\n.ec-inbox-item:hover{background:var(--dsw-alias-bg-layer-1);border-color:var(--dsw-alias-border-l2)}\n.ec-inbox-item:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n.ec-inbox-item-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0}\n.ec-inbox-item-type{display:inline-flex;align-items:center;height:19px;padding:0 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;font-size:10.5px;font-weight:700;color:var(--dsw-alias-label-secondary);white-space:nowrap}\n.ec-inbox-item-type--remote_approval{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 35%,var(--dsw-alias-border-l2))}\n.ec-inbox-item-type--deepseek_needs_user{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l2))}\n.ec-inbox-item-where{font-size:12px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-inbox-item-go{margin-left:auto;flex:none;font-size:10.5px;color:var(--dsw-alias-brand-primary);white-space:nowrap}\n.ec-inbox-item-summary{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}\n.ec-inbox-item-meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}\n.ec-inbox-code-hint{color:var(--dsw-alias-state-warn-primary)}\n.ec-inbox-empty{display:flex;flex-direction:column;align-items:center;gap:5px;padding:24px 12px;text-align:center;font-size:12px;color:var(--dsw-alias-label-secondary)}\n.ec-group-highlight{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px;border-radius:12px}\n.ec-group-member-highlight{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n/* ==== v5 Gemini App manual handoff (browser mode) ==== */\n.ec-group-row-run--waiting{color:var(--dsw-alias-state-warn-primary)}\n.ec-group-row-waitdot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-warn-primary)}\n.ec-group-tag--waiting{color:var(--dsw-alias-state-warn-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 9%,transparent)}\n.ec-handoff-card{display:flex;flex-direction:column;gap:8px;margin-top:8px;padding:10px 11px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 42%,var(--dsw-alias-border-l2));border-radius:10px;background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 8%,var(--dsw-alias-bg-base));min-width:0}\n.ec-handoff-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}\n.ec-handoff-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--dsw-alias-state-warn-primary)}\n.ec-handoff-title{font-size:12.5px;font-weight:700;color:var(--dsw-alias-label-primary)}\n.ec-handoff-explain{color:var(--dsw-alias-label-primary)}\n.ec-handoff-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-handoff-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}\n.ec-handoff-actions .ec-btn{font-size:11.5px;height:26px;padding:0 9px}\n.ec-handoff-prompt-wrap{display:flex;flex-direction:column;gap:4px;min-width:0}\n.ec-handoff-prompt{margin:0;padding:8px 9px;max-height:220px;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;cursor:text}\n.ec-handoff-prompt:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}\n.ec-handoff-paste-label{font-size:11.5px;color:var(--dsw-alias-label-secondary)}\n.ec-handoff-paste{width:100%;min-height:74px;box-sizing:border-box;resize:vertical}\n.ec-handoff-paste-count{align-self:flex-end;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}\n.ec-handoff-notice{font-size:11.5px;line-height:1.5;color:var(--dsw-alias-state-success-primary);overflow-wrap:anywhere}\n.ec-handoff-error{font-size:11.5px;overflow-wrap:anywhere}\n.ec-handoff-skip-confirm{display:flex;flex-direction:column;gap:6px;padding:8px 9px;border:1px dashed var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-1);min-width:0}\n.ec-handoff-copy-open{font-weight:600}\n.ec-handoff-toggle{font-size:11px}\n.ec-handoff-copy,.ec-handoff-open,.ec-handoff-skip-back{font-size:11px}\n.ec-handoff-import,.ec-handoff-retry,.ec-handoff-skip,.ec-handoff-cancel,.ec-handoff-skip-confirm-btn{min-height:26px}\n.ec-handoff-prompt-empty{color:var(--dsw-alias-label-tertiary)}\n.ec-handoff-app-hint{font-size:11px;color:var(--dsw-alias-label-tertiary)}\n.ec-handoff-skipped-note{font-size:11.5px}\n.ec-group-synth--waiting{border-style:dashed}\n.ec-group-msg-name--gemini-app{color:var(--dsw-alias-state-warn-primary)}\n/* v17 Phase A: turn cards, per-member context trace, citations and cleanup badge */\n.ec-group-context-trace{margin:6px 0 0;font-size:12px}\n.ec-group-turn-cards{width:100%;max-width:min(calc(100% - 32px),880px);margin:6px auto 0;font-size:12px;display:flex;flex-direction:column;min-width:0}\n.ec-group-context-btn,.ec-group-turn-cards-toggle{align-self:flex-start}\n.ec-group-context-list,.ec-group-turn-cards-list{margin-top:6px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);display:flex;flex-direction:column;gap:8px}\n.ec-group-context-member{padding:6px 0;border-top:1px dashed var(--dsw-alias-border-l2)}\n.ec-group-context-member:first-child{border-top:0}\n.ec-group-context-head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}\n.ec-group-context-mem{display:flex;flex-direction:column;gap:4px;margin-top:4px}\n.ec-group-turn-card{padding:6px 0;border-top:1px dashed var(--dsw-alias-border-l2);display:flex;flex-direction:column;gap:4px}\n.ec-group-turn-card:first-child{border-top:0}\n.ec-group-turn-head{display:flex;gap:8px;align-items:center}\n.ec-group-turn-id{font-weight:600}\n.ec-group-turn-user{color:var(--dsw-alias-label-secondary)}\n.ec-group-turn-row{display:flex;flex-direction:column;gap:4px;padding-left:8px}\n.ec-group-turn-row-head{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}\n.ec-group-turn-row-name{font-weight:600}\n.ec-group-turn-row-summary{color:var(--dsw-alias-label-secondary)}\n.ec-group-turn-expand,.ec-group-cleanup-badge{align-self:flex-start}\n.ec-group-cleanup{display:flex;flex-direction:column;gap:4px;margin-top:4px}\n.ec-group-cleanup-diff{padding:6px 8px;border:1px dashed var(--dsw-alias-border-l2);border-radius:8px;white-space:pre-wrap;word-break:break-word;max-height:160px;overflow:auto}\n.ec-group-cleanup-sent{font-size:12px;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;word-break:break-word}\n.ec-group-turn-original{margin-top:4px;padding:6px 8px;border-left:2px solid var(--dsw-alias-border-l2);white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;color:var(--dsw-alias-label-secondary)}\n/* v17 Phase B: employee manager and dynamic member pool */\n.ec-employees-drawer{width:min(560px,96vw);max-width:96vw}\n.ec-group-member-add{font-size:12px}\n/* v17 Phase C: persona library, assignment templates/generation, habit feedback */\n.ec-group-restore-default{font-size:11.5px;align-self:flex-start}\n.ec-group-handoff-card{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1);min-width:0}\n.ec-group-handoff-head{display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap;min-width:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary)}\n.ec-group-handoff-badge{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;font-size:10.5px;font-weight:700;color:var(--dsw-alias-brand-primary);border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l2));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 9%,transparent);white-space:nowrap}\n.ec-group-handoff-effort{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:999px;font-size:10.5px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2);white-space:nowrap}\n.ec-group-handoff-task{min-width:0;overflow-wrap:anywhere}\n.ec-group-handoff-report{font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}\n.ec-group-handoff-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}\n.ec-group-handoff-actions .ec-btn{font-size:11.5px;height:26px;padding:0 9px}\n.ec-group-handoff-error{font-size:11px;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}\n.ec-group-open-dm{margin-left:6px;font-size:11.5px;white-space:nowrap}\n.ec-sync-fold{display:flex;flex-direction:column;gap:4px;margin-bottom:4px}\n.ec-sync-fold-btn{align-self:flex-start;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);border-radius:999px;padding:1px 8px;font-size:11px;line-height:1.5;cursor:pointer}\n.ec-sync-fold-body{margin:0;padding:6px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.45;white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto}\n.ec-sync-body{white-space:pre-wrap;word-break:break-word}\n.ec-group-handoff-hint{font-size:11px;color:var(--dsw-alias-label-tertiary)}\n/* ==== v22 ChatGPT (Codex) employee + peak/quota routing ==== */\n.ec-codex{--ec-gemini-accent:var(--dsw-alias-brand-primary)}\n.ec-codex-stream .ec-stream-inner{gap:16px}\n.ec-codex-assistant .ec-assistant-av{flex:none}\n.ec-codex-turn-body{display:flex;flex-direction:column;gap:8px;min-width:0}\n.ec-codex-composer .ec-native-model.ec-codex-seat{height:auto;min-height:28px;gap:4px;max-width:100%;min-width:0;flex-wrap:wrap;justify-content:flex-end}\n.ec-codex-model-select{height:26px;font-size:12px;max-width:190px}\n.ec-codex-effort-select{height:26px;font-size:12px;max-width:104px}\n.ec-codex-sandbox-select{height:26px;font-size:12px;max-width:210px}\n.ec-codex-sandbox-hint{color:var(--dsw-alias-state-warn-primary);font-weight:500}\n.ec-codex-dot{display:inline-block;flex:none;width:7px;height:7px;margin-left:1px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}\n.ec-codex-dot--ok{background:var(--dsw-alias-state-success-primary)}\n.ec-codex-dot--warn{background:var(--dsw-alias-state-warn-primary)}\n.ec-codex-dot--error{background:var(--dsw-alias-state-error-primary)}\n.ec-codex-dot--idle{background:var(--dsw-alias-state-idle-primary)}\n.ec-codex-dot--busy{background:var(--dsw-alias-state-business-primary);animation:ec-dot-pulse 1.1s ease-in-out infinite}\n.ec-codex-dock{flex-wrap:wrap;gap:4px 10px;padding-left:8px;padding-right:8px}\n.ec-codex-stat,.ec-codex-quota-pill{gap:4px;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px))}\n.ec-codex-stat-label{color:var(--dsw-alias-label-tertiary)}\n.ec-codex-stat-val{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}\n.ec-codex-stat--empty{color:var(--dsw-alias-label-tertiary)}\n.ec-codex-quota-label{color:var(--dsw-alias-label-tertiary)}\n.ec-codex-quota-val{color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}\n.ec-codex-quota-pill--empty .ec-codex-quota-val{color:var(--dsw-alias-state-warn-primary)}\n.ec-thinking-fold{display:flex;flex-direction:column;gap:4px}\n.ec-group-process-panel{display:flex;flex-direction:column;gap:10px;margin-top:4px}\n.ec-group-process-panel--running .ec-group-process-toggle{color:var(--dsw-alias-state-business-primary)}\n.ec-group-process-toggle{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:600;padding:3px 10px;cursor:pointer}\n.ec-group-process-caret{color:var(--dsw-alias-label-tertiary);font-size:11px}\n.ec-group-process-list{display:flex;flex-direction:column;gap:14px}\n.ec-group-process-card{display:flex;flex-direction:column;gap:8px}\n.ec-group-process-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}\n.ec-group-process-text{font-size:12.5px}\n.ec-group-mention{color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);border-radius:4px;padding:0 2px;font-weight:600}\n.ec-group-run-pill-reason{font-weight:400;color:var(--dsw-alias-label-tertiary);max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.ec-group-msg-route{display:inline-block;max-width:100%;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:999px;padding:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}\n@container ec (max-width: 599px){.ec-codex-composer .ec-native-trailing{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}.ec-codex-composer .ec-codex-seat{flex:1 1 100%;justify-content:flex-end}.ec-codex-model-select{max-width:160px}.ec-codex-sandbox-select{max-width:160px}}\n\n/* wave2: behavior-only class hooks (styled via combined ec-btn/ec-link or parent rules). No declarations: zero visual change. */\n.ec-group-handoff-go,.ec-group-handoff-fill,.ec-group-assign-gen,.ec-group-assign-gen-actions,.ec-group-assign-gen-btn,.ec-group-assign-gen-regenerate,.ec-group-assign-gen-apply{}\n\n.ec-group-main-layout{display:flex;flex:1;min-height:0;position:relative}\n.ec-group-chat-col{display:flex;flex:1;min-width:0;flex-direction:column}\n.ec-group-members-toggle[aria-expanded=true]{color:var(--dsw-alias-brand-primary)}\n.ec-qq-member-panel{flex:none;width:244px;box-sizing:border-box;padding:8px;overflow:auto;border-left:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}\n.ec-qq-member-panel h4{font-size:12px;color:var(--dsw-alias-label-secondary);margin:12px 6px 5px}\n.ec-qq-member-row,.ec-qq-member-row>button{display:flex;align-items:center;height:42px;gap:6px}\n.ec-qq-member-row>button{flex:1;min-width:0;cursor:pointer;border:0;background:transparent;font:inherit;color:inherit}\n.ec-qq-member-row:hover,.ec-qq-member-row:focus-within{background:var(--dsw-alias-bg-layer-2);border-radius:8px}\n.ec-qq-member-name{overflow:hidden;text-overflow:ellipsis}\n.ec-qq-member-row[title="已停用"]>button{opacity:.55}\n.ec-qq-member-panel .ec-statusdot--idle{background:var(--dsw-alias-state-idle-primary)}\n.ec-qq-member-panel .ec-statusdot--busy{background:var(--ec-gemini-accent);animation:ec-member-pulse 1s ease-in-out infinite alternate}\n@keyframes ec-member-pulse{to{opacity:.4}}\n.ec-qq-member-quick{display:flex;width:0;overflow:hidden}\n.ec-qq-member-quick .ec-btn{padding:3px 5px;white-space:nowrap}\n.ec-qq-member-row:is(:hover,:focus-within) .ec-qq-member-quick{width:auto}\n.ec-group-side-settings{display:grid;gap:12px;padding:0 8px 16px;border-bottom:1px solid var(--dsw-alias-border-l1)}\n.ec-group-side-settings h4{margin:6px 0 0}\n.ec-group-side-row,.ec-web-row{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap}\n.ec-group-side-select,.ec-web-row>.ec-btn:first-child{flex:1;min-width:0}\n.ec-web-row>.ec-btn:last-of-type{flex:none;padding:0 8px}\n.ec-web-dot{color:var(--dsw-alias-label-tertiary)}\n.ec-web-dot--on{color:var(--dsw-alias-state-success-primary)}\n.ec-group-side-members{padding-bottom:12px}\n.ec-switch{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}\n.ec-switch:disabled{opacity:.55;cursor:default}\n.ec-switch-track{display:flex;width:32px;height:18px;box-sizing:border-box;padding:2px;border-radius:12px;background:var(--dsw-alias-border-l2);transition:background .18s}\n.ec-switch-thumb{width:14px;height:14px;border-radius:50%;background:var(--dsw-alias-bg-base);transition:transform .18s}\n.ec-switch--on .ec-switch-track{background:var(--dsw-alias-brand-primary)}\n.ec-switch--on .ec-switch-thumb{transform:translateX(14px)}\n@media (prefers-reduced-motion:reduce){.ec-switch-track,.ec-switch-thumb{transition:none}}\n.ec-qq-member-card{position:absolute;right:12px;top:12px;width:min(300px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;box-sizing:border-box;z-index:6;display:grid;gap:11px;overflow-wrap:anywhere;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:14px;padding:16px;box-shadow:0 8px 24px var(--dsw-alias-bg-mask-1)}\n.ec-member-profile,.ec-member-actions{display:flex;align-items:center;gap:10px}\n.ec-member-profile>div,.ec-member-actions .ec-btn{flex:1;min-width:0}\n.ec-member-profile small,.ec-qq-member-card>small{display:block;color:var(--dsw-alias-label-secondary)}\n@container ec (max-width:840px){.ec-qq-member-panel{position:absolute;inset:0 0 0 auto;z-index:5}}\n\n.ec-composer--dragover{outline:2px dashed var(--dsw-alias-brand-primary);outline-offset:-3px}\n.ec-msg-att-btn{display:grid;place-items:center;cursor:pointer;background:transparent;border:0;border-radius:9px;color:var(--dsw-alias-label-secondary);padding:0}\n.ec-plus-wrap{position:relative;flex:none}\n.ec-plus-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;transition:background-color .15s,color .15s}\n.ec-plus-btn svg{display:block;flex:none}\n.ec-plus-btn:hover,.ec-root .ec-plus-btn:focus-visible,.ec-plus-btn[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);outline:none}\n.ec-plus-btn:disabled{opacity:.42;cursor:default;background:transparent}\n.ec-plus-menu{position:absolute;bottom:calc(100% + 8px);left:0;z-index:45;display:grid;gap:4px;width:min(248px,65vw);padding:6px;border-radius:12px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);box-shadow:var(--dsw-elevation-soft,none)}\n.ec-plus-menu>span,.ec-plus-menu small{color:var(--dsw-alias-label-tertiary);font-size:11px}\n.ec-plus-menu>span{padding:2px 6px}\n.ec-plus-menu>button,.ec-file-chip{appearance:none;display:flex;align-items:center;gap:6px;padding:6px 8px;font-size:13px;background:transparent;border:0;border-radius:8px;cursor:pointer;color:var(--dsw-alias-label-primary)}\n.ec-plus-menu>button:hover,.ec-plus-menu>button:focus-visible,.ec-file-chip:hover{background:var(--dsw-alias-interactive-bg-hover)}\n.ec-composer-attachments>div.ec-file-draft,.ec-file-chip{max-width:100%;width:fit-content;height:auto;padding:6px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);overflow-wrap:anywhere}\n.ec-file-draft>span{max-width:200px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}\n.ec-msg-att-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-brand-primary)}\n.ec-composer-attachments,.ec-msg-attachments{display:flex;gap:8px;flex-wrap:wrap}\n.ec-composer-attachments{padding:4px 12px 0}\n.ec-composer-attachments>div{position:relative;display:grid;place-items:center;width:64px;height:64px;border-radius:10px;background:var(--dsw-alias-bg-layer-2)}\n.ec-composer-attachments img{width:100%;height:100%;position:absolute;inset:0;object-fit:cover;border-radius:inherit}\n.ec-composer-attachments .ec-spin{position:relative;background:var(--dsw-alias-bg-layer-1)}\n.ec-composer-attachments button{position:absolute;top:-5px;right:-5px;width:20px;height:20px;border:1px solid var(--dsw-alias-border-l1);border-radius:50%;background:var(--dsw-alias-bg-layer-1);color:inherit;cursor:pointer;padding:0;line-height:1}\n.ec-msg-attachments{margin:4px 0}\n.ec-msg-att-img{display:block;max-width:100%;width:148px;height:108px;object-fit:cover;border-radius:9px}\n.ec-img-lightbox[open]{display:grid;place-items:center;position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;padding:0;border:0;background:transparent}\n.ec-img-lightbox::backdrop{background:var(--dsw-alias-bg-mask-photo)}\n.ec-img-lightbox img{max-width:94vw;max-height:92vh;object-fit:contain;border-radius:8px}\n.ec-img-lightbox button{position:absolute;top:16px;right:16px;font-size:22px;background:var(--dsw-alias-bg-layer-1)}\n';
+
+// src/client/index.js
+var h16 = import_react22.default.createElement;
+var CSS = styles_default;
 function EmployeeCenterRoot(props) {
   const t = props && props.t || translate;
   useLocaleRevision(props.locale);
   const fallback = function(err, retry) {
-    return h11(
+    return h16(
       "div",
       { className: "ec-root ec-error-fallback" },
-      h11(
+      h16(
         "div",
         { className: "ec-page-fallback", role: "alert" },
-        h11(Avatar, { kind: "gemini", size: 64, alt: "AI们" }),
-        h11("div", { className: "ec-empty-title" }, t("pageErrorTitle")),
-        h11("div", { className: "ec-empty-hint" }, t("pageErrorHint")),
-        h11("div", { className: "ec-note" }, t("componentError", { msg: String(err && err.message || err || "") })),
-        h11(
+        h16(Avatar, { kind: "gemini", size: 64, alt: "AI们" }),
+        h16("div", { className: "ec-empty-title" }, t("pageErrorTitle")),
+        h16("div", { className: "ec-empty-hint" }, t("pageErrorHint")),
+        h16("div", { className: "ec-note" }, t("componentError", { msg: String(err && err.message || err || "") })),
+        h16(
           "div",
           { className: "ec-ds-actions" },
-          typeof retry === "function" ? h11("button", { type: "button", className: "ec-btn", onClick: retry }, t("retry")) : null,
-          h11("button", {
+          typeof retry === "function" ? h16("button", { type: "button", className: "ec-btn", onClick: retry }, t("retry")) : null,
+          h16("button", {
             type: "button",
             className: "ec-btn ec-btn--primary",
             onClick: function() {
@@ -12847,7 +13428,7 @@ function EmployeeCenterRoot(props) {
       )
     );
   };
-  return h11(EcErrorBoundary, { renderFallback: fallback }, h11(EmployeeCenterPage, props));
+  return h16(EcErrorBoundary, { renderFallback: fallback }, h16(EmployeeCenterPage, props));
 }
 var plugin = {
   inject: ["slots", "locale", "sidebarRight", "uiWorkspace", "sessions", "layout"],

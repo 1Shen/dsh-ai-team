@@ -1,3 +1,5 @@
+import { meta, saveDm } from './db.mjs'
+import { normalize } from './normalize.mjs'
 import { codexUsageFields } from './usage.mjs'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -327,3 +329,130 @@ export function errorToResponse(err, fallbackCode = 'INTERNAL_ERROR', fallbackMe
  *   listCodexModels, getCodexStatus, quotaProbe, resolveCwdForSession, now,
  *   pollSliceMs, timeoutMs.
  */
+
+// One state owner per panel. The panel controls scheduling and cancellation.
+export function createCodexTurnState({ db, stateFile, active, now }) {
+  const state = readStateFromDisk()
+
+  function readStateFromDisk() {
+    if (db) return normalizeState(meta(db, "dm:codex"))
+    let raw = null
+    try { raw = JSON.parse(fs.readFileSync(stateFile, 'utf8')) } catch { raw = null }
+    return normalizeState(raw)
+  }
+
+  function persistState() {
+    if (db) return saveDm(db, 'codex', state)
+    const payload = JSON.stringify({
+      version: CODEX_PANEL_STATE_VERSION,
+      bindings: state.bindings,
+      prefs: state.prefs,
+      turns: state.turns,
+    })
+    try {
+      atomicWriteText(stateFile, payload)
+    } catch {
+      throw httpError(500, 'STATE_WRITE_FAILED', CODEX_ERROR_MESSAGES.STATE_WRITE_FAILED)
+    }
+  }
+
+  /**
+   * Any on-disk `running` turn without a live in-memory task was interrupted by
+   * a process restart: mark it failed so the UI never waits forever.
+   */
+  function recoverInterruptedTurns() {
+    let changed = false
+    const ts = nowIso(now())
+    for (const [key, turns] of Object.entries(state.turns)) {
+      const m = DM_KEY_RE.exec(key)
+      if (!m) continue
+      const anchor = m[1]
+      const entry = active.get(anchor)
+      for (const turn of turns) {
+        if (turn.status !== 'running') continue
+        if (entry && entry.turnId === turn.id && !entry.finished) continue
+        turn.status = 'failed'
+        turn.error = CODEX_ERROR_MESSAGES.INTERRUPTED
+        turn.finished_at = ts
+        changed = true
+      }
+    }
+    return changed
+  }
+
+  if (recoverInterruptedTurns()) {
+    try { persistState() } catch { /* snapshot retries best-effort */ }
+  }
+
+  function assertAnchor(anchor) {
+    if (typeof anchor !== 'string' || !SESSION_ID_RE.test(anchor)) {
+      throw httpError(400, 'INVALID_SESSION', '会话标识不合法')
+    }
+    return anchor
+  }
+
+  function activeEntryOf(anchor) {
+    const entry = active.get(anchor)
+    return entry && !entry.finished ? entry : null
+  }
+
+  function findTurn(key, turnId) {
+    const turns = state.turns[key]
+    if (!Array.isArray(turns)) return null
+    return turns.find((t) => t.id === turnId) || null
+  }
+
+  function setBinding(key, sessionId, sandbox = null) {
+    if (typeof sessionId !== 'string' || !sessionId.trim()) return false
+    const effectiveSandbox = sandbox && SANDBOX_SET.has(sandbox)
+      ? sandbox
+      : (state.prefs[key]?.sandbox || state.bindings[key]?.sandbox || CODEX_DEFAULT_SANDBOX)
+    state.bindings[key] = {
+      codex_session_id: sessionId.trim(),
+      sandbox: effectiveSandbox,
+      updated_at: nowIso(now()),
+    }
+    return true
+  }
+
+  function applyNormalizedEvent(turn, evt) {
+    if (!turn || !evt || typeof evt !== 'object') return
+    if (evt.type === 'text_delta' && typeof evt.text === 'string' && evt.text) {
+      turn.reply_text = evt.text
+      return
+    }
+    if (evt.type === 'thought_delta' && typeof evt.text === 'string' && evt.text) {
+      turn.thinkingText = ((turn.thinkingText || '') + (turn.thinkingText ? '\n' : '') + evt.text).slice(-8000)
+      return
+    }
+    if (evt.type !== 'tool_call' && evt.type !== 'tool_result') return
+    if (!Array.isArray(turn.timeline)) turn.timeline = []
+    const callId = typeof evt.callId === 'string' && evt.callId ? evt.callId : ''
+    let item = callId ? turn.timeline.find((x) => x && x.callId === callId) : null
+    if (!item) {
+      item = { kind: 'tool', callId: callId || ('tool-' + turn.timeline.length), name: evt.name || 'tool', display_name: evt.name || 'tool', state: 'running', summary: '' }
+      turn.timeline.push(item)
+      if (turn.timeline.length > 60) turn.timeline = turn.timeline.slice(-60)
+    }
+    if (evt.name) { item.name = evt.name; item.display_name = evt.name }
+    if (evt.type === 'tool_result') {
+      item.state = evt.ok === false ? 'error' : 'done'
+      if (evt.summary) item.summary = String(evt.summary).slice(0, 512)
+    }
+  }
+
+  function pushTurnEvent(turn, rawEvt) {
+    if (!turn || !rawEvt || typeof rawEvt !== 'object') return
+    for (const evt of normalize(rawEvt, 'codex')) applyNormalizedEvent(turn, evt)
+  }
+
+  function setPrefs(key, turn) {
+    state.prefs[key] = {
+      model: turn.model || null,
+      effort: turn.effort || null,
+      sandbox: turn.sandbox && SANDBOX_SET.has(turn.sandbox) ? turn.sandbox : CODEX_DEFAULT_SANDBOX,
+    }
+  }
+
+  return { state, persistState, recoverInterruptedTurns, assertAnchor, activeEntryOf, findTurn, setBinding, pushTurnEvent, setPrefs }
+}
