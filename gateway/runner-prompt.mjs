@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { detectSensitiveContent } from './repo-rooms.mjs'
+import { detectSensitiveContent, redactSensitiveText } from './repo-rooms.mjs'
 export function resolveAdapterEffort(provider, raw) {
   if (provider === 'codex' && ['xhigh','max','ultra','persistent'].includes(raw)) return raw
   if (raw === 'normal') return provider === 'deepseek' ? 'low' : 'medium'
@@ -213,44 +213,34 @@ export function messageCreatedAtMs(m) {
   return Number.isFinite(n) && n > 0 ? n : 0
 }
 
-/**
- * v20 compact cross-employee sync: only the latest conclusion of each OTHER
- * member since this member's own last participation (one line per member).
- */
-export function buildMemberDeltaEntries(messages, memberId) {
-  const list = Array.isArray(messages) ? messages : []
-  let lastSelfIdx = -1
-  for (let i = list.length - 1; i >= 0; i--) {
-    const m = list[i]
-    if (m && m.role === 'member' && m.memberId === memberId) { lastSelfIdx = i; break }
+export function buildMemberDeltaEntries(messages, memberId, { currentRunId = '', activeCodes = [] } = {}) {
+  const list = (messages || []).filter(m => m && m.meta?.kind !== 'quota_notice' && (m.channelId || 'group') === 'group')
+  const lastSelf = list.findLastIndex(m => m.role === 'member' && m.memberId === memberId)
+  const entries = []
+  for (const m of list.slice(lastSelf + 1)) {
+    const user = m.role === 'user'
+    if (user ? currentRunId && m.runId === currentRunId : m.role !== 'member' || !m.memberId) continue
+    const text = normInline(redactSensitiveText(m.text, activeCodes))
+    if (!text) continue
+    const name = user ? '用户' : normInline(m.displayName || m.memberId)
+    const truncated = text.length > 400
+    entries.push({ at: messageCreatedAtMs(m), truncated, employee: user ? 'user' : groupEmployeeOfMemberMessage(m),
+      line: '- ' + name + '：' + (truncated ? text.slice(0, 399) + '…' : text) })
   }
-  const latest = new Map()
-  for (let i = lastSelfIdx + 1; i < list.length; i++) {
-    const m = list[i]
-    if (!m || m.role !== 'member' || !m.memberId || m.memberId === memberId) continue
-    const txt = String(m.text || '').replace(/\s+/g, ' ').trim()
-    if (!txt) continue
-    const name = normInline(m.displayName || m.memberId) || m.memberId
-    const oneLine = txt.length > 300 ? txt.slice(0, 299) + '…' : txt
-    if (latest.has(m.memberId)) latest.delete(m.memberId)
-    latest.set(m.memberId, {
-      at: messageCreatedAtMs(m),
-      line: `- ${name}：${oneLine}`,
-      employee: groupEmployeeOfMemberMessage(m),
-    })
-  }
-  return [...latest.values()]
+  return entries
 }
 
-export async function buildMemberDeltaSection({ messages, memberId, selfEmployee, group, groupId }) {
-  const list = Array.isArray(messages) ? messages : []
-  const groupEntries = buildMemberDeltaEntries(list.filter(m => m && m.meta?.kind !== 'quota_notice' && (m.channelId || 'group') === 'group'), memberId)
-  return groupEntries.slice(-6).map(e => e.line).join('\n')
+export async function buildMemberDeltaSection({ messages, memberId, currentRunId, activeCodes }) {
+  const entries = buildMemberDeltaEntries(messages, memberId, { currentRunId, activeCodes })
+  const recent = entries.slice(-20)
+  const lines = recent.map(e => e.line)
+  if (entries.length > 20 || recent.some(e => e.truncated)) lines.unshift('（更早完整记录可调 read_group_history 查阅）')
+  return lines.join('\n')
 }
 
 export function computeMemberPromptFingerprint({ group, member, channel }) {
   const payload = JSON.stringify({
-    v: 5,
+    v: 6,
     groupId: group?.id || '',
     groupName: group && group.name ? group.name : '',
     memberId: member && member.id ? member.id : '',
@@ -287,7 +277,7 @@ export function buildSlimMemberPrompt({ group, member, channel = member?.default
   const remote = member?.id === 'ds_intranet' || channel === 'intranet'
   const rule = remote
     ? '确需交接时在末尾单独一行写 <!-- GROUP_HANDOFF {"to":"<memberId>","task":"..."} -->，memberId 仅限 deepseek/gemini/codex。任务已闭环或待用户拍板时省略。'
-    : '仅在确需他人接手下一步时调用 MCP 工具 group_handoff（传入 to/task，可附 report/effort；并行时传 from 与 room_id；无需手写交接标记；任务已闭环或待用户拍板时不调用）。ds_intranet 唯一具备内网代码库与内网环境访问权，涉及内网必须交给 ds_intranet，严禁交给 deepseek。'
+    : '需要完整前文时可调 MCP 工具 read_group_history。仅在确需他人接手下一步时调用 MCP 工具 group_handoff（传入 to/task，可附 report/effort；并行时传 from 与 room_id；无需手写交接标记；任务已闭环或待用户拍板时不调用）。ds_intranet 唯一具备内网代码库与内网环境访问权，涉及内网必须交给 ds_intranet，严禁交给 deepseek。'
   const configLine = `[群聊设定 · ${normInline(group?.name)} | room=${group?.id || ''} | me=${member?.id || ''}] 规则：不替他人发言，不泄密；长交付落盘 docs/reports/；${rule}`
   let cfg = includeConfig ? configLine + (persona ? '\n[人设]\n' + persona : '') : ''
   const stable = cfg

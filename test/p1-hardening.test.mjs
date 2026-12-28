@@ -116,7 +116,8 @@ test('P1-11 & P1-14: Gemini prompt stays under 26k budget and recent chat redact
   assert.ok(capturedPrompt.length > 0 && capturedPrompt.length <= 26_000, `expected <= 26000, got ${capturedPrompt.length}`)
   assert.ok(capturedPrompt.startsWith('[群聊设定 · 预算群 | room=' + g.id + ' | me=gemini] 规则：不替他人发言，不泄密；'), 'slim prompt keeps the compact config header')
   assert.ok(capturedPrompt.includes('请总结以下长任务：'), 'user task text is kept in the slim prompt')
-  assert.equal(capturedPrompt.includes('近期消息_0_'), false, 'v20: no full recent-chat transcript is injected')
+  assert.equal((capturedPrompt.match(/- 用户：近期消息_/g) || []).length, 6)
+  assert.equal((capturedPrompt.match(/请总结以下长任务/g) || []).length, 1)
 })
 
 test('P1-12: multi local DeepSeek members sharing one hubSessionId run sequentially', async (t) => {

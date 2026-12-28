@@ -6,7 +6,8 @@ import path from 'node:path'
 import { createGroupStore } from '../gateway/repo-rooms.mjs'
 import { createGroupRunner } from '../gateway/runner.mjs'
 import { createGroupResource, GROUP_WRITE_PATHS } from '../gateway/routes-group.mjs'
-import { createFsReveal, normalizeRevealPath } from '../gateway/fs-reveal.mjs'
+import { EventEmitter } from 'node:events'
+import { defaultReveal, createFsReveal, normalizeRevealPath } from '../gateway/fs-reveal.mjs'
 import { deriveRoomId } from '../gateway/routing.mjs'
 
 function makeEnv(t) {
@@ -181,4 +182,22 @@ test('fs-reveal route: POST /agy-panel/api/fs/reveal is a registered write path 
   const missRes = await resource(req('/agy-panel/api/fs/reveal', { path: 'nope.md', group_id: env.g.id }))
   assert.equal(missRes.status, 404)
   assert.equal((await missRes.json()).code, 'FILE_NOT_FOUND')
+})
+
+test('Explorer receives verbatim quoted paths with spaces, without a shell', async () => {
+  const target = 'C:\\My Program File\\docs\\report.md'
+  let unrefs = 0
+  for (const dir of [true,false]) {
+    const p = dir ? path.win32.dirname(target) : target
+    await defaultReveal(p, dir, 'win32', (bin, args, opts) => {
+      assert.equal(bin, 'explorer.exe')
+      assert.deepEqual(args, [(dir ? '' : '/select,') + '"' + p + '"'])
+      assert.deepEqual(opts, {windowsVerbatimArguments:true, windowsHide:false, stdio:'ignore'})
+      const child = Object.assign(new EventEmitter(), {unref(){ unrefs++ }})
+      queueMicrotask(() => child.emit('spawn'))
+      return child
+    })
+  }
+  assert.equal(unrefs, 2)
+  for (const c of ['"', '\0']) await assert.rejects(defaultReveal(target+c, false, 'win32', assert.fail), {code:'INVALID_PATH'})
 })

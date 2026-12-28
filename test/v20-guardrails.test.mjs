@@ -485,7 +485,7 @@ test('v20 slim prompt templates A/B/C/D and fingerprint-only-once injection', as
   prompts.ds.length = 0
   await runner.enqueueMessage({ groupId: g.id, text: '第六轮：DeepSeek 接力', override: { members: ['deepseek'] } })
   await runner.waitIdle()
-  assert.equal(prompts.ds[0], '[群聊同步]\n- Gemini-设计：Gemini 成员回复：建议先补验收用例。\n\n第六轮：DeepSeek 接力', 'scene B: unchanged config + one-line delta from the other member')
+  assert.equal(prompts.ds[0], '[群聊同步]\n- 用户：第五轮：Gemini 先给结论\n- Gemini-设计：Gemini 成员回复：建议先补验收用例。\n\n第六轮：DeepSeek 接力', 'scene B: unchanged config + user and member steps')
 
   // Fingerprints only are persisted — never the persona/prompt wall itself.
   await store.flushAll()

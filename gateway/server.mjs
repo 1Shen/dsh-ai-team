@@ -22,7 +22,49 @@ import {createCodexQuotaProbe} from './adapters/codex-quota.mjs'
 import {createGeminiWebBridge} from './ingest-report.mjs'
 import {createUserMemoryDistiller,resolveMemoryRepoDir,buildPersonalMemoryPrefix} from './memory-distiller.mjs'
 import {createMemberCooldown} from './cooldown.mjs'
+import {redactSensitiveText} from './routing.mjs'
 import {createMcp} from './mcp-server.mjs'
+
+// The SQLite room document retains the original channelId, including legacy DM rows.
+export function readGroupHistory(store, args, codes = []) {
+  const fail = (code, message) => { throw Object.assign(Error(message), { code }) }
+  const invalid = () => fail('INVALID_HISTORY_ARGS', '请检查房间、成员、分页游标和查询参数。')
+  const { room_id: id, limit = 20, member_id: member, before_id: cursor, query = '', include_thinking: thinking = false } = args || {}
+  if (typeof id !== 'string' || !id.trim() || !Number.isInteger(limit) || limit < 1 || limit > 50 ||
+      typeof query !== 'string' || typeof thinking !== 'boolean' || (cursor !== undefined && (typeof cursor !== 'string' || !cursor)) ||
+      (member !== undefined && !['user','deepseek','gemini','codex','ds_intranet'].includes(member))) invalid()
+  if (!store.getGroupMeta(id)) fail('ROOM_NOT_FOUND', '未找到群聊房间。')
+  const clean = value => redactSensitiveText(value, codes)
+  const needle = query.trim().toLowerCase()
+  const messages = []
+  let before, found = !cursor, total = 0, remaining = 40000, hasMore = false
+  do {
+    const page = store.getMessagesPage(id, { before, limit: 200, channelId: 'group' })
+    if (!page) fail('HISTORY_UNAVAILABLE', '群聊历史不可用。')
+    before = page.nextBefore
+    for (const m of page.messages.reverse()) {
+      if (m.meta?.kind === 'quota_notice' || (m.channelId || 'group') !== 'group') continue
+      if (!found) { found = m.id === cursor; continue }
+      const who = m.role === 'user' ? 'user' : m.memberId
+      if (member && who !== member) continue
+      const text = clean(m.text)
+      if (needle && !text.toLowerCase().includes(needle)) continue
+      total++
+      if (hasMore || messages.length >= limit || !remaining || (messages.length && text.length > remaining)) { hasMore = true; continue }
+      const item = { id: m.id, role: m.role, member_id: who || '', display_name: clean(m.displayName),
+        text: text.slice(0, remaining), created_at: m.createdAt, run_id: m.runId || '' }
+      remaining -= item.text.length
+      if (thinking && m.thinkingText && remaining) {
+        item.thinking = clean(m.thinkingText).slice(0, Math.min(2000, remaining))
+        remaining -= item.thinking.length
+      }
+      if (m.handoff) item.handoff = Object.fromEntries(['to','task','report','effort'].filter(k => m.handoff[k]).map(k => [k, clean(m.handoff[k])]))
+      messages.unshift(item)
+    }
+  } while (before)
+  if (!found) invalid()
+  return { room_id: id, messages, total_matched: total, has_more: hasMore, next_before_id: hasMore ? messages[0].id : null }
+}
 
 function publishRuntime(file,info){
   const tmp=file+'.'+randomBytes(12).toString('hex')
@@ -176,7 +218,7 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
       if(id==='ds_intranet')return relay.callIntranet({...data,roomId:args.room_id})
       const created=await host('/session/create',{cwd})
       return deepseek.callLocal({...data,sessionId:created.sessionId,requestId:callerKey})
-    }, { stageHandoff: runner.stageHandoff })
+    }, { stageHandoff: runner.stageHandoff, readGroupHistory: args => readGroupHistory(store, args, runner.getActiveCodes()) })
   const listener=http.createServer(async(req,res)=>{
     const reply=(status,data)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(data))}
     const auth=Buffer.from(req.headers.authorization || ''), expected=Buffer.from('Bearer '+token)
@@ -195,6 +237,8 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
           return reply(200,await invoke(name,args))
         } catch (err) {
           // Never forward system errors (paths, stack traces) to MCP clients.
+          if (name === 'read_group_history' && ['ROOM_NOT_FOUND', 'INVALID_HISTORY_ARGS', 'HISTORY_UNAVAILABLE'].includes(err.code))
+            return reply(400, { ok: false, code: err.code, error: err.message })
           if (name === 'group_handoff' && ['NO_ACTIVE_TURN', 'AMBIGUOUS_TURN', 'HANDOFF_UNAVAILABLE',
             'INVALID_HANDOFF_TARGET', 'SELF_HANDOFF', 'SENSITIVE_CONTENT', 'INVALID_HANDOFF_TASK',
             'INVALID_HANDOFF_REPORT', 'INVALID_HANDOFF_EFFORT'].includes(err.code))

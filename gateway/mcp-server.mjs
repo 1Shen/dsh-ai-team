@@ -5,9 +5,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 
-export function createMcp(db,list,ask,{ stageHandoff } = {}) {
+export function createMcp(db,list,ask,{ stageHandoff, readGroupHistory } = {}) {
   const busy=new Map()
   return async function invoke(name,args={}) {
+    if (name === 'read_group_history') {
+      if (!readGroupHistory) throw Object.assign(Error('群聊历史不可用。'), { code: 'HISTORY_UNAVAILABLE' })
+      return readGroupHistory(args)
+    }
     if (name === 'group_handoff') {
       if (typeof stageHandoff !== 'function') throw Object.assign(new Error('当前网关未启用群聊交接。'), { code: 'HANDOFF_UNAVAILABLE' })
       return await stageHandoff(args)
@@ -49,6 +53,14 @@ tools.push({
     },
     required: ['to', 'task'],
   },
+})
+tools.push({
+  name: 'read_group_history', description: '只读查阅本群历史，按时间顺序返回最近一页。用 next_before_id 向前翻页。',
+  inputSchema: { type: 'object', required: ['room_id'], properties: {
+    room_id: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
+    before_id: { type: 'string' }, query: { type: 'string' }, include_thinking: { type: 'boolean', default: false },
+    member_id: { type: 'string', enum: ['user', 'deepseek', 'gemini', 'codex', 'ds_intranet'] },
+  } },
 })
 async function rpc(msg){
   if(msg.method==='initialize')return {protocolVersion:msg.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'team-gateway',version:'1.0'}}

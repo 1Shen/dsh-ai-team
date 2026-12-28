@@ -140,7 +140,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
         const selfEmployee = channel === 'intranet' ? 'intranet'
           : (memberMeta.provider === 'gemini' ? 'gemini' : (memberMeta.provider === 'codex' ? 'codex' : 'deepseek'))
         const deltaLines = await buildMemberDeltaSection({
-          messages: recentMessages,
+          messages: recentMessages, currentRunId: runId, activeCodes: getActiveCodes(),
           memberId: memberMeta.id,
           selfEmployee,
           group,

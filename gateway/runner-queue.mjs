@@ -138,9 +138,9 @@ export function createRunnerQueue({ attachments, lifecycle, store, currentAdapte
     const runId = makeId('r')
     const inputMsg = store.appendMessage(groupId, { channelId: 'group',
       ...media,
-      ...(publicList.length ? { runId } : {}),
+      runId,
       role: job ? 'system' : 'user',
-      ...(job ? { runId, handoffRecord: {
+      ...(job ? { handoffRecord: {
         from: job.msg.displayName || job.msg.memberId, to: job.target.displayName || job.target.id,
         hop: job.next.hop, maxHops: job.next.maxHops, auto: job.auto,
       } } : {}),

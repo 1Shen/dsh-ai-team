@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 
 const fail = (status, code, message) => Object.assign(new Error(message), { status, code })
 const MAX_PATH_CHARS = 1024
@@ -26,16 +26,18 @@ export function normalizeRevealPath(rawPath, cwd = '') {
   return p
 }
 
-function defaultReveal(target, isDirectory, platform) {
+export function defaultReveal(target, isDirectory, platform, launch = spawn) {
   return new Promise((resolve, reject) => {
     const done = () => resolve()
     const onError = err => reject(err)
     try {
       if (platform === 'win32') {
-        // explorer.exe often exits with code 1 even after opening; ignore exit code,
-        // reject only when the process could not be spawned.
-        const child = execFile('explorer.exe', isDirectory ? [target] : ['/select,' + target], { windowsHide: false }, done)
-        if (child && typeof child.on === 'function') child.on('error', onError)
+        if (target.includes('"') || target.includes('\0')) throw fail(400, 'INVALID_PATH', '文件路径不合法。')
+        const child = launch('explorer.exe', [(isDirectory ? '' : '/select,') + '"' + target + '"'],
+          { windowsVerbatimArguments: true, windowsHide: false, stdio: 'ignore' })
+        child.once('error', onError)
+        child.once('spawn', done)
+        child.unref?.()
       } else if (platform === 'darwin') {
         const child = execFile('open', ['-R', target], done)
         if (child && typeof child.on === 'function') child.on('error', onError)

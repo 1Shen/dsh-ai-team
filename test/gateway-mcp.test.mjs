@@ -5,9 +5,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { startGateway } from '../gateway/server.mjs'
+import { startGateway, readGroupHistory } from '../gateway/server.mjs'
 import { createGroupStore } from '../gateway/repo-rooms.mjs'
-import { createGroupRunner, parseGroupHandoffTail, buildSlimMemberPrompt } from '../gateway/runner.mjs'
+import { buildMemberDeltaSection, createGroupRunner, parseGroupHandoffTail, buildSlimMemberPrompt } from '../gateway/runner.mjs'
 import {openDb} from '../gateway/db.mjs'
 import {createMcp} from '../gateway/mcp-server.mjs'
 test('MCP delegation, duplicate and hop guard',async t=>{
@@ -54,6 +54,9 @@ test('stdio tools/list schema and /mcp controlled business errors reach tools/ca
   try {
     const params = { name: 'group_handoff', arguments: { to: 'codex', task: 'test' } }
     const [list, call] = await stdio(dir, [{ method: 'tools/list' }, { method: 'tools/call', params }])
+    const history = list.tools.find(tool => tool.name === 'read_group_history').inputSchema
+    assert.deepEqual(history.required, ['room_id'])
+    assert.equal(history.properties.limit.maximum, 50)
     const schema = list.tools.find(tool => tool.name === params.name).inputSchema
     assert.deepEqual(schema.required, ['to', 'task'])
     assert.deepEqual(schema.properties.to.enum, ['deepseek', 'gemini', 'codex', 'ds_intranet'])
@@ -196,4 +199,47 @@ test('only intranet prompts retain the handoff marker', () => {
     assert.ok(text.includes('<!-- GROUP_HANDOFF') && text.includes('deepseek/gemini/codex'))
     assert.ok(!text.includes('group_handoff'))
   }
+})
+
+test('read_group_history uses SQLite room documents and excludes private rows, quotas and sensitive text', async t => {
+  const dir = tempDir(t)
+  const db = openDb(':memory:')
+  t.after(() => db.close())
+  const store = createGroupStore(dir, {db, layout:'rooms'})
+  const {id} = store.createGroup({name:'历史',cwd:dir,anchorSessionId:'history'})
+  const add = msg => store.appendMessage(id, {role:'member', memberId:'gemini', text:'secret-sample', ...msg})
+  const first = add({role:'user',text:'First'})
+  add({channelId:'dm:gemini'})
+  add({meta:{kind:'quota_notice',event:'member_back'}})
+  add({thinkingText:'secret-sample'+'x'.repeat(3000),handoff:{to:'codex',task:'secret-sample'}})
+  const invoke = createMcp(null,null,null,{readGroupHistory:args=>readGroupHistory(store,args,['secret-sample'])})
+  const read = args => invoke('read_group_history',{room_id:id,...args})
+  const page = await read({limit:1})
+  assert.equal(page.total_matched,2)
+  assert.ok(page.has_more && !page.messages[0].thinking)
+  assert.deepEqual((await read({before_id:page.next_before_id})).messages.map(m=>m.id),[first.id])
+  const result = await read({member_id:'gemini',include_thinking:true})
+  assert.equal(result.messages[0].thinking.length,2000)
+  assert.ok(!JSON.stringify(result).includes('secret-sample'))
+  assert.equal((await read({query:'first',member_id:'user'})).messages.length,1)
+  await assert.rejects(read({room_id:'unknown'}),{code:'ROOM_NOT_FOUND'})
+  for (const args of [{limit:51},{limit:0},{before_id:'bad'},{include_thinking:'yes'},{member_id:'other'}])
+    await assert.rejects(read(args),{code:'INVALID_HISTORY_ARGS'})
+  for (let i=0;i<4;i++) add({text:'a'.repeat(15000)})
+  const capped = await read()
+  assert.ok(capped.has_more && capped.messages.reduce((n,m)=>n+m.text.length,0)<=40000)
+  await store.flushAll()
+})
+
+test('delta preserves every step after self, excludes current input and bounds history', async () => {
+  const member = (memberId,text) => ({role:'member',memberId,text})
+  const messages = [member('gemini','old'),member('codex','self'),member('gemini','one'),
+    {role:'user',text:'two'},member('gemini','three'),{role:'user',text:'now',runId:'now'}]
+  const delta = () => buildMemberDeltaSection({messages,memberId:'codex',currentRunId:'now'})
+  assert.equal(await delta(), '- gemini：one\n- 用户：two\n- gemini：three')
+  for(let i=0;i<21;i++) messages.push(member('gemini','a'.repeat(401)))
+  const lines = (await delta()).split('\n')
+  assert.equal(lines.length,21)
+  assert.match(lines[0],/read_group_history/)
+  assert.equal(lines[1],'- gemini：'+'a'.repeat(399)+'…')
 })
