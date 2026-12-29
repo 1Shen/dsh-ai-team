@@ -1,4 +1,4 @@
-import { buildTurnCardsFromData, MAX_MESSAGES_PER_GROUP, MAX_RUNS_PER_GROUP, MAX_USER_TEXT_CHARS, isPlainObject, deepClone, makeId } from './routing.mjs'
+import { buildTurnCardsFromData, MAX_MESSAGES_PER_GROUP, MAX_RUNS_PER_GROUP, MAX_USER_TEXT_CHARS, isPlainObject, deepClone, makeId, messageSenderName } from './routing.mjs'
 import { normalizeCleanupMeta } from './text-clean.mjs'
 export function createRepoMessages({ indexFile, nowFn, getGroupDataFile, normalizeQueueData, computeActiveRunStatusFromData, refreshActiveRunStatus, findGroupIndex, getGroupMeta }) {
   function appendMessage(groupId, msg) {
@@ -52,6 +52,7 @@ export function createRepoMessages({ indexFile, nowFn, getGroupDataFile, normali
     df.touch()
     if (channelId !== 'group') return deepClone(clean)
     const g = indexFile.get().groups[idx]
+    g.lastMessageSender = messageSenderName(clean, g)
     g.lastMessagePreview = clean.text.replace(/\s+/g, ' ').trim().slice(0, 80)
     g.lastMessageAt = clean.createdAt
     g.updatedAt = clean.createdAt

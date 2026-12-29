@@ -12564,9 +12564,9 @@ function QqSidebar(props) {
   const groupRows = visibleRooms.map(function(room) {
     const active = activeGroupId === room.id;
     const title = room.name || room.title || t("groupUnnamed");
-    const cwdName = room.cwd ? baseName(room.cwd) : "";
+    const sender = typeof room.lastMessageSender === "string" ? room.lastMessageSender.trim() : "";
     const preview = room.lastMessagePreview ? String(room.lastMessagePreview).replace(/\s+/g, " ").slice(0, 80) : "";
-    const sub = [cwdName, preview].filter(Boolean).join(" · ");
+    const sub = preview ? [sender, preview].filter(Boolean).join(" · ") : "";
     const archived = room.archived === true;
     const running = room.activeRunStatus === "running" || room.activeRunStatus === "queued";
     const archiveLabel = archived ? t("groupUnarchive") : t("groupArchive");

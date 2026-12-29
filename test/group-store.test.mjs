@@ -350,3 +350,26 @@ test('seed migration fills missing effort without replacing configured defaults'
   assert.equal(next.getEmployee('codex').defaultEffort,'medium')
   await next.flushAll()
 })
+
+test('listGroupSummaries tracks lastMessageSender and backfills legacy rooms', async t => {
+  const dir = makeTempDir()
+  t.after(() => fs.rmSync(dir, { recursive:true,force:true }))
+  const store = createGroupStore(dir)
+  const { id } = store.createGroup({ name:'sender-test', anchorSessionId:'anchor-sender', cwd:dir })
+  store.appendMessage(id, { role:'user', text:'先问一下' })
+  assert.equal(store.listGroupSummaries().find(g => g.id === id).lastMessageSender, '我')
+  store.appendMessage(id, { role:'member', memberId:'gemini', displayName:'Gemini', text:'收到，马上查' })
+  assert.equal(store.listGroupSummaries().find(g => g.id === id).lastMessageSender, 'Gemini')
+  await store.flushAll()
+
+  const idxPath = path.join(dir, 'groups-index.json')
+  const raw = JSON.parse(fs.readFileSync(idxPath, 'utf8'))
+  delete raw.groups.find(g => g.id === id).lastMessageSender
+  fs.writeFileSync(idxPath, JSON.stringify(raw))
+
+  const reloaded = createGroupStore(dir)
+  const summary = reloaded.listGroupSummaries().find(g => g.id === id)
+  assert.equal(summary.lastMessageSender, 'Gemini')
+  assert.equal(summary.lastMessagePreview, '收到，马上查')
+  await reloaded.flushAll()
+})

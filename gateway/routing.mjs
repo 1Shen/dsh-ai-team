@@ -336,3 +336,13 @@ export function redactSensitiveText(text, activeCodes = []) {
   s = s.replace(/(?<![\d.\-/:])\d{16,19}(?![\d.\-/:])/g, (m) => (isLikelyBankCardNumber(m) ? '[已脱敏]' : m))
   return s
 }
+
+export function messageSenderName(msg, group = null) {
+  if (!msg || typeof msg !== 'object') return ''
+  if (msg.role === 'user') return '我'
+  if (msg.role === 'system') return typeof msg.authorName === 'string' && msg.authorName.trim() ? msg.authorName.trim() : '系统'
+  if (typeof msg.displayName === 'string' && msg.displayName.trim()) return msg.displayName.trim()
+  const member = Array.isArray(group?.members) ? group.members.find(m => m && m.id === msg.memberId) : null
+  if (typeof member?.displayName === 'string' && member.displayName.trim()) return member.displayName.trim()
+  return typeof msg.memberId === 'string' ? msg.memberId.trim() : ''
+}

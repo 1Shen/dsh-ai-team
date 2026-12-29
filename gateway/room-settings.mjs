@@ -1,4 +1,4 @@
-import { MAX_GROUPS, MAX_ROOMS, MAX_GROUP_NAME_CHARS, MAX_KEYWORDS_COUNT, MAX_KEYWORD_CHARS, DEFAULT_MEMBER_TIMEOUT_SEC, MIN_MEMBER_TIMEOUT_SEC, MAX_MEMBER_TIMEOUT_SEC, ROOM_MODE_RE, deriveRoomId, ALLOWED_APPROVALS, DEFAULT_SYNTHESIS, DEFAULT_SYNTHESIS_EXECUTOR, isTextCapableMember, memberExistsInGroup, resolveDefaultExecutorId, GROUP_INDEX_VERSION, DEFAULT_INTRANET_KEYWORDS, defaultMembersTemplate, isPlainObject, deepClone, makeId, cleanStringList, validateAndNormalizeMembers } from './routing.mjs'
+import { MAX_GROUPS, MAX_ROOMS, MAX_GROUP_NAME_CHARS, MAX_KEYWORDS_COUNT, MAX_KEYWORD_CHARS, DEFAULT_MEMBER_TIMEOUT_SEC, MIN_MEMBER_TIMEOUT_SEC, MAX_MEMBER_TIMEOUT_SEC, ROOM_MODE_RE, deriveRoomId, ALLOWED_APPROVALS, DEFAULT_SYNTHESIS, DEFAULT_SYNTHESIS_EXECUTOR, isTextCapableMember, memberExistsInGroup, resolveDefaultExecutorId, GROUP_INDEX_VERSION, DEFAULT_INTRANET_KEYWORDS, defaultMembersTemplate, isPlainObject, deepClone, makeId, messageSenderName, cleanStringList, validateAndNormalizeMembers } from './routing.mjs'
 import { normalizeMemberEffort } from './employees.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -126,31 +126,52 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
 
   function listGroupSummaries() {
     ensureGroupDefaults()
-    return indexFile.get().groups.map(g => ({
-      id: g.id,
-      name: g.name,
-      title: g.name,
-      cwd: g.cwd || '',
-      archived: g.archived === true,
-      ...(roomLayout ? {
-        kind: g.kind === 'native' ? 'native' : 'legacy-group',
-        anchorSessionId: typeof g.anchorSessionId === 'string' && g.anchorSessionId ? g.anchorSessionId : null,
-        lastMode: ROOM_MODE_RE.test(String(g.lastMode || '')) ? g.lastMode : 'group',
-      } : {}),
-      createdAt: g.createdAt,
-      updatedAt: g.updatedAt,
-      codexSessionId: typeof g.codexSessionId === 'string' && g.codexSessionId ? g.codexSessionId : null,
-      members: (Array.isArray(g.members) ? g.members : []).map(m => ({
-        id: m.id,
-        displayName: m.displayName,
-        provider: m.provider,
-        enabled: m.enabled !== false,
-        defaultChannel: m.defaultChannel,
-      })),
-      lastMessagePreview: g.lastMessagePreview || '',
-      lastMessageAt: g.lastMessageAt || null,
-      activeRunStatus: g.activeRunStatus || null,
-    }))
+    let touched = false
+    const summaries = indexFile.get().groups.map(g => {
+      if (g.lastMessagePreview && !g.lastMessageSender && typeof getGroupDataFile === 'function') {
+        try {
+          const msgs = getGroupDataFile(g.id)?.get()?.messages
+          if (Array.isArray(msgs)) {
+            for (let i = msgs.length - 1; i >= 0; i--) {
+              const m = msgs[i]
+              if (m && (m.channelId || 'group') === 'group') {
+                const sender = messageSenderName(m, g)
+                if (sender) { g.lastMessageSender = sender; touched = true }
+                break
+              }
+            }
+          }
+        } catch { /* keep existing summary */ }
+      }
+      return {
+        id: g.id,
+        name: g.name,
+        title: g.name,
+        cwd: g.cwd || '',
+        archived: g.archived === true,
+        ...(roomLayout ? {
+          kind: g.kind === 'native' ? 'native' : 'legacy-group',
+          anchorSessionId: typeof g.anchorSessionId === 'string' && g.anchorSessionId ? g.anchorSessionId : null,
+          lastMode: ROOM_MODE_RE.test(String(g.lastMode || '')) ? g.lastMode : 'group',
+        } : {}),
+        createdAt: g.createdAt,
+        updatedAt: g.updatedAt,
+        codexSessionId: typeof g.codexSessionId === 'string' && g.codexSessionId ? g.codexSessionId : null,
+        members: (Array.isArray(g.members) ? g.members : []).map(m => ({
+          id: m.id,
+          displayName: m.displayName,
+          provider: m.provider,
+          enabled: m.enabled !== false,
+          defaultChannel: m.defaultChannel,
+        })),
+        lastMessageSender: g.lastMessageSender || '',
+        lastMessagePreview: g.lastMessagePreview || '',
+        lastMessageAt: g.lastMessageAt || null,
+        activeRunStatus: g.activeRunStatus || null,
+      }
+    })
+    if (touched) indexFile.touch()
+    return summaries
   }
 
   /** All internal backing sessions that must never render as conversation rows. */
@@ -254,6 +275,7 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       memberTimeoutSec: DEFAULT_MEMBER_TIMEOUT_SEC,
       intranetKeywords: DEFAULT_INTRANET_KEYWORDS.slice(),
         members: defaultMembersTemplateFromGlobal(),
+      lastMessageSender: '',
       lastMessagePreview: '',
       lastMessageAt: null,
       activeRunStatus: null,
@@ -353,6 +375,7 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
       memberTimeoutSec: DEFAULT_MEMBER_TIMEOUT_SEC,
       intranetKeywords: DEFAULT_INTRANET_KEYWORDS.slice(),
       members: defaultMembersTemplateFromGlobal(),
+      lastMessageSender: '',
       lastMessagePreview: '',
       lastMessageAt: null,
       activeRunStatus: null,
