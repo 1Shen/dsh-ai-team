@@ -7,6 +7,7 @@ const useEffect = React.useEffect
 const useRef = React.useRef
 import { STARTERS } from './i18n.js'
 import { Avatar, MessageAttachments, Spinner, ToolGroup, visibleDmText } from './primitives.js'
+import { MarkdownContent } from './markdown.js'
 
 export function isGroupTurn(turn) {
   return !!(turn && (turn.source === 'group' || turn.meta?.source === 'group' || parseGroupSyncPrompt(turn.user_text)))
@@ -180,7 +181,10 @@ export function GeminiTurnBlock(props) {
   errors.forEach(function (it, i) {
     body.push(h('div', { key: 'tlerr-' + i, className: 'ec-error-item', role: 'alert' }, String(it.text || '')))
   })
-  if (displayText) body.push(h('div', { key: 'text', className: 'ec-reply-text' }, displayText))
+  if (displayText) body.push(h(MarkdownContent, {
+    key: 'text', t, text: displayText, className: 'ec-reply-text',
+    revealContext: props.sessionId ? { anchorId: props.sessionId } : null,
+  }))
   if (text && textTruncated) body.push(h('div', { key: 'trunc', className: 'ec-note' }, t('truncated')))
   if (running && !displayText && !hasRunningTool) {
     body.push(h('div', { key: 'thinking', className: 'ec-thinking' }, h(Spinner), h('span', null, t('thinking'))))
@@ -289,7 +293,7 @@ export function MessageStream(props) {
         }
         inner.push(h(GeminiTurnBlock, {
           key: (turn && (turn.turn_id || turn.id)) || ('turn-' + idx),
-          t: t, turn: turn, now: props.now, onRetryTurn: props.onRetryTurn,
+          t: t, turn: turn, sessionId: props.sessionId, now: props.now, onRetryTurn: props.onRetryTurn,
           onHandoffToDeepSeek: props.onHandoffToDeepSeek,
         }))
       })

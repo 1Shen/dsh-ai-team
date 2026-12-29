@@ -1,5 +1,6 @@
 import React from 'react'
 import { Avatar, CollapsibleText, MessageAttachments, Spinner, revealErrorText, revealPath } from './primitives.js'
+import { MarkdownContent } from './markdown.js'
 import { groupCallModeKey, groupMemberAvatarKind, groupMemberDmEmployee, groupModelMembers, groupNormalizeEffortChoice, groupRouteReasonArray, groupRunHasMemberMessage, groupRunHasSynthesisMessage, groupStatusKey, groupSynthesisExecutorOf, groupSynthesisRoleName, isGroupSynthesisRoleName } from './group-helpers.js'
 import { copyText, remoteErrorText } from './api.js'
 import { formatRemoteCountdown } from './remote-status.js'
@@ -119,7 +120,7 @@ export function GroupMemberRunCard(props) {
       t('groupStatusCancelled') + (member.error ? ' · ' + String(member.error) : ''),
       canOpenDm && errMentionsDm ? h('button', { type: 'button', className: 'ec-link ec-group-open-dm', onClick: openDm }, t('groupOpenMemberDmView')) : null))
   } else if (status === 'done') {
-    if (!props.hasMessage && member.text) kids.push(h(CollapsibleText, { key: 'done-text', t: t, text: String(member.text), className: 'ec-group-msg-text' }))
+    if (!props.hasMessage && member.text) kids.push(h(MarkdownContent, { key: 'done-text', collapsible: true, t: t, text: String(member.text), className: 'ec-group-msg-text' }))
     else if (!props.hasMessage) kids.push(h('div', { key: 'done-note', className: 'ec-note' }, t('groupDoneInMessages')))
     else kids.push(h('div', { key: 'done-note', className: 'ec-note' }, t('groupDoneInMessages')))
   } else {
@@ -214,7 +215,7 @@ export function GroupRunCard(props) {
         h('span', { className: 'ec-group-synth-name' }, synthLabel),
         h(GroupRunPill, { t: t, status: synth.status })),
       synth.status === 'done'
-        ? (hasSynthMessage ? h('div', { className: 'ec-note' }, t('groupDoneInMessages')) : (synth.text ? h(CollapsibleText, { t: t, text: String(synth.text), className: 'ec-group-msg-text' }) : null))
+        ? (hasSynthMessage ? h('div', { className: 'ec-note' }, t('groupDoneInMessages')) : (synth.text ? h(MarkdownContent, { t, collapsible: true, text: String(synth.text), className: 'ec-group-msg-text' }) : null))
         : synth.status === 'failed' ? h('div', { className: 'ec-error-item', role: 'alert' }, synth.error ? String(synth.error) : t('groupSynthesisFailedFallback'))
           : synth.status === 'cancelled' ? h('div', { className: 'ec-group-cancel-note' }, synth.error ? String(synth.error) : t('groupSynthesisCancelledFallback'))
             : h('div', { className: 'ec-note' }, synth.status === 'queued' ? t('groupStatusQueued') : t('groupStatusRunning'))) : null,
@@ -474,7 +475,7 @@ export function GroupMessageItem(props) {
         isSynth ? h('span', { className: 'ec-group-tag ec-group-tag--integration' }, roleName || t('groupIntegrationTag')) : null,
         msg.channel === 'intranet' ? h('span', { className: 'ec-group-tag ec-group-tag--intranet' }, t('groupChannelIntranet')) : null,
       ),
-      h('div', { className: 'ec-group-msg-card' }, h(CollapsibleText, { t: t, text: text, className: 'ec-group-msg-text', mentionMembers: (props.group && Array.isArray(props.group.members)) ? props.group.members : [], revealContext: revealContext })),
+      h('div', { className: 'ec-group-msg-card' }, h(MarkdownContent, { t, text, collapsible: true, className: 'ec-group-msg-text', mentionMembers: (props.group && Array.isArray(props.group.members)) ? props.group.members : [], revealContext: revealContext })),
         h(GroupMessageActions, {
           t: t, text: text, onReload: props.onReload,
         }),

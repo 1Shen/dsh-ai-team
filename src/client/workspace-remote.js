@@ -3,6 +3,7 @@ import { formatRemoteCountdown, remoteCodeRemainingMs, remoteLastTask, remoteRem
 import { copyText } from './api.js'
 import { MAX_MESSAGE_CHARS, REMOTE_ACTIVE_STATES } from './i18n.js'
 import { Avatar, CollapsibleText, EC_SEND_SVG, EcErrorBoundary, Spinner, resizeNativeTextarea } from './primitives.js'
+import { MarkdownContent } from './markdown.js'
 import { baseName, fmtTime, shortId } from './format.js'
 import { SharedTurnBubble, SharedTurnStream } from './turn-stream.js'
 import { SharedComposerShell, insertAtSelection, useAttachmentDraft } from './composer-shell.js'
@@ -134,7 +135,7 @@ export function RemoteTask(props) {
   } else if (state === 'completed') {
     const result = typeof task.result === 'string' ? task.result : ''
     cardKids.push(result
-      ? h(CollapsibleText, { key: 'result', t: t, text: result, className: 'ec-remote-result' })
+      ? h(MarkdownContent, { key: 'result', collapsible: true, t: t, text: result, className: 'ec-remote-result' })
       : h('div', { key: 'noresult', className: 'ec-note' }, t('remoteNoResult')))
   } else if (state === 'failed' || state === 'denied' || state === 'expired') {
     const fallbackKey = state === 'denied' ? 'remoteTaskDeniedFallback' : state === 'expired' ? 'remoteTaskExpiredFallback' : 'remoteTaskFailedFallback'

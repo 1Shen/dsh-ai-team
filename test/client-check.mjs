@@ -16,7 +16,7 @@ const groupModules = ['group-messages', 'group-composer', 'group']
 const pageModules = ['page-state', 'room-navigation', 'private-actions', 'room-actions', 'room-status', 'page-layout']
 const moduleOrder = ['i18n', 'format', 'session-store', 'workspace-tree', 'draft-handoff', 'remote-status',
   'group-helpers', 'api', 'session-status', 'session-hooks', 'remote-hooks', 'room-hooks',
-  'primitives', 'direct-dm', 'navigation', 'sidebar', 'create-group-modal', 'topbars', 'turn-stream', 'voice', 'deepseek-embed', ...workspaceModules,
+  'primitives', 'markdown', 'direct-dm', 'navigation', 'sidebar', 'create-group-modal', 'topbars', 'turn-stream', 'voice', 'deepseek-embed', ...workspaceModules,
   ...groupModules, 'drawers', ...pageModules, 'index', 'composer-shell', 'member-panel']
 const readClient = name => fs.readFileSync(path.join(clientDir, name + '.js'), 'utf8').replace(/\r\n/g, '\n')
 const joinSources = names => names.map(readClient).join('\n')
@@ -39,6 +39,17 @@ for (const name of moduleOrder) {
   check(name + ' stays within 800 lines', source.trimEnd().split('\n').length <= 800)
   if (name !== 'index') check(name + ' does not import the plugin entry', !/from ['"]\.\/index\.js['"]/.test(source))
 }
+
+for (const [name, user] of [
+  ['group-messages', /ec-group-user-bubble[^\n]+h\(CollapsibleText,/],
+  ['turn-stream', /userContent: \[sourceTag, rawUserText\]/],
+  ['workspace-codex', /userContent: isGroup .+ : userText/],
+  ['workspace-remote', /h\(CollapsibleText, \{ t: t, text: userText,/],
+]) {
+  const source = readClient(name)
+  check(name + ' uses Markdown only for replies', source.includes('h(MarkdownContent,') && user.test(source))
+}
+check('Markdown builds React nodes without HTML injection', !/innerHTML/i.test(readClient('markdown')))
 
 // --- CSS lives in src/client/styles.css (text-loaded by the bundle) ---------
 const css = cssSource
@@ -511,7 +522,7 @@ check('v21 active remote tasks show Spinner + progress; disabled stop button wit
   /REMOTE_ACTIVE_STATES\.indexOf\(state\) !== -1\) \{\s*cardKids\.push\(h\(Spinner[\s\S]{0,240}ec-remote-progress/.test(src)
   && /className: 'ec-btn ec-remote-stop', disabled: true, title: t\('remoteStopUnsupported'\)/.test(src)
   && !/onStop|remote\/api\/cancel|\/cancel'/.test(workspacesText.slice(workspacesText.indexOf('function RemoteWorkspace('))))
-check('v21 completed result plain text with pre-wrap; long text folds at >1200 chars / >14 lines with per-card state',
+check('v21 remote text and completed Markdown results fold per card at >1200 chars / >14 lines',
   /REMOTE_FOLD_CHARS = 1200/.test(src) && /REMOTE_FOLD_LINES = 14/.test(src)
   && /function remoteNeedsFold\(text, maxChars, maxLines\)/.test(src) && /function remoteFoldPreview\(text, maxChars, maxLines\)/.test(src)
   && (function () {
@@ -520,7 +531,8 @@ check('v21 completed result plain text with pre-wrap; long text folds at >1200 c
       && b.indexOf('remoteFoldPreview(text, maxChars, maxLines)') >= 0 && b.indexOf("'aria-expanded': expanded") >= 0
       && b.indexOf("style: { whiteSpace: 'pre-wrap' }") >= 0
   })()
-  && /\.ec-remote-result\{[^}]*white-space:pre-wrap/.test(css)
+  && readClient('workspace-remote').includes("h(MarkdownContent, { key: 'result', collapsible: true")
+  && /\.ec-md\{[^}]*white-space:normal/.test(css)
   && !/dangerouslySetInnerHTML/.test(src))
 check('retired records drawer, sensitive fields, CSS and strings absent',
   !/RemoteRecordsDrawer|RemoteRecordCard|RemoteTaskPill|remoteRecordsTitle|\.records\.slice\(/.test(src)

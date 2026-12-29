@@ -1,6 +1,7 @@
 import React from 'react'
 import { SessionChip, WorkspaceShell, WorkspaceTopBar } from './navigation.js'
 import { Avatar, EC_SEND_SVG, EC_STOP_SVG, MemberStatsDock, PanelStatusDot, Spinner, ToolGroup, formatCompactTokens, resizeNativeTextarea } from './primitives.js'
+import { MarkdownContent } from './markdown.js'
 import { codexDefaultEffort, codexEffortChoices, codexIsRunningSnapshot, codexModelDisplay, codexTurnMetrics, formatCodexPct, normalizeCodexModels, normalizeCodexQuota, sanitizeCodexErrorText } from './codex-model.js'
 import { asDate, dayKeyOf, dayLabelOf, fmtClock, fmtNumber, fmtSecs, fmtTime, totalTokensOf } from './format.js'
 import { SharedTurnBubble, SharedTurnStream, cleanGroupTurnPrompt, isGroupTurn, mergeStreamTurns } from './turn-stream.js'
@@ -45,7 +46,10 @@ export function CodexTurnBlock(props) {
       h('summary', { className: 'ec-sync-fold-btn' }, t('groupProcessThinking')),
       h('pre', { className: 'ec-sync-fold-body' }, turn.thinkingText.trim())))
   }
-  if (replyText) body.push(h('div', { key: 'text', className: 'ec-reply-text' }, replyText))
+  if (replyText) body.push(h(MarkdownContent, {
+    key: 'text', t, text: replyText, className: 'ec-reply-text',
+    revealContext: props.sessionId ? { anchorId: props.sessionId } : null,
+  }))
   if (running && !replyText && !tools.length) body.push(h('div', { key: 'thinking', className: 'ec-thinking' }, h(Spinner), h('span', null, t('codexThinking'))))
   if (failed || cancelled) {
     const msg = sanitizeCodexErrorText(turn.error) || (failed ? t('codexTurnErrorFallback') : t('cancelledNote'))
@@ -324,7 +328,7 @@ export function CodexStream(props) {
           prevDay = dk
         }
         inner.push(h(CodexTurnBlock, {
-          key: (turn && (turn.id || turn.turn_id)) || ('cturn-' + idx), t: t, turn: turn, now: props.now, onRetry: props.onRetry,
+          key: (turn && (turn.id || turn.turn_id)) || ('cturn-' + idx), t: t, turn: turn, sessionId: props.sessionId, now: props.now, onRetry: props.onRetry,
         }))
       })
     } else if (!awaiting) {

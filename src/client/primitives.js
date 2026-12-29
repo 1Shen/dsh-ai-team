@@ -512,7 +512,7 @@ export function isLocalFilePathText(value) {
   return s.indexOf('/') !== -1 && LOCAL_FILE_EXT_RE.test(s)
 }
 
-function decodeRevealDisplay(raw) {
+export function decodeRevealDisplay(raw) {
   const stripped = String(raw || '').replace(/#L\d+(?:-L?\d+)?$/i, '')
   let out = stripped.replace(/^file:\/\//i, '')
   try { out = decodeURIComponent(out) } catch { /* keep raw text */ }

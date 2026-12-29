@@ -9,6 +9,7 @@ const sampleDigits4 = String(4).padStart(8, '0')
 // Reference/Type errors and bad child types surface. Effects are not run.
 // Run: node test/client-smoke.mjs
 import fs from 'node:fs'
+import { markdownSmoke } from './client-markdown-smoke.mjs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -715,7 +716,7 @@ const responseOnlyTurnCap = capture(h(T.GeminiTurnBlock, Object.assign({
 }, baseProps)))
 check2('completed turn with response only (empty timeline) renders response text instead of emptyReply',
   responseOnlyTurnCap.text.indexOf('OK') >= 0 && responseOnlyTurnCap.text.indexOf('（Gemini 没有返回文本）') === -1
-  && responseOnlyTurnCap.hosts.some(function (el) { return el.props && el.props.className === 'ec-reply-text' }))
+  && responseOnlyTurnCap.hosts.some(function (el) { return el.props && el.props.className === 'ec-md ec-reply-text' }))
 const busyHeaderCap = capture(h(T.ChatHeader, Object.assign({ data: snapshotIdle, status: snapshotIdle.status, binding: snapshotIdle.binding, session: null, fallbackModel: 'gemini-4-neon-high', runningHere: false, busyOther: true, newDisabled: true, newing: false, onNew: function () {}, onEnterNative: function () {} }, baseProps)))
 const newBtn = busyHeaderCap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-btn--new') !== -1 })[0]
 check2('Gemini header has no native or new-chat buttons', !newBtn && !busyHeaderCap.text.includes('原生详情'))
@@ -1377,8 +1378,8 @@ function textOf(node) {
   w(node)
   return acc.join(' ')
 }
-const vmResultHost = vmWsCap.hosts.filter(function (el) { return el.type === 'div' && el.props.className === 'ec-remote-result' })[0]
-check2('v21 completed result is plain React text with pre-wrap, newline preserved, HTML not parsed', !!vmResultHost && vmResultHost.props.style && vmResultHost.props.style.whiteSpace === 'pre-wrap' && typeof vmResultHost.props.children === 'string' && vmResultHost.props.children.indexOf('\n') >= 0 && vmResultHost.props.children.indexOf('<b>不是 HTML</b>') >= 0 && !vmWsCap.hosts.some(function (el) { return el.type === 'b' || el.type === 'script' }))
+const vmResultHost = vmWsCap.hosts.filter(function (el) { return el.type === 'div' && el.props.className === 'ec-md ec-remote-result' })[0]
+check2('v21 completed Markdown result preserves line break and literal HTML', !!vmResultHost && !!findOne(vmResultHost, el => el.type === 'br') && textOf(vmResultHost).includes('<b>不是 HTML</b>') && !vmWsCap.hosts.some(function (el) { return el.type === 'b' || el.type === 'script' }))
 
 // --- direct task-card branches: no-code / expired / error labels -------------
 const vmNoCode = capture(h(T.RemoteTask, { t: t, task: vmPendingTask, codeEntry: null, now: vmNow })).text
@@ -4930,6 +4931,8 @@ await (async () => {
   check2('waveB native lightbox cancel closes preview', !findOne(strip.output,el=>el.type===T.ImageLightbox))
   box.unmount(); strip.unmount()
 })()
+
+await markdownSmoke({ T, t, h, capture, textOf, findOne, mountManual, navigatorStub, check2, group: gGroup, vmJsonResponse })
 
 const lines = []
 for (const item of cases) {
