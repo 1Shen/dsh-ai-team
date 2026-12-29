@@ -6,11 +6,50 @@ const useState = React.useState
 const useEffect = React.useEffect
 const useRef = React.useRef
 import { STARTERS } from './i18n.js'
-import { Avatar, MessageAttachments, CollapsibleText, Spinner, ToolGroup, visibleDmText } from './primitives.js'
+import { Avatar, MessageAttachments, Spinner, ToolGroup, visibleDmText } from './primitives.js'
 
-export function privateTurns(turns) {
-  return (Array.isArray(turns) ? turns : []).filter(turn =>
-    turn && turn.source !== 'group' && turn.meta?.source !== 'group' && !parseGroupSyncPrompt(turn.user_text))
+export function isGroupTurn(turn) {
+  return !!(turn && (turn.source === 'group' || turn.meta?.source === 'group' || parseGroupSyncPrompt(turn.user_text)))
+}
+
+export function cleanGroupTurnPrompt(raw) {
+  let s = visibleDmText(String(raw || ''))
+  const parsed = parseGroupSyncPrompt(s)
+  if (parsed && typeof parsed.body === 'string' && parsed.body.trim()) s = parsed.body
+  s = s.replace(/^\[群聊设定[^\]]*\][\s\S]*?(?:\n\n|$)/, '').replace(/^\[人设\][\s\S]*?(?:\n\n|$)/, '').trim()
+  return s || '（群聊消息）'
+}
+
+function turnTimestampMs(turn) {
+  if (!turn || typeof turn !== 'object') return 0
+  const ms = Date.parse(turn.started_at || turn.created_at || turn.finished_at || '')
+  return Number.isFinite(ms) ? ms : 0
+}
+
+export function mergeStreamTurns(turns, groupTurns) {
+  const merged = []
+  const seenRefs = new Set()
+  const seenIds = new Set()
+  const seenRuns = new Set()
+  const add = function (turn) {
+    if (!turn || typeof turn !== 'object' || seenRefs.has(turn)) return
+    const tid = typeof turn.turn_id === 'string' && turn.turn_id
+      ? turn.turn_id
+      : (typeof turn.id === 'string' && turn.id ? turn.id : '')
+    const rid = isGroupTurn(turn) && typeof turn.run_id === 'string' && turn.run_id ? turn.run_id : ''
+    if (tid && seenIds.has(tid)) return
+    if (rid && seenRuns.has(rid)) return
+    seenRefs.add(turn)
+    if (tid) seenIds.add(tid)
+    if (rid) seenRuns.add(rid)
+    merged.push({ turn: turn, ts: turnTimestampMs(turn), order: merged.length })
+  }
+  if (Array.isArray(turns)) turns.forEach(add)
+  if (Array.isArray(groupTurns)) groupTurns.forEach(add)
+  merged.sort(function (a, b) {
+    return a.ts !== b.ts ? a.ts - b.ts : a.order - b.order
+  })
+  return merged.map(function (x) { return x.turn })
 }
 
 // Shared private-turn bubble: user row + assistant avatar/body used by the
@@ -101,7 +140,8 @@ export function GeminiTurnBlock(props) {
   const turn = props.turn || {}
   const now = props.now
 
-  const rawUserText = visibleDmText(String(turn.user_text || ''))
+  const isGroup = isGroupTurn(turn)
+  const rawUserText = isGroup ? cleanGroupTurnPrompt(turn.user_text) : visibleDmText(String(turn.user_text || ''))
   const retryUserText = rawUserText
   const timeline = Array.isArray(turn.timeline) ? turn.timeline : []
   const tools = []
@@ -119,15 +159,19 @@ export function GeminiTurnBlock(props) {
     }
   }
   const text = assistantTexts.join('\n\n')
-  const finalText = (typeof turn.response === 'string' && turn.response.trim()) ? turn.response : text
+  const rawResponse = (typeof turn.response === 'string' && turn.response.trim())
+    ? turn.response
+    : (typeof turn.reply_text === 'string' && turn.reply_text.trim() ? turn.reply_text : '')
+  const finalText = rawResponse || text
   const displayText = finalText
   const status = turn.status || ''
   const running = status === 'running'
   const failed = status === 'failed'
   const cancelled = status === 'cancelled'
   const hasRunningTool = tools.some(function (x) { return x && x.state === 'running' })
+  const startedAt = turn.started_at || turn.created_at
   const body = []
-  if (tools.length) body.push(h(ToolGroup, { key: 'tools', tools: tools, turn: turn, now: now, t: t }))
+  if (tools.length) body.push(h(ToolGroup, { key: 'tools', tools: tools, turn: { status: status, started_at: startedAt, finished_at: turn.finished_at }, now: now, t: t }))
   if (typeof turn.thinkingText === 'string' && turn.thinkingText.trim()) {
     body.push(h('details', { key: 'thinking-text', className: 'ec-thinking-fold' },
       h('summary', { className: 'ec-sync-fold-btn' }, t('groupProcessThinking')),
@@ -148,17 +192,17 @@ export function GeminiTurnBlock(props) {
     const msg = turn.error ? String(turn.error) : (failed ? t('turnErrorFallback') : t('cancelledNote'))
     body.push(h('div', { key: 'turnerr', className: 'ec-error-item', role: 'alert' },
       h('div', null, msg),
-      turn.user_text
+      !isGroup && turn.user_text
         ? h('button', { type: 'button', className: 'ec-link', onClick: function () { if (props.onRetryTurn) props.onRetryTurn(retryUserText) } }, t('retrySend'))
         : null))
   }
   const foot = []
   if (turn.finished_at) foot.push(fmtClock(turn.finished_at))
-  else if (turn.started_at) foot.push(fmtClock(turn.started_at))
+  else if (startedAt) foot.push(fmtClock(startedAt))
   let durSec = null
   if (Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) durSec = turn.duration_seconds
   else {
-    const a = asDate(turn.started_at)
+    const a = asDate(startedAt)
     const b = turn.finished_at ? asDate(turn.finished_at) : (running ? new Date(now) : null)
     if (a && b) durSec = Math.max(0, (b.getTime() - a.getTime()) / 1000)
   }
@@ -175,10 +219,13 @@ export function GeminiTurnBlock(props) {
         onClick: function () { props.onHandoffToDeepSeek(finalText) },
       }, t('handoffToDeepSeek'))))
   }
-  const userBubble = rawUserText
+  const sourceTag = isGroup
+    ? h('span', { key: 'tag', className: 'ec-source-tag' }, '群聊')
+    : (turn.source === 'command' ? h('span', { key: 'tag', className: 'ec-source-tag' }, t('sourceCommand')) : null)
   return SharedTurnBubble({
     attachments: turn.attachments,
-    userContent: [turn.source === 'command' ? h('span', { className: 'ec-source-tag' }, t('sourceCommand')) : null, userBubble],
+    userContent: [sourceTag, rawUserText],
+    turnStatus: status || undefined,
     avatarKind: 'gemini',
     avatarAlt: 'Gemini',
     children: body,
@@ -210,88 +257,10 @@ export function StreamSkeleton(props) {
     h('div', { className: 'ec-note' }, t('loadingThread')))
 }
 
-function cleanGroupTurnPrompt(raw) {
-  let s = visibleDmText(String(raw || ''))
-  const parsed = parseGroupSyncPrompt(s)
-  if (parsed && typeof parsed.body === 'string' && parsed.body.trim()) s = parsed.body
-  s = s.replace(/^\[群聊设定[^\]]*\][\s\S]*?(?:\n\n|$)/, '').replace(/^\[人设\][\s\S]*?(?:\n\n|$)/, '').trim()
-  return s || '（群聊消息）'
-}
-
-export function GroupProcessPanel(props) {
-  const t = props.t
-  const list = Array.isArray(props.turns) ? props.turns.filter(Boolean) : []
-  const hasRunning = list.some(function (x) { return x && x.status === 'running' })
-  const openPair = useState(function () { return hasRunning || props.defaultOpen === true })
-  const open = openPair[0]
-  const setOpen = openPair[1]
-  useEffect(function () {
-    if (hasRunning || props.defaultOpen === true) setOpen(true)
-  }, [hasRunning, props.defaultOpen])
-  if (!list.length) return null
-  const recent = list.slice(-10)
-  const avatarKind = props.kind === 'codex' ? 'codex' : 'gemini'
-  const avatarAlt = avatarKind === 'codex' ? 'ChatGPT' : 'Gemini'
-  const revealCtx = props.sessionId ? { anchorId: props.sessionId } : null
-  return h('div', { className: 'ec-group-process-panel' + (hasRunning ? ' ec-group-process-panel--running' : ''), 'data-group-process': avatarKind },
-    h('button', {
-      type: 'button',
-      className: 'ec-group-process-toggle',
-      'aria-expanded': open ? 'true' : 'false',
-      onClick: function () { setOpen(function (v) { return !v }) },
-    },
-      hasRunning ? h(Spinner, { small: true }) : null,
-      h('span', null, hasRunning ? t('groupProcessRunning') : t('groupProcessToggle', { n: list.length })),
-      h('span', { className: 'ec-group-process-caret', 'aria-hidden': true }, open ? '▾' : '▸')),
-    open ? h('div', { className: 'ec-group-process-list' }, recent.map(function (turn, idx) {
-      const status = typeof turn.status === 'string' ? turn.status : 'running'
-      const running = status === 'running'
-      const tools = Array.isArray(turn.timeline) ? turn.timeline.filter(function (x) { return x && x.kind === 'tool' }) : []
-      const text = (typeof turn.response === 'string' && turn.response) || (typeof turn.reply_text === 'string' && turn.reply_text) || ''
-      const thinking = typeof turn.thinkingText === 'string' ? turn.thinkingText.trim() : ''
-      const started = turn.started_at || turn.created_at
-      const a = asDate(started)
-      const b = turn.finished_at ? asDate(turn.finished_at) : (running ? new Date(typeof props.now === 'number' ? props.now : Date.now()) : null)
-      const durSec = a && b ? Math.max(0, (b.getTime() - a.getTime()) / 1000) : null
-      const foot = []
-      if (started) { const clk = fmtClock(started); if (clk) foot.push(clk) }
-      if (durSec !== null) foot.push(t('duration') + ' ' + fmtSecs(durSec))
-      const toks = totalTokensOf(turn.usage)
-      if (toks !== null) foot.push(t('tokens', { n: fmtNumber(toks) }))
-      if (turn.model) foot.push(String(turn.model))
-      if (turn.sandbox) foot.push(String(turn.sandbox))
-      const body = []
-      if (tools.length) body.push(h(ToolGroup, { key: 'tools', tools: tools, turn: { status: status, started_at: started, finished_at: turn.finished_at }, now: props.now, t: t }))
-      if (thinking) {
-        body.push(h('details', { key: 'think', className: 'ec-thinking-fold', open: running && !text ? true : undefined },
-          h('summary', { className: 'ec-sync-fold-btn' }, t('groupProcessThinking')),
-          h('pre', { className: 'ec-sync-fold-body' }, thinking)))
-      }
-      if (text) {
-        body.push(h('div', { key: 'text', className: 'ec-reply-text' },
-          h(CollapsibleText, { t: t, text: text, revealContext: revealCtx })))
-      } else if (running && !tools.length && !thinking) {
-        body.push(h('div', { key: 'wait', className: 'ec-thinking' }, h(Spinner), h('span', null, avatarKind === 'codex' ? t('codexThinking') : t('thinking'))))
-      }
-      if (turn.error) body.push(h('div', { key: 'err', className: 'ec-error-item', role: 'alert' }, String(turn.error)))
-      if (foot.length) body.push(h('div', { key: 'foot', className: 'ec-foot' }, foot.join(' · ')))
-      return h('div', { key: turn.turn_id || turn.id || ('gp-' + idx), className: 'ec-group-process-card', 'data-turn-status': status },
-        SharedTurnBubble({
-          attachments: turn.attachments,
-          userContent: [h('span', { key: 'tag', className: 'ec-source-tag' }, '群聊'), cleanGroupTurnPrompt(turn.user_text)],
-          avatarKind: avatarKind,
-          avatarAlt: avatarAlt,
-          turnStatus: status,
-          children: body,
-        }))
-    })) : null)
-}
-
 export function MessageStream(props) {
   const t = props.t
   const data = props.data
-  const turns = privateTurns(props.turns)
-  const groupTurns = data && Array.isArray(data.group_turns) ? data.group_turns : []
+  const turns = mergeStreamTurns(props.turns, data && data.group_turns)
   const sessionId = props.sessionId
   const awaitingHere = !!props.awaitingHere
 
@@ -311,23 +280,21 @@ export function MessageStream(props) {
     if (turns.length) {
       let prevDay = null
       turns.forEach(function (turn, idx) {
-        const dk = dayKeyOf(turn && turn.started_at)
-        const label = dayLabelOf(turn && turn.started_at, t)
+        const stamp = turn && (turn.started_at || turn.created_at)
+        const dk = dayKeyOf(stamp)
+        const label = dayLabelOf(stamp, t)
         if (label && dk !== prevDay) {
           inner.push(h('div', { key: 'day-' + idx, className: 'ec-day' }, label))
           prevDay = dk
         }
         inner.push(h(GeminiTurnBlock, {
-          key: (turn && turn.turn_id) || ('turn-' + idx),
+          key: (turn && (turn.turn_id || turn.id)) || ('turn-' + idx),
           t: t, turn: turn, now: props.now, onRetryTurn: props.onRetryTurn,
           onHandoffToDeepSeek: props.onHandoffToDeepSeek,
         }))
       })
-    } else if (!awaitingHere && !groupTurns.length) {
+    } else if (!awaitingHere) {
       inner.push(h(GeminiEmpty, { key: 'empty', t: t, onPickStarter: props.onPickStarter }))
-    }
-    if (groupTurns.length) {
-      inner.push(h(GroupProcessPanel, { key: 'group-process', kind: 'gemini', t: t, turns: groupTurns, now: props.now, sessionId: sessionId, defaultOpen: turns.length === 0 }))
     }
     if (awaitingHere) {
       inner.push(h('div', { key: 'awaiting', className: 'ec-awaiting' }, h(Spinner), h('span', null, t('awaiting'))))
@@ -342,7 +309,7 @@ export function MessageStream(props) {
     streamRole: 'log',
     streamAriaLabel: t('geminiStreamLabel'),
     resetDeps: [sessionId, props.scrollReset],
-    followDeps: [turns, groupTurns.length, awaitingHere, props.loading, props.error, sessionId, props.now],
+    followDeps: [turns, awaitingHere, props.loading, props.error, sessionId, props.now],
     jumpBehavior: 'smooth',
     children: inner,
   })

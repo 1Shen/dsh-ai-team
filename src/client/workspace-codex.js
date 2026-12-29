@@ -3,7 +3,7 @@ import { SessionChip, WorkspaceShell, WorkspaceTopBar } from './navigation.js'
 import { Avatar, EC_SEND_SVG, EC_STOP_SVG, MemberStatsDock, PanelStatusDot, Spinner, ToolGroup, formatCompactTokens, resizeNativeTextarea } from './primitives.js'
 import { codexDefaultEffort, codexEffortChoices, codexIsRunningSnapshot, codexModelDisplay, codexTurnMetrics, formatCodexPct, normalizeCodexModels, normalizeCodexQuota, sanitizeCodexErrorText } from './codex-model.js'
 import { asDate, dayKeyOf, dayLabelOf, fmtClock, fmtNumber, fmtSecs, fmtTime, totalTokensOf } from './format.js'
-import { GroupProcessPanel, SharedTurnBubble, SharedTurnStream, privateTurns } from './turn-stream.js'
+import { SharedTurnBubble, SharedTurnStream, cleanGroupTurnPrompt, isGroupTurn, mergeStreamTurns } from './turn-stream.js'
 import { CODEX_DEFAULT_MODEL, CODEX_DEFAULT_MODEL_LABEL, CODEX_DEFAULT_SANDBOX, CODEX_EFFORT_FALLBACK, CODEX_EFFORT_LABEL_KEYS, CODEX_MODELS_URL, CODEX_SANDBOX_LABEL_KEYS, CODEX_SANDBOX_MODES, MAX_MESSAGE_CHARS, STARTERS } from './i18n.js'
 import { SharedComposerShell, insertAtSelection, useAttachmentDraft } from './composer-shell.js'
 import { EcVoiceButton } from './voice.js'
@@ -30,11 +30,16 @@ export function CodexTurnBlock(props) {
   const running = status === 'running'
   const failed = status === 'failed'
   const cancelled = status === 'cancelled'
-  const userText = String(turn.user_text === null || turn.user_text === undefined ? '' : turn.user_text)
-  const replyText = String(turn.reply_text === null || turn.reply_text === undefined ? '' : turn.reply_text)
+  const isGroup = isGroupTurn(turn)
+  const userText = isGroup
+    ? cleanGroupTurnPrompt(turn.user_text)
+    : String(turn.user_text === null || turn.user_text === undefined ? '' : turn.user_text)
+  const rawReply = turn.reply_text !== null && turn.reply_text !== undefined ? turn.reply_text : turn.response
+  const replyText = String(rawReply === null || rawReply === undefined ? '' : rawReply)
+  const startedAt = turn.created_at || turn.started_at
   const body = []
   const tools = Array.isArray(turn.timeline) ? turn.timeline.filter(function (x) { return x && x.kind === 'tool' }) : []
-  if (tools.length) body.push(h(ToolGroup, { key: 'tools', tools: tools, turn: { status: status, started_at: turn.created_at, finished_at: turn.finished_at }, now: props.now, t: t }))
+  if (tools.length) body.push(h(ToolGroup, { key: 'tools', tools: tools, turn: { status: status, started_at: startedAt, finished_at: turn.finished_at }, now: props.now, t: t }))
   if (typeof turn.thinkingText === 'string' && turn.thinkingText.trim()) {
     body.push(h('details', { key: 'thinking-text', className: 'ec-thinking-fold' },
       h('summary', { className: 'ec-sync-fold-btn' }, t('groupProcessThinking')),
@@ -46,18 +51,18 @@ export function CodexTurnBlock(props) {
     const msg = sanitizeCodexErrorText(turn.error) || (failed ? t('codexTurnErrorFallback') : t('cancelledNote'))
     body.push(h('div', { key: 'turnerr', className: 'ec-error-item', role: 'alert' },
       h('div', null, msg),
-      turn.source !== 'group' && userText && typeof props.onRetry === 'function'
+      !isGroup && userText && typeof props.onRetry === 'function'
         ? h('button', { type: 'button', className: 'ec-link', onClick: function () { props.onRetry(userText) } }, t('retrySend'))
         : null))
   }
   if (!running && !failed && !cancelled && !replyText) body.push(h('div', { key: 'empty', className: 'ec-note' }, t('codexEmptyReply')))
   const foot = []
-  const stamp = turn.finished_at || turn.created_at
+  const stamp = turn.finished_at || startedAt
   if (stamp) { const clock = fmtClock(stamp); if (clock) foot.push(clock) }
   let durSec = null
-  if ((!running || !asDate(turn.created_at)) && Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) durSec = turn.duration_seconds
+  if ((!running || !asDate(startedAt)) && Number.isFinite(turn.duration_seconds) && turn.duration_seconds >= 0) durSec = turn.duration_seconds
   else {
-    const a = asDate(turn.created_at)
+    const a = asDate(startedAt)
     const b = turn.finished_at ? asDate(turn.finished_at) : (running ? new Date(typeof props.now === 'number' ? props.now : Date.now()) : null)
     if (a && b) durSec = Math.max(0, (b.getTime() - a.getTime()) / 1000)
   }
@@ -70,7 +75,7 @@ export function CodexTurnBlock(props) {
   if (foot.length) body.push(h('div', { key: 'foot', className: 'ec-foot' }, foot.join(' · ')))
   return SharedTurnBubble({
     attachments: turn.attachments,
-    userContent: userText,
+    userContent: isGroup ? [h('span', { key: 'tag', className: 'ec-source-tag' }, '群聊'), userText] : userText,
     assistantClassName: 'ec-assistant ec-codex-assistant',
     turnStatus: status || undefined,
     avatarKind: 'codex',
@@ -288,10 +293,7 @@ export function CodexComposer(props) {
 export function CodexStream(props) {
   const t = props.t
   const data = props.data
-  const turns = privateTurns(props.turns)
-  const groupTurns = data && Array.isArray(data.group_turns)
-    ? data.group_turns
-    : (Array.isArray(props.turns) ? props.turns.filter(function (x) { return x && x.source === 'group' }) : [])
+  const turns = mergeStreamTurns(props.turns, data && data.group_turns)
   const awaiting = props.awaiting || null
   const inner = []
   if (data && props.error) {
@@ -314,21 +316,19 @@ export function CodexStream(props) {
     if (turns.length) {
       let prevDay = null
       turns.forEach(function (turn, idx) {
-        const dk = dayKeyOf(turn && turn.created_at)
-        const label = dayLabelOf(turn && turn.created_at, t)
+        const stamp = turn && (turn.created_at || turn.started_at)
+        const dk = dayKeyOf(stamp)
+        const label = dayLabelOf(stamp, t)
         if (label && dk !== prevDay) {
           inner.push(h('div', { key: 'day-' + idx, className: 'ec-day' }, label))
           prevDay = dk
         }
         inner.push(h(CodexTurnBlock, {
-          key: (turn && turn.id) || ('cturn-' + idx), t: t, turn: turn, now: props.now, onRetry: props.onRetry,
+          key: (turn && (turn.id || turn.turn_id)) || ('cturn-' + idx), t: t, turn: turn, now: props.now, onRetry: props.onRetry,
         }))
       })
-    } else if (!awaiting && !groupTurns.length) {
+    } else if (!awaiting) {
       inner.push(h(CodexEmpty, { key: 'empty', t: t, onPickStarter: props.onPickStarter }))
-    }
-    if (groupTurns.length) {
-      inner.push(h(GroupProcessPanel, { key: 'group-process', kind: 'codex', t: t, turns: groupTurns, now: props.now, sessionId: props.sessionId, defaultOpen: turns.length === 0 }))
     }
     if (awaiting) {
       inner.push(h(React.Fragment, { key: 'awaiting' },
@@ -344,7 +344,7 @@ export function CodexStream(props) {
     innerClassName: 'ec-stream-inner',
     streamRole: 'log',
     streamAriaLabel: t('codexStreamLabel'),
-    followDeps: [props.sessionId, turns.length, groupTurns.length, awaiting && awaiting.text, props.loading, props.scrollReset],
+    followDeps: [props.sessionId, turns.length, awaiting && awaiting.text, props.loading, props.scrollReset],
     children: inner,
   })
 }

@@ -3981,10 +3981,17 @@ check2('v20 Phase 1b parseGroupSyncPrompt parses Template D (synthesis)',
   !!v20ParsedD && v20ParsedD.kind === 'synthesis' && v20ParsedD.deltaCount === 2 && v20ParsedD.body === '')
 
 for (const View of [T.MessageStream, T.CodexStream]) {
-  const turns = [{user_text:'private question', status:'completed',reply_text:'private answer'},
-    {user_text:'group hidden',source:'group'}, {user_text:v20TplB}, {user_text:'hidden meta',meta:{source:'group'}}]
-  const stream = capture(h(View, {t, turns, data:{turns}, now:gNow, sessionId:'room'}))
-  check2('private stream isolates group messages', stream.text.includes('private question') && !/hidden|群聊同步|继续优化/.test(stream.text))
+  const dmTurn = { id: 'dm-1', turn_id: 'dm-1', user_text: 'private question', status: 'completed', response: 'private answer', reply_text: 'private answer', started_at: '2026-12-29T02:00:00.000Z', created_at: '2026-12-29T02:00:00.000Z' }
+  const grpEarly = { id: 'g-1', turn_id: 'g-1', run_id: 'run-1', source: 'group', user_text: v20TplB, status: 'completed', response: 'early group reply', reply_text: 'early group reply', started_at: '2026-12-29T01:00:00.000Z', created_at: '2026-12-29T01:00:00.000Z' }
+  const grpLate = { id: 'g-2', turn_id: 'g-2', run_id: 'run-2', source: 'group', user_text: 'group follow up', status: 'completed', response: 'late group reply', reply_text: 'late group reply', started_at: '2026-12-29T03:00:00.000Z', created_at: '2026-12-29T03:00:00.000Z' }
+  const stream = capture(h(View, { t, turns: [dmTurn, grpEarly], data: { turns: [dmTurn, grpEarly], group_turns: [grpEarly, grpLate] }, now: gNow, sessionId: 'room' }))
+  const idxEarly = stream.text.indexOf('early group reply')
+  const idxPrivate = stream.text.indexOf('private answer')
+  const idxLate = stream.text.indexOf('late group reply')
+  const hasFoldPanel = stream.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-process-panel') !== -1 })
+  const groupTagCount = stream.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-source-tag') !== -1 && treeText(el) === '群聊' }).length
+  check2('private stream renders group turns inline in chronological order without folding panel or duplicates',
+    !hasFoldPanel && groupTagCount === 2 && stream.text.includes('继续优化') && !stream.text.includes('[群聊同步]') && idxEarly >= 0 && idxPrivate > idxEarly && idxLate > idxPrivate && stream.text.split('early group reply').length === 2)
 }
 
 // --- v21: effort enhancement, handoff effort passthrough, multi-run cards & single-run cancel ---

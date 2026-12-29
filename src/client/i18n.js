@@ -753,9 +753,6 @@ export const zhNative = {
   codexSandboxSaveFailed: '保存 ChatGPT 权限失败，请稍后重试。',
   groupDistCodexSandbox: 'ChatGPT（Codex）执行权限',
   groupDistCodexSandboxHint: '控制 ChatGPT 在本房间的读写权限；Windows 下若工作区可写仍被策略拦截，可切换为「完全访问」。切换后下一轮自动新开会话生效。',
-  groupProcessTitle: '群聊执行过程',
-  groupProcessRunning: '群聊执行中',
-  groupProcessToggle: '群聊执行过程（最近 {n} 轮）',
   groupProcessThinking: '推理过程',
   groupChannelCodex: 'Codex',
 }
