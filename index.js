@@ -193,8 +193,9 @@ export function apply(ctx, config = {}) {
     if(!isLoopbackAddress(req.socket.remoteAddress)||key.length!==token.length||!timingSafeEqual(key,Buffer.from(token)))return reply({},403)
     if(!req.url.startsWith(prefix+'/'))return reply({},404)
     const abort=new AbortController()
-    res.on('close',()=>abort.abort())
-    const send=event=>res.write(JSON.stringify(event)+ '\n')
+    let heartbeat
+    res.once('close',()=>{clearInterval(heartbeat);abort.abort()})
+    const send=event=>!res.destroyed && !res.writableEnded && res.write(JSON.stringify(event)+ '\n')
     try {
       let raw=''
       req.setEncoding('utf8')
@@ -217,17 +218,24 @@ export function apply(ctx, config = {}) {
       if(intranet && (!currentRelayBridge || data.prompt.includes('[关于你的私下了解]')))return reply({},503)
       const memberId=intranet?'ds_intranet':'deepseek'
       res.writeHead(200,{'content-type':'application/x-ndjson'})
+      res.flushHeaders()
+      heartbeat=setInterval(()=>send({type:'ping'}),15000)
+      heartbeat.unref()
       const options={...data,signal:abort.signal,onEvent:send,onCode:(...verification)=>send({verification}),onStatus:(status,info)=>send({status,info})}
       const result=await (intranet?relay.callIntranet(options):local.callLocal(options))
       send({type:'text_delta',memberId,text:result.text})
       send({type:'done',memberId,result})
       res.end()
     } catch {
+      if(res.destroyed)return
       if(!res.headersSent)return reply({},503)
       send({type:'done',error:'Host turn failed'})
       res.end()
-    }
+    } finally { clearInterval(heartbeat) }
   })
+  callback.requestTimeout=0
+  callback.headersTimeout=0
+  callback.timeout=0
   const diagStore=createDiagStore(bridgeDir,{pluginVersion:readPluginVersion()})
   let health={},closed=false,gatewayPromise=null,gatewayError='',lastGatewayFailureAt=0,callbackListening=null
   function refreshHostDiag(){

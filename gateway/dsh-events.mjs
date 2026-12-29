@@ -240,59 +240,85 @@ export function turnEndKindOfEvent(ev) {
   return typeof alt === 'string' ? alt : ''
 }
 
-/**
- * v20: attribute one group request to its own turn window.
- * Finds the `user/message` echoing `source.rpcId === requestId` (appended when
- * the turn actually starts), then reads only that turn's `assistant/message`
- * text and `turn/end` reason. Records must be chronological (sc.events order).
- * A request still queued behind a private turn simply has `started: false`.
- */
-export function extractTurnInfo(records, { afterSeq = -1, requestId = '' } = {}) {
+// Both reply selection and progress must stop at the same boundary. Host
+// context injections are user/message records too, but are not user turns.
+function turnWindow(events, anchor, userIdx) {
+  let turnNumber = anchor.turnNumber ?? null
+  const start = userIdx + 1
+  const sliding = userIdx < 0
+  if (sliding && !(anchor.userSeq >= 0 && events[0]?.seq > anchor.userSeq)) return null
+  let end = start
+  let terminal = null
+  let boundary = false
+  let matchedNumber = false
+  for (; end < events.length; end++) {
+    const ev = events[end]
+    if (ev.type === 'turn/start' || (ev.type === 'user/message' && ev.data?.source?.kind === 'user')) {
+      boundary = true
+      break
+    }
+    if (ev.type === 'user/message') continue
+    const number = ev.data?.turn
+    if (Number.isFinite(number)) {
+      if (turnNumber !== null && turnNumber !== number) {
+        // A window may start halfway through a later turn. Do not adopt
+        // unnumbered text preceding the first conflicting turn number.
+        if (sliding && !matchedNumber) return null
+        boundary = true
+        break
+      }
+      matchedNumber = true
+      turnNumber = number
+    }
+    if (ev.type === 'turn/end') {
+      terminal = ev
+      break
+    }
+  }
+  if (sliding && end === start && !terminal) return null
+  return { start, end, turnNumber, terminal, boundary }
+}
+
+// A queued request is not attributable until its own rpcId has been observed.
+// Only that confirmed anchor can be reused when the history window advances.
+export function extractTurnInfo(records, { afterSeq = -1, requestId = '', knownTurn = null } = {}) {
   const out = {
-    started: false, ended: false, active: false, text: '',
+    started: false, ended: false, active: false, text: '', turnNumber: null,
     endReason: '', userSeq: -1, turnStartSeq: -1, turnEndSeq: -1,
   }
-  if (!Array.isArray(records) || records.length === 0 || !requestId) return out
-  const events = records.map(eventOfRecord).filter(e => e && typeof e === 'object')
-  let userIdx = -1
-  for (let i = 0; i < events.length; i++) {
+  if (!Array.isArray(records) || !records.length || !requestId) return out
+  const events = records.map(eventOfRecord).filter(Boolean)
+  const userIdx = events.findLastIndex(ev => ev.type === 'user/message' &&
+    ev.data?.source?.kind === 'user' && ev.data.source.rpcId === requestId &&
+    (!Number.isFinite(ev.seq) || ev.seq > afterSeq))
+  if (userIdx < 0 && !(knownTurn?.userSeq > afterSeq)) return out
+  const anchor = {
+    userSeq: events[userIdx]?.seq ?? knownTurn?.userSeq ?? -1,
+    turnStartSeq: knownTurn?.turnStartSeq ?? -1,
+    turnNumber: knownTurn?.turnNumber ?? null,
+  }
+  for (let i = userIdx - 1; i >= 0; i--) {
     const ev = events[i]
-    if (ev.type !== 'user/message') continue
-    const src = ev.data && ev.data.source
-    if (src && src.kind === 'user' && src.rpcId === requestId && (!Number.isFinite(ev.seq) || ev.seq > afterSeq)) userIdx = i
+    if (ev.type === 'turn/end') break
+    if (ev.type !== 'turn/start') continue
+    anchor.turnStartSeq = ev.seq ?? -1
+    if (Number.isFinite(ev.data?.turn)) anchor.turnNumber = ev.data.turn
+    break
   }
-  if (userIdx < 0) return out
-  const userEv = events[userIdx]
-  out.started = true
-  out.userSeq = Number.isFinite(userEv.seq) ? userEv.seq : -1
-  let turnStartIdx = -1
-  for (let i = userIdx; i >= 0; i--) {
-    if (events[i].type === 'turn/start') { turnStartIdx = i; break }
-  }
-  let turnEndIdx = -1
-  for (let i = userIdx; i < events.length; i++) {
-    if (events[i].type === 'turn/end') { turnEndIdx = i; break }
-  }
-  if (turnStartIdx >= 0) out.turnStartSeq = Number.isFinite(events[turnStartIdx].seq) ? events[turnStartIdx].seq : -1
-  const windowStart = turnStartIdx >= 0 ? turnStartIdx : 0
-  const windowEnd = turnEndIdx >= 0 ? turnEndIdx : events.length
-  let bestSeq = -Infinity
-  let bestText = ''
-  for (let i = windowStart; i < windowEnd; i++) {
+  const window = turnWindow(events, anchor, userIdx)
+  if (!window) return out
+  const { start, end, terminal, boundary, turnNumber } = window
+  Object.assign(out, anchor, { started: true, turnNumber, active: !terminal && !boundary })
+  for (let i = end - 1; i >= start; i--) {
     const ev = events[i]
-    if (ev.type !== 'assistant/message') continue
-    const seq = Number.isFinite(ev.seq) ? ev.seq : 0
-    if (Number.isFinite(ev.seq) && ev.seq <= afterSeq) continue
-    const txt = extractTextFromAssistantEvent(ev)
-    if (txt && seq >= bestSeq) { bestSeq = seq; bestText = txt }
+    if (ev.type !== 'assistant/message' || ev.seq <= afterSeq) continue
+    out.text = extractTextFromAssistantEvent(ev)
+    if (out.text) break
   }
-  out.text = bestText
-  if (turnEndIdx >= 0) {
+  if (terminal) {
     out.ended = true
-    out.turnEndSeq = Number.isFinite(events[turnEndIdx].seq) ? events[turnEndIdx].seq : -1
-    out.endReason = turnEndKindOfEvent(events[turnEndIdx])
-  } else {
-    out.active = true
+    out.turnEndSeq = terminal.seq ?? -1
+    out.endReason = turnEndKindOfEvent(terminal)
   }
   return out
 }
@@ -301,6 +327,7 @@ export function extractTurnInfo(records, { afterSeq = -1, requestId = '' } = {})
 // Never project assistant text, tool arguments or raw tool output.
 export function createTurnProgressReader(onEvent) {
   let cursor = -1
+  let closed = false
   function project(type, data) {
     if (!data || typeof data !== 'object') return
     if (/^(?:assistant\/)?(?:thought|thinking|reasoning)(?:_delta|\/delta)?$/.test(type)) {
@@ -308,31 +335,33 @@ export function createTurnProgressReader(onEvent) {
       if (typeof text === 'string' && text) onEvent({ type: 'thought_delta', text })
       return
     }
-    const callId = data.toolCallId ?? data.callId ?? data.tool_use_id ?? data.id
-    const name = data.name || data.toolName || data.tool_name
+    const msg = data.message
+    const callId = data.toolCallId ?? data.callId ?? data.tool_use_id ?? data.id ?? msg?.toolCallId ?? msg?.source?.callId
+    const name = data.name || data.toolName || data.tool_name || msg?.name || msg?.toolName
     if (!callId) return
     if (['tool/start', 'tool/call', 'tool_call', 'tool_use', 'tool-call'].includes(type)) {
       onEvent({ type: 'tool_call', callId, name })
     } else if (['tool/end', 'tool/result', 'tool_result', 'tool-result'].includes(type)) {
-      const ok = data.ok !== false && !data.isError && !data.error && data.status !== 'failed'
-      onEvent({ type: 'tool_result', callId, name, ok, summary: data.summary })
+      const ok = data.ok !== false && !data.isError && !data.error && data.status !== 'failed' && !msg?.isError
+      onEvent({ type: 'tool_result', callId, name, ok, summary: typeof data.summary === 'string' ? data.summary.slice(0, 240) : undefined })
     }
   }
-  return function report(records, userSeq) {
-    if (!onEvent || userSeq < 0) return
-    let inside = false
-    for (const record of records) {
-      const ev = eventOfRecord(record)
-      if (!Number.isFinite(ev?.seq)) continue
-      if (ev.seq === userSeq && ev.type === 'user/message') { inside = true; continue }
-      if (!inside) continue
-      if (['turn/end', 'turn/start', 'user/message'].includes(ev.type)) break
-      if (ev.seq <= cursor || ev.seq <= userSeq) continue
+  return function report(records, anchor) {
+    if (typeof anchor === 'number') anchor = { userSeq: anchor }
+    if (closed || !onEvent || !Number.isFinite(anchor?.userSeq) || anchor.userSeq < 0) return
+    const events = records.map(eventOfRecord).filter(Boolean)
+    const userIdx = events.findIndex(ev => ev.seq === anchor.userSeq && ev.type === 'user/message')
+    const window = turnWindow(events, anchor, userIdx)
+    if (!window) return
+    closed = !!window.terminal || window.boundary
+    for (let i = window.start; i < window.end; i++) {
+      const ev = events[i]
+      if (ev.type === 'user/message' || !Number.isFinite(ev.seq) || ev.seq <= cursor || ev.seq <= anchor.userSeq) continue
       cursor = ev.seq
       try {
         project(ev.type, ev.data ?? ev)
         const blocks = ev.data?.message?.content
-        if (['assistant/message', 'tool/message'].includes(ev.type) && Array.isArray(blocks)) {
+        if (ev.type === 'assistant/message' && Array.isArray(blocks)) {
           for (const block of blocks) project(block?.type, block)
         }
       } catch { /* Unsupported host events are optional. */ }

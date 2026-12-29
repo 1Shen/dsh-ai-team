@@ -28,19 +28,12 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
     try {
       const evResp = await sc.events({
         address: { kind: 'session', sessionId },
-        maxMessages: Math.max(maxMessages, 500),
+        maxMessages: Math.max(maxMessages, 1000),
       }, signal)
       return Array.isArray(evResp?.records) ? evResp.records : []
     } catch {
       return []
     }
-  }
-
-  async function readTurnInfo(sc, sessionId, reqId, afterSeq, signal, report) {
-    const records = await readEventRecords(sc, sessionId, signal)
-    const info = extractTurnInfo(records, { afterSeq, requestId: reqId })
-    if (info.started) report(records, info.userSeq)
-    return info
   }
 
   async function listSessionSummaries(sc) {
@@ -71,14 +64,19 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
     return count
   }
 
-  function hasAssistantAfterSeq(records, seqFloor) {
-    if (!Array.isArray(records) || !Number.isFinite(seqFloor) || seqFloor < 0) return false
-    for (const rec of records) {
-      const ev = eventOfRecord(rec)
-      if (!ev || ev.type !== 'assistant/message') continue
-      if (Number.isFinite(ev.seq) && ev.seq > seqFloor && extractTextFromAssistantEvent(ev)) return true
+  // A child wake-up can start another turn without a user prompt. Never
+  // follow it across a real user message or a missing end-of-turn marker.
+  function childReply(records, endSeq) {
+    if (!(endSeq >= 0)) return ''
+    let inside = false, text = ''
+    for (const record of records) {
+      const ev = eventOfRecord(record)
+      if (ev?.type === 'turn/end' && ev.seq === endSeq) inside = true
+      if (!inside || !ev || ev.seq <= endSeq) continue
+      if (ev.type === 'user/message' && ev.data?.source?.kind === 'user') break
+      if (ev.type === 'assistant/message') text = extractTextFromAssistantEvent(ev) || text
     }
-    return false
+    return text
   }
 
   /**
@@ -114,10 +112,10 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
         }
         const records = await readEventRecords(sc, sessionId, signal)
         const info = extractTurnInfo(records, { afterSeq, requestId })
-        const last = records.map(eventOfRecord).filter(e => e?.type === 'user/message').at(-1)
+        const last = records.map(eventOfRecord).filter(e => e?.type === 'user/message' && e.data?.source?.kind === 'user').at(-1)
         if (info.ended) return { ...result, target: 'ended' }
         if (signal.aborted || (attempt && (!stillActive?.() || !st.running))) return result
-        if (info.started && last?.data?.source?.rpcId === requestId) {
+        if (info.active && last?.data?.source?.rpcId === requestId) {
           const res = await sc.cancel({ sessionId })
           const out = { ...result, accepted: res?.accepted !== false, target: 'turn', interrupted: 0, childErrors: 0 }
           if (!out.accepted) return out
@@ -171,6 +169,22 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
     if (isBusyState(st0)) throw makeError('EMPLOYEE_BUSY_IN_DM', EMPLOYEE_BUSY_MESSAGES.deepseek)
     afterSeq = Number.isFinite(st0?.cursor) ? st0.cursor : -1
 
+    // Keep only the confirmed request anchor and latest nonempty answer.
+    // A subsequent window may contain just the terminal event.
+    let knownTurn = null
+    let lastBestText = ''
+    async function readTurnInfo() {
+      if (knownTurn && !knownTurn.active) return knownTurn
+      const records = await readEventRecords(sc, targetId, signal)
+      const info = extractTurnInfo(records, { afterSeq, requestId: reqId, knownTurn })
+      if (info.started) {
+        knownTurn = info
+        if (info.text) lastBestText = info.text
+        report(records, info)
+      }
+      return info
+    }
+
     let effortInfo = null
     if (effort !== undefined && effort !== null && effort !== '') {
       try {
@@ -220,11 +234,11 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
 
         if (waitRes?.reason === 'input-required') {
           if (!notifiedNeedsUser) {
-            lastInfo = await readTurnInfo(sc, targetId, reqId, afterSeq, signal, report)
-            if (lastInfo.started && !lastInfo.ended) {
+            lastInfo = await readTurnInfo()
+            if (lastInfo.active) {
               notifiedNeedsUser = true
               try { onStatus?.('needs_user', { pendingInput: waitRes.state?.pendingInput || [] }) } catch { /* ignore */ }
-            } else if (lastInfo.ended) {
+            } else if (lastInfo.started) {
               break
             }
           }
@@ -246,8 +260,8 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
         const reason = waitRes?.reason
         if (reason !== 'idle' && reason !== 'timeout') break
 
-        lastInfo = await readTurnInfo(sc, targetId, reqId, afterSeq, signal, report)
-        const ourTurnEnded = !!(lastInfo && lastInfo.started && lastInfo.ended)
+        lastInfo = await readTurnInfo()
+        const ourTurnEnded = lastInfo.started && !lastInfo.active
         const rawState = waitRes?.state && typeof waitRes.state === 'object' ? waitRes.state : {}
         let mainBusy = isBusyState(rawState)
 
@@ -293,7 +307,7 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
         }
         if (ourTurnEnded && Number.isFinite(lastInfo.turnEndSeq) && lastInfo.turnEndSeq >= 0) {
           const recordsNow = await readEventRecords(sc, targetId, signal)
-          if (hasAssistantAfterSeq(recordsNow, lastInfo.turnEndSeq)) break
+          if (childReply(recordsNow, lastInfo.turnEndSeq)) break
         }
         if (nowFn() >= childGraceDeadline) break
         let settleSleep = Math.min(childPollMs, Math.max(1, childGraceDeadline - nowFn()))
@@ -306,26 +320,16 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
       }
 
       const eventsAvailable = typeof sc.events === 'function'
-      let info = (lastInfo && lastInfo.started) ? lastInfo : null
-      if (!info || (!info.started && eventsAvailable)) {
-        info = await readTurnInfo(sc, targetId, reqId, afterSeq, signal, report)
-      }
-      let finalText = null
-      if (sawChildren) {
-        if (eventsAvailable) {
-          const records = await readEventRecords(sc, targetId, signal)
-          finalText = extractAssistantText(records, { afterSeq, requestId: reqId, chronological: true })
-        } else if (lastWait && Array.isArray(lastWait.output?.records)) {
-          finalText = extractAssistantText(lastWait.output.records, { afterSeq, requestId: reqId, chronological: false })
-        }
-      }
+      const info = lastInfo?.started ? lastInfo : await readTurnInfo()
       if (info.started) {
         const reason = String(info.endReason || '')
         if (reason === 'aborted') throw makeError('TURN_ABORTED_IN_DM', EMPLOYEE_BUSY_MESSAGES.turnStoppedInDm)
         if (reason === 'blocked') {
           throw makeError('DEEPSEEK_TURN_BLOCKED', 'DeepSeek 会话本轮被阻断（blocked），请确认底层会话未被归档或锁定。')
         }
-        const answer = sawChildren && finalText !== null ? finalText : info.text
+        const wakeText = sawChildren && info.ended
+          ? childReply(await readEventRecords(sc, targetId, signal), info.turnEndSeq) : ''
+        const answer = wakeText || info.text || lastBestText
         if (!answer) {
           if (reason === 'error') throw makeError('DEEPSEEK_TURN_FAILED', 'DeepSeek 本轮执行失败，请稍后重试。')
           throw makeError('EMPTY_RESPONSE', 'DeepSeek 未返回文字答复。')

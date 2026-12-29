@@ -1,3 +1,4 @@
+import http from 'node:http'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -153,13 +154,23 @@ test('DeepSeek reads only new records within this request, skips private turns a
 test('host NDJSON routes progress to caller and keeps final answer separate', async t => {
   const events = [{ type: 'thought_delta', text: 'a' }, { type: 'tool_call', callId: 'a' },
     { type: 'tool_result', callId: 'a' }, { type: 'progress', text: 'working' }]
-  const payload = [...events, { type: 'done', result: { text: 'final' } }].map(e => JSON.stringify(e) + '\n').join('')
-  t.mock.method(globalThis, 'fetch', async () => new Response(payload, { headers: { 'content-type': 'application/x-ndjson' } }))
-  const adapter = hostAdapter({ url: 'http://127.0.0.1:1', token: 'fixture' })
-  const seen = []
+  const payload = [{ type: 'ping' }, ...events, { type: 'ping' }, { type: 'done', result: { text: '最终答案' } }]
+    .map(e => JSON.stringify(e)).join('\n')
+  const server = http.createServer((req, res) => {
+    if (req.headers['x-gateway-host-token'] !== 'fixture') return res.writeHead(403).end()
+    res.writeHead(200, { 'content-type': 'application/x-ndjson' })
+    const bytes = Buffer.from(payload)
+    res.write(bytes.subarray(0, -4))
+    setImmediate(() => res.end(bytes.subarray(-4)))
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.close(); server.closeAllConnections() })
+  const seen = [], emitted = []
+  const adapter = hostAdapter({ url: 'http://127.0.0.1:' + server.address().port, token: 'fixture' }, e => emitted.push(e))
   const res = await adapter.deepseek.callLocal({ onEvent: e => seen.push(e) })
   assert.deepEqual(seen, events)
-  assert.equal(res.text, 'final')
+  assert.deepEqual(emitted.map(e => e.type), ['done'])
+  assert.equal(res.text, '最终答案')
 })
 
 test('relay uses local bridge progress and transitions out of approval without additional waiters', async () => {
