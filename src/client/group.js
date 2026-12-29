@@ -1,8 +1,8 @@
 import React from 'react'
-import { groupActiveBusyMembers, groupActiveRunsOf, groupModelMembers } from './group-helpers.js'
+import { groupActiveBusyMembers, groupActiveRunsOf, groupModelMembers, groupRunHasMemberMessage, groupRunHasSynthesisMessage, groupSynthesisExecutorOf, groupSynthesisRoleName } from './group-helpers.js'
 import { useNow } from './session-hooks.js'
 import { remoteErrorText } from './api.js'
-import { GroupMessageItem, GroupRunCard, GroupTurnCards, groupHandoffInstruction } from './group-messages.js'
+import { GroupMessageItem, GroupMemberRunCard, GroupIntegrateBar, GroupTurnCards, groupHandoffInstruction } from './group-messages.js'
 import { EcErrorBoundary, Spinner } from './primitives.js'
 import { GroupGlyph, WorkspaceShell } from './navigation.js'
 import { GroupComposer } from './group-composer.js'
@@ -17,30 +17,26 @@ export function GroupWorkspace(props) {
   const groupId = group && typeof group.id === 'string' ? group.id : ''
   const messages = group && Array.isArray(group.messages) ? group.messages : []
   const activeRuns = groupActiveRunsOf(group)
-  const activeRun = activeRuns.length ? activeRuns[0] : null
   const activeBusyMembers = groupActiveBusyMembers(activeRuns)
   const runs = group && Array.isArray(group.runs) ? group.runs : []
   const latestRun = runs.length ? runs[runs.length - 1] : null
-  // A finished multi-member run with >=2 successful replies stays visible so
-  // the on-demand "整合本轮" button is reachable even when synthesis is OFF.
-  const latestDoneIntegrable = !!latestRun && latestRun.status === 'done'
-    && Array.isArray(latestRun.called) && latestRun.called.length >= 2
-    && (Array.isArray(latestRun.members) ? latestRun.members : []).filter(function (m) {
-      return m && m.status === 'done' && typeof m.text === 'string' && m.text.trim()
-    }).length >= 2
-  const terminalRun = !activeRuns.length && latestRun && (latestRun.status === 'failed' || latestRun.status === 'cancelled' || latestRun.status === 'partial' || latestDoneIntegrable) ? latestRun : null
+  // Manual synthesis keeps its parent run terminal, outside activeRuns.
+  const isIntegrating = run => ['running', 'queued'].includes(run?.synthesis?.status)
+  const visibleRuns = activeRuns.slice()
+  for (const run of runs) {
+    if (run && (run === latestRun || isIntegrating(run)) && !activeRuns.some(a => a.id === run.id)) visibleRuns.push(run)
+  }
+  const runningHere = activeRuns.length > 0 || visibleRuns.some(isIntegrating)
   const modelMembers = groupModelMembers(group)
   const groupCodes = props.groupCodes && typeof props.groupCodes.get === 'function' ? props.groupCodes : new Map()
   const claimErrors = props.groupClaimErrors && typeof props.groupClaimErrors.get === 'function' ? props.groupClaimErrors : new Map()
-  const needsTick = !!activeRun || groupCodes.size > 0 || messages.some(function (m) { return m && m.autoHandoff && m.autoHandoff.state === 'countdown' })
+  const needsTick = runningHere || groupCodes.size > 0 || messages.some(function (m) { return m && m.autoHandoff && m.autoHandoff.state === 'countdown' })
   const tickNow = useNow(!!needsTick)
   const now = needsTick ? tickNow : Date.now()
   const composerFillPair = useState(null)
   const composerFill = composerFillPair[0]
   const setComposerFill = composerFillPair[1]
-  const cancelPair = useState(false)
-  const canceling = cancelPair[0]
-  const setCanceling = cancelPair[1]
+  const [stoppingRuns, setStoppingRuns] = useState([])
   const actionErrPair = useState('')
   const actionError = actionErrPair[0]
   const setActionError = actionErrPair[1]
@@ -52,10 +48,16 @@ export function GroupWorkspace(props) {
   const jumpPair = useState(false)
   const showJump = jumpPair[0]
   const setShowJump = jumpPair[1]
+  const progressSig = member => {
+    const live = member?.live
+    return [member?.memberId, member?.status, member?.text, member?.error, member?.waitReason,
+      live?.updatedAt, live?.thinkingText?.length, live?.timeline?.length, live?.progressText].join(':')
+  }
+  const runSig = visibleRuns.map(run => [run.id, run.status, ...(run.members || []).map(progressSig), progressSig(run.synthesis)].join('|'))
   const contentSig = messages.map(function (m) {
     if (!m) return ''
     return [m.id || '', m.role || '', m.text || '', m.memberId || ''].join('\u0001')
-  }).join('\u0002') + '\u0003' + (activeRun ? [activeRun.id, activeRun.status || '', (activeRun.members || []).map(function (m) { return [m && m.memberId, m && m.status, m && m.text, m && m.error, m && m.waitReason].join(':') }).join('|'), activeRun.synthesis ? (activeRun.synthesis.status || '') + ':' + (activeRun.synthesis.text || '') + ':' + (activeRun.synthesis.error || '') : ''].join('\u0004') : '') + '\u0003' + (terminalRun ? [terminalRun.id, terminalRun.status || ''].join(':') : '') + '\u0003' + Array.from(groupCodes.keys()).join(',') + '\u0003' + groupId
+  }).join('\u0002') + '\u0003' + runSig.join('\u0004') + '\u0003' + Array.from(groupCodes.keys()).join(',') + '\u0003' + groupId
   const onStreamScroll = function (e) {
     const el = (e && e.currentTarget) || streamRef.current
     let near = true
@@ -86,7 +88,7 @@ export function GroupWorkspace(props) {
     nearBottomRef.current = true
     setShowJump(false)
     scrollGroupToBottom()
-    setComposerFill(null); setCanceling(false); setActionError('')
+    setComposerFill(null); setStoppingRuns([]); setActionError('')
     setAnchorHighlight(null)
   }, [groupId])
   useEffect(function () {
@@ -136,17 +138,15 @@ export function GroupWorkspace(props) {
       clearTimeout(clearTimer)
     }
   }, [groupId, props.focusTarget && props.focusTarget.jumpSeq])
-  const synthRunning = runs.some(run => run?.synthesis?.status === 'running')
-  const runningHere = activeRuns.length > 0 || synthRunning
   const doCancel = function (runId) {
     const targetRunId = typeof runId === 'string' && runId ? runId : ''
-    if ((!activeRuns.length && !synthRunning) || canceling) return
-    setCanceling(true); setActionError('')
-    Promise.resolve().then(function () { return targetRunId ? props.onCancelGroup(targetRunId) : props.onCancelGroup() }).then(function () {
-      setCanceling(false)
-    }, function (err) {
-      setCanceling(false); setActionError(remoteErrorText(t, err, 'groupCancelFailed'))
-    })
+    if (!runningHere || stoppingRuns.includes('') || stoppingRuns.includes(targetRunId)) return
+    if (!targetRunId && stoppingRuns.length) return
+    setStoppingRuns(ids => [...ids, targetRunId])
+    setActionError('')
+    Promise.resolve().then(() => targetRunId ? props.onCancelGroup(targetRunId) : props.onCancelGroup())
+      .catch(err => setActionError(remoteErrorText(t, err, 'groupCancelFailed')))
+      .finally(() => setStoppingRuns(ids => ids.filter(id => id !== targetRunId)))
   }
   const fillHandoff = function (info, name) {
     if (!info) return
@@ -171,7 +171,7 @@ export function GroupWorkspace(props) {
     return h(WorkspaceShell, { t: t, className: 'ec-group' }, body)
   }
   const streamKids = []
-  if (!messages.length && !activeRuns.length && !terminalRun) {
+  if (!messages.length && !runningHere && !latestRun) {
     streamKids.push(h('div', { key: 'empty', className: 'ec-empty ec-group-empty' },
       h(GroupGlyph, { size: 40 }),
       h('div', { className: 'ec-empty-title' }, t('groupEmptyRoomTitle')),
@@ -194,35 +194,49 @@ export function GroupWorkspace(props) {
       onHandoffFill: fillHandoff,
     })))
   })
-  const runFallback = function (err, retry) {
-    return h('div', { className: 'ec-group-run-card' },
-      h('div', { className: 'ec-error-item', role: 'alert' }, t('groupRunRenderFailed', { msg: String((err && err.message) || err || '') })),
-      typeof retry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: retry }, t('retry')) : null)
-  }
-  if (activeRuns.length) {
-    activeRuns.forEach(function (aRun) {
-      streamKids.push(h(EcErrorBoundary, { key: 'run-' + aRun.id, resetKey: aRun.id, renderFallback: runFallback },
-        h(GroupRunCard, {
-          t: t, group: group, run: aRun, messages: messages, codes: groupCodes, claimErrors: claimErrors, now: now,
-          highlight: !!(anchorHighlight && anchorHighlight.runId === aRun.id),
-          highlightMemberId: anchorHighlight ? (anchorHighlight.memberId || '') : '',
-          highlightRemoteRequestId: anchorHighlight ? (anchorHighlight.remoteRequestId || '') : '',
-          onOpenHub: props.onOpenHub, onOpenMemberDm: props.onOpenMemberDm, onReload: props.onRetry,
-          onIntegrate: props.onIntegrate,
-          onCancel: function () { doCancel(aRun.id) }, canceling: canceling,
-        })))
-    })
-  } else if (terminalRun) {
-    streamKids.push(h(EcErrorBoundary, { key: 'run-terminal-' + terminalRun.id, resetKey: terminalRun.id, renderFallback: runFallback },
-      h(GroupRunCard, {
-        t: t, group: group, run: terminalRun, messages: messages, codes: groupCodes, claimErrors: claimErrors, now: now, terminal: true,
-        highlight: !!(anchorHighlight && terminalRun && anchorHighlight.runId === terminalRun.id),
-        highlightMemberId: anchorHighlight ? (anchorHighlight.memberId || '') : '',
-        highlightRemoteRequestId: anchorHighlight ? (anchorHighlight.remoteRequestId || '') : '',
-        onOpenHub: props.onOpenHub, onOpenMemberDm: props.onOpenMemberDm, onReload: props.onRetry,
-        onIntegrate: props.onIntegrate,
-        onCancel: doCancel, canceling: canceling,
+  const runFallback = (err, retry) => h('div', { className: 'ec-group-msg-error', role: 'alert' },
+    t('groupRunRenderFailed', { msg: String(err?.message || err || '') }),
+    retry ? h('button', { type: 'button', className: 'ec-link', onClick: retry }, t('retry')) : null)
+
+  function addCard(run, member, isSynthesis = false) {
+    const memberId = member.memberId
+    const highlight = !!anchorHighlight && anchorHighlight.runId === run.id &&
+      (!anchorHighlight.memberId && !anchorHighlight.remoteRequestId || anchorHighlight.memberId === memberId ||
+        (anchorHighlight.remoteRequestId && anchorHighlight.remoteRequestId === member.remoteRequestId))
+    const key = run.id + ':' + (isSynthesis ? 'synthesis' : memberId)
+    streamKids.push(h(EcErrorBoundary, { key, resetKey: key, renderFallback: runFallback },
+      h(GroupMemberRunCard, {
+        t, run, member, isSynthesis, highlight, now, codes: groupCodes, claimErrors,
+        meta: modelMembers.find(m => m.id === memberId),
+        onOpenMemberDm: props.onOpenMemberDm, onReload: props.onRetry,
+        onCancel: props.onCancelGroup ? doCancel : null,
+        canceling: stoppingRuns.includes('') || stoppingRuns.includes(run.id),
       })))
+  }
+  const failed = status => ['failed', 'timeout', 'cancelled'].includes(status)
+  for (const run of visibleRuns) {
+    const active = activeRuns.includes(run)
+    const latest = run.id === latestRun?.id
+    for (const member of run.members || []) {
+      if (!member || (!active && !(latest && failed(member.status)))) continue
+      if (groupRunHasMemberMessage(messages, run.id, member)) continue
+      addCard(run, member)
+    }
+    const synth = run.synthesis
+    const hasAnswer = groupRunHasSynthesisMessage(messages, run.id)
+    if (synth && !hasAnswer && (isIntegrating(run) || (failed(synth.status) && (latest || active)) || (active && synth.status === 'done'))) {
+      const provider = synth.executor ? groupSynthesisExecutorOf(synth) : group.synthesisExecutor || 'gemini'
+      const displayName = synth.roleName || (synth.executorName ? synth.executorName + '·整合' : groupSynthesisRoleName(provider))
+      addCard(run, { ...synth, memberId: provider, displayName }, true)
+    } else if ((!synth || synth.status === 'none') && run.status === 'waiting_handoff') {
+      streamKids.push(h('div', { key: 'wait-' + run.id, className: 'ec-note', role: 'status' },
+        t('groupStatusWaitingHandoff') + ' · ' + t((run.called || run.members || []).length >= 2 ? 'groupHandoffWaitSynthesisMulti' : 'groupHandoffWaitSynthesisSingle')))
+    }
+    if (latest && !runningHere && props.onIntegrate && ['done', 'partial'].includes(run.status)
+        && !hasAnswer && synth?.status !== 'done'
+        && (run.members || []).filter(m => m?.status === 'done' && m.text?.trim()).length >= 2) {
+      streamKids.push(h(GroupIntegrateBar, { key: 'integrate-' + run.id, t, group, run, onIntegrate: props.onIntegrate, onReload: props.onRetry }))
+    }
   }
   const stream = h('div', {
     key: 'stream', ref: streamRef, className: 'ec-remote-stream ec-group-stream', onScroll: onStreamScroll,
@@ -250,7 +264,7 @@ export function GroupWorkspace(props) {
         h('div', { className: 'ec-errorbar', role: 'alert' }, h('span', null, t('groupComposerError', { msg: String((err && err.message) || err || '') })), typeof retry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: retry }, t('retry')) : null))
     },
   }, h(GroupComposer, {
-    t: t, group: group, onSend: props.onSendGroup, runningHere, stopping: canceling, onStop: () => doCancel(),
+    t: t, group: group, onSend: props.onSendGroup, runningHere, stopping: stoppingRuns.length > 0, onStop: () => doCancel(),
     fillDraft: composerFill,
     voiceTranscribe: props.voiceTranscribe, voiceAvailable: props.voiceAvailable,
   })))

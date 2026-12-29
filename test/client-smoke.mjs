@@ -9,6 +9,7 @@ const sampleDigits4 = String(4).padStart(8, '0')
 // Reference/Type errors and bad child types surface. Effects are not run.
 // Run: node test/client-smoke.mjs
 import fs from 'node:fs'
+import { liveTurnSmoke } from './client-live-turn-smoke.mjs'
 import { markdownSmoke } from './client-markdown-smoke.mjs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -45,9 +46,9 @@ const exportNames = [
   'readStoredEmployee', 'EMPLOYEES', 'employeeById',
   'useBindingsSummary',
   'mergeRemoteKnown', 'remoteErrorNeedsRefresh',
-  'GroupRunPill', 'GroupRunCard', 'GroupMemberRunCard', 'GroupMessageItem',
+  'GroupRunPill', 'GroupIntegrateBar', 'GroupMemberRunCard', 'GroupMessageItem',
   'GroupComposer', 'GroupWorkspace', 'groupPreviewRoute',
-  'groupRouteReasonArray', 'groupStatusKey', 'groupCallModeKey', 'groupRouteErrorKey', 'groupModelMembers',
+  'groupStatusKey', 'groupRouteErrorKey', 'groupModelMembers',
   'groupRunHasMemberMessage', 'groupRunHasSynthesisMessage', 'groupParseList', 'groupTitleFromMessage',
   'groupContentFromMessage', 'groupMakeRequestId', 'getJsonSameOrigin',
   'useGroupSnapshot', 'useRoomsSnapshot',
@@ -2211,9 +2212,7 @@ expect('task9 group helpers: list parse/title/content/id/status keys/routeReason
     && T.groupTitleFromMessage('x'.repeat(100)) === 'x'.repeat(80)
     && T.groupContentFromMessage('y'.repeat(5000)).length === 4000
     && T.groupStatusKey('pending_approval') === 'groupStatusPendingApproval'
-    && T.groupCallModeKey('channel') === 'groupCallModeChannel'
     && T.groupRouteErrorKey('NO_AVAILABLE_MEMBER') === 'groupRouteNoAvailable'
-    && T.groupRouteReasonArray(['a', ' b ', '']).join('|') === 'a|b' && T.groupRouteReasonArray('single').join('|') === 'single' && T.groupRouteReasonArray(null).length === 0
     && T.groupMakeRequestId().indexOf('req-') === 0 && T.groupMakeRequestId() !== T.groupMakeRequestId()
     && T.groupModelMembers({ members: gMembers.concat([{ id: 'intranet', provider: 'intranet', displayName: '出差 DS' }]) }).map(function (m) { return m.id }).join(',') === 'deepseek,gemini'
 })())
@@ -2301,7 +2300,7 @@ const gRunMemberProps = function (member, over) {
   return Object.assign({ t: t, run: { id: 'r-status' }, member: member, meta: gMemberMeta[member.memberId], hubSessionId: gGroup.hubSessionId, codes: new Map(), claimErrors: new Map(), now: gNow, hasMessage: false, onOpenHub: function () {} }, over || {})
 }
 const gMsQueued = capture(h(T.GroupMemberRunCard, gRunMemberProps({ memberId: 'gemini', channel: 'agy', status: 'queued', waitReason: 'Gemini 正忙，排队中' })))
-check2('task9 member card queued + waitReason', gMsQueued.text.indexOf('排队中') >= 0 && gMsQueued.text.indexOf('Gemini 正忙，排队中') >= 0 && gMsQueued.text.indexOf('Gemini') >= 0 && gMsQueued.text.indexOf('Gemini 通道') >= 0)
+check2('task9 member card queued + waitReason', gMsQueued.text.indexOf('排队中') >= 0 && gMsQueued.text.indexOf('Gemini 正忙，排队中') >= 0 && gMsQueued.text.indexOf('Gemini') >= 0 && !gMsQueued.text.includes('Gemini 通道'))
 const gMsRunning = capture(h(T.GroupMemberRunCard, gRunMemberProps({ memberId: 'deepseek', channel: 'local', status: 'running' })))
 check2('task9 member card running spinner + 生成中', gMsRunning.text.indexOf('生成中') >= 0 && gMsRunning.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-spin') !== -1 }))
 let t9HubOpened = ''
@@ -2318,7 +2317,7 @@ check2('task9 member card cancelled gray note + intranet channel badge', gMsCanc
 const gMsDoneNoMsg = capture(h(T.GroupMemberRunCard, gRunMemberProps({ memberId: 'gemini', channel: 'agy', status: 'done', text: '尚未入消息的结果文本' })))
 check2('task9 member card done without message falls back to member.text', gMsDoneNoMsg.text.indexOf('尚未入消息的结果文本') >= 0 && gMsDoneNoMsg.text.indexOf('尚未入消息的结果文本') === gMsDoneNoMsg.text.lastIndexOf('尚未入消息的结果文本'))
 const gMsDoneWithMsg = capture(h(T.GroupMemberRunCard, gRunMemberProps({ memberId: 'gemini', channel: 'agy', status: 'done', text: '已经在 messages 的长文本' }, { hasMessage: true })))
-check2('task9 member card done with message does not repeat text', gMsDoneWithMsg.text.indexOf('已经在 messages 的长文本') === -1 && gMsDoneWithMsg.text.indexOf('已完成') >= 0)
+check2('task9 member card done with message does not repeat text', gMsDoneWithMsg.text.indexOf('已经在 messages 的长文本') === -1 && gMsDoneWithMsg.hosts.length === 0)
 
 const gRunFull = {
   id: 'r-active', text: '帮我设计并实现登录并检查内网部署', status: 'running', callMode: 'auto', called: ['deepseek', 'gemini'],
@@ -2334,7 +2333,7 @@ const gRunCodes = new Map([['r-active|deepseek', { code: sampleDigits2, expiresA
 const gActiveGroup = Object.assign({}, gGroup, { messages: gMessages, runs: [gRunFull], activeRun: gRunFull })
 const gActiveWsCap = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: gActiveGroup, groupCodes: gRunCodes })))
 const gActiveText = gActiveWsCap.text
-check2('task9 active run card: run pill/current title/route reasons/callMode/pending_approval code+countdown/running spinner', gActiveText.indexOf('本轮运行') >= 0 && gActiveText.indexOf('自动呼叫') >= 0 && gActiveText.indexOf('呼叫原因：Gemini 命中能力词：设计') >= 0 && gActiveText.indexOf('命中内网关键词（内网），DeepSeek 走内网通道') >= 0 && gActiveText.indexOf('待内网验证码批准') >= 0 && gActiveText.indexOf(sampleDigits2) >= 0 && gActiveText.indexOf('复制 /relay 命令') >= 0 && gActiveText.indexOf('还有 5:00 过期') >= 0 && gActiveText.indexOf('生成中') >= 0 && gActiveWsCap.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-spin') !== -1 }) && gActiveText.indexOf('排队中') >= 0)
+check2('task9 live bubbles: no outer panel, approval code, countdown, spinner and queue', !gActiveText.includes('本轮运行') && !gActiveText.includes('Gemini 命中能力词') && gActiveText.indexOf('待内网验证码批准') >= 0 && gActiveText.indexOf(sampleDigits2) >= 0 && gActiveText.indexOf('复制 /relay 命令') >= 0 && gActiveText.indexOf('还有 5:00 过期') >= 0 && gActiveText.indexOf('生成中') >= 0 && gActiveWsCap.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-spin') !== -1 }) && gActiveText.indexOf('排队中') >= 0)
 check2('task9 active run card: injected memory button shows count, no invented member 出差 DS', !gActiveText.includes('本轮带入的共享记忆') && gActiveWsCap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className === 'ec-group-head-member-name' }).length === 2)
 navigatorStub.clipboard = { writeText: function () { return Promise.resolve() } }
 let t9CopyReload = 0
@@ -2361,9 +2360,9 @@ const gDoneMessages = [
 const gDoneKnownGroup = Object.assign({}, gGroup, { messages: gDoneMessages, runs: [gRunDoneMember], activeRun: gRunDoneMember })
 const gDoneMemberCap = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: gDoneKnownGroup })))
 const gDoneCount = function (hay, needle) { return hay.split(needle).length - 1 }
-check2('task9 done member/synthesis already in messages is not duplicated; missing-member text shown once; string routeReason rendered', gDoneMemberCap.text.indexOf('DeepSeek 的实现方案') >= 0 && gDoneCount(gDoneMemberCap.text, 'DeepSeek 的实现方案') === 1 && gDoneCount(gDoneMemberCap.text, '整合后的最终方案') === 1 && gDoneCount(gDoneMemberCap.text, 'Gemini 暂时没有写入消息的异常结果') === 1 && gDoneMemberCap.text.indexOf('用户手动指定本轮成员') >= 0 && gDoneMemberCap.text.indexOf('DeepSeek·整合') >= 0)
+check2('task9 done member/synthesis already in messages is not duplicated; missing-member text shown once; routeReason hidden', gDoneMemberCap.text.indexOf('DeepSeek 的实现方案') >= 0 && gDoneCount(gDoneMemberCap.text, 'DeepSeek 的实现方案') === 1 && gDoneCount(gDoneMemberCap.text, '整合后的最终方案') === 1 && gDoneCount(gDoneMemberCap.text, 'Gemini 暂时没有写入消息的异常结果') === 1 && !gDoneMemberCap.text.includes('用户手动指定本轮成员') && gDoneMemberCap.text.indexOf('DeepSeek·整合') >= 0)
 const gSynthFailRun = Object.assign({}, gRunDoneMember, { id: 'r-synth-fail', status: 'partial', members: [], synthesis: { status: 'failed', error: '受控整合失败' } })
-const gSynthFailCap = capture(h(T.GroupRunCard, { t: t, group: Object.assign({}, gGroup, { runs: [gSynthFailRun] }), run: gSynthFailRun, messages: [], codes: new Map(), claimErrors: new Map(), now: gNow, onOpenHub: function () {}, onLoadMemories: function () {} }))
+const gSynthFailCap = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: { ...gGroup, runs: [gSynthFailRun] } })))
 check2('task9 synthesis failed displays controlled error', gSynthFailCap.text.indexOf('受控整合失败') >= 0 && gSynthFailCap.hosts.some(function (el) { return el.props.role === 'alert' }))
 
 // injected-memory expand: only loaded, current-group/global titles are shown
@@ -3727,7 +3726,7 @@ await (async function () {
   }
   const grpGem = Object.assign({}, gGroup, { synthesisExecutor: 'gemini', synthesis: true })
   const msgs = [{ id: 'gm-u', role: 'user', text: '两位回答', runId: 'r-gem-synth' }, { id: 'gm-s', role: 'member', memberId: 'gemini', displayName: 'Gemini', roleName: 'Gemini·整合', channel: 'agy', text: 'Gemini 写出的整合结果', runId: 'r-gem-synth', status: 'done' }]
-  const rc = capture(h(T.GroupRunCard, { t: t, group: grpGem, run: gemSynthRun, messages: msgs, codes: new Map(), claimErrors: new Map(), now: gNow, terminal: true, onOpenHub: function () {}, onLoadMemories: function () {} }))
+  const rc = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: { ...grpGem, runs: [gemSynthRun], activeRun: gemSynthRun, messages: msgs } })))
   check2('v16 run card: Gemini synthesis displays Gemini·整合 name (never DeepSeek·整合) with the configured executor wording', rc.text.indexOf('Gemini·整合') >= 0 && rc.text.indexOf('DeepSeek·整合') === -1 && rc.text.indexOf('Gemini 成员回答') >= 0)
   const mic = capture(h(T.GroupMessageItem, { t: t, msg: msgs[1], group: grpGem }))
   check2('v16 message item: Gemini·整合 message carries the integration tag and Gemini name', mic.text.indexOf('Gemini·整合') >= 0 && mic.text.indexOf('DeepSeek·整合') === -1 && mic.hosts.some(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-tag--integration') !== -1 && textOf(el) === 'Gemini·整合' }))
@@ -3761,36 +3760,9 @@ await (async function () {
 
 // --- v17 Phase A: layered context UI, citations, conservative voice cleanup ---
 await (async function () {
-  const runTrace = Object.assign({}, gRunDoneMember, {
-    id: 'r-v17-trace',
-    contextTraces: {
-      deepseek: {
-        version: 1, channel: 'intranet',
-        memory: { ids: ['gmem-1'], snapshots: [{ id: 'gmem-1', title: '项目约定', scope: 'group:g-abc123', chars: 12 }], chars: 20 },
-        recent: { hot: { turnIds: ['r-a'], messageIds: ['m-a', 'm-b'], truncatedMessageIds: ['m-b'], omittedCount: 1, chars: 100 }, cards: { turnIds: ['r-old1', 'r-old2'], omittedCount: 2, chars: 80 }, expanded: [{ messageId: 'm-old', reason: 'cited' }], chars: 200 },
-        profile: { confirmed: 2, inferred: 0, rulesOnly: true }, taskChars: 12, totalChars: 250,
-      },
-      gemini: {
-        version: 1, channel: 'agy',
-        memory: { ids: ['gmem-1', 'gmem-2'], snapshots: [{ id: 'gmem-1', title: '项目约定', scope: 'group:g-abc123', chars: 12 }, { id: 'gmem-2', title: '全局规范', scope: 'global', chars: 8 }], chars: 30 },
-        recent: { hot: { turnIds: ['r-a'], messageIds: ['m-a'], truncatedMessageIds: [], omittedCount: 0, chars: 60 }, cards: { turnIds: [], omittedCount: 0, chars: 0 }, expanded: [], chars: 60 },
-        profile: { confirmed: 3, inferred: 0, rulesOnly: false }, taskChars: 12, totalChars: 100,
-      },
-    },
-  })
-  const host = mountManual(T.GroupRunCard, { t: t, group: gGroup, run: runTrace, messages: [], codes: new Map(), claimErrors: new Map(), now: gNow, onOpenHub: function () {}, onLoadMemories: function () {}, onReload: function () {} })
-  host.flush()
-  const traceBtn = findOne(host.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-context-btn') !== -1 })
-  check2('v17 run card: per-member context trace button present; old 本轮记忆 label removed', !!traceBtn && treeText(host.output).indexOf('本轮带入（按成员）') >= 0 && treeText(host.output).indexOf('本轮记忆（') === -1)
-  if (traceBtn) traceBtn.props.onClick()
-  host.flush()
-  const openText = treeText(host.output)
-  const dsNode = findOne(host.output, function (el) { return el.props && el.props['data-member-id'] === 'deepseek' })
-  const gmNode = findOne(host.output, function (el) { return el.props && el.props['data-member-id'] === 'gemini' })
-  const dsText = dsNode ? treeText(dsNode) : ''
-  const gmText = gmNode ? treeText(gmNode) : ''
-  check2('v17 context trace: per-member shared memory totals, hot-original truncation/omission, profile counts rendered', openText.indexOf('回合卡 2 张 · 原文 1 条') >= 0 && openText.indexOf('最近原文 2 条（截断 1 条）') >= 0 && openText.indexOf('省略 3 条') >= 0)
-  host.unmount()
+  const run = { ...gRunFull, contextTraces: { gemini: { recent: { hot: {} } } } }
+  const cap = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: { ...gGroup, activeRun: run } })))
+  check2('live bubbles omit context traces', !cap.text.includes('本轮带入') && !cap.hosts.some(el => el.props.className?.includes('ec-group-context-')))
 })()
 
 await (async function () {
@@ -3916,7 +3888,7 @@ const v20RunJumpProps = function (member) {
 const v20DsRunningHost = mountManual(T.GroupMemberRunCard, v20RunJumpProps({ memberId: 'deepseek', channel: 'local', status: 'running' }))
 v20DsRunningHost.flush()
 const v20DsJumpBtn = findOne(v20DsRunningHost.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-open-dm') !== -1 })
-check2('v20 Phase 1b running DeepSeek card renders 去私聊看过程 → and jumps to deepseek DM', !!v20DsJumpBtn && textOf(v20DsJumpBtn).indexOf('去私聊看过程') >= 0)
+check2('v20 Phase 1b running DeepSeek card renders 私聊看过程 → and jumps to deepseek DM', !!v20DsJumpBtn && textOf(v20DsJumpBtn).indexOf('私聊看过程') >= 0)
 if (v20DsJumpBtn) v20DsJumpBtn.props.onClick()
 v20DsRunningHost.unmount()
 
@@ -3928,7 +3900,7 @@ v20GemRunningHost.unmount()
 
 const v20NeedsUserHost = mountManual(T.GroupMemberRunCard, v20RunJumpProps({ memberId: 'deepseek', channel: 'local', status: 'needs_user', waitReason: '等待在私聊会话中处理审批或问答' }))
 v20NeedsUserHost.flush()
-const v20ApprovalBtn = findOne(v20NeedsUserHost.output, function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-open-dm') !== -1 })
+const v20ApprovalBtn = findOne(v20NeedsUserHost.output, function (el) { return el.type === 'button' && textOf(el).includes('处理审批') && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-open-dm') !== -1 })
 check2('v20 Phase 1b needs_user card renders 去私聊处理审批 → without hubSessionId and jumps to deepseek DM', !!v20ApprovalBtn && v20ApprovalBtn.props.disabled === false && textOf(v20ApprovalBtn).indexOf('去私聊处理审批') >= 0)
 if (v20ApprovalBtn) v20ApprovalBtn.props.onClick()
 v20NeedsUserHost.unmount()
@@ -4045,12 +4017,12 @@ const v21ParCap = capture(h(T.GroupWorkspace, {
   onCancelGroup: function (rid) { v21CancelCalls.push(rid === undefined ? 'ALL' : rid); return Promise.resolve({ ok: true }) },
   onUpdateGroup: function () {}, onSaveMemory: function () {}, onDeleteMemory: function () {},
 }))
-const v21RunCards = v21ParCap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-run-card') !== -1 })
+const v21RunCards = v21ParCap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-live-assistant') !== -1 })
 check2('v21 GroupWorkspace renders multiple parallel activeRuns cards',
   v21RunCards.length === 2 && v21RunCards[0].props['data-run-id'] === 'run-par-ds' && v21RunCards[1].props['data-run-id'] === 'run-par-gem')
 const v21PerRunCancelBtns = v21ParCap.hosts.filter(function (el) { return el.type === 'button' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-run-cancel') !== -1 })
-check2('v21 GroupRunCard renders per-run cancel button (停止本轮) on each active card',
-  v21PerRunCancelBtns.length === 2 && textOf(v21PerRunCancelBtns[0]) === '停止本轮')
+check2('v21 live bubble renders per-run cancel button (停止本轮) on each active card',
+  v21PerRunCancelBtns.length === 2 && textOf(v21PerRunCancelBtns[0]) === '停止' && v21PerRunCancelBtns[0].props.title === '停止本轮')
 v21PerRunCancelBtns[1].props.onClick()
 const v21Stop = v21ParCap.hosts.find(el => el.props.className === 'ec-stop-btn ec-native-primary')
 await settle(0)
@@ -4527,13 +4499,11 @@ await (async function () {
   check2('waveA T2 GroupWorkspace codex: member list/header show ChatGPT, message header no longer renders roleName, @mentions highlighted, host codex avatar image shown', codexWsCap.text.indexOf('ChatGPT') >= 0 && codexWsCap.text.indexOf('编码/实现/调试（峰期主力）') === -1 && mentionHosts.length >= 3 && mentionHosts.map(function (el) { return textOf(el) }).join('|').indexOf('@ChatGPT') >= 0 && codexWsCap.hosts.some(function (el) { return el.type === 'img' && el.props.src === '/agy-panel/avatar/codex.png' }) && codexWsCap.hosts.filter(function (el) { return el.type === 'img' && el.props.src === '/agy-panel/avatar/codex.png' }).length >= 2)
   const routeHosts = codexWsCap.hosts.filter(function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-group-msg-route') !== -1 })
   const pillRouteHosts = codexWsCap.hosts.filter(function (el) { return typeof el.props['data-route-reason'] === 'string' && el.props['data-route-reason'].indexOf('自动路由：DeepSeek 峰期') >= 0 })
-  check2('route reason on run pill only', routeHosts.length === 0 && pillRouteHosts.length >= 1 && pillRouteHosts.some(function (el) { return typeof el.props.title === 'string' && el.props.title.indexOf('→ ChatGPT') >= 0 }))
+  check2('route reasons stay out of headers and pills', !routeHosts.length && !pillRouteHosts.length)
   const handoffHost = codexWsCap.hosts.filter(function (el) { return el.props && el.props['data-handoff-to'] === 'codex' })[0]
   check2('v22 GroupWorkspace handoff card for ChatGPT target renders with its display name', !!handoffHost && textOf(handoffHost).indexOf('ChatGPT') >= 0 && textOf(handoffHost).indexOf('接手前端实现') >= 0)
-  const pillCap = capture(h(T.GroupRunPill, { t: t, status: 'running', reason: '自动路由：DeepSeek 峰期 + ChatGPT 5h 剩 98% → ChatGPT', showReason: true }))
-  check2('v22 GroupRunPill reason prop: title + data-route-reason, visible when showReason=true', pillCap.hosts[0].props.title.indexOf('自动路由') === 0 && pillCap.hosts[0].props['data-route-reason'].indexOf('→ ChatGPT') > 0 && pillCap.text.indexOf('自动路由：DeepSeek 峰期') >= 0)
   const codexMemberCap = capture(h(T.GroupMemberRunCard, gRunMemberProps({ memberId: 'codex', channel: 'codex', status: 'running' }, { meta: undefined })))
-  check2('v22/v23 GroupMemberRunCard codex without group meta: ChatGPT fallback name, Codex channel, host codex avatar image, running pill', codexMemberCap.text.indexOf('ChatGPT') >= 0 && codexMemberCap.text.indexOf('Codex') >= 0 && codexMemberCap.hosts.some(function (el) { return el.type === 'img' && el.props.src === '/agy-panel/avatar/codex.png' }) && codexMemberCap.text.indexOf('生成中') >= 0)
+  check2('v22/v23 GroupMemberRunCard codex without group meta: ChatGPT fallback name, no channel pill, host codex avatar image, running pill', codexMemberCap.text.indexOf('ChatGPT') >= 0 && !codexMemberCap.text.includes('Codex') && codexMemberCap.hosts.some(function (el) { return el.type === 'img' && el.props.src === '/agy-panel/avatar/codex.png' }) && codexMemberCap.text.indexOf('生成中') >= 0)
   expect('v22 groupHandoffTarget accepts ChatGPT as target with effort', (function () {
     const info = T.groupHandoffTarget(gCodexGroup, { to: 'codex', task: '接手前端', report: 'docs/r.md', effort: 'high' })
     return !!info && info.to === 'codex' && info.target.displayName === 'ChatGPT' && info.effort === 'high' && T.groupHandoffTarget(gGroup, { to: 'codex', task: 'x' }) === null
@@ -4932,6 +4902,7 @@ await (async () => {
   box.unmount(); strip.unmount()
 })()
 
+await liveTurnSmoke({ T, h, t, capture, textOf, findOne, mountManual, check2, group: gGroup, gWorkspaceProps })
 await markdownSmoke({ T, t, h, capture, textOf, findOne, mountManual, navigatorStub, check2, group: gGroup, vmJsonResponse })
 
 const lines = []

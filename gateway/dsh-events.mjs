@@ -296,3 +296,46 @@ export function extractTurnInfo(records, { afterSeq = -1, requestId = '' } = {})
   }
   return out
 }
+
+// Only consume sequenced records inside the group request's own turn.
+// Never project assistant text, tool arguments or raw tool output.
+export function createTurnProgressReader(onEvent) {
+  let cursor = -1
+  function project(type, data) {
+    if (!data || typeof data !== 'object') return
+    if (/^(?:assistant\/)?(?:thought|thinking|reasoning)(?:_delta|\/delta)?$/.test(type)) {
+      const text = data.text ?? data.delta ?? data.thinking ?? data.reasoning ?? data.thought
+      if (typeof text === 'string' && text) onEvent({ type: 'thought_delta', text })
+      return
+    }
+    const callId = data.toolCallId ?? data.callId ?? data.tool_use_id ?? data.id
+    const name = data.name || data.toolName || data.tool_name
+    if (!callId) return
+    if (['tool/start', 'tool/call', 'tool_call', 'tool_use', 'tool-call'].includes(type)) {
+      onEvent({ type: 'tool_call', callId, name })
+    } else if (['tool/end', 'tool/result', 'tool_result', 'tool-result'].includes(type)) {
+      const ok = data.ok !== false && !data.isError && !data.error && data.status !== 'failed'
+      onEvent({ type: 'tool_result', callId, name, ok, summary: data.summary })
+    }
+  }
+  return function report(records, userSeq) {
+    if (!onEvent || userSeq < 0) return
+    let inside = false
+    for (const record of records) {
+      const ev = eventOfRecord(record)
+      if (!Number.isFinite(ev?.seq)) continue
+      if (ev.seq === userSeq && ev.type === 'user/message') { inside = true; continue }
+      if (!inside) continue
+      if (['turn/end', 'turn/start', 'user/message'].includes(ev.type)) break
+      if (ev.seq <= cursor || ev.seq <= userSeq) continue
+      cursor = ev.seq
+      try {
+        project(ev.type, ev.data ?? ev)
+        const blocks = ev.data?.message?.content
+        if (['assistant/message', 'tool/message'].includes(ev.type) && Array.isArray(blocks)) {
+          for (const block of blocks) project(block?.type, block)
+        }
+      } catch { /* Unsupported host events are optional. */ }
+    }
+  }
+}

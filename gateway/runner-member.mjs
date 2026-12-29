@@ -1,8 +1,9 @@
+import { normalize } from './normalize.mjs'
 import { withFiles } from './attachments.mjs'
 import { buildEffortRecord, sleepAbortable, roomSessionIdOf, groupRequestId, safeErrorMessage, parseGroupHandoffTail } from './runner-prompt.mjs'
 import { DEFAULT_MEMBER_TIMEOUT_SEC, redactSensitiveText } from './repo-rooms.mjs'
 import { isQuotaExhaustedError } from './cooldown.mjs'
-export function createRunnerMember({ activeMemberTurns, attachments, lifecycle, store, adapters, currentAdapters, now, geminiBusyWaitMs, geminiBusyRetryMs, memberTimeoutMsOverride, cooldown, distiller, codexPanel, storeCode, clearCode, getActiveCodes }) {
+export function createRunnerMember({ progress, activeMemberTurns, attachments, lifecycle, store, adapters, currentAdapters, now, geminiBusyWaitMs, geminiBusyRetryMs, memberTimeoutMsOverride, cooldown, distiller, codexPanel, storeCode, clearCode, getActiveCodes }) {
   function updateMemberState(groupId, runId, memberId, patch) {
     store.updateRun(groupId, runId, (r) => {
       const item = r.members.find(m => m.memberId === memberId)
@@ -11,7 +12,7 @@ export function createRunnerMember({ activeMemberTurns, attachments, lifecycle, 
     })
   }
 
-  async function runGeminiWithBusyRetry({ images, media, displayPrompt, callerKey, cwd, prompt, model, effort, signal, timeoutMs, groupId, runId, memberId, updateState = true }) {
+  async function runGeminiWithBusyRetry({ onEvent, images, media, displayPrompt, callerKey, cwd, prompt, model, effort, signal, timeoutMs, groupId, runId, memberId, updateState = true }) {
     const adapter = currentAdapters.gemini
     if (!adapter || typeof adapter.call !== 'function') {
       throw Object.assign(new Error('Gemini 通道暂不可用。'), { code: 'GEMINI_UNAVAILABLE' })
@@ -27,7 +28,7 @@ export function createRunnerMember({ activeMemberTurns, attachments, lifecycle, 
       attempts += 1
       if (updateState) updateMemberState(groupId, runId, memberId, { attempts, status: 'running', waitReason: undefined })
       try {
-        return await adapter.call({ images, attachments: media, displayPrompt, callerKey, cwd, prompt, model, effort, signal, timeoutMs, roomId:groupId, runId })
+        return await adapter.call({ onEvent, images, attachments: media, displayPrompt, callerKey, cwd, prompt, model, effort, signal, timeoutMs, roomId:groupId, runId })
       } catch (err) {
         if (signal.aborted || err?.name === 'AbortError') throw err
         if (isQuotaExhaustedError(err)) throw err
@@ -49,7 +50,7 @@ export function createRunnerMember({ activeMemberTurns, attachments, lifecycle, 
     }
   }
 
-  async function callCodexAdapter({ images, media, displayPrompt, group, runId, prompt, model = null, effort = null, signal, timeoutMs, callerKey = '', sessionId = undefined, persistSession = true }) {
+  async function callCodexAdapter({ onEvent, images, media, displayPrompt, group, runId, prompt, model = null, effort = null, signal, timeoutMs, callerKey = '', sessionId = undefined, persistSession = true }) {
     const codex = currentAdapters.codex
     if (!codex || typeof codex.call !== 'function') {
       throw Object.assign(new Error('ChatGPT（Codex）通道暂不可用，请稍后在面板检查登录状态。'), { code: 'CODEX_UNAVAILABLE' })
@@ -92,8 +93,13 @@ export function createRunnerMember({ activeMemberTurns, attachments, lifecycle, 
         sessionId: threadId, signal, timeoutMs,
         ...(turnId ? {
           onJobId: id => codexPanel.updateGroupJob(anchor, turnId, id),
-          onEvent: evt => codexPanel.pushGroupEvent?.(anchor, turnId, evt),
         } : {}),
+        onEvent(evt) {
+          if (turnId) codexPanel.pushGroupEvent?.(anchor, turnId, evt)
+          try {
+            for (const event of normalize(evt, 'codex')) onEvent?.(event)
+          } catch { /* Unsupported progress must not interrupt a reply. */ }
+        },
       })
       out = { ...res, ...(turnId ? { turnId } : {}) }
       if (turnId) codexPanel.finishGroupTurn(anchor, turnId, { ...out, sandbox, status: signal?.aborted ? 'cancelled' : 'completed' })
@@ -136,6 +142,7 @@ export function createRunnerMember({ activeMemberTurns, attachments, lifecycle, 
     const turnKey = run.id + ':' + memberId
     const slot = { groupId: group.id, runId: run.id, memberId, startedAt, signal, stagedHandoff: null }
     activeMemberTurns.set(turnKey, slot)
+    const live = progress.begin(run.id, memberId, signal)
 
     try {
       if (!sessionId && memberMeta.provider !== 'codex') throw Object.assign(new Error('房间会话尚未就绪，请稍后重试。'), { code: 'ROOM_ANCHOR_MISSING' })
@@ -151,7 +158,7 @@ export function createRunnerMember({ activeMemberTurns, attachments, lifecycle, 
         if (!relay || typeof relay.callIntranet !== 'function') {
           throw Object.assign(new Error('出差 DS 通道未就绪，请检查 dsh-relay-client 插件。'), { code: 'BRIDGE_UNAVAILABLE' })
         }
-        const res = await relay.callIntranet({
+        const res = await relay.callIntranet({ onEvent: live.onEvent,
           callerKey, roomId: group.id,
           cwd: group.cwd,
           prompt,
@@ -195,7 +202,7 @@ export function createRunnerMember({ activeMemberTurns, attachments, lifecycle, 
         }
         const reqId = groupRequestId(run.id, memberId)
         ctxRun.activeDeepseek = { sessionId, requestId: reqId, memberId }
-        const res = await ds.callLocal({ images,
+        const res = await ds.callLocal({ onEvent: live.onEvent, images,
           sessionId, roomId:group.id, cwd:group.cwd,
           prompt,
           signal,
@@ -227,7 +234,7 @@ export function createRunnerMember({ activeMemberTurns, attachments, lifecycle, 
     } else if (memberMeta.provider === 'gemini') {
         const geminiSinceMs = now()
         ctxRun.activeGemini = { callerKey, sinceMs: geminiSinceMs, memberId }
-        const res = await runGeminiWithBusyRetry({ images, media, displayPrompt,
+        const res = await runGeminiWithBusyRetry({ onEvent: live.onEvent, images, media, displayPrompt,
           callerKey,
           cwd: group.cwd,
           prompt,
@@ -247,7 +254,7 @@ export function createRunnerMember({ activeMemberTurns, attachments, lifecycle, 
       finalEffortRecord = buildEffortRecord({ requested: effort, resEffort: res?.effort, provider: 'gemini' })
     } else if (memberMeta.provider === 'codex') {
         ctxRun.activeCodex = { callerKey: `group:${group.id}:codex`, memberId }
-        const res = await callCodexAdapter({ images, media, displayPrompt,
+        const res = await callCodexAdapter({ onEvent: live.onEvent, images, media, displayPrompt,
           group, runId: run.id,
           prompt,
           model: memberMeta.modelId || null,
@@ -344,6 +351,7 @@ export function createRunnerMember({ activeMemberTurns, attachments, lifecycle, 
       })
       return { memberId, displayName: memberMeta.displayName, channel, status, error: errMsg }
     } finally {
+      live.close()
       activeMemberTurns.delete(turnKey)
       if (ctxRun.activeDeepseek && ctxRun.activeDeepseek.memberId === memberId) ctxRun.activeDeepseek = null
       if (ctxRun.activeGemini && ctxRun.activeGemini.memberId === memberId) ctxRun.activeGemini = null

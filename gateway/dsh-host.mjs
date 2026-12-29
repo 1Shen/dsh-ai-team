@@ -1,4 +1,4 @@
-import { DEFAULT_TIMEZONE, WAIT_SLICE_MS, makeError, sleepAbortable, extractTextFromAssistantEvent, extractAssistantText, applySessionEffort, EMPLOYEE_BUSY_MESSAGES, eventOfRecord, turnEndKindOfEvent, extractTurnInfo } from './dsh-events.mjs'
+import { createTurnProgressReader, DEFAULT_TIMEZONE, WAIT_SLICE_MS, makeError, sleepAbortable, extractTextFromAssistantEvent, extractAssistantText, applySessionEffort, EMPLOYEE_BUSY_MESSAGES, eventOfRecord, turnEndKindOfEvent, extractTurnInfo } from './dsh-events.mjs'
 export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
   const getSc = typeof sessionControllerOrGetter === 'function'
     ? sessionControllerOrGetter
@@ -36,9 +36,11 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
     }
   }
 
-  async function readTurnInfo(sc, sessionId, reqId, afterSeq, signal) {
+  async function readTurnInfo(sc, sessionId, reqId, afterSeq, signal, report) {
     const records = await readEventRecords(sc, sessionId, signal)
-    return extractTurnInfo(records, { afterSeq, requestId: reqId })
+    const info = extractTurnInfo(records, { afterSeq, requestId: reqId })
+    if (info.started) report(records, info.userSeq)
+    return info
   }
 
   async function listSessionSummaries(sc) {
@@ -146,7 +148,7 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
     prompt, images,
     signal,
     timeoutMs = 600_000,
-    onStatus,
+    onStatus, onEvent,
     requestId,
     effort,
   }) {
@@ -161,6 +163,7 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
     const unlimited = timeoutMs === null
     const deadline = unlimited ? null : nowFn() + Math.max(1000, Number(timeoutMs) || 600_000)
     const reqId = requestId || `ec-grp-${nowFn().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    const report = createTurnProgressReader(onEvent)
     let promptAccepted = false
     let afterSeq = -1
 
@@ -200,7 +203,7 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
 
       for (;;) {
         if (signal?.aborted) throw makeError('ABORTED', '已取消。', 'AbortError')
-        let slice = waitSliceMs
+        let slice = onEvent ? Math.min(waitSliceMs, 1500) : waitSliceMs
         if (deadline !== null) {
           const remaining = deadline - nowFn()
           if (remaining <= 0) throw makeError('TIMEOUT', 'DeepSeek 响应超时。', 'TimeoutError')
@@ -217,7 +220,7 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
 
         if (waitRes?.reason === 'input-required') {
           if (!notifiedNeedsUser) {
-            lastInfo = await readTurnInfo(sc, targetId, reqId, afterSeq, signal)
+            lastInfo = await readTurnInfo(sc, targetId, reqId, afterSeq, signal, report)
             if (lastInfo.started && !lastInfo.ended) {
               notifiedNeedsUser = true
               try { onStatus?.('needs_user', { pendingInput: waitRes.state?.pendingInput || [] }) } catch { /* ignore */ }
@@ -243,7 +246,7 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
         const reason = waitRes?.reason
         if (reason !== 'idle' && reason !== 'timeout') break
 
-        lastInfo = await readTurnInfo(sc, targetId, reqId, afterSeq, signal)
+        lastInfo = await readTurnInfo(sc, targetId, reqId, afterSeq, signal, report)
         const ourTurnEnded = !!(lastInfo && lastInfo.started && lastInfo.ended)
         const rawState = waitRes?.state && typeof waitRes.state === 'object' ? waitRes.state : {}
         let mainBusy = isBusyState(rawState)
@@ -305,7 +308,7 @@ export function createDeepSeekAdapter(sessionControllerOrGetter, options = {}) {
       const eventsAvailable = typeof sc.events === 'function'
       let info = (lastInfo && lastInfo.started) ? lastInfo : null
       if (!info || (!info.started && eventsAvailable)) {
-        info = await readTurnInfo(sc, targetId, reqId, afterSeq, signal)
+        info = await readTurnInfo(sc, targetId, reqId, afterSeq, signal, report)
       }
       let finalText = null
       if (sawChildren) {
@@ -395,7 +398,7 @@ export function createRelayAdapter(bridgeOrGetter) {
     title,
     signal,
     timeoutMs = 600_000,
-    onStatus,
+    onStatus, onEvent,
     onCode,
   }) {
     const bridge = getBridge()
@@ -435,7 +438,30 @@ export function createRelayAdapter(bridgeOrGetter) {
       try { onStatus?.('running', { requestId }) } catch { /* ignore */ }
     }
 
+    // getRequest reads the local bridge cache. waitTerminal remains the only waiter.
+    let pending = req.state === 'pending'
+    let previous = ''
+    const readProgress = () => {
+      try {
+        const current = bridge.getRequest(requestId)
+        if (!current || signal?.aborted) return
+        if (pending && ['approved', 'queued', 'running', 'uploading', 'downloading'].includes(current.state)) {
+          pending = false
+          onStatus?.('running', { requestId })
+        }
+        if (typeof current.progress === 'string' && current.progress !== previous) {
+          previous = current.progress
+          onEvent?.({ type: 'progress', text: previous })
+        }
+      } catch { /* Optional progress must not affect terminal delivery. */ }
+    }
+    let timer
     try {
+      if (onEvent && typeof bridge.getRequest === 'function') {
+        readProgress()
+        timer = setInterval(readProgress, 1000)
+        timer.unref?.()
+      }
       let outcome
       if (timeoutMs === null) {
         for (;;) {
@@ -473,6 +499,8 @@ export function createRelayAdapter(bridgeOrGetter) {
         throw makeError('TIMEOUT', '等待内网任务超时，远端可能仍在执行。', 'TimeoutError')
       }
       throw err
+    } finally {
+      clearInterval(timer)
     }
   }
 

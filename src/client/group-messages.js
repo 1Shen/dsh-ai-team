@@ -1,7 +1,7 @@
 import React from 'react'
-import { Avatar, CollapsibleText, MessageAttachments, Spinner, revealErrorText, revealPath } from './primitives.js'
+import { Avatar, CollapsibleText, MessageAttachments, Spinner, ToolGroup, revealErrorText, revealPath } from './primitives.js'
 import { MarkdownContent } from './markdown.js'
-import { groupCallModeKey, groupMemberAvatarKind, groupMemberDmEmployee, groupModelMembers, groupNormalizeEffortChoice, groupRouteReasonArray, groupRunHasMemberMessage, groupRunHasSynthesisMessage, groupStatusKey, groupSynthesisExecutorOf, groupSynthesisRoleName, isGroupSynthesisRoleName } from './group-helpers.js'
+import { groupMemberAvatarKind, groupMemberDmEmployee, groupNormalizeEffortChoice, groupStatusKey, isGroupSynthesisRoleName } from './group-helpers.js'
 import { copyText, remoteErrorText } from './api.js'
 import { formatRemoteCountdown } from './remote-status.js'
 const h = React.createElement
@@ -9,32 +9,58 @@ const useState = React.useState
 export function GroupRunPill(props) {
   const t = props.t
   const status = typeof props.status === 'string' ? props.status : ''
-  const reason = typeof props.reason === 'string' && props.reason.trim() ? props.reason.trim() : ''
-  const cls = status === 'running' ? 'running'
-    : (status === 'queued' || status === 'pending_approval' || status === 'needs_user' || status === 'partial'
+  const cls = (status === 'queued' || status === 'pending_approval' || status === 'needs_user' || status === 'partial'
       || status === 'waiting_handoff' || status === 'needs_handoff' || status === 'skipped') ? 'warn'
       : (status === 'failed' || status === 'timeout') ? 'failed'
         : status === 'done' ? 'ok' : 'idle'
-  const spin = status === 'running'
   const dotStyle = cls === 'warn' ? { background: 'var(--dsw-alias-state-warn-primary)' }
     : cls === 'failed' ? { background: 'var(--dsw-alias-state-error-primary)' }
       : cls === 'idle' ? { background: 'var(--dsw-alias-state-idle-primary)' } : undefined
-  return h('span', {
-    className: 'ec-pill ec-pill--' + cls,
-    title: reason || undefined, 'data-route-reason': reason || undefined,
-  },
-    spin ? h(Spinner, { small: true }) : h('span', { className: 'ec-pill-dot', style: dotStyle }),
-    h('span', null, t(groupStatusKey(status))),
-    reason && props.showReason === true ? h('span', { className: 'ec-group-run-pill-reason' }, reason) : null)
+  return h('span', { className: 'ec-pill ec-pill--' + cls },
+    h('span', { className: 'ec-pill-dot', style: dotStyle }),
+    h('span', null, t(groupStatusKey(status))))
 }
 
-export function GROUP_channelLabel(t, channel) {
-  if (channel === 'intranet') return t('groupChannelIntranet')
-  if (channel === 'agy') return t('groupChannelAgy')
-  if (channel === 'codex') return t('groupChannelCodex')
-  if (channel === 'gemini-app') return t('groupChannelGeminiAppShort')
-  if (channel === 'local') return t('groupChannelLocal')
-  return ''
+function groupBubble({ t, displayName, kind, channel, integration, live, highlight, attrs, controls, body, footer }) {
+  const isGeminiApp = channel === 'gemini-app'
+  return h('div', {
+    className: 'ec-assistant ec-group-assistant' + (live ? ' ec-group-live-assistant' : '') + (highlight ? ' ec-group-member-highlight' : ''),
+    'data-channel': channel, ...attrs,
+  },
+    h('span', { className: 'ec-assistant-av' }, h(Avatar, { kind, size: 28, alt: displayName })),
+    h('div', { className: 'ec-assistant-body ec-group-msg-col' },
+      h('div', { className: 'ec-group-msg-head' },
+        h('span', { className: 'ec-group-msg-name' + (isGeminiApp ? ' ec-group-msg-name--gemini-app' : '') }, isGeminiApp ? t('groupChannelGeminiApp') : displayName),
+        integration ? h('span', { className: 'ec-group-tag ec-group-tag--integration' }, integration) : null,
+        channel === 'intranet' ? h('span', { className: 'ec-group-tag ec-group-tag--intranet' }, t('groupChannelIntranet')) : null,
+        controls),
+      h('div', { className: 'ec-group-msg-card' }, body),
+      footer))
+}
+
+function LiveThinking({ t, text }) {
+  const [expanded, setExpanded] = useState(false)
+  const previewRef = React.useRef(null)
+  const [clipped, setClipped] = useState(false)
+  const preview = Array.from(text.split('\n').slice(-4).join('\n')).slice(-240).join('')
+  // A narrow bubble can wrap even a short thought beyond four visual lines.
+  React.useEffect(() => {
+    const el = previewRef.current
+    if (!el || expanded || preview !== text) return
+    const measure = () => setClipped(el.firstElementChild?.offsetHeight > el.clientHeight + 1)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [expanded, preview, text])
+  return h('div', { className: 'ec-group-live-think' },
+    expanded ? h('pre', { className: 'ec-group-live-think-full' }, text)
+      : h('div', { className: 'ec-group-live-think-preview', ref: previewRef }, h('span', null, preview)),
+    expanded || clipped || preview !== text ? h('button', {
+      type: 'button', className: 'ec-link ec-group-live-think-toggle', 'aria-expanded': expanded,
+      onClick: () => setExpanded(value => !value),
+    }, expanded ? t('groupThinkCollapse') : t('groupThinkExpand')) : null)
 }
 
 export function GroupMemberRunCard(props) {
@@ -43,7 +69,7 @@ export function GroupMemberRunCard(props) {
   const meta = props.meta || {
     id: member.memberId || '',
     provider: member.memberId === 'gemini' ? 'gemini' : (member.memberId === 'codex' ? 'codex' : 'deepseek'),
-    displayName: member.memberId === 'codex' ? 'ChatGPT' : (member.memberId || ''),
+    displayName: ({ codex: 'ChatGPT', gemini: 'Gemini', deepseek: 'DeepSeek', ds_intranet: '出差 DS' })[member.memberId] || member.memberId,
     roleName: '',
   }
   const status = member.status || 'queued'
@@ -65,7 +91,6 @@ export function GroupMemberRunCard(props) {
       if (typeof props.onReload === 'function') props.onReload()
     }, function () { setCopyState('failed') })
   }
-  const channelLabel = GROUP_channelLabel(t, channel)
   const dmEmployee = groupMemberDmEmployee(member, meta)
   const canOpenDm = typeof props.onOpenMemberDm === 'function'
   const openDm = function () {
@@ -73,18 +98,32 @@ export function GroupMemberRunCard(props) {
   }
   const errMentionsDm = typeof member.error === 'string' && member.error.indexOf('私聊') !== -1
   const kids = []
-  kids.push(h('div', { key: 'head', className: 'ec-group-member-run-head' },
-    h(Avatar, { kind: groupMemberAvatarKind(meta), size: 26, alt: meta.displayName || memberId }),
-    h('span', { className: 'ec-group-member-run-name' }, meta.displayName || memberId),
-    channelLabel ? h('span', { className: 'ec-group-tag' + (channel === 'intranet' ? ' ec-group-tag--intranet' : '') }, channelLabel) : null,
-    h(GroupRunPill, { t: t, status: status })))
+  const run = props.run || {}
+  const active = ['queued', 'running', 'needs_user', 'pending_approval'].includes(status)
+  const isSynth = props.isSynthesis
+  const controls = h(React.Fragment, null,
+    status === 'running'
+      ? h('span', { className: 'ec-group-live-status', role: 'status' }, h(Spinner, { small: true }), t('groupThinkingStatus'))
+      : h(GroupRunPill, { t, status }),
+    canOpenDm && (status === 'running' || status === 'queued' || status === 'needs_user')
+      ? h('button', { type: 'button', className: 'ec-link ec-group-open-dm', onClick: openDm }, t('groupOpenMemberDm')) : null,
+    active && props.onCancel ? h('button', {
+      type: 'button', className: 'ec-link ec-group-run-cancel', disabled: props.canceling,
+      title: t('groupRunCancelBtn'), onClick: () => props.onCancel(run.id),
+    }, props.canceling ? t('groupCancelling') : t('groupStopShort')) : null)
   if (status === 'queued') {
     kids.push(h('div', { key: 'queued', className: 'ec-group-note' }, t('groupQueuedText') + (member.waitReason ? ' · ' + String(member.waitReason) : '') + (member.error ? ' · ' + String(member.error) : '')))
   } else if (status === 'running') {
-    kids.push(h('div', { key: 'running', className: 'ec-group-note' },
-      h(Spinner, { small: true }),
-      ' ' + t('groupRunningText') + (member.waitReason ? ' · ' + String(member.waitReason) : ''),
-      canOpenDm ? h('button', { type: 'button', className: 'ec-link ec-group-open-dm', onClick: openDm }, t('groupOpenMemberDm')) : null))
+    const live = member.live || {}
+    const started = new Date(member.startedAt)
+    if (Array.isArray(live.timeline) && live.timeline.length) {
+      kids.push(h(ToolGroup, { key: 'tools', t, tools: live.timeline, now: props.now,
+        turn: { status, started_at: Number.isFinite(started.getTime()) ? started.toISOString() : undefined } }))
+    }
+    if (live.thinkingText?.trim()) kids.push(h(LiveThinking, { key: 'thinking', t, text: live.thinkingText.trim() }))
+    if (live.progressText) kids.push(h('div', { key: 'progress', className: 'ec-note' }, live.progressText))
+    if (!kids.length) kids.push(h('div', { key: 'running', className: 'ec-group-note' },
+      t('groupRunningText') + (member.waitReason ? ' · ' + String(member.waitReason) : '')))
   } else if (status === 'pending_approval') {
     kids.push(h('div', { key: 'wait', className: 'ec-note' }, member.waitReason ? String(member.waitReason) : t('groupStatusPendingApproval')))
     if (codeEntry && typeof codeEntry.code === 'string' && codeEntry.code) {
@@ -113,7 +152,7 @@ export function GroupMemberRunCard(props) {
     kids.push(h('div', { key: 'failed', className: 'ec-error-item ec-group-member-error', role: 'alert' },
       h('div', { className: 'ec-group-member-error-title' }, t(groupStatusKey(status))),
       h('div', null,
-        member.error ? String(member.error) : t(status === 'timeout' ? 'groupMemberTimeoutFallback' : 'groupMemberFailedFallback'),
+        member.error ? String(member.error) : t(isSynth ? 'groupSynthesisFailedFallback' : status === 'timeout' ? 'groupMemberTimeoutFallback' : 'groupMemberFailedFallback'),
         canOpenDm && errMentionsDm ? h('button', { type: 'button', className: 'ec-link ec-group-open-dm', onClick: openDm }, t('groupOpenMemberDmView')) : null)))
   } else if (status === 'cancelled') {
     kids.push(h('div', { key: 'cancelled', className: 'ec-group-cancel-note' },
@@ -121,52 +160,24 @@ export function GroupMemberRunCard(props) {
       canOpenDm && errMentionsDm ? h('button', { type: 'button', className: 'ec-link ec-group-open-dm', onClick: openDm }, t('groupOpenMemberDmView')) : null))
   } else if (status === 'done') {
     if (!props.hasMessage && member.text) kids.push(h(MarkdownContent, { key: 'done-text', collapsible: true, t: t, text: String(member.text), className: 'ec-group-msg-text' }))
-    else if (!props.hasMessage) kids.push(h('div', { key: 'done-note', className: 'ec-note' }, t('groupDoneInMessages')))
-    else kids.push(h('div', { key: 'done-note', className: 'ec-note' }, t('groupDoneInMessages')))
+    else return null
   } else {
     kids.push(h('div', { key: 'unknown', className: 'ec-note' }, t('groupStatusUnknown') + (member.error ? ' · ' + String(member.error) : '')))
   }
-  return h('div', {
-    className: 'ec-group-member-run' + (props.highlight === true ? ' ec-group-member-highlight' : ''),
-    'data-member-id': memberId,
-    'data-remote-request-id': typeof member.remoteRequestId === 'string' && member.remoteRequestId ? member.remoteRequestId : undefined,
-  }, kids)
+  return groupBubble({
+    t, kind: groupMemberAvatarKind(meta), channel, live: true, highlight: props.highlight,
+    displayName: member.displayName || meta.displayName || memberId,
+    integration: isSynth ? t('groupIntegrationTag') : null,
+    attrs: { 'data-run-id': run.id, 'data-member-id': memberId, 'data-member-status': status,
+      'data-remote-request-id': member.remoteRequestId || undefined },
+    controls, body: kids,
+  })
 }
 
-export function GroupRunCard(props) {
-  const t = props.t
-  const group = props.group || {}
-  const run = props.run
-  if (!run || !run.id) return null
-  const messages = Array.isArray(props.messages) ? props.messages : []
-  const members = Array.isArray(run.members) ? run.members : []
-  const calledCount = Array.isArray(run.called) ? run.called.length : members.length
-  const modelList = groupModelMembers(group)
-  const allowed = members.filter(function (m) {
-    if (!m) return false
-    const meta = modelList.find(function (x) { return x && x.id === m.memberId })
-    return !!meta || m.memberId === 'deepseek' || m.memberId === 'gemini' || m.memberId === 'codex'
-  })
-  const reasons = groupRouteReasonArray(run.routeReason)
-  const routeText = reasons.length ? reasons.join('；') : ''
-  const synth = run.synthesis && run.synthesis.status && run.synthesis.status !== 'none' ? run.synthesis : null
-  const configuredSynthMember = !synth && Array.isArray(group.members) ? group.members.find(function (m) { return m && m.id === (group.synthesisExecutor || 'gemini') }) : null
-  const configuredSynthProvider = synth ? groupSynthesisExecutorOf(synth) : (configuredSynthMember ? configuredSynthMember.provider : (group.synthesisExecutor === 'deepseek' ? 'deepseek' : 'gemini'))
-  const synthLabel = synth && typeof synth.roleName === 'string' && synth.roleName
-    ? synth.roleName
-    : (configuredSynthMember && configuredSynthMember.displayName ? configuredSynthMember.displayName + '·整合' : groupSynthesisRoleName(configuredSynthProvider))
-  const synthAvatarKind = configuredSynthProvider === 'gemini' ? 'gemini' : (configuredSynthProvider === 'codex' ? 'codex' : 'deepseek')
-  const hasSynthMessage = groupRunHasSynthesisMessage(messages, run.id)
-  const integPair = useState(false)
-  const integrating = integPair[0]
-  const setIntegrating = integPair[1]
-  const integErrPair = useState('')
-  const integErr = integErrPair[0]
-  const setIntegErr = integErrPair[1]
-  const doneMemberCount = allowed.filter(function (m) { return m && m.status === 'done' && typeof m.text === 'string' && m.text.trim() }).length
-  const synthFinished = hasSynthMessage || !!(synth && synth.status === 'done')
-  const synthRunning = !!(synth && synth.status === 'running')
-  const canIntegrate = !synthFinished && !synthRunning && doneMemberCount >= 2 && (run.status === 'done' || run.status === 'partial') && typeof props.onIntegrate === 'function'
+export function GroupIntegrateBar(props) {
+  const { t, group, run } = props
+  const [integrating, setIntegrating] = useState(false)
+  const [integErr, setIntegErr] = useState('')
   const doIntegrate = function () {
     if (integrating || typeof props.onIntegrate !== 'function') return
     setIntegrating(true)
@@ -179,81 +190,12 @@ export function GroupRunCard(props) {
       setIntegErr(remoteErrorText(t, err, 'groupIntegrateFailed'))
     })
   }
-  const tracePair = useState(false)
-  const traceOpen = tracePair[0]
-  const setTraceOpen = tracePair[1]
-  const rawTraces = run.contextTraces && typeof run.contextTraces === 'object' ? run.contextTraces : null
-  const traceRows = rawTraces ? allowed.map(function (m) {
-    const trace = rawTraces[m.memberId]
-    if (!trace || typeof trace !== 'object') return null
-    const meta = modelList.find(function (x) { return x && x.id === m.memberId }) || null
-    return { memberId: m.memberId, name: (meta && meta.displayName) || (m.displayName || m.memberId), trace: trace }
-  }).filter(Boolean) : []
-  return h('div', {
-    className: 'ec-group-run-card' + (props.terminal ? ' ec-group-run-card--terminal' : '') + (props.highlight === true ? ' ec-group-highlight' : ''),
-    'data-run-id': run.id,
-  },
-    h('div', { className: 'ec-group-run-head' },
-      h(GroupRunPill, { t: t, status: run.status || 'queued', reason: routeText || undefined }),
-      h('span', { className: 'ec-group-run-title' }, t(props.terminal ? 'groupLastRunTitle' : 'groupCurrentRunTitle')),
-      h('span', { className: 'ec-pill ec-pill--idle' }, h('span', null, t(groupCallModeKey(run.callMode)))),
-      h('button', { type: 'button', className: 'ec-link ec-group-run-refresh', onClick: function () { if (typeof props.onReload === 'function') props.onReload() } }, t('refresh')),
-      !props.terminal && typeof props.onCancel === 'function' ? h('button', {
-        type: 'button', className: 'ec-link ec-group-run-cancel', disabled: props.canceling === true,
-        onClick: function () { props.onCancel(run.id) },
-      }, props.canceling === true ? t('groupCancelling') : t('groupRunCancelBtn')) : null),
-    routeText ? h('div', { className: 'ec-group-route-reason' }, t('groupRouteReasonLabel') + '：' + routeText) : null,
-    allowed.length ? h('div', { className: 'ec-group-run-members' }, allowed.map(function (m) {
-      const meta = modelList.find(function (x) { return x && x.id === m.memberId }) || null
-      const key = 'm-' + m.memberId
-      const hasMsg = groupRunHasMemberMessage(messages, run.id, m)
-      return h(GroupMemberRunCard, { key: key, t: t, groupId: group.id, run: run, member: m, meta: meta, hasMessage: hasMsg, codes: props.codes, claimErrors: props.claimErrors, now: props.now, onOpenHub: props.onOpenHub, onOpenMemberDm: props.onOpenMemberDm, onReload: props.onReload, onCancel: props.onCancel, canceling: props.canceling, highlight: !!(props.highlight === true && ((props.highlightMemberId && props.highlightMemberId === m.memberId) || (props.highlightRemoteRequestId && props.highlightRemoteRequestId === m.remoteRequestId))) })
-    })) : null,
-    synth ? h('div', { className: 'ec-group-synth' },
-      h('div', { className: 'ec-group-synth-head' },
-        h(Avatar, { kind: synthAvatarKind, size: 22, alt: synthLabel }),
-        h('span', { className: 'ec-group-synth-name' }, synthLabel),
-        h(GroupRunPill, { t: t, status: synth.status })),
-      synth.status === 'done'
-        ? (hasSynthMessage ? h('div', { className: 'ec-note' }, t('groupDoneInMessages')) : (synth.text ? h(MarkdownContent, { t, collapsible: true, text: String(synth.text), className: 'ec-group-msg-text' }) : null))
-        : synth.status === 'failed' ? h('div', { className: 'ec-error-item', role: 'alert' }, synth.error ? String(synth.error) : t('groupSynthesisFailedFallback'))
-          : synth.status === 'cancelled' ? h('div', { className: 'ec-group-cancel-note' }, synth.error ? String(synth.error) : t('groupSynthesisCancelledFallback'))
-            : h('div', { className: 'ec-note' }, synth.status === 'queued' ? t('groupStatusQueued') : t('groupStatusRunning'))) : null,
-    // v5: while the handoff is unresolved the synthesis card states that it is
-    // waiting — no fake "generating" spinner.
-    !synth && run.status === 'waiting_handoff' ? h('div', { className: 'ec-group-synth ec-group-synth--waiting', role: 'status' },
-      h('div', { className: 'ec-group-synth-head' },
-        h(Avatar, { kind: synthAvatarKind, size: 22, alt: synthLabel }),
-        h('span', { className: 'ec-group-synth-name' }, synthLabel),
-        h('span', { className: 'ec-group-tag ec-group-tag--waiting' }, t('groupStatusWaitingHandoff'))),
-      h('div', { className: 'ec-note' }, t(calledCount >= 2 ? 'groupHandoffWaitSynthesisMulti' : 'groupHandoffWaitSynthesisSingle'))) : null,
-    // Slim default: synthesis is OFF; an explicit one-click integration is
-    // offered only for finished runs with at least two successful members.
-    canIntegrate ? h('div', { className: 'ec-group-integrate-row' },
+  return h('div', { className: 'ec-group-integrate-bar' },
       h('button', {
         type: 'button', className: 'ec-btn ec-group-integrate-btn', disabled: integrating,
         title: t('groupIntegrateHint'), 'aria-busy': integrating ? 'true' : undefined, onClick: doIntegrate,
       }, integrating ? t('groupIntegrateRunning') : t('groupIntegrateBtn')),
-      integErr ? h('span', { className: 'ec-group-integrate-error', role: 'alert' }, integErr) : null) : null,
-    traceRows.length ? h('div', { className: 'ec-group-context-trace' },
-      h('button', {
-        type: 'button', className: 'ec-link ec-group-context-btn', 'aria-expanded': traceOpen ? 'true' : 'false',
-        onClick: function () { setTraceOpen(!traceOpen) },
-      }, t('groupContextTraceBtn') + (traceOpen ? ' ▾' : ' ▸')),
-      traceOpen ? h('div', { className: 'ec-group-context-list' },
-        traceRows.map(function (row) {
-          const tr = row.trace
-          const recent = tr.recent && typeof tr.recent === 'object' ? tr.recent : {}
-          const hot = recent.hot && typeof recent.hot === 'object' ? recent.hot : {}
-          const cards = recent.cards && typeof recent.cards === 'object' ? recent.cards : {}
-          const expanded = Array.isArray(recent.expanded) ? recent.expanded : []
-          const omitted = (Number(hot.omittedCount) || 0) + (Number(cards.omittedCount) || 0)
-          return h('div', { key: 'trace-' + row.memberId, className: 'ec-group-context-member', 'data-member-id': row.memberId },
-            h('div', { className: 'ec-group-context-head' },
-              h('strong', null, row.name),
-              h('span', { className: 'ec-note' }, t('groupContextTraceSummary', { cards: (Array.isArray(cards.turnIds) ? cards.turnIds.length : 0), expand: expanded.length }))),
-            h('div', { className: 'ec-note' }, t('groupContextTraceHot', { hot: (Array.isArray(hot.messageIds) ? hot.messageIds.length : 0), trunc: (Array.isArray(hot.truncatedMessageIds) ? hot.truncatedMessageIds.length : 0) }) + (omitted ? ' · ' + t('groupContextTraceOmitted', { n: omitted }) : '')))
-        })) : null) : null)
+      integErr ? h('span', { className: 'ec-group-integrate-error', role: 'alert' }, integErr) : null)
 }
 
 // v17 Phase A: local turn cards (zero model calls). Cards are derived from
@@ -463,19 +405,11 @@ export function GroupMessageItem(props) {
   const displayName = msg.displayName || (memberMeta && memberMeta.displayName) || (msg.memberId === 'gemini' ? 'Gemini' : 'DeepSeek')
   const roleName = msg.roleName || (memberMeta && memberMeta.roleName) || ''
   const isSynth = isGroupSynthesisRoleName(msg.roleName)
-  const isGeminiApp = msg.channel === 'gemini-app'
-  const kind = memberMeta ? groupMemberAvatarKind(memberMeta) : (msg.memberId === 'gemini' ? 'gemini' : 'deepseek')
-  return h('div', { className: 'ec-assistant ec-group-assistant', 'data-channel': typeof msg.channel === 'string' ? msg.channel : undefined },
-    h('span', { className: 'ec-assistant-av' }, h(Avatar, { kind: kind, size: 28, alt: displayName })),
-    h('div', { className: 'ec-assistant-body ec-group-msg-col' },
-      h('div', { className: 'ec-group-msg-head' },
-        // v5 manual import: the source badge IS the name ("Gemini · 经 Gemini App（手动）"),
-        // so the header never reads as an ordinary Antigravity reply.
-        h('span', { className: 'ec-group-msg-name' + (isGeminiApp ? ' ec-group-msg-name--gemini-app' : '') }, isGeminiApp ? t('groupChannelGeminiApp') : displayName),
-        isSynth ? h('span', { className: 'ec-group-tag ec-group-tag--integration' }, roleName || t('groupIntegrationTag')) : null,
-        msg.channel === 'intranet' ? h('span', { className: 'ec-group-tag ec-group-tag--intranet' }, t('groupChannelIntranet')) : null,
-      ),
-      h('div', { className: 'ec-group-msg-card' }, h(MarkdownContent, { t, text, collapsible: true, className: 'ec-group-msg-text', mentionMembers: (props.group && Array.isArray(props.group.members)) ? props.group.members : [], revealContext: revealContext })),
+  return groupBubble({
+    t, displayName, kind: groupMemberAvatarKind(memberMeta || { id: msg.memberId }), channel: msg.channel,
+    integration: isSynth ? roleName || t('groupIntegrationTag') : null,
+    body: h(MarkdownContent, { t, text, collapsible: true, className: 'ec-group-msg-text', mentionMembers: props.group?.members || [], revealContext }),
+    footer: h(React.Fragment, null,
         h(GroupMessageActions, {
           t: t, text: text, onReload: props.onReload,
         }),
@@ -496,5 +430,6 @@ export function GroupMessageItem(props) {
             onHandoffSend: props.onHandoffSend,
             onHandoffFill: props.onHandoffFill,
           })
-        })()))
+        })())
+  })
 }

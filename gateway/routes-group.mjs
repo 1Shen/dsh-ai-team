@@ -240,6 +240,7 @@ export function createGroupResource({ attachments, distiller = null, memberCoold
           if (roomId) {
             room = store.getGroupDetail(roomId, { before, limit })
             if (!room) return fail(404, 'GROUP_NOT_FOUND', '找不到该房间。')
+            room = runner.attachLiveProgress?.(room) ?? room
           }
           const hiddenSessionIds = allHiddenSessionIds()
           return jsonResponse({
@@ -280,7 +281,7 @@ export function createGroupResource({ attachments, distiller = null, memberCoold
             ok: true,
             generated_at: new Date(now()).toISOString(),
             groups,
-            ...(group ? { group } : {}),
+            ...(group ? { group: runner.attachLiveProgress?.(group) ?? group } : {}),
             hiddenSessionIds: allHiddenSessionIds(),
             capabilities: runner.capabilities(),
           }, 200)

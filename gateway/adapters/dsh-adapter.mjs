@@ -3,7 +3,7 @@ export function hostAdapter(config,emit) {
     const {url,token}=config
     const unavailable=()=>Object.assign(Error('HOST_BRIDGE_UNAVAILABLE'),{status:503,code:'HOST_BRIDGE_UNAVAILABLE'})
     if(!url || !token || new URL(url).hostname!=='127.0.0.1') throw unavailable()
-    const {signal,onStatus,onCode,...payload}=data || {}
+    const {signal,onStatus,onCode,onEvent,...payload}=data || {}
     const res=await fetch(url+route,{method:data?'POST':'GET',redirect:'error',signal,
       headers:{'content-type':'application/json','x-gateway-host-token':token},body:data?JSON.stringify(payload):undefined})
     if(!res.ok) throw unavailable()
@@ -14,6 +14,10 @@ export function hostAdapter(config,emit) {
       pending=lines.pop()
       for(const line of lines.filter(Boolean)){
         const event=JSON.parse(line)
+        if(['thought_delta','tool_call','tool_result','progress'].includes(event.type)){
+          onEvent?.(event)
+          continue
+        }
         if(event.status) {onStatus?.(event.status,event.info);continue}
         if(event.verification){onCode?.(...event.verification);continue}
         if(event.error)throw Error(event.error)

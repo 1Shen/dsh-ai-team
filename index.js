@@ -217,7 +217,7 @@ export function apply(ctx, config = {}) {
       if(intranet && (!currentRelayBridge || data.prompt.includes('[关于你的私下了解]')))return reply({},503)
       const memberId=intranet?'ds_intranet':'deepseek'
       res.writeHead(200,{'content-type':'application/x-ndjson'})
-      const options={...data,signal:abort.signal,onCode:(...verification)=>send({verification}),onStatus:(status,info)=>send({status,info})}
+      const options={...data,signal:abort.signal,onEvent:send,onCode:(...verification)=>send({verification}),onStatus:(status,info)=>send({status,info})}
       const result=await (intranet?relay.callIntranet(options):local.callLocal(options))
       send({type:'text_delta',memberId,text:result.text})
       send({type:'done',memberId,result})

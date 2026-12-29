@@ -1,7 +1,7 @@
 import { resolveAdapterEffort, HANDOFF_SKIP_ERROR, isPlainObject, TEXT_PROVIDER_KINDS, isTextCapableMember, buildEffortRecord, modelTaskTextOf, buildContextTrace, roomSessionIdOf, groupRequestId, memberSlotsOfRun, buildMemberDeltaSection, computeMemberPromptFingerprint, buildSlimMemberPrompt, buildSynthesisPrompt, safeErrorMessage } from './runner-prompt.mjs'
 import { buildPersonalMemoryPrefix } from './memory-distiller.mjs'
 import { redactSensitiveText } from './repo-rooms.mjs'
-export function createRunnerRound({ lifecycle, store, currentAdapters, now, cooldown, db, handoffs, activeContexts, runCtxKey, activeIdsOfQueue, refreshGroupStatus, clearRunCodes, getActiveCodes, runGeminiWithBusyRetry, callCodexAdapter, executeSingleMember, resolveMemberTimeoutMs, pumpQueues, markQueuedRunCancelled }) {
+export function createRunnerRound({ progress, lifecycle, store, currentAdapters, now, cooldown, db, handoffs, activeContexts, runCtxKey, activeIdsOfQueue, refreshGroupStatus, clearRunCodes, getActiveCodes, runGeminiWithBusyRetry, callCodexAdapter, executeSingleMember, resolveMemberTimeoutMs, pumpQueues, markQueuedRunCancelled }) {
 // Configured Neon Low is a real model tier. Manual handoff overrides
 // retain the established adapter mapping.
 function configuredEffort(member, override) {
@@ -32,7 +32,14 @@ function resolveSynthesisExecutor(group) {
 }
 
 /** One synthesis model call routed to the selected executor's adapter. */
-async function callSynthesisModel({ group, executor, runId, prompt, effort, signal, timeoutMs, requestId, ctxRun }) {
+async function callSynthesisModel(args) {
+  const live = progress.begin(args.runId, 'synthesis', args.signal)
+  try {
+    return await invokeSynthesis({ ...args, onEvent: live.onEvent })
+  } finally { live.close() }
+}
+
+async function invokeSynthesis({ onEvent, group, executor, runId, prompt, effort, signal, timeoutMs, requestId, ctxRun }) {
     if (cooldown?.isResting(executor.memberId)) throw new Error('整合成员休假中。')
   const sessionId = roomSessionIdOf(group)
   if (!sessionId) {
@@ -47,6 +54,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     if (ctxRun) ctxRun.activeGemini = { callerKey, sinceMs: now(), memberId: executor.memberId }
     try {
       return await runGeminiWithBusyRetry({
+        onEvent,
         callerKey, cwd: group.cwd, prompt, model: executor.modelId, effort, signal, timeoutMs,
         groupId: group.id, runId, memberId: executor.memberId, updateState: false,
       })
@@ -59,6 +67,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
     if (ctxRun) ctxRun.activeCodex = { callerKey, memberId: executor.memberId }
     try {
       return await callCodexAdapter({
+        onEvent,
         group, runId,
         prompt,
         model: executor.modelId || null,
@@ -77,6 +86,7 @@ async function callSynthesisModel({ group, executor, runId, prompt, effort, sign
   if (ctxRun) ctxRun.activeDeepseek = { sessionId, requestId, memberId: executor.memberId }
   try {
     return await ds.callLocal({
+      onEvent,
       sessionId,
       prompt,
       signal,

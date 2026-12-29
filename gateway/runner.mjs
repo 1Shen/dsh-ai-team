@@ -1,3 +1,4 @@
+import { createLiveProgress } from './live-progress.mjs'
 export * from './runner-prompt.mjs'
 import { normalizeGroupHandoffInput, resolveHandoffMemberId, MAX_GLOBAL_CONCURRENT_RUNS, DEFAULT_GEMINI_BUSY_WAIT_MS, DEFAULT_GEMINI_BUSY_RETRY_MS, memberSlotsOfRun } from './runner-prompt.mjs'
 import { createAutoHandoff } from './handoff.mjs'
@@ -351,7 +352,8 @@ export function createGroupRunner({ attachments,
     return seedPromise
   }
 
-  const { runGeminiWithBusyRetry, callCodexAdapter, executeSingleMember, resolveMemberTimeoutMs } = createRunnerMember({ activeMemberTurns, attachments, lifecycle,
+  const progress = createLiveProgress(now, getActiveCodes)
+  const { runGeminiWithBusyRetry, callCodexAdapter, executeSingleMember, resolveMemberTimeoutMs } = createRunnerMember({ progress, activeMemberTurns, attachments, lifecycle,
     store, adapters, currentAdapters, now, geminiBusyWaitMs, geminiBusyRetryMs, memberTimeoutMsOverride, cooldown, distiller, codexPanel, storeCode: (...args) => storeCode(...args), clearCode: (...args) => clearCode(...args), getActiveCodes: (...args) => getActiveCodes(...args)
   })
 
@@ -362,7 +364,7 @@ export function createGroupRunner({ attachments,
  * keep working; an unavailable selection falls back to Gemini (v21 default) or
  * the first enabled text member.
 */
-  const { resolveSynthesisExecutor, callSynthesisModel, executeRun, synthesisEffort } = createRunnerRound({ lifecycle,
+  const { resolveSynthesisExecutor, callSynthesisModel, executeRun, synthesisEffort } = createRunnerRound({ progress, lifecycle,
     store, currentAdapters, now, cooldown, db, handoffs, activeContexts, runCtxKey: (...args) => runCtxKey(...args), activeIdsOfQueue: (...args) => activeIdsOfQueue(...args), refreshGroupStatus: (...args) => refreshGroupStatus(...args), clearRunCodes: (...args) => clearRunCodes(...args), getActiveCodes: (...args) => getActiveCodes(...args), runGeminiWithBusyRetry: (...args) => runGeminiWithBusyRetry(...args), callCodexAdapter: (...args) => callCodexAdapter(...args), executeSingleMember: (...args) => executeSingleMember(...args), resolveMemberTimeoutMs: (...args) => resolveMemberTimeoutMs(...args), pumpQueues: (...args) => pumpQueues(...args), markQueuedRunCancelled: (...args) => markQueuedRunCancelled(...args)
   })
   const { pumpQueues, enqueueMessage, markQueuedRunCancelled, cancelGroupRun } = createRunnerQueue({ attachments, lifecycle,
@@ -403,6 +405,7 @@ export function createGroupRunner({ attachments,
 
   function stop() {
     lifecycle.stopped = true
+    progress.clear()
     handoffs.stop()
     for (const ctxRun of Array.from(activeContexts.values())) {
       try { ctxRun.controller.abort() } catch { /* ignore */ }
@@ -423,6 +426,7 @@ export function createGroupRunner({ attachments,
   }
 
   return {
+    attachLiveProgress: progress.attachLiveProgress,
     capabilities,
     setAdapter,
     ensureDefaultGroup,

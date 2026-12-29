@@ -136,6 +136,8 @@ export function ToolDetail(props) {
     kids.push(h('details', { key: 'out', className: 'ec-details' },
       h('summary', null, t('outputLabel', { n: tool.output.length })),
       h('pre', { className: 'ec-code' }, tool.output)))
+  } else if (typeof tool.summary === 'string' && tool.summary) {
+    kids.push(h('div', { key: 'summary', className: 'ec-note' }, tool.summary))
   } else if (tool.state === 'done') {
     kids.push(h('div', { key: 'empty', className: 'ec-note' }, t('outputEmpty')))
   }

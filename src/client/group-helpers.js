@@ -45,21 +45,6 @@ export function groupPreviewRoute(group, text, override) {
   return resolveRoute(group, text, override)
 }
 
-export function groupRouteReasonArray(value) {
-  if (Array.isArray(value)) return value.filter(function (x) { return typeof x === 'string' && x.trim() }).map(function (x) { return x.trim() })
-  if (typeof value === 'string' && value.trim()) return [value.trim()]
-  return []
-}
-
-export function groupCallModeKey(mode) {
-  if (mode === 'auto') return 'groupCallModeAuto'
-  if (mode === 'all_unmentioned') return 'groupCallModeAllUnmentioned'
-  if (mode === 'fallback') return 'groupCallModeFallback'
-  if (mode === 'channel') return 'groupCallModeChannel'
-  if (mode === 'all') return 'groupCallModeAll'
-  return 'groupCallModeMention'
-}
-
 export function groupStatusKey(status) {
   switch (status) {
     case 'queued': return 'groupStatusQueued'
