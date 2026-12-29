@@ -87,4 +87,4 @@ MCP 按 `trace_id` 检查重复任务，最多两跳。
 - `node scripts/check.mjs`
 
 变更后检查语法、行数、BOM 与体量门禁；区分离线测试和待用户重启的真机验收。
-头像 `assets/{codex,deepseek,gemini,intranet}.png` 与 `codex-avatar-NOTICE.txt` 仅本机自用，push 前必须确认不会误传公开仓库。
+头像默认使用仓库内公开版本，自定义替换说明见 `assets/README.md`；私人或无再分发授权的头像仅限本机替换，切勿提交到公开仓库。
