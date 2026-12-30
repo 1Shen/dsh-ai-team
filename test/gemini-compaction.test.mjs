@@ -341,3 +341,84 @@ test('groupGemini runs shared auto compact and forwards contextTokens/error to f
   assert.equal(last.errorCode, 'GEMINI_TIMEOUT')
   assert.equal(last.error, 'Gemini 响应超时（上下文可能过长），建议先压缩上下文后重试。')
 })
+
+test('maybeAutoCompact tolerates missing binding when groupSessions/adopted conversation exists', async (t) => {
+  const db = openDb(':memory:')
+  t.after(() => db.close())
+  let compactCalls = 0
+  let callCalls = 0
+  const agy = {
+    async compact() { compactCalls += 1; return { ok: true, sessionId: 'conv-1', beforeTokens: 0, afterTokens: 16000, compactedAt: new Date().toISOString() } },
+    async call() { callCalls += 1; return { text: 'ok', sessionId: 'conv-1', usage: {}, contextTokens: 1234 } },
+    cancel() {}, reset() {},
+  }
+  meta(db, 'dm:gemini', { version: 1, bindings: {}, turns: {}, groupSessions: { 'dm:s-null': 'conv-1' }, groupTurns: {} })
+  const dm = geminiDm({ db, agy, resolve: async () => ({ cwd: process.cwd() }), prefix: () => '', complete: () => {} })
+  const auto = await dm.maybeAutoCompact('s-null', process.cwd(), { callerKey: 'dm:s-null:gemini' })
+  assert.equal(auto, null)
+  assert.equal(compactCalls, 0)
+  const res = await dm.route(new Request('http://localhost/agy-panel/api/gemini/send', { method: 'POST', body: JSON.stringify({ dsh_session_id: 's-null', text: 'hi' }) }))
+  assert.equal(res.status, 200)
+  for (let i = 0; i < 8; i++) await new Promise(r => setImmediate(r))
+  assert.equal(callCalls, 1)
+  assert.equal(compactCalls, 0)
+  const snap = await dm.route(new Request('http://localhost/agy-panel/api/snapshot?dsh_session_id=s-null'))
+  const json = await snap.json()
+  assert.equal(json.turns.at(-1).status, 'completed')
+  assert.equal(json.binding.conversation_id, 'conv-1')
+})
+
+test('call() checkpoint DONE drops contextTokens to estimate when later steps carry no usage', async (t) => {
+  const db = openDb(':memory:')
+  const agy = createGeminiAdapter({ db, spawn() {
+    const p = fakeProc()
+    emitLines(p, [
+      { event: 'init', conversation_id: 'conv-ck' },
+      { event: 'step_update', step_update: { conversation_id: 'conv-ck', step_index: 10, state: 'DONE', step_type: 'checkpoint', usage: { input_tokens: 200000, cache_read_tokens: 50000, output_tokens: 4000 } } },
+      { event: 'step_update', step_update: { conversation_id: 'conv-ck', step_index: 11, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'OK' } },
+      { event: 'step_update', step_update: { conversation_id: 'conv-ck', step_index: 11, state: 'DONE', step_type: 'agent_response' } },
+      { event: 'result', result: { conversation_id: 'conv-ck', status: 'SUCCESS', response: 'OK' } },
+    ])
+    return p
+  } })
+  t.after(() => { agy.dispose(); db.close() })
+  const res = await agy.call({ callerKey: 'ckpt-fallback', cwd: process.cwd(), prompt: 'hi' })
+  assert.equal(res.text, 'OK')
+  assert.equal(res.compacted, true)
+  assert.equal(res.contextTokens, 19000)
+  const row = db.prepare('SELECT usage_json FROM sessions WHERE key=?').get('ckpt-fallback')
+  assert.equal(JSON.parse(row.usage_json).context_tokens, 19000)
+})
+
+test('POST gemini/compact rechecks busy state after awaiting resolve', async (t) => {
+  const db = openDb(':memory:')
+  const sid = 'session-race'
+  seedDm(db, sid, { conversation_id: 'conv-1', context_tokens: 5000 })
+  let compactCalls = 0
+  let releaseCall = null
+  let resolveCalls = 0
+  let releaseResolve = null
+  const resolveGate = new Promise(r => { releaseResolve = r })
+  const agy = {
+    async compact() { compactCalls += 1; return { ok: true, sessionId: 'conv-1', beforeTokens: 5000, afterTokens: 16000, compactedAt: new Date().toISOString() } },
+    call() { return new Promise(resolve => { releaseCall = resolve }) },
+    cancel() {}, reset() {},
+  }
+  const dm = geminiDm({ db, agy, prefix: () => '', complete: () => {}, resolve: async () => {
+    resolveCalls += 1
+    if (resolveCalls === 1) await resolveGate
+    return { cwd: process.cwd() }
+  } })
+  t.after(() => db.close())
+  const compactReq = dm.route(new Request('http://localhost/agy-panel/api/gemini/compact', { method: 'POST', body: JSON.stringify({ dsh_session_id: sid }) }))
+  await new Promise(r => setImmediate(r))
+  const sendRes = await dm.route(new Request('http://localhost/agy-panel/api/gemini/send', { method: 'POST', body: JSON.stringify({ dsh_session_id: sid, text: 'hi' }) }))
+  assert.equal(sendRes.status, 200)
+  releaseResolve()
+  const compactRes = await compactReq
+  assert.equal(compactRes.status, 409)
+  assert.equal((await compactRes.json()).code, 'RELAY_BUSY')
+  assert.equal(compactCalls, 0)
+  if (releaseCall) releaseCall({ text: 'ok', sessionId: 'conv-1', usage: {}, contextTokens: 6000 })
+  for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r))
+})

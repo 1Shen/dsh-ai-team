@@ -119,16 +119,19 @@ export function createGeminiAdapter({ db, spawn = start, fullAccess = true, bin 
       if (raw.step_update) {
         const s = raw.step_update
         const u = s.usage && typeof s.usage === 'object' ? s.usage : null
-        if (u && (u.input_tokens !== undefined || u.cache_read_tokens !== undefined)) {
-          contextTokens = Number(u.input_tokens || 0) + Number(u.cache_read_tokens || 0)
-        }
         if (s.step_type === 'checkpoint') {
           compacted = true
+          if (s.state === 'DONE') {
+            contextTokens = Math.max(15000, Number(u?.output_tokens || 0) + 15000)
+          }
           const ev = { type: 'progress', memberId: 'gemini', text: s.state === 'DONE' ? 'Gemini 上下文已压缩' : '正在压缩 Gemini 上下文…', compacted: true }
           if (contextTokens !== null) ev.contextTokens = contextTokens
           emit({ ...ev, channelId: callerKey, roomId })
           onEvent?.(ev)
           return
+        }
+        if (u && (u.input_tokens !== undefined || u.cache_read_tokens !== undefined)) {
+          contextTokens = Number(u.input_tokens || 0) + Number(u.cache_read_tokens || 0)
         }
         if (s.step_type === 'tool') {
           const ti = s.tool_info && typeof s.tool_info === 'object' ? s.tool_info : {}

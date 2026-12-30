@@ -147,8 +147,8 @@ export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,as
     const conversationId=b?.conversation_id||state.groupSessions[key]||adopted||null
     if(!conversationId)return null
     if(Date.now()-(lastAutoCompactAt.get(key)||0)<AUTO_COMPACT_COOLDOWN_MS)return null
-    const ctx=Number(b.context_tokens||0)
-    const triggered=ctx>=AUTO_COMPACT_TOKENS||(b.last_error_code==='GEMINI_TIMEOUT'&&(!b.context_tokens||ctx>=AUTO_COMPACT_TIMEOUT_TOKENS))
+    const ctx=Number(b?.context_tokens||0)
+    const triggered=ctx>=AUTO_COMPACT_TOKENS||(b?.last_error_code==='GEMINI_TIMEOUT'&&(!b?.context_tokens||ctx>=AUTO_COMPACT_TIMEOUT_TOKENS))
     if(!triggered)return null
     lastAutoCompactAt.set(key,Date.now())
     compacting.add(key)
@@ -212,6 +212,7 @@ export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,as
       if(!curBinding?.conversation_id)return fail(409,'NO_GEMINI_SESSION','当前还没有可压缩的 Gemini 会话。')
       const info=await resolve(sid)
       if(!info?.cwd)return fail(400,'SESSION_UNAVAILABLE','工作目录不可用')
+      if(active.has(key)||groupActive.has(key)||compacting.has(key))return fail(409,'RELAY_BUSY','Gemini 正忙，请等本轮完成后再压缩。')
       const focus=typeof body.focus==='string'?body.focus:''
       compacting.add(key)
       try{

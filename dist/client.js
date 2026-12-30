@@ -13193,6 +13193,7 @@ function EmployeeCenterPage(props) {
   void enterGroupMode;
   void activeRoomId;
   const viewKind = groupMode ? "group" : directDmEmployee ? "direct" : "member";
+  const groupGeminiAnchor = groupSelectedGroup && groupSelectedGroup.anchorSessionId || activeRoomMeta && activeRoomMeta.anchorSessionId || selectedId || "";
   const compactNoticeText = compactNotice && compactNotice.sessionId === selectedId ? compactNotice.text : "";
   const wsKids = [];
   if (effectiveEmployee === "deepseek") {
@@ -13460,11 +13461,22 @@ function EmployeeCenterPage(props) {
   const directRunning = effectiveEmployee === "deepseek" ? dsStatus.level === "busy" : effectiveEmployee === "codex" ? codexRunningHere : runningHere;
   const gemKnown = effectiveEmployee === "gemini" && known && typeof known.get === "function" ? known.get(sessionChipId) : null;
   const gemSnapBinding = effectiveEmployee === "gemini" && data && data.binding ? data.binding : null;
-  const gemBinding = gemKnown || (gemSnapBinding ? {
-    bound: !!gemSnapBinding.conversation_id,
-    contextTokens: gemSnapBinding.context_tokens !== void 0 && gemSnapBinding.context_tokens !== null && Number.isFinite(Number(gemSnapBinding.context_tokens)) ? Number(gemSnapBinding.context_tokens) : null,
-    compacting: data && data.compacting === true
-  } : null);
+  const snapOwn = !!(gemSnapBinding && data && data.session && data.session.id === sessionChipId);
+  let gemBinding = null;
+  if (effectiveEmployee === "gemini") {
+    if (snapOwn) {
+      const snapCtx = gemSnapBinding.context_tokens !== void 0 && gemSnapBinding.context_tokens !== null && Number.isFinite(Number(gemSnapBinding.context_tokens)) ? Number(gemSnapBinding.context_tokens) : null;
+      const snapCompactedAt = typeof gemSnapBinding.compacted_at === "string" ? gemSnapBinding.compacted_at : "";
+      gemBinding = Object.assign({}, gemKnown || {}, {
+        bound: !!gemSnapBinding.conversation_id,
+        contextTokens: snapCtx !== null ? snapCtx : gemKnown && gemKnown.contextTokens !== void 0 ? gemKnown.contextTokens : null,
+        compactedAt: snapCompactedAt || (gemKnown && gemKnown.compactedAt ? gemKnown.compactedAt : ""),
+        compacting: data && data.compacting === true
+      });
+    } else if (gemKnown) {
+      gemBinding = gemKnown;
+    }
+  }
   const gemCompactBusy = !!(gemBinding && gemBinding.compacting === true) || !!sessionChipId && geminiCompactingFor[sessionChipId] === true;
   const newDirect = function() {
     if (newChatBusy) return;
@@ -13518,6 +13530,8 @@ function EmployeeCenterPage(props) {
         )
       );
     };
+    const groupGemini = groupState.group && groupState.group.id === selectedGroupId ? groupState.gemini || null : null;
+    const groupCompactNotice = compactNotice && compactNotice.sessionId === groupGeminiAnchor ? compactNotice.text : "";
     groupRoom = h19(
       EcErrorBoundary,
       { key: "group-workspace", resetKey: selectedGroupId, renderFallback: groupFallback },
@@ -13528,12 +13542,12 @@ function EmployeeCenterPage(props) {
         t,
         groupId: selectedGroupId,
         group: groupSelectedGroup,
-        geminiBinding: groupState.gemini || null,
-        geminiCompacting: !!selectedId && geminiCompactingFor[selectedId] === true,
+        geminiBinding: groupGemini,
+        geminiCompacting: !!groupGeminiAnchor && geminiCompactingFor[groupGeminiAnchor] === true,
         onCompactGemini: function() {
-          return compactGemini(selectedId);
+          return compactGemini(groupGeminiAnchor);
         },
-        compactNotice: compactNoticeText,
+        compactNotice: groupCompactNotice,
         anchorId: selectedId,
         sessionTitle,
         groups: groupState.groups,
