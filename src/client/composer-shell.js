@@ -4,9 +4,40 @@ import { postJsonRemote } from './api.js'
 // rendering the common outer wrap, error bar, native card/textarea and bottom
 // row. Rendered as a plain helper so the DOM tree stays identical to the
 // pre-dedup components (no extra wrapper element).
-import { Spinner } from './primitives.js'
+import { Spinner, formatCompactTokens } from './primitives.js'
 import React from 'react'
 const h = React.createElement
+
+const COMPACT_RING_ICON = h('svg', {
+  width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+  strokeWidth: 1.7, strokeLinecap: 'round', 'aria-hidden': true,
+}, h('path', { d: 'M21 12a9 9 0 1 1-2.64-6.36' }))
+
+export function buildGeminiCompactCommand({ t, binding, compacting, disabled, scope = 'private', onCompact }) {
+  const b = binding && typeof binding === 'object' ? binding : null
+  const bound = !!(b && b.bound === true)
+  const busy = compacting === true || !!(b && b.compacting === true)
+  const rawCtx = b && (b.contextTokens !== undefined ? b.contextTokens : b.context_tokens)
+  const ctx = rawCtx !== undefined && rawCtx !== null && Number.isFinite(Number(rawCtx)) ? Number(rawCtx) : null
+  const isGroup = scope === 'group'
+  const baseDesc = isGroup ? t('geminiCompactDescGroup') : t('geminiCompactDescPrivate')
+  const desc = !bound
+    ? (isGroup ? t('geminiCompactNoSessionGroup') : t('geminiCompactNoSessionPrivate'))
+    : busy
+      ? (isGroup ? t('geminiCompactBusyGroup') : t('geminiCompactBusyPrivate'))
+      : (ctx !== null ? baseDesc + ' · ' + formatCompactTokens(ctx) : baseDesc)
+  const isDisabled = disabled === true || busy || !bound
+  return {
+    key: 'gemini-compact',
+    icon: COMPACT_RING_ICON,
+    label: busy ? t('geminiCompactingCmd') : t('geminiCompactCmd'),
+    slug: 'compact',
+    desc: desc,
+    disabled: isDisabled,
+    title: desc,
+    onClick: function () { if (!isDisabled && typeof onCompact === 'function') Promise.resolve(onCompact()).catch(function () {}) },
+  }
+}
 
 const accepted = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
 function imageMime(file) {
@@ -84,11 +115,14 @@ export function SharedComposerShell(props) {
   const { media, attachmentsDisabled } = props
   const picker = React.useRef(null)
   const [drag, setDrag] = React.useState(false)
+  const btnRef = React.useRef(null)
   const menuRef = React.useRef(null)
   const [showMenu, setShowMenu] = React.useState(false)
   React.useEffect(() => {
     if (!showMenu || typeof document === 'undefined') return
-    const outside = e => { if (!menuRef.current?.contains(e.target)) setShowMenu(false) }
+    const outside = e => {
+      if (!menuRef.current?.contains(e.target) && !btnRef.current?.contains(e.target)) setShowMenu(false)
+    }
     const escape = e => { if (e.key === 'Escape') setShowMenu(false) }
     document.addEventListener('pointerdown', outside)
     document.addEventListener('keydown', escape)
@@ -105,27 +139,38 @@ export function SharedComposerShell(props) {
     if (attachmentsDisabled) return media.warn('出差 DS 仅支持文字，暂不支持附件。')
     if (!props.textareaProps.disabled) media.add(files)
   }
-  const extraItems = Array.isArray(props.extraMenuItems) ? props.extraMenuItems.filter(Boolean) : []
-  const attach = (attachmentsDisabled && !extraItems.length) ? null : h('div', { className: 'ec-plus-wrap', ref: menuRef },
+  const commandItems = Array.isArray(props.commandItems) ? props.commandItems.filter(Boolean) : []
+  const hasCommands = commandItems.length > 0
+  const plusBtn = (attachmentsDisabled && !hasCommands) ? null : h('div', { className: 'ec-plus-wrap', ref: btnRef },
     h('button', {
-      type: 'button', className: 'ec-plus-btn', title: '添加文件', 'aria-label': '添加文件',
+      type: 'button', className: 'ec-plus-btn', title: hasCommands ? '添加或指令' : '添加文件', 'aria-label': hasCommands ? '添加或指令' : '添加文件',
       'aria-haspopup': 'menu', 'aria-expanded': showMenu, disabled: props.textareaProps.disabled,
       onClick: () => setShowMenu(v => !v),
     }, h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round', 'aria-hidden': true },
-      h('path', { d: 'M8 3.25v9.5M3.25 8h9.5' }))),
-    showMenu ? h('div', { className: 'ec-plus-menu', role: 'menu', 'aria-label': '添加' },
-      h('span', null, '添加'),
-      attachmentsDisabled ? null : h('button', { type: 'button', role: 'menuitem', disabled: props.textareaProps.disabled,
-        onClick: () => { setShowMenu(false); picker.current?.click() } },
-        h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7 },
-          h('path', { d: 'M20 11.5l-8.5 8.4a6 6 0 01-8.5-8.5l9-9a4 4 0 015.7 5.7l-9 9a2 2 0 01-2.8-2.8l8-8' })),
-        '文件', h('small', null, 'file')),
-      extraItems.length ? h('div', { className: 'ec-plus-menu-sep', role: 'separator' }) : null,
-      extraItems.map(item => h('button', {
-        key: item.key || item.label, type: 'button', role: 'menuitem', disabled: item.disabled === true,
-        title: item.title || undefined, 'data-plus-extra': item.key || '1',
-        onClick: () => { setShowMenu(false); if (typeof item.onClick === 'function') item.onClick() },
-      }, item.icon || null, item.label, item.hint ? h('small', { className: 'ec-plus-menu-hint' }, item.hint) : null))) : null)
+      h('path', { d: 'M8 3.25v9.5M3.25 8h9.5' }))))
+  const plusMenu = (showMenu && (!attachmentsDisabled || hasCommands)) ? h('div', {
+    className: 'ec-plus-menu' + (hasCommands ? ' ec-plus-menu--commands' : ''),
+    role: 'menu', 'aria-label': hasCommands ? '添加与指令' : '添加', ref: menuRef,
+  },
+    attachmentsDisabled ? null : h('span', { className: 'ec-plus-menu-section' }, t ? t('plusSectionAdd') : '添加'),
+    attachmentsDisabled ? null : h('button', {
+      type: 'button', role: 'menuitem', className: 'ec-plus-menu-item', disabled: props.textareaProps.disabled,
+      onClick: () => { setShowMenu(false); picker.current?.click() },
+    },
+      h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, 'aria-hidden': true },
+        h('path', { d: 'M20 11.5l-8.5 8.4a6 6 0 01-8.5-8.5l9-9a4 4 0 015.7 5.7l-9 9a2 2 0 01-2.8-2.8l8-8' })),
+      h('span', { className: 'ec-plus-menu-title' }, '文件'),
+      h('small', { className: 'ec-plus-menu-slug' }, 'file')),
+    hasCommands ? h('span', { className: 'ec-plus-menu-section' + (attachmentsDisabled ? '' : ' ec-plus-menu-section--spaced') }, t ? t('plusSectionCommands') : '指令') : null,
+    commandItems.map(item => h('button', {
+      key: item.key || item.label, type: 'button', role: 'menuitem', className: 'ec-plus-menu-item',
+      disabled: item.disabled === true, title: item.title || undefined, 'data-plus-command': item.key || '1',
+      onClick: () => { setShowMenu(false); if (typeof item.onClick === 'function') item.onClick() },
+    },
+      item.icon || null,
+      h('span', { className: 'ec-plus-menu-title' }, item.label),
+      item.slug ? h('small', { className: 'ec-plus-menu-slug' }, item.slug) : null,
+      item.desc ? h('small', { className: 'ec-plus-menu-desc' }, item.desc) : null))) : null
   const strip = media.items.length ? h('div', { className: 'ec-composer-attachments' },
     media.items.map(item => h('div', { key: item.id, title: item.name, className: item.image ? undefined : 'ec-file-draft' },
       !item.image ? h('span', null, item.name) : item.preview ? h('img', { src: item.preview, alt: item.name }) : null,
@@ -165,11 +210,12 @@ export function SharedComposerShell(props) {
       !attachmentsDisabled ? h('input', { hidden: true, type: 'file', multiple: true, ref: picker,
         onChange: e => { media.add(Array.from(e.target.files)); e.target.value = '' },
       }) : null,
+      plusMenu,
       strip,
       h('textarea', textarea),
       props.menu || null,
       h('div', { className: 'ec-composer-bottom ec-native-row' + (props.voiceActive ? ' ec-native-row--voice' : '') },
-        h('div', { className: 'ec-composer-tools' }, attach, props.hint ? h('div', { className: 'ec-composer-hint' }, props.hint) : null),
+        h('div', { className: 'ec-composer-tools' }, plusBtn, props.hint ? h('div', { className: 'ec-composer-hint' }, props.hint) : null),
         h('div', { className: 'ec-native-trailing' }, props.trailing))),
     props.dock === undefined
       ? h('div', { className: 'ec-native-composer-dock', 'data-composer-dock': '', 'aria-hidden': 'true' })

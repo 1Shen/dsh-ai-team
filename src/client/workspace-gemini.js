@@ -1,6 +1,6 @@
 import React from 'react'
 import { MAX_MESSAGE_CHARS, MODEL_OPTIONS } from './i18n.js'
-import { SharedComposerShell, insertAtSelection, useAttachmentDraft } from './composer-shell.js'
+import { SharedComposerShell, buildGeminiCompactCommand, insertAtSelection, useAttachmentDraft } from './composer-shell.js'
 import { EC_SEND_SVG, EC_STOP_SVG, GeminiStatsDock, geminiComposerMetrics, resizeNativeTextarea } from './primitives.js'
 import { EcVoiceButton } from './voice.js'
 import { BusyBanner, ChatHeader, WorkspaceShell } from './navigation.js'
@@ -55,6 +55,18 @@ export function ComposerBox(props) {
   else if (draft.length > 27000) hint = h('span', null, t('charCount', { n: draft.length }))
   else hint = busyOther ? h('span', null, t('busySendDisabled')) : null
   const metrics = geminiComposerMetrics(props.data)
+  const commandItems = hasSession ? [buildGeminiCompactCommand({
+    t: t,
+    binding: props.geminiBinding || (props.data && props.data.binding ? {
+      bound: !!props.data.binding.conversation_id,
+      contextTokens: props.data.binding.context_tokens,
+      compacting: props.data.compacting === true,
+    } : null),
+    compacting: props.geminiCompacting,
+    disabled: runningHere || busyOther || sending || awaitingHere || stopping,
+    scope: 'private',
+    onCompact: props.onCompactGemini,
+  })] : []
   const insertVoiceText = text => insertAtSelection(taRef.current, draft, text, props.setDraft)
   const voiceDisabled = !hasSession || sending || busyOther || awaitingHere || stopping
   const modelSeat = h('span', { className: 'ec-native-model' },
@@ -84,6 +96,7 @@ export function ComposerBox(props) {
       onCompositionEnd: function () { composingRef.current = false },
     },
     hint: hint,
+    commandItems: commandItems,
     voiceActive: voiceActive,
     trailing: [
       modelSeat,
@@ -128,6 +141,7 @@ export function GeminiWorkspace(props) {
       busyOther: props.busyOther, sending: props.sendingHere, awaitingHere: props.awaitingHere,
       stopping: props.stoppingHere, error: props.composerError, onDismissError: props.onDismissError,
       onSend: props.onSend, onStop: props.onStop, focusTick: props.focusTick,
+      geminiBinding: props.geminiBinding, geminiCompacting: props.geminiCompacting, onCompactGemini: props.onCompactGemini,
       data: props.data, voiceTranscribe: props.voiceTranscribe, voiceAvailable: props.voiceAvailable,
     }))
 }

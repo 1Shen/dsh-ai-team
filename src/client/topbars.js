@@ -1,5 +1,5 @@
 import React from 'react'
-import { Avatar, PanelStatusDot, revealErrorText, revealPath, formatCompactTokens } from './primitives.js'
+import { Avatar, PanelStatusDot, revealErrorText, revealPath } from './primitives.js'
 import { SessionChip } from './navigation.js'
 import { employeeById } from './format.js'
 import { EMPLOYEES } from './i18n.js'
@@ -51,15 +51,6 @@ export function PrivateTopBar(props) {
   const direct = props.viewKind === 'direct'
   const canNew = direct && (props.employee === 'deepseek' || props.employee === 'gemini' || props.employee === 'codex')
   const status = props.status || { level: 'idle', label: '' }
-  const isGemini = props.employee === 'gemini'
-  const gemCtx = props.contextTokens !== undefined && props.contextTokens !== null && Number.isFinite(Number(props.contextTokens)) ? Number(props.contextTokens) : null
-  const compactBusy = props.compactBusy === true
-  const compactBtn = isGemini ? h('button', {
-    type: 'button', className: 'ec-btn ec-private-compact-btn', 'data-gemini-compact': '1',
-    disabled: props.runningHere === true || compactBusy || props.hasGeminiSession !== true,
-    title: compactBusy ? t('geminiCompacting') : (gemCtx !== null ? t('geminiCompactTitleWithContext', { tokens: formatCompactTokens(gemCtx) }) : t('geminiCompactTitle')),
-    onClick: props.onCompactGemini,
-  }, compactBusy ? t('geminiCompactingShort') : t('geminiCompactBtn')) : null
   return h('div', { className: 'ec-chat-head ec-shell-bar ec-private-topbar ec-private-topbar--' + (direct ? 'direct' : 'member') },
     h('div', { className: 'ec-chat-id' },
       props.sidebarControl || null,
@@ -80,7 +71,6 @@ export function PrivateTopBar(props) {
           props.sessionChipId ? h(SessionChip, { key: 'chip-' + props.sessionChipId, t: t, id: props.sessionChipId }) : null,
           props.subExtra || null))),
     h('div', { className: 'ec-chat-actions' },
-      compactBtn,
       canNew ? h('button', {
         type: 'button', className: 'ec-btn ec-private-new-btn', 'data-direct-new': '1',
         disabled: props.runningHere === true || props.newChatBusy === true,

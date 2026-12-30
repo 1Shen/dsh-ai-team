@@ -1,8 +1,8 @@
 import React from 'react'
 import { groupMakeRequestId, groupMemberMentionAliases, groupModelMembers, groupPreviewRoute, groupRouteErrorKey } from './group-helpers.js'
 import { groupDrafts } from './session-store.js'
-import { EC_SEND_SVG, EC_STOP_SVG, resizeNativeTextarea, formatCompactTokens } from './primitives.js'
-import { SharedComposerShell, insertAtSelection, useAttachmentDraft } from './composer-shell.js'
+import { EC_SEND_SVG, EC_STOP_SVG, resizeNativeTextarea } from './primitives.js'
+import { SharedComposerShell, buildGeminiCompactCommand, insertAtSelection, useAttachmentDraft } from './composer-shell.js'
 import { GROUP_MAX_TEXT_CHARS } from './i18n.js'
 import { remoteErrorText } from './api.js'
 import { EcVoiceButton } from './voice.js'
@@ -148,21 +148,11 @@ export function GroupComposer(props) {
   const allModelMembers = groupModelMembers(group)
   const enabledMembers = allModelMembers.filter(function (m) { return m && m.enabled !== false })
   const geminiEnabled = allModelMembers.some(function (m) { return m && m.id === 'gemini' && m.enabled !== false })
-  const geminiBinding = props.geminiBinding && typeof props.geminiBinding === 'object' ? props.geminiBinding : null
-  const geminiCompacting = props.geminiCompacting === true || !!(geminiBinding && geminiBinding.compacting === true)
-  const geminiBound = !!(geminiBinding && geminiBinding.bound === true)
-  const geminiCtxRaw = geminiBinding && (geminiBinding.contextTokens !== undefined ? geminiBinding.contextTokens : geminiBinding.context_tokens)
-  const geminiCtx = geminiCtxRaw !== undefined && geminiCtxRaw !== null && Number.isFinite(Number(geminiCtxRaw)) ? Number(geminiCtxRaw) : null
-  const geminiHint = !geminiBound ? t('geminiCompactNoSession') : (geminiCtx !== null ? formatCompactTokens(geminiCtx) : 'compact')
-  const geminiCompactDisabled = props.runningHere === true || props.stopping === true || sending || geminiCompacting || !geminiBound
-  const geminiCompactIcon = h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-    h('path', { d: 'M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5M4 9l5-5M20 9l-5-5M4 15l5 5M20 15l-5 5' }))
-  const extraMenuItems = geminiEnabled ? [{
-    key: 'gemini-compact', label: geminiCompacting ? t('geminiCompacting') : t('geminiCompact'),
-    hint: geminiHint, icon: geminiCompactIcon, disabled: geminiCompactDisabled,
-    title: !geminiBound ? t('geminiCompactNoSession') : (geminiCompacting ? t('geminiCompacting') : t('geminiCompactTitle')),
-    onClick: function () { if (!geminiCompactDisabled && typeof props.onCompactGemini === 'function') Promise.resolve(props.onCompactGemini()).catch(function () {}) },
-  }] : []
+  const commandItems = geminiEnabled ? [buildGeminiCompactCommand({
+    t: t, binding: props.geminiBinding, compacting: props.geminiCompacting,
+    disabled: props.runningHere === true || props.stopping === true || sending,
+    scope: 'group', onCompact: props.onCompactGemini,
+  })] : []
   const media = useAttachmentDraft(groupId)
   const autoRoute = groupPreviewRoute(group, draft)
   const calledIds = autoRoute.called || []
@@ -376,7 +366,7 @@ export function GroupComposer(props) {
         }, h('span', { className: 'ec-group-mention-name' }, '@' + item.insert))
       })) : null,
     hint: hint,
-    extraMenuItems: extraMenuItems,
+    commandItems: commandItems,
     voiceActive: voiceActive,
     trailing: [
       h(EcVoiceButton, { t: t, sessionId: groupId, disabled: groupVoiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertGroupVoiceText, onActiveChange: setVoiceActive }),
