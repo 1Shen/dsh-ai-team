@@ -151,7 +151,7 @@ async function invokeSynthesis({ onEvent, group, executor, runId, prompt, effort
           : (memberMeta.provider === 'gemini' ? 'gemini' : (memberMeta.provider === 'codex' ? 'codex' : 'deepseek'))
         const deltaLines = await buildMemberDeltaSection({
           messages: recentMessages, currentRunId: runId, activeCodes: getActiveCodes(),
-          memberId: memberMeta.id,
+          memberId: memberMeta.id, channel,
           selfEmployee,
           group,
           groupId,

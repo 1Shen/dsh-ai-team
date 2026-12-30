@@ -394,6 +394,54 @@ export function createRelayAdapter(bridgeOrGetter) {
     }
   }
 
+  async function waitForRemote(bridge, requestId, signal, timeoutMs) {
+    try {
+      for (;;) {
+        if (signal?.aborted) throw makeError('ABORTED', '已取消。', 'AbortError')
+        try {
+          return await bridge.waitTerminal(requestId, { timeoutMs: timeoutMs ?? 600_000, signal })
+        } catch (err) {
+          if (timeoutMs === null && err?.name === 'TimeoutError' && !signal?.aborted) continue
+          throw err
+        }
+      }
+    } catch (err) {
+      if (signal?.aborted || err?.name === 'AbortError') {
+        cancelIntranet(requestId)
+        throw makeError('ABORTED', '已停止等待，远端可能仍在执行。', 'AbortError')
+      }
+      if (err?.name === 'TimeoutError') {
+        cancelIntranet(requestId)
+        throw makeError('TIMEOUT', '等待内网任务超时，远端可能仍在执行。', 'TimeoutError')
+      }
+      throw err
+    }
+  }
+
+  async function pushIntranet({ cwd, localPath, remotePath, sha256, approval = 'local', signal,
+    timeoutMs = 600_000, onStatus, onCode }) {
+    const bridge = getBridge()
+    if (!bridge) throw makeError('BRIDGE_UNAVAILABLE', '出差 DS 通道未就绪。')
+    if (typeof bridge.pushHostFile !== 'function') throw makeError('PUSH_UNSUPPORTED', '当前 dsh-relay-client 版本不支持自动推送交接报告。')
+    signal?.throwIfAborted()
+    const sent = await bridge.pushHostFile({ cwd, localPath, remotePath, sha256, approval, signal, timeoutMs: timeoutMs ?? 600_000 })
+    const requestId = sent?.request_id
+    if (!requestId) throw makeError('REMOTE_INVALID_RESPONSE', '内网中继返回缺少请求标识。')
+    let state = sent.state
+    if (state === 'pending') {
+      const expiresAt = sent.expires_at || null
+      if (sent.verification_code) onCode?.(sent.verification_code, expiresAt, requestId)
+      onStatus?.('pending_approval', { requestId, expiresAt, phase: 'report_push' })
+      const outcome = await waitForRemote(bridge, requestId, signal, timeoutMs)
+      state = outcome?.state || outcome?.request?.state
+    }
+    if (state !== 'completed') {
+      const code = state === 'denied' ? 'REMOTE_DENIED' : state === 'expired' ? 'REMOTE_EXPIRED' : 'REMOTE_FAILED'
+      throw makeError(code, hostErrorEvent({ code }).error)
+    }
+    return { requestId, state, workspace: sent.workspace, remotePath: sent.remote_path, size: sent.size, sha256: sent.sha256 }
+  }
+
   async function callIntranet({
     callerKey,
     cwd,
@@ -466,21 +514,7 @@ export function createRelayAdapter(bridgeOrGetter) {
         timer = setInterval(readProgress, 1000)
         timer.unref?.()
       }
-      let outcome
-      if (timeoutMs === null) {
-        for (;;) {
-          if (signal?.aborted) throw makeError('ABORTED', '已取消。', 'AbortError')
-          try {
-            outcome = await bridge.waitTerminal(requestId, { timeoutMs: 10 * 60 * 1000, signal })
-            break
-          } catch (chunkErr) {
-            if (chunkErr?.name === 'TimeoutError' && !(signal?.aborted)) continue
-            throw chunkErr
-          }
-        }
-      } else {
-        outcome = await bridge.waitTerminal(requestId, { timeoutMs, signal })
-      }
+      const outcome = await waitForRemote(bridge, requestId, signal, timeoutMs)
       const finalReq = outcome?.request || outcome || {}
       const state = outcome?.state || finalReq.state || 'failed'
       if (state === 'completed') {
@@ -493,16 +527,6 @@ export function createRelayAdapter(bridgeOrGetter) {
         ? finalReq.error
         : (state === 'denied' ? '内网已拒绝该请求。' : (state === 'expired' ? '内网请求已过期。' : '内网任务执行失败。'))
       throw makeError(`REMOTE_${String(state).toUpperCase()}`, errMsg)
-    } catch (err) {
-      if (signal?.aborted || err?.name === 'AbortError') {
-        cancelIntranet(requestId)
-        throw makeError('ABORTED', '已停止等待，远端可能仍在执行。', 'AbortError')
-      }
-      if (err?.name === 'TimeoutError') {
-        cancelIntranet(requestId)
-        throw makeError('TIMEOUT', '等待内网任务超时，远端可能仍在执行。', 'TimeoutError')
-      }
-      throw err
     } finally {
       clearInterval(timer)
     }
@@ -511,6 +535,21 @@ export function createRelayAdapter(bridgeOrGetter) {
   return {
     isAvailable,
     callIntranet,
+    pushIntranet,
     cancelIntranet,
   }
+}
+
+// Never forward raw exceptions from a relay or filesystem over the callback.
+export function hostErrorEvent(err) {
+  const code = typeof err?.code === 'string' && /^[A-Z0-9_]{2,48}$/.test(err.code) && !/\d{8}/.test(err.code) ? err.code : undefined
+  const error = ({
+    PUSH_UNSUPPORTED: '当前 dsh-relay-client 版本不支持自动推送交接报告。',
+    REMOTE_DENIED: '内网已拒绝该请求。', REMOTE_EXPIRED: '内网请求已过期。',
+    REMOTE_FAILED: '内网请求执行失败。', REMOTE_UNAVAILABLE: '内网中继不可用。',
+    REMOTE_AUTH_FAILED: '内网中继认证失败。', REMOTE_UNCONFIGURED: '请先配置出差 DS 通道。',
+    ABORTED: '已取消。', TIMEOUT: '等待内网请求超时。', PUSH_FAILED: '交接报告上传失败。',
+    FILE_CHANGED: '交接报告发生变化，请重新发起交接。',
+  })[code] || 'Host turn failed'
+  return { type: 'done', error, code }
 }

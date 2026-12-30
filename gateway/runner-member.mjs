@@ -1,3 +1,4 @@
+import { resolveHandoffReportFile, formatIntranetReportNotice } from './intranet-report.mjs'
 import { normalize } from './normalize.mjs'
 import { withFiles } from './attachments.mjs'
 import { buildEffortRecord, sleepAbortable, roomSessionIdOf, groupRequestId, safeErrorMessage, parseGroupHandoffTail } from './runner-prompt.mjs'
@@ -158,14 +159,8 @@ export function createRunnerMember({ progress, activeMemberTurns, attachments, l
         if (!relay || typeof relay.callIntranet !== 'function') {
           throw Object.assign(new Error('出差 DS 通道未就绪，请检查 dsh-relay-client 插件。'), { code: 'BRIDGE_UNAVAILABLE' })
         }
-        const res = await relay.callIntranet({ onEvent: live.onEvent,
-          callerKey, roomId: group.id,
-          cwd: group.cwd,
-          prompt,
-          approval: group.approval || 'local',
-          title: `群聊·${group.name}`,
-          signal,
-          timeoutMs,
+        const remoteOptions = {
+          roomId: group.id, cwd: group.cwd, approval: group.approval || 'local', signal, timeoutMs,
           onCode: (code, expiresAt, requestId) => {
             if (requestId) ctxRun.activeRemoteIds.add(requestId)
             storeCode(group.id, run.id, memberId, code, expiresAt)
@@ -175,7 +170,7 @@ export function createRunnerMember({ progress, activeMemberTurns, attachments, l
             if (status === 'pending_approval') {
               updateMemberState(group.id, run.id, memberId, {
                 status: 'pending_approval',
-                waitReason: '等待内网 /relay 验证码批准',
+                waitReason: info?.phase === 'report_push' ? '等待内网 /relay 验证码批准同步交接报告' : '等待内网 /relay 验证码批准',
                 remoteRequestId: info?.requestId || undefined,
                 expiresAt: info?.expiresAt || undefined,
               })
@@ -183,11 +178,38 @@ export function createRunnerMember({ progress, activeMemberTurns, attachments, l
               clearCode(run.id, memberId)
               updateMemberState(group.id, run.id, memberId, {
                 status: 'running',
-                waitReason: undefined,
+                waitReason: undefined, expiresAt: undefined,
                 remoteRequestId: info?.requestId || undefined,
               })
             }
           },
+        }
+        const report = typeof run.handoffChain?.report === 'string' ? run.handoffChain.report.trim() : ''
+        if (memberId === 'ds_intranet' && report) {
+          const file = resolveHandoffReportFile({ cwd: group.cwd, report, activeCodes: getActiveCodes() })
+          if (!file.ok) throw Object.assign(Error('交接报告无法推送到内网：' + file.message), { code: file.code })
+          const { localPath, remotePath, size, sha256 } = file
+          let pushed = false
+          if (typeof relay.pushIntranet === 'function') {
+            live.onEvent({ type: 'progress', text: '正在同步交接报告到内网：' + remotePath })
+            try {
+              const result = await relay.pushIntranet({ ...remoteOptions, localPath, remotePath, sha256 })
+              if (result?.state !== 'completed' || result.remotePath !== remotePath || result.size !== size ||
+                  (result.sha256 && result.sha256 !== sha256)) throw Error('交接报告推送结果校验失败。')
+              pushed = true
+              live.onEvent({ type: 'progress', text: '交接报告已同步到内网：' + remotePath })
+            } catch (err) {
+              if (err?.code !== 'PUSH_UNSUPPORTED') throw err
+            } finally {
+              clearCode(run.id, memberId)
+            }
+            signal.throwIfAborted()
+            remoteOptions.onStatus('running')
+          }
+          prompt += '\n' + formatIntranetReportNotice({ status: pushed ? 'pushed' : 'unsupported', remotePath, size, report: remotePath })
+        }
+        const res = await relay.callIntranet({
+          ...remoteOptions, onEvent: live.onEvent, callerKey, prompt, title: '群聊·' + group.name,
         })
         clearCode(run.id, memberId)
         text = res.text
@@ -312,6 +334,7 @@ export function createRunnerMember({ progress, activeMemberTurns, attachments, l
         channel,
         text: cleanText,
         ...(handoff ? { handoff } : {}),
+        ...(slot.stagedHandoff?.report ? { handoffSource: 'mcp' } : {}),
         runId: run.id,
         status: 'done',
       })

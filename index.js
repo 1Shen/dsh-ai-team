@@ -5,7 +5,7 @@ import http from 'node:http'
 import os from 'node:os'
 import {randomBytes,timingSafeEqual} from 'node:crypto'
 import {resolveBridgeDir} from './gateway/http.mjs'
-import {createDeepSeekAdapter,createRelayAdapter} from './gateway/dsh-host.mjs'
+import {createDeepSeekAdapter,createRelayAdapter,hostErrorEvent} from './gateway/dsh-host.mjs'
 import {createGatewayProxy,launchGateway,upstream,createNodeHandler,PROXY_WRITE_PATHS,ROUTE_PREFIX} from './gateway-proxy.js'
 import {createDiagResource,createDiagStore} from './diag-store.js'
 export const inject = ['webServer']
@@ -213,23 +213,23 @@ export function apply(ctx, config = {}) {
       if(route==='/deepseek/cancel')return reply(await local.cancelLocal(data.sessionId,{requestId:data.requestId}))
       if(route==='/intranet/cancel')return reply(await relay.cancelIntranet(data.requestId))
       if(route==='/llm/distill')return reply({text:await distill({...data,signal:abort.signal})})
-      if(!['/deepseek/turn','/intranet/turn'].includes(route))return reply({},404)
-      const intranet=route==='/intranet/turn'
-      if(intranet && (!currentRelayBridge || data.prompt.includes('[关于你的私下了解]')))return reply({},503)
+      if(!['/deepseek/turn','/intranet/turn','/intranet/push'].includes(route))return reply({},404)
+      const push=route==='/intranet/push', intranet=push || route==='/intranet/turn'
+      if(intranet && (!currentRelayBridge || (!push && data.prompt.includes('[关于你的私下了解]'))))return reply({},503)
       const memberId=intranet?'ds_intranet':'deepseek'
       res.writeHead(200,{'content-type':'application/x-ndjson'})
       res.flushHeaders()
       heartbeat=setInterval(()=>send({type:'ping'}),15000)
       heartbeat.unref()
       const options={...data,signal:abort.signal,onEvent:send,onCode:(...verification)=>send({verification}),onStatus:(status,info)=>send({status,info})}
-      const result=await (intranet?relay.callIntranet(options):local.callLocal(options))
-      send({type:'text_delta',memberId,text:result.text})
+      const result=await (push?relay.pushIntranet(options):intranet?relay.callIntranet(options):local.callLocal(options))
+      if(!push)send({type:'text_delta',memberId,text:result.text})
       send({type:'done',memberId,result})
       res.end()
-    } catch {
+    } catch (err) {
       if(res.destroyed)return
       if(!res.headersSent)return reply({},503)
-      send({type:'done',error:'Host turn failed'})
+      send(hostErrorEvent(err))
       res.end()
     } finally { clearInterval(heartbeat) }
   })

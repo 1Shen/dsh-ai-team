@@ -17,7 +17,8 @@ async function readTurn(res, data, emit) {
     }
     if (event.status) { data.onStatus?.(event.status, event.info); return }
     if (event.verification) { data.onCode?.(...event.verification); return }
-    if (event.error) throw Error(event.error)
+    if (event.error) throw Object.assign(Error(event.error), event.code ? { code: event.code,
+      ...(event.code === 'TIMEOUT' ? { name: 'TimeoutError' } : event.code === 'ABORTED' ? { name: 'AbortError' } : {}) } : {})
     if (event.type === 'text_delta') text += event.text
     if (event.type === 'done') {
       done = true
@@ -59,7 +60,7 @@ export function hostAdapter(config, emit) {
       res.setTimeout(0)
       if (res.statusCode < 200 || res.statusCode >= 300) throw unavailable()
       res.setEncoding('utf8')
-      if (res.headers['content-type']?.includes('ndjson')) return await readTurn(res, data, emit)
+      if (res.headers['content-type']?.includes('ndjson')) return await readTurn(res, data, route === '/intranet/push' ? undefined : emit)
       let json = ''
       for await (const chunk of res) json += chunk
       return JSON.parse(json)
@@ -77,6 +78,7 @@ export function hostAdapter(config, emit) {
     callLocal:data=>host('/deepseek/turn',data)},
     relay:{isAvailable,
     cancelIntranet:requestId=>host('/intranet/cancel',{requestId}).catch(()=>({localCancelled:false,remoteMayContinue:true})),
+    pushIntranet:data=>host('/intranet/push',data),
     callIntranet(data){
       if(data.prompt.includes('[关于你的私下了解]'))throw Error('private prefix blocked')
       return host('/intranet/turn',data)

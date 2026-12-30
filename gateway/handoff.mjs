@@ -125,6 +125,7 @@ export function createAutoHandoff({ store, enqueue, error, now = Date.now, clock
         chainId: chain.chainId, hop: chain.hop + 1, maxHops,
         visited: [...new Set([...(chain.visited || []), msg.memberId, target.id])],
         fromRunId: run.id, fromMemberId: msg.memberId, fromMessageId: msg.id,
+        ...(report && msg.handoffSource === 'mcp' ? { report } : {}),
       }
       const result = await enqueue({
         groupId: g, requestId: job.auto ? 'auto:' + chain.chainId + ':' + job.next.hop : 'manual:' + msg.id,

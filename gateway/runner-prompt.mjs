@@ -1,3 +1,4 @@
+import { reportPath } from './intranet-report.mjs'
 import { createHash } from 'node:crypto'
 import { detectSensitiveContent, redactSensitiveText } from './repo-rooms.mjs'
 export function resolveAdapterEffort(provider, raw) {
@@ -230,17 +231,17 @@ export function buildMemberDeltaEntries(messages, memberId, { currentRunId = '',
   return entries
 }
 
-export async function buildMemberDeltaSection({ messages, memberId, currentRunId, activeCodes }) {
+export async function buildMemberDeltaSection({ messages, memberId, channel = '', currentRunId, activeCodes }) {
   const entries = buildMemberDeltaEntries(messages, memberId, { currentRunId, activeCodes })
   const recent = entries.slice(-20)
   const lines = recent.map(e => e.line)
-  if (entries.length > 20 || recent.some(e => e.truncated)) lines.unshift('（更早完整记录可调 read_group_history 查阅）')
+  if (memberId !== 'ds_intranet' && channel !== 'intranet' && (entries.length > 20 || recent.some(e => e.truncated))) lines.unshift('（更早完整记录可调 read_group_history 查阅）')
   return lines.join('\n')
 }
 
 export function computeMemberPromptFingerprint({ group, member, channel }) {
   const payload = JSON.stringify({
-    v: 6,
+    v: (member?.id === 'ds_intranet' || channel === 'intranet') ? 7 : 6,
     groupId: group?.id || '',
     groupName: group && group.name ? group.name : '',
     memberId: member && member.id ? member.id : '',
@@ -278,7 +279,8 @@ export function buildSlimMemberPrompt({ group, member, channel = member?.default
   const rule = remote
     ? '确需交接时在末尾单独一行写 <!-- GROUP_HANDOFF {"to":"<memberId>","task":"..."} -->，memberId 仅限 deepseek/gemini/codex。任务已闭环或待用户拍板时省略。'
     : '需要完整前文时可调 MCP 工具 read_group_history。仅在确需他人接手下一步时调用 MCP 工具 group_handoff（传入 to/task，可附 report/effort；并行时传 from 与 room_id；无需手写交接标记；任务已闭环或待用户拍板时不调用）。ds_intranet 唯一具备内网代码库与内网环境访问权，涉及内网必须交给 ds_intranet，严禁交给 deepseek。'
-  const configLine = `[群聊设定 · ${normInline(group?.name)} | room=${group?.id || ''} | me=${member?.id || ''}] 规则：不替他人发言，不泄密；长交付落盘 docs/reports/；${rule}`
+  const delivery = remote ? '重要结论与长交付直接写在回复正文里（本机不会自动拉取内网磁盘文件）' : '长交付落盘 docs/reports/'
+  const configLine = `[群聊设定 · ${normInline(group?.name)} | room=${group?.id || ''} | me=${member?.id || ''}] 规则：不替他人发言，不泄密；${delivery}；${rule}`
   let cfg = includeConfig ? configLine + (persona ? '\n[人设]\n' + persona : '') : ''
   const stable = cfg
   if (personal) cfg += '\n' + personal
@@ -396,6 +398,11 @@ export function normalizeGroupHandoffInput(raw, { group, memberId = '', activeCo
   if ((raw.report !== undefined && typeof raw.report !== 'string') || report.length > GROUP_HANDOFF_MAX_REPORT_CHARS) {
     if (strictReport) return fail('INVALID_HANDOFF_REPORT', '报告路径须为不超过 260 字符的字符串。')
     report = ''
+  }
+  if (report && to === 'ds_intranet') {
+    const checked = reportPath(group.cwd, report)
+    if (!checked.ok && strictReport) return checked
+    report = checked.ok ? checked.remotePath : ''
   }
   const effort = normalizeEffortOverride(raw.effort)
   if (strictReport && raw.effort !== undefined && !effort)

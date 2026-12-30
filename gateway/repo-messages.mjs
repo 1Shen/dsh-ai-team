@@ -33,6 +33,7 @@ export function createRepoMessages({ indexFile, nowFn, getGroupDataFile, normali
       ...(isPlainObject(msg.handoff) && typeof msg.handoff.to === 'string' && msg.handoff.to.trim() && typeof msg.handoff.task === 'string' && msg.handoff.task.trim()
         ? {
             autoHandoff: { state: 'idle' },
+            ...(msg.handoffSource === 'mcp' ? { handoffSource: 'mcp' } : {}),
             handoff: {
               to: msg.handoff.to.trim().slice(0, 64),
               task: msg.handoff.task.trim().slice(0, 300),
