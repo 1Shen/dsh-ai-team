@@ -740,6 +740,17 @@ export const zhNative = {
   groupDistCodexSandbox: 'ChatGPT（Codex）执行权限',
   groupDistCodexSandboxHint: '控制 ChatGPT 在本房间的读写权限；Windows 下若工作区可写仍被策略拦截，可切换为「完全访问」。切换后下一轮自动新开会话生效。',
   groupProcessThinking: '推理过程',
+  geminiCompact: '压缩 Gemini 上下文',
+  geminiCompacting: '正在压缩 Gemini 上下文…',
+  geminiCompactingShort: '压缩中…',
+  geminiCompactBtn: '压缩上下文',
+  geminiCompactNoSession: '未建会话',
+  geminiContextRow: '当前上下文',
+  geminiCompactDone: '上下文已压缩：{before} → {after}',
+  geminiCompactSuccess: '上下文已压缩',
+  geminiCompactFailed: '压缩上下文失败，请稍后重试。',
+  geminiCompactTitle: '压缩当前 Gemini 会话的上下文',
+  geminiCompactTitleWithContext: '压缩 Gemini 上下文（当前约 {tokens} tokens）',
 }
 
 export const en = zhNative

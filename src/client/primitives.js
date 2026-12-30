@@ -383,6 +383,9 @@ export function GeminiStatsDock(props) {
     const cacheText = cacheStr !== null ? t('composerCacheHit', { n: cacheStr }) : null
     const ariaText = cacheText ? (compactTotal + ' · ' + cacheText) : compactTotal
     const rows = []
+    const binding = props.data && props.data.binding ? props.data.binding : null
+    const ctxTokens = binding && binding.context_tokens !== undefined && binding.context_tokens !== null && Number.isFinite(Number(binding.context_tokens)) ? Number(binding.context_tokens) : null
+    if (ctxTokens !== null) rows.push(h('dt', { key: 'ctx-k' }, t('geminiContextRow')), h('dd', { key: 'ctx-v' }, formatCompactTokens(ctxTokens)))
     if (m.lastTokens !== null) {
       rows.push(h('dt', { key: 'r-k' }, t('composerUsageRoundRow')), h('dd', { key: 'r-v' }, t('composerTokCount', { count: fmtNumber(m.lastTokens) })))
     }

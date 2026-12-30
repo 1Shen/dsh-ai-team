@@ -92,7 +92,7 @@ export function ComposerBox(props) {
         ? h('button', { type: 'button', className: 'ec-stop-btn ec-native-primary', title: stopping ? t('stopping') : t('stop'), 'aria-label': stopping ? t('stopping') : t('stop'), disabled: stopping, onClick: props.onStop }, EC_STOP_SVG)
         : h('button', { type: 'button', className: 'ec-send-btn ec-native-primary', title: t('send'), 'aria-label': t('send'), 'aria-busy': (sending || awaitingHere) ? 'true' : undefined, disabled: !canSend, onClick: submit }, EC_SEND_SVG),
     ],
-    dock: h(GeminiStatsDock, { t: t, metrics: metrics }),
+    dock: h(GeminiStatsDock, { t: t, metrics: metrics, data: props.data }),
   })
 }
 export function GeminiWorkspace(props) {

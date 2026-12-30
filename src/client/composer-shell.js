@@ -105,7 +105,8 @@ export function SharedComposerShell(props) {
     if (attachmentsDisabled) return media.warn('出差 DS 仅支持文字，暂不支持附件。')
     if (!props.textareaProps.disabled) media.add(files)
   }
-  const attach = attachmentsDisabled ? null : h('div', { className: 'ec-plus-wrap', ref: menuRef },
+  const extraItems = Array.isArray(props.extraMenuItems) ? props.extraMenuItems.filter(Boolean) : []
+  const attach = (attachmentsDisabled && !extraItems.length) ? null : h('div', { className: 'ec-plus-wrap', ref: menuRef },
     h('button', {
       type: 'button', className: 'ec-plus-btn', title: '添加文件', 'aria-label': '添加文件',
       'aria-haspopup': 'menu', 'aria-expanded': showMenu, disabled: props.textareaProps.disabled,
@@ -114,11 +115,17 @@ export function SharedComposerShell(props) {
       h('path', { d: 'M8 3.25v9.5M3.25 8h9.5' }))),
     showMenu ? h('div', { className: 'ec-plus-menu', role: 'menu', 'aria-label': '添加' },
       h('span', null, '添加'),
-      h('button', { type: 'button', role: 'menuitem', disabled: props.textareaProps.disabled,
+      attachmentsDisabled ? null : h('button', { type: 'button', role: 'menuitem', disabled: props.textareaProps.disabled,
         onClick: () => { setShowMenu(false); picker.current?.click() } },
         h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7 },
           h('path', { d: 'M20 11.5l-8.5 8.4a6 6 0 01-8.5-8.5l9-9a4 4 0 015.7 5.7l-9 9a2 2 0 01-2.8-2.8l8-8' })),
-        '文件', h('small', null, 'file'))) : null)
+        '文件', h('small', null, 'file')),
+      extraItems.length ? h('div', { className: 'ec-plus-menu-sep', role: 'separator' }) : null,
+      extraItems.map(item => h('button', {
+        key: item.key || item.label, type: 'button', role: 'menuitem', disabled: item.disabled === true,
+        title: item.title || undefined, 'data-plus-extra': item.key || '1',
+        onClick: () => { setShowMenu(false); if (typeof item.onClick === 'function') item.onClick() },
+      }, item.icon || null, item.label, item.hint ? h('small', { className: 'ec-plus-menu-hint' }, item.hint) : null))) : null)
   const strip = media.items.length ? h('div', { className: 'ec-composer-attachments' },
     media.items.map(item => h('div', { key: item.id, title: item.name, className: item.image ? undefined : 'ec-file-draft' },
       !item.image ? h('span', null, item.name) : item.preview ? h('img', { src: item.preview, alt: item.name }) : null,

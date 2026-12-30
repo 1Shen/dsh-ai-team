@@ -4,6 +4,10 @@ import {meta,saveDm} from './db.mjs'
 import {randomUUID} from 'node:crypto'
 import {SESSION_ID_RE,MODEL_ID_RE} from './http.mjs'
 
+const AUTO_COMPACT_TOKENS = 200000
+const AUTO_COMPACT_TIMEOUT_TOKENS = 150000
+const AUTO_COMPACT_COOLDOWN_MS = 60000
+
 export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,assets,loadGroupHistory=null,loadGroupSessionId=null,adoptSession=null}) {
   const loaded=meta(db,'dm:gemini')
   const state={
@@ -14,6 +18,8 @@ export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,as
   }
   const active=new Map()
   const groupActive=new Map()
+  const compacting=new Set()
+  const lastAutoCompactAt=new Map()
   const persist=()=>saveDm(db,'gemini',state)
   let recovered=false
   for(const list of Object.values(state.groupTurns)){
@@ -26,6 +32,25 @@ export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,as
   }
   if(recovered){try{persist()}catch{}}
   const fail=(status,code,error)=>Response.json({ok:false,code,error},{status})
+  function recordBindingSuccess(key,{sessionId='',model='',usage=null,contextTokens=null,lastTurnId='',turnIds=null,conversationId=''}={}){
+    const prev=state.bindings[key]||null
+    if(!prev&&!sessionId&&!conversationId)return null
+    const next={...prev,updated_at:new Date().toISOString()}
+    const nextId=sessionId||conversationId
+    if(nextId){next.conversation_id=nextId;state.groupSessions[key]=nextId}
+    if(model)next.model=model
+    if(usage)next.usage=usage
+    if(contextTokens!==null&&contextTokens!==undefined&&Number.isFinite(Number(contextTokens)))next.context_tokens=Number(contextTokens)
+    if(lastTurnId)next.last_turn_id=lastTurnId
+    if(Array.isArray(turnIds))next.turn_ids=turnIds
+    delete next.last_error_code
+    state.bindings[key]=next
+    return next
+  }
+  function recordBindingFailure(key,errorCode){
+    if(!errorCode)return
+    state.bindings[key]={...(state.bindings[key]||{}),last_error_code:errorCode,updated_at:new Date().toISOString()}
+  }
   function applyEvent(t,e){
     if(!t||!e||typeof e!=='object')return
     if(e.type==='text_delta'&&typeof e.text==='string'){t.response+=e.text;return}
@@ -76,17 +101,15 @@ export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,as
     const turn=(Array.isArray(state.groupTurns[key])?state.groupTurns[key]:[]).find(x=>x&&x.turn_id===turnId)
     if(turn)applyEvent(turn,e)
   }
-  function finishGroupTurn(anchor,turnId,{status='completed',text='',model='',usage=null,sessionId='',error=null}={}){
+  function finishGroupTurn(anchor,turnId,{status='completed',text='',model='',usage=null,sessionId='',error=null,errorCode='',contextTokens=null}={}){
     if(!anchor||!turnId)return
     const key='dm:'+anchor
     const turn=(Array.isArray(state.groupTurns[key])?state.groupTurns[key]:[]).find(x=>x&&x.turn_id===turnId)
     if(!turn)return
     turn.status=status
     if(text)turn.response=text
-    if(sessionId){
-      state.groupSessions[key]=sessionId
-      state.bindings[key]={...(state.bindings[key]||{}),conversation_id:sessionId,...(model?{model}:{}),...(usage?{usage}:{}),updated_at:new Date().toISOString()}
-    }
+    if(status==='completed')recordBindingSuccess(key,{sessionId,model,usage,contextTokens})
+    else if(status==='failed')recordBindingFailure(key,errorCode)
     if(usage)turn.usage=usage
     if(error)turn.error=error
     turn.finished_at=new Date().toISOString()
@@ -115,6 +138,34 @@ export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,as
     }
     return extras.concat(saved).sort((a,b)=>(Date.parse(a.started_at||0)||0)-(Date.parse(b.started_at||0)||0)).slice(-10)
   }
+  async function maybeAutoCompact(anchor,cwd,{callerKey='dm:'+anchor+':gemini',signal,onEvent}={}){
+    if(!anchor||!cwd||typeof agy.compact!=='function')return null
+    const key='dm:'+anchor
+    if(compacting.has(key))return null
+    const adopted=syncAdoptedBinding(anchor,'',false)
+    const b=state.bindings[key]||null
+    const conversationId=b?.conversation_id||state.groupSessions[key]||adopted||null
+    if(!conversationId)return null
+    if(Date.now()-(lastAutoCompactAt.get(key)||0)<AUTO_COMPACT_COOLDOWN_MS)return null
+    const ctx=Number(b.context_tokens||0)
+    const triggered=ctx>=AUTO_COMPACT_TOKENS||(b.last_error_code==='GEMINI_TIMEOUT'&&(!b.context_tokens||ctx>=AUTO_COMPACT_TIMEOUT_TOKENS))
+    if(!triggered)return null
+    lastAutoCompactAt.set(key,Date.now())
+    compacting.add(key)
+    try{
+      const result=await agy.compact({callerKey,cwd,conversationId,signal,onEvent})
+      const cur=state.bindings[key]||b||{conversation_id:conversationId}
+      const next={...cur,updated_at:new Date().toISOString(),compacted_at:result?.compactedAt||new Date().toISOString()}
+      if(result?.afterTokens!==null&&result?.afterTokens!==undefined&&Number.isFinite(Number(result.afterTokens)))next.context_tokens=Number(result.afterTokens)
+      delete next.last_error_code
+      state.bindings[key]=next
+      try{persist()}catch{}
+      return result
+    }catch(err){
+      if(err?.name==='AbortError'||signal?.aborted)throw err
+      return null
+    }finally{compacting.delete(key)}
+  }
   async function route(req) {
     const url=new URL(req.url)
     if(url.pathname.includes('/avatar/') || url.pathname.endsWith('/health'))return assets(req)
@@ -122,7 +173,8 @@ export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,as
       const bindings={}
       for(const [key,b] of Object.entries(state.bindings)){
         const last=state.turns[key]?.at(-1)
-        bindings[key.slice(3)]={...b,bound:true,excerpt:last?.user_text?.slice(0,120),running:active.has(key)||groupActive.has(key)}
+        const isCompacting=compacting.has(key)
+        bindings[key.slice(3)]={...b,bound:true,excerpt:last?.user_text?.slice(0,120),running:active.has(key)||groupActive.has(key)||isCompacting,compacting:isCompacting}
       }
       return Response.json({ok:true,bindings,generated_at:new Date().toISOString(),active_session_id:active.keys().next().value?.slice(3)||null})
     }
@@ -140,22 +192,50 @@ export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,as
       const curBinding=state.bindings[key] || (unifiedId ? {conversation_id:unifiedId} : null)
       const running=active.get(key)
       const gRunning=groupActive.get(key)||null
+      const isCompacting=compacting.has(key)
       const gList=mergedGroupTurns(sid,key)
       const failed=turns.at(-1)?.status==='failed'
-      const busy=Boolean(running||gRunning)
+      const busy=Boolean(running||gRunning||isCompacting)
       return Response.json({ok:true,version:1,generated_at:new Date().toISOString(),session:{...info,id:sid},binding:curBinding,
-        status:{state:busy?'thinking':failed?'failed':'idle',label:running?'思考中':gRunning?'群聊执行中':failed?'失败':'空闲',model:curBinding?.model},
+        status:{state:busy?'thinking':failed?'failed':'idle',label:isCompacting?'压缩中':running?'思考中':gRunning?'群聊执行中':failed?'失败':'空闲',model:curBinding?.model},
         group_conversation_id:unifiedId,
+        compacting:isCompacting,
         active_turn:running || null,active_group_turn:gRunning,group_running:Boolean(gRunning),group_turns:gList,
         turns,jobs:[],jobs_total:0,jobs_truncated:false,turn_error:null})
     }
     if(!post)return fail(404,'NOT_FOUND','接口不存在')
+    if(url.pathname.endsWith('/compact')){
+      if(active.has(key)||groupActive.has(key)||compacting.has(key))return fail(409,'RELAY_BUSY','Gemini 正忙，请等本轮完成后再压缩。')
+      if(typeof agy.compact!=='function')return fail(503,'COMPACT_UNAVAILABLE','当前网关不支持压缩上下文。')
+      const unifiedId=syncAdoptedBinding(sid,'',false)
+      const curBinding=state.bindings[key]||binding||(unifiedId?{conversation_id:unifiedId}:null)
+      if(!curBinding?.conversation_id)return fail(409,'NO_GEMINI_SESSION','当前还没有可压缩的 Gemini 会话。')
+      const info=await resolve(sid)
+      if(!info?.cwd)return fail(400,'SESSION_UNAVAILABLE','工作目录不可用')
+      const focus=typeof body.focus==='string'?body.focus:''
+      compacting.add(key)
+      try{
+        const result=await agy.compact({callerKey,cwd:info.cwd,conversationId:curBinding.conversation_id,focus})
+        const prev=state.bindings[key]||curBinding
+        const next={...prev,updated_at:new Date().toISOString(),compacted_at:result?.compactedAt||new Date().toISOString()}
+        if(result?.afterTokens!==null&&result?.afterTokens!==undefined&&Number.isFinite(Number(result.afterTokens)))next.context_tokens=Number(result.afterTokens)
+        delete next.last_error_code
+        state.bindings[key]=next
+        persist()
+        return Response.json({ok:true,conversation_id:result?.sessionId||curBinding.conversation_id,
+          before_tokens:result?.beforeTokens??null,after_tokens:result?.afterTokens??null,compacted_at:next.compacted_at})
+      }catch(err){
+        const map={GEMINI_BUSY:409,NO_GEMINI_SESSION:409,GEMINI_TIMEOUT:504,GEMINI_NETWORK:502,GEMINI_COMPACT_THRESHOLD:400,TOO_LONG:413}
+        const status=err?.status||map[err?.code]||500
+        return fail(status,err?.code||'COMPACT_FAILED',err?.userMessage||'压缩上下文失败，请稍后重试。')
+      }finally{compacting.delete(key)}
+    }
     if(url.pathname.endsWith('/cancel')){
       const cancelled=active.has(key)
       if(cancelled)agy.cancel(callerKey)
       return Response.json({ok:true,cancelled})
     }
-    if(active.has(key)||groupActive.has(key))return fail(409,'RELAY_BUSY','Gemini 正忙')
+    if(active.has(key)||groupActive.has(key)||compacting.has(key))return fail(409,'RELAY_BUSY','Gemini 正忙')
     if(url.pathname.endsWith('/new')){
       adoptSession?.(sid)
       agy.reset(callerKey)
@@ -175,27 +255,40 @@ export function geminiDm({attachments,db,agy,resolve,prefix,cooldown,complete,as
     if(body.model && !MODEL_ID_RE.test(body.model))return fail(400,'INVALID_MODEL','模型无效')
     const info=await resolve(sid)
     if(!info?.cwd)return fail(400,'SESSION_UNAVAILABLE','工作目录不可用')
-    if(active.has(key)||groupActive.has(key))return fail(409,'RELAY_BUSY','Gemini 正忙')
-    syncAdoptedBinding(sid,'',false)
-    const curBinding=state.bindings[key] || binding
+    if(active.has(key)||groupActive.has(key)||compacting.has(key))return fail(409,'RELAY_BUSY','Gemini 正忙')
+    const unifiedId=syncAdoptedBinding(sid,'',false)
+    const curBinding=state.bindings[key] || binding || (unifiedId?{conversation_id:unifiedId}:null)
     const t={...(media.publicList.length?{attachments:media.publicList}:{}),turn_id:randomUUID(),user_text:body.text,response:'',thinkingText:'',timeline:[],status:'running',started_at:new Date().toISOString(),source:'employee-center'}
     active.set(key,t)
     turns.push(t)
     state.turns[key]=turns
     persist()
-    void agy.call({callerKey,cwd:info.cwd,model:body.model || curBinding?.model,images:media.imagePaths,prompt:withFiles(body.text.trim()?body.text:attachmentPrompt(media.publicList),media.filePaths),
-      reloadPrefix:()=>prefix('gemini'),prefix:curBinding?.conversation_id?'':prefix('gemini'),onEvent:e=>applyEvent(t,e)}).then(result=>{
+    const onEvent=e=>applyEvent(t,e)
+    void (async()=>{
+      await maybeAutoCompact(sid,info.cwd,{callerKey,onEvent})
+      return agy.call({callerKey,cwd:info.cwd,model:body.model || curBinding?.model,images:media.imagePaths,prompt:withFiles(body.text.trim()?body.text:attachmentPrompt(media.publicList),media.filePaths),
+        reloadPrefix:()=>prefix('gemini'),prefix:curBinding?.conversation_id?'':prefix('gemini'),onEvent})
+    })().then(result=>{
         Object.assign(t,{status:'completed',response:result.text,usage:result.usage})
         const nextId=result.sessionId || state.bindings[key]?.conversation_id || ''
-        state.bindings[key]={...(state.bindings[key]||{}),...(nextId?{conversation_id:nextId}:{}),last_turn_id:t.turn_id,model:body.model || curBinding?.model,
-          turn_ids:turns.map(x=>x.turn_id),...(result.usage?{usage:result.usage}:{}),updated_at:new Date().toISOString()}
-        if(nextId)state.groupSessions[key]=nextId
+        recordBindingSuccess(key,{sessionId:nextId,conversationId:curBinding?.conversation_id||'',lastTurnId:t.turn_id,
+          model:body.model || curBinding?.model,usage:result.usage||null,contextTokens:result.contextTokens??null,
+          turnIds:turns.map(x=>x.turn_id)})
         complete({memberId:'gemini',sourceKey:'dm:gemini:'+sid,turnId:t.turn_id,userText:t.user_text,assistantText:t.response})
       }).catch(err=>{
-        if(isQuotaExhaustedError(err))void cooldown?.reportQuotaError({memberId:'gemini',provider:'gemini',err}).catch(()=>{})
-        t.status=err.name==='AbortError'?'cancelled':'failed';t.error='Gemini 调用未完成'})
+        const quota=isQuotaExhaustedError(err)
+        if(quota)void cooldown?.reportQuotaError({memberId:'gemini',provider:'gemini',err}).catch(()=>{})
+        t.status=err?.name==='AbortError'?'cancelled':'failed';t.error=err?.userMessage||'Gemini 调用未完成'
+        if(t.status==='failed')recordBindingFailure(key,err?.code||(quota?'GEMINI_QUOTA':''))})
         .finally(()=>{active.delete(key);t.finished_at=new Date().toISOString();persist()})
     return Response.json({ok:true,accepted:true})
   }
-  return {route,peek:anchor=>({running:active.has('dm:'+anchor)}),beginGroupTurn,pushGroupEvent,finishGroupTurn}
+  return {route,peek:anchor=>{
+    const key='dm:'+anchor
+    const b=state.bindings[key]||null
+    const isCompacting=compacting.has(key)
+    return {running:active.has(key)||isCompacting,compacting:isCompacting,
+      bound:!!(b?.conversation_id||state.groupSessions[key]),contextTokens:b?.context_tokens??null,
+      compactedAt:b?.compacted_at||'',lastErrorCode:b?.last_error_code||''}
+  },maybeAutoCompact,beginGroupTurn,pushGroupEvent,finishGroupTurn}
 }

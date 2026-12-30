@@ -143,14 +143,17 @@ export function groupGemini(agy,dm,{adoptSession=null}={}){
     if(anchor&&data.roomId)adoptSession?.(anchor,data.roomId)
     const gTurnId=dm.beginGroupTurn?.(anchor,{roomId:data.roomId,runId:data.runId||'',attachments:data.attachments,userText:data.displayPrompt??data.prompt,model:data.model})
     const prevOnEvent=data.onEvent
-    return Promise.resolve(agy.call({...data,callerKey:key(anchor,data.roomId),reloadPrefix:undefined,onEvent:e=>{
+    const onEvent=e=>{
       if(gTurnId)dm.pushGroupEvent?.(anchor,gTurnId,e)
       prevOnEvent?.(e)
-    }})).then(res=>{
-      if(gTurnId)dm.finishGroupTurn?.(anchor,gTurnId,{status:'completed',text:res?.text||'',sessionId:res?.sessionId,model:data.model,usage:res?.usage||null})
+    }
+    return Promise.resolve().then(()=>anchor&&typeof dm.maybeAutoCompact==='function'
+      ?dm.maybeAutoCompact(anchor,data.cwd,{callerKey:key(anchor,data.roomId),signal:data.signal,onEvent})
+      :null).then(()=>agy.call({...data,callerKey:key(anchor,data.roomId),reloadPrefix:undefined,onEvent})).then(res=>{
+      if(gTurnId)dm.finishGroupTurn?.(anchor,gTurnId,{status:'completed',text:res?.text||'',sessionId:res?.sessionId,model:data.model,usage:res?.usage||null,contextTokens:res?.contextTokens??null})
       return res
     },err=>{
-      if(gTurnId)dm.finishGroupTurn?.(anchor,gTurnId,{status:err?.name==='AbortError'?'cancelled':'failed',error:err?.message||'Gemini 调用未完成'})
+      if(gTurnId)dm.finishGroupTurn?.(anchor,gTurnId,{status:err?.name==='AbortError'?'cancelled':'failed',errorCode:err?.code||'',error:err?.userMessage||err?.message||'Gemini 调用未完成'})
       throw err
     })
   },cancel(anchor,opts){

@@ -7,6 +7,30 @@ import { agyProbeOptions, isQuotaExhaustedError } from '../cooldown.mjs'
 const DEFAULT_MODEL = 'gemini-4-neon-high'
 const MAX_MESSAGE_CHARS = 30000
 const TOO_LONG_ERROR = '消息过长，请拆段发送或放到文件里'
+export const DEFAULT_GEMINI_AUTO_COMPACT_TOKENS = 200000
+export const DEFAULT_GEMINI_COMPACT_MODEL = 'gemini-4-neon-medium'
+
+export function resolveAutoCompactOverride(env = process.env) {
+  const direct = env?.AGY_CLI_AUTO_COMPACT_OVERRIDE
+  if (typeof direct === 'string' && direct.trim()) return direct.trim()
+  const configured = env?.TEAM_GEMINI_AUTO_COMPACT_TOKENS
+  if (typeof configured === 'string' && configured.trim()) return configured.trim()
+  return String(DEFAULT_GEMINI_AUTO_COMPACT_TOKENS)
+}
+
+export function classifyAgyError(detail, code) {
+  const text = String(detail || '')
+  if (/stream idle timeout|context deadline exceeded/i.test(text)) {
+    return { code: 'GEMINI_TIMEOUT', userMessage: 'Gemini 响应超时（上下文可能过长），建议先压缩上下文后重试。' }
+  }
+  if (/wsasend|forcibly closed|TLS handshake|ECONNRESET|proxy/i.test(text)) {
+    return { code: 'GEMINI_NETWORK', userMessage: 'Gemini 网络或代理连接中断，请稍后重试。' }
+  }
+  if (/maxMessageTokens/i.test(text)) {
+    return { code: 'GEMINI_COMPACT_THRESHOLD', userMessage: 'Gemini 上下文压缩阈值设置过低。' }
+  }
+  return { code: 'AGY_FAILED', userMessage: 'Gemini 调用失败（退出码 ' + code + '），请稍后重试。' }
+}
 
 function killProcessTree(proc) {
   if (!proc) return
@@ -22,8 +46,12 @@ export function createGeminiAdapter({ db, spawn = start, fullAccess = true, bin 
   const pool = new Map(), active = new Map()
   // Default to the battle-tested agy stream-json CLI; ACP is opt-in only.
   let fallback = transport !== 'acp'
-  function launch(args, cwd, { stdin = 'pipe' } = {}) {
-    const child = spawn(bin, args, { cwd, windowsHide: true, stdio: [stdin === 'ignore' ? 'ignore' : 'pipe', 'pipe', 'pipe'] })
+  function launch(args, cwd, { stdin = 'pipe', env } = {}) {
+    const child = spawn(bin, args, {
+      cwd, windowsHide: true,
+      stdio: [stdin === 'ignore' ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+      env: { ...process.env, AGY_CLI_AUTO_COMPACT_OVERRIDE: resolveAutoCompactOverride(), ...(env || {}) },
+    })
     if (child.stdin?.on) child.stdin.on('error', () => {})
     return child
   }
@@ -63,13 +91,14 @@ export function createGeminiAdapter({ db, spawn = start, fullAccess = true, bin 
     return client
   }
   async function call({ images, callerKey, cwd, prompt, model, effort, signal, timeoutMs, prefix = '', reloadPrefix, onEvent, roomId }) {
-    if (active.has(callerKey)) throw Object.assign(Error('Gemini busy'), { code: 'GEMINI_BUSY' })
+    if (active.has(callerKey)) throw Object.assign(Error('Gemini busy'), { code: 'GEMINI_BUSY', status: 409 })
     const key = cwd + '\0' + callerKey
     const row = db?.prepare('SELECT * FROM sessions WHERE key=?').get(callerKey)
     const tools = []
     let thinkingText = ''
     let id = row?.external_session_id, injected = row?.prefix_injected, text = '', finalResponse = '', usage, client, proc
     let exhausted = false
+    let contextTokens = null, resultError = '', compacted = false
     const abort = new AbortController()
     abort.started = Date.now()
     active.set(callerKey, abort)
@@ -81,11 +110,26 @@ export function createGeminiAdapter({ db, spawn = start, fullAccess = true, bin 
     const update = raw => {
       id = raw.init?.conversation_id || raw.result?.conversation_id || raw.conversation_id || raw.conversationId || id
       usage = raw.result?.usage || raw.usage || usage
-      exhausted ||= isQuotaExhaustedError(raw.error || raw.result?.error || '')
+      const rawError = raw.result?.error || raw.error || ''
+      if (typeof rawError === 'string' && rawError) resultError = rawError
+      if (raw.result?.status === 'ERROR' && !resultError) resultError = 'result status ERROR'
+      exhausted ||= isQuotaExhaustedError(rawError)
       if (typeof raw.result?.response === 'string' && raw.result.response) finalResponse = raw.result.response
       if (raw.result?.response && !text) raw = { type: 'text', text: raw.result.response }
       if (raw.step_update) {
         const s = raw.step_update
+        const u = s.usage && typeof s.usage === 'object' ? s.usage : null
+        if (u && (u.input_tokens !== undefined || u.cache_read_tokens !== undefined)) {
+          contextTokens = Number(u.input_tokens || 0) + Number(u.cache_read_tokens || 0)
+        }
+        if (s.step_type === 'checkpoint') {
+          compacted = true
+          const ev = { type: 'progress', memberId: 'gemini', text: s.state === 'DONE' ? 'Gemini 上下文已压缩' : '正在压缩 Gemini 上下文…', compacted: true }
+          if (contextTokens !== null) ev.contextTokens = contextTokens
+          emit({ ...ev, channelId: callerKey, roomId })
+          onEvent?.(ev)
+          return
+        }
         if (s.step_type === 'tool') {
           const ti = s.tool_info && typeof s.tool_info === 'object' ? s.tool_info : {}
           const params = ti.parameters && typeof ti.parameters === 'object' ? ti.parameters : null
@@ -178,7 +222,8 @@ export function createGeminiAdapter({ db, spawn = start, fullAccess = true, bin 
           proc.once('close', code => {
             if (exhausted && (code !== 0 || !(finalResponse || text))) return done(reject, Object.assign(Error('Gemini quota'), { status: 429, quotaExhausted: true }))
             if (code === 0) return done(resolve)
-            done(reject, Object.assign(Error('agy exit ' + code + (stderrTail ? ': ' + stderrTail.trim().slice(0, 300) : '')), { code: 'AGY_FAILED' }))
+            const cls = classifyAgyError([resultError, stderrTail].filter(Boolean).join('\n'), code)
+            done(reject, Object.assign(Error(cls.userMessage), { code: cls.code, userMessage: cls.userMessage, exitCode: code }))
           })
           createInterface({ input: proc.stdout }).on('line', line => {
             try { const msg = JSON.parse(line); exhausted ||= isQuotaExhaustedError(msg.error || msg.result?.error || ''); update(msg) } catch { /* ignore non-JSON line */ }
@@ -187,17 +232,135 @@ export function createGeminiAdapter({ db, spawn = start, fullAccess = true, bin 
       }
       abort.signal.throwIfAborted()
       const output = finalResponse || text
-      if (!output.trim()) throw Error('Gemini returned no text')
-      if (db) session(db, callerKey, 'gemini', callerKey, id, { model: model || DEFAULT_MODEL, effort, usage, cwd }, Boolean(id))
+      if (!output.trim()) {
+        if (resultError) {
+          const cls = classifyAgyError(resultError)
+          throw Object.assign(Error(cls.userMessage), { code: cls.code, userMessage: cls.userMessage })
+        }
+        throw Error('Gemini returned no text')
+      }
+      if (contextTokens === null && !compacted && tools.length === 0 && usage && typeof usage === 'object') {
+        const fallbackTokens = Number(usage.input_tokens || 0) + Number(usage.cache_read_tokens || 0)
+        if (Number.isFinite(fallbackTokens) && fallbackTokens > 0) contextTokens = fallbackTokens
+      }
+      const storedUsage = contextTokens === null
+        ? usage
+        : { ...(usage && typeof usage === 'object' ? usage : {}), context_tokens: contextTokens }
+      if (db) session(db, callerKey, 'gemini', callerKey, id, { model: model || DEFAULT_MODEL, effort, usage: storedUsage, cwd }, Boolean(id))
       emit({ type: 'done', memberId: 'gemini', roomId, channelId: callerKey, usage })
-      return { text: output, sessionId: id, usage, thinkingText, toolEvents: tools }
+      return { text: output, sessionId: id, usage, thinkingText, toolEvents: tools, contextTokens, compacted }
     } finally {
       clearTimeout(timer)
       signal?.removeEventListener('abort', cancel)
       active.delete(callerKey)
     }
   }
-  return { call, reset(key) {
+  async function compact({ callerKey, cwd, conversationId, model, focus, signal, timeoutMs = 300000, onEvent } = {}) {
+    if (active.has(callerKey)) throw Object.assign(Error('Gemini busy'), { code: 'GEMINI_BUSY', status: 409 })
+    const row = db?.prepare('SELECT * FROM sessions WHERE key=?').get(callerKey)
+    const id = conversationId || row?.external_session_id
+    if (!id) throw Object.assign(Error('当前还没有可压缩的 Gemini 会话。'), { code: 'NO_GEMINI_SESSION', status: 409 })
+    const compactModel = model || DEFAULT_GEMINI_COMPACT_MODEL
+    const focusText = typeof focus === 'string'
+      ? focus.replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200)
+      : ''
+    const compactPrompt = '/compact' + (focusText ? ' ' + focusText : '')
+    const abort = new AbortController()
+    abort.started = Date.now()
+    active.set(callerKey, abort)
+    const cancel = () => abort.abort()
+    signal?.addEventListener('abort', cancel)
+    let timedOut = false
+    const timer = timeoutMs > 0 && setTimeout(() => { timedOut = true; abort.abort() }, timeoutMs)
+    let proc
+    let stderrTail = ''
+    let exhausted = false
+    let checkpointDone = false, resultStatus = '', resultError = '', usage
+    let beforeTokens = null, afterTokens = null
+    const compactedAt = new Date().toISOString()
+    const progress = text => { try { onEvent?.({ type: 'progress', text }) } catch { /* ignore listener errors */ } }
+    abort.signal.onabort = () => { if (proc) killProcessTree(proc) }
+    try {
+      signal?.throwIfAborted()
+      const args = ['--output-format', 'stream-json', ...permissionArgs, '--model', compactModel, '--conversation', id, '--print=' + compactPrompt]
+      proc = launch(args, cwd, { stdin: 'ignore' })
+      progress('正在压缩 Gemini 上下文…')
+      const exitCode = await new Promise((resolve, reject) => {
+        let settled = false
+        const done = (fn, value) => { if (!settled) { settled = true; fn(value) } }
+        proc.once('error', err => done(reject, Object.assign(Error(err?.message || 'agy spawn failed'), {
+          code: /too long|ENAMETOOLONG|E2BIG|206/i.test(String(err?.message || err?.code || '')) ? 'TOO_LONG' : 'SPAWN_FAILED',
+        })))
+        proc.stderr?.on('data', chunk => {
+          const s = String(chunk)
+          stderrTail = (stderrTail + s).slice(-2000)
+          exhausted ||= isQuotaExhaustedError(s)
+        })
+        proc.once('close', code => done(resolve, code))
+        createInterface({ input: proc.stdout }).on('line', line => {
+          let raw
+          try { raw = JSON.parse(line) } catch { return }
+          usage = raw.result?.usage || raw.usage || usage
+          const err = raw.result?.error || raw.error || ''
+          if (typeof err === 'string' && err) resultError = err
+          if (raw.result?.status) resultStatus = raw.result.status
+          exhausted ||= isQuotaExhaustedError(err)
+          const s = raw.step_update
+          if (s && s.step_type === 'checkpoint') {
+            const u = s.usage && typeof s.usage === 'object' ? s.usage : null
+            if (u) beforeTokens = Number(u.input_tokens || 0) + Number(u.cache_read_tokens || 0)
+            if (s.state === 'DONE') {
+              checkpointDone = true
+              afterTokens = Math.max(15000, Number(u?.output_tokens || 0) + 15000)
+              progress('Gemini 上下文已压缩')
+            }
+          }
+        })
+      })
+      if (signal?.aborted) {
+        const err = Error('已取消。')
+        err.name = 'AbortError'
+        throw err
+      }
+      if (timedOut) {
+        throw Object.assign(Error('Gemini 上下文压缩超时，请稍后重试。'), {
+          code: 'GEMINI_TIMEOUT', userMessage: 'Gemini 上下文压缩超时，请稍后重试。',
+        })
+      }
+      if (exhausted) throw Object.assign(Error('Gemini quota'), { status: 429, quotaExhausted: true })
+      const ok = exitCode === 0 && (checkpointDone || resultStatus === 'SUCCESS')
+      if (!ok) {
+        const cls = classifyAgyError([resultError, stderrTail].filter(Boolean).join('\n'), exitCode)
+        throw Object.assign(Error(cls.userMessage), { code: cls.code, userMessage: cls.userMessage, exitCode })
+      }
+      if (db && callerKey) {
+        const existing = db.prepare('SELECT * FROM sessions WHERE key=?').get(callerKey)
+        let prevUsage = {}
+        try { prevUsage = JSON.parse(existing?.usage_json || '{}') } catch { prevUsage = {} }
+        const baseUsage = Object.keys(prevUsage).length
+          ? prevUsage
+          : (usage && typeof usage === 'object' ? usage : {})
+        const nextUsage = { ...baseUsage, compacted_at: compactedAt }
+        if (checkpointDone) nextUsage.context_tokens = afterTokens
+        session(db, callerKey, 'gemini', callerKey, id, {
+          model: existing?.model || compactModel,
+          effort: existing?.effort || '',
+          sandbox: existing?.sandbox || '',
+          cwd: existing?.cwd || cwd || '',
+          usage: nextUsage,
+        }, Boolean(existing?.prefix_injected ?? id))
+      }
+      return {
+        ok: true, sessionId: id, beforeTokens, afterTokens, usage, compactedAt,
+        compacted: checkpointDone, model: compactModel,
+      }
+    } finally {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', cancel)
+      if (active.get(callerKey) === abort) active.delete(callerKey)
+    }
+  }
+  return { call, compact, reset(key) {
     for (const [id, c] of pool) if (id.endsWith('\0' + key)) { killProcessTree(c.proc); pool.delete(id) }
     db?.prepare('DELETE FROM sessions WHERE key=?').run(key)
   }, isAvailable: () => true, cancel(key, { sinceMs = 0 } = {}) {

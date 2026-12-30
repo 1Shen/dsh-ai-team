@@ -8,7 +8,7 @@ import {checkRequest,ROUTE_PREFIX,MAX_BODY_BYTES} from './gateway/http.mjs'
 import {GROUP_WRITE_PATHS} from './gateway/routes-group.mjs'
 export {checkRequest,ROUTE_PREFIX}
 export const PROXY_WRITE_PATHS=[...new Set([...GROUP_WRITE_PATHS,...[
-  'gemini/send','gemini/cancel','gemini/new','codex/send','codex/cancel','codex/reset','diag/report'
+  'gemini/send','gemini/cancel','gemini/new','gemini/compact','codex/send','codex/cancel','codex/reset','diag/report'
 ].map(p=>ROUTE_PREFIX+'/api/'+p)])]
 
 export async function launchGateway({dir,groupDir,callback,entry,factory}) {

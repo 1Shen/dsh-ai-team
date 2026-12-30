@@ -69,6 +69,9 @@ export function notifyKnownBindings() {
 
 export function normalizeBindingInfo(info) {
   const src = info || {}
+  const rawCtx = src.context_tokens !== undefined ? src.context_tokens : src.contextTokens
+  const ctx = rawCtx !== undefined && rawCtx !== null ? Number(rawCtx) : null
+  const compactedAt = typeof src.compacted_at === 'string' ? src.compacted_at : (typeof src.compactedAt === 'string' ? src.compactedAt : '')
   return {
     bound: src.bound === true,
     excerpt: excerptOf(src.excerpt),
@@ -77,6 +80,9 @@ export function normalizeBindingInfo(info) {
     updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : '',
     model: typeof src.model === 'string' ? src.model : '',
     conversationId: typeof src.conversationId === 'string' ? src.conversationId : '',
+    contextTokens: ctx !== null && Number.isFinite(ctx) ? ctx : null,
+    compactedAt: compactedAt,
+    compacting: src.compacting === true,
   }
 }
 
@@ -89,6 +95,9 @@ export function sameBindingInfo(a, b) {
     && a.updatedAt === b.updatedAt
     && a.model === b.model
     && a.conversationId === b.conversationId
+    && a.contextTokens === b.contextTokens
+    && a.compactedAt === b.compactedAt
+    && a.compacting === b.compacting
 }
 
 export function deriveKnownBinding(data) {
@@ -116,6 +125,9 @@ export function deriveKnownBinding(data) {
     updatedAt: b && typeof b.updated_at === 'string' ? b.updated_at : '',
     model: (b && typeof b.model === 'string' && b.model) || (last && typeof last.model === 'string' ? last.model : ''),
     conversationId: b && typeof b.conversation_id === 'string' ? b.conversation_id : '',
+    contextTokens: b && b.context_tokens !== undefined && b.context_tokens !== null && Number.isFinite(Number(b.context_tokens)) ? Number(b.context_tokens) : null,
+    compactedAt: b && typeof b.compacted_at === 'string' ? b.compacted_at : '',
+    compacting: data && data.compacting === true,
   }
 }
 
@@ -139,6 +151,8 @@ export function rememberBinding(sessionId, info) {
     if (!next.updatedAt && prev.updatedAt) next.updatedAt = prev.updatedAt
     if (!next.model && prev.model) next.model = prev.model
     if (!next.conversationId && prev.conversationId) next.conversationId = prev.conversationId
+    if (next.contextTokens === null && prev.contextTokens !== null) next.contextTokens = prev.contextTokens
+    if (!next.compactedAt && prev.compactedAt) next.compactedAt = prev.compactedAt
   }
   if (prev && sameBindingInfo(prev, next)) return
   knownBindings.set(sessionId, next)
@@ -163,6 +177,9 @@ export function applyBindingsSummary(json) {
       updatedAt: typeof b.updated_at === 'string' ? b.updated_at : '',
       model: typeof b.model === 'string' ? b.model : '',
       conversationId: typeof b.conversation_id === 'string' ? b.conversation_id : '',
+      context_tokens: b.context_tokens,
+      compacted_at: typeof b.compacted_at === 'string' ? b.compacted_at : '',
+      compacting: b.compacting === true,
     }))
   }
   let changed = next.size !== knownBindings.size

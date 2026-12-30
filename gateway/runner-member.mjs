@@ -361,11 +361,12 @@ export function createRunnerMember({ progress, activeMemberTurns, attachments, l
       }
       const isTimeout = !isCancelled && err?.name === 'TimeoutError'
       const status = isCancelled ? 'cancelled' : (isTimeout ? 'timeout' : 'failed')
+      const preferred = typeof err?.userMessage === 'string' && err.userMessage.trim() ? err.userMessage.trim() : ''
       const errMsg = isCancelled
         ? (channel === 'intranet' ? '已停止等待，远端可能仍在执行。' : '已取消。')
         : (isTimeout
           ? (channel === 'intranet' ? '等待内网任务超时，远端可能仍在执行。' : safeErrorMessage(err, '执行超时。', getActiveCodes()))
-          : safeErrorMessage(err, '模型调用失败，请稍后重试。', getActiveCodes()))
+          : safeErrorMessage(preferred ? { message: preferred } : err, '模型调用失败，请稍后重试。', getActiveCodes()))
       updateMemberState(group.id, run.id, memberId, {
         status,
         error: errMsg,

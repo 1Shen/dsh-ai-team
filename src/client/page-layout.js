@@ -48,6 +48,7 @@ export function EmployeeCenterPage(props) {
     reloadRooms, inboxFocus, mobilePage, inboxState, inboxOpen,
     inboxNotice, repoOpen, loadInbox, scheme, rootRef,
     sessionTitle, roomMetas, directDm, directDmEmployee, directItem,
+    geminiCompactingFor, compactNotice, compactGemini, known,
   } = state
   const {
     selectSession, updateCollapsed, openInbox, closeInbox, jumpFromInbox,
@@ -71,6 +72,7 @@ export function EmployeeCenterPage(props) {
   void activeRoomId
 
   const viewKind = groupMode ? 'group' : (directDmEmployee ? 'direct' : 'member')
+  const compactNoticeText = compactNotice && compactNotice.sessionId === selectedId ? compactNotice.text : ''
   const wsKids = []
   if (effectiveEmployee === 'deepseek') {
     const dsFallback = function (err, retry) {
@@ -145,7 +147,7 @@ export function EmployeeCenterPage(props) {
     }
   } else if (selectedId) {
     const gemFallback = function (err, retry) {
-      return h(WorkspaceShell, { t: t, className: 'ec-gem', notice: noticeText },
+      return h(WorkspaceShell, { t: t, className: 'ec-gem', notice: compactNoticeText || noticeText },
         h('div', { className: 'ec-errorbar', style: { margin: '12px 16px 0' }, role: 'alert' },
           h('span', null, t('geminiError', { msg: String((err && err.message) || err || '') })),
           typeof retry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: retry }, t('retry')) : null))
@@ -162,7 +164,7 @@ export function EmployeeCenterPage(props) {
         onPickStarter: pickStarter, composerError: composerErr,
         onDismissError: function () { setComposerError(null) },
         scrollReset: scrollReset, focusTick: focusTick,
-        notice: noticeText, onHandoffToDeepSeek: transferToDeepSeek,
+        notice: compactNoticeText || noticeText, onHandoffToDeepSeek: transferToDeepSeek,
         voiceTranscribe: props.voiceTranscribe, voiceAvailable: props.voiceAvailable,
       })))
   } else {
@@ -204,6 +206,14 @@ export function EmployeeCenterPage(props) {
     ? (selectedId || (directItem && directItem.anchor_session_id) || '')
     : (selectedId || (activeRoomMeta && activeRoomMeta.anchorSessionId) || '')
   const directRunning = effectiveEmployee === 'deepseek' ? dsStatus.level === 'busy' : (effectiveEmployee === 'codex' ? codexRunningHere : runningHere)
+  const gemKnown = effectiveEmployee === 'gemini' && known && typeof known.get === 'function' ? known.get(sessionChipId) : null
+  const gemSnapBinding = effectiveEmployee === 'gemini' && data && data.binding ? data.binding : null
+  const gemBinding = gemKnown || (gemSnapBinding ? {
+    bound: !!gemSnapBinding.conversation_id,
+    contextTokens: gemSnapBinding.context_tokens !== undefined && gemSnapBinding.context_tokens !== null && Number.isFinite(Number(gemSnapBinding.context_tokens)) ? Number(gemSnapBinding.context_tokens) : null,
+    compacting: data && data.compacting === true,
+  } : null)
+  const gemCompactBusy = !!(gemBinding && gemBinding.compacting === true) || (!!sessionChipId && geminiCompactingFor[sessionChipId] === true)
   const newDirect = function () {
     if (newChatBusy) return
     setNewChatBusy(true)
@@ -215,6 +225,10 @@ export function EmployeeCenterPage(props) {
       cwd: privateCwd, anchorId: sessionChipId, sessionChipId: sessionChipId,
       groupId: selectedGroupId, groupName: activeGroupName, status: statusFor(effectiveEmployee),
       runningHere: directRunning, newChatBusy: newChatBusy, onNewChat: newDirect,
+      hasGeminiSession: !!(gemBinding && gemBinding.bound === true),
+      contextTokens: gemBinding && gemBinding.contextTokens !== undefined ? gemBinding.contextTokens : null,
+      compactBusy: gemCompactBusy,
+      onCompactGemini: function () { return compactGemini(sessionChipId) },
       onBack: function () {
         enterGroupRoom({
           id: (activeRoomMeta && activeRoomMeta.id) || selectedGroupId,
@@ -236,6 +250,10 @@ export function EmployeeCenterPage(props) {
       h(GroupWorkspace, {
         cooldowns: activity?.cooldowns,
         key: 'group-room', groupPanelOpen, t: t, groupId: selectedGroupId, group: groupSelectedGroup,
+        geminiBinding: groupState.gemini || null,
+        geminiCompacting: !!selectedId && geminiCompactingFor[selectedId] === true,
+        onCompactGemini: function () { return compactGemini(selectedId) },
+        compactNotice: compactNoticeText,
         anchorId: selectedId, sessionTitle: sessionTitle,
         groups: groupState.groups, capabilities: groupState.capabilities,
         loading: groupState.loading, error: groupState.error, onRetry: reloadGroups,

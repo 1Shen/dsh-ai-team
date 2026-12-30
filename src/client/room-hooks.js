@@ -13,7 +13,7 @@ export function useGroupSnapshot(active, groupId, refreshKey, sourceSessionId, t
   const gid = typeof groupId === 'string' ? groupId : ''
   const sourceId = typeof sourceSessionId === 'string' ? sourceSessionId : ''
   const titleText = typeof title === 'string' ? title : ''
-  const pair = useState(function () { return { groups: [], group: null, capabilities: null, loading: false, error: null, errorStatus: 0, initialized: false } })
+  const pair = useState(function () { return { groups: [], group: null, gemini: null, capabilities: null, loading: false, error: null, errorStatus: 0, initialized: false } })
   const st = pair[0]
   const setSt = pair[1]
   useEffect(function () {
@@ -54,6 +54,7 @@ export function useGroupSnapshot(active, groupId, refreshKey, sourceSessionId, t
             sourceId,
             groups: Array.isArray(json.groups) ? json.groups : prev.groups,
             group: json.group && typeof json.group === 'object' ? json.group : prev.group,
+            gemini: json.gemini && typeof json.gemini === 'object' ? json.gemini : prev.gemini,
             capabilities: json.capabilities && typeof json.capabilities === 'object' ? json.capabilities : prev.capabilities,
             loading: false,
             error: null,

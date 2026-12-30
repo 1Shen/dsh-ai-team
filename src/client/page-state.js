@@ -4,7 +4,7 @@ import { GROUP_CLAIM_CODE_URL, INBOX_HIDDEN_POLL_MS, INBOX_POLL_MS, INBOX_URL, L
 import { anyKnownRunning, knownBindings, knownBindingsVersion, selectSelf, useBindingsSummary, useKnownBindings, useLocaleRevision, useNow, useSessionSnapshot, useStd } from './session-hooks.js'
 import { EcDraftStore, readCollapsed, readLocal, readStoredEmployee, readStoredModel, roomIdForAnchor, writeLocal } from './session-store.js'
 import { useRemoteHealth, useRemoteSnapshot } from './remote-hooks.js'
-import { getJsonSameOrigin, postJsonRemote, remoteErrorText } from './api.js'
+import { getJsonSameOrigin, postJson, postJsonRemote, remoteErrorText } from './api.js'
 import { mergeRemoteKnown, pruneRemoteCodes } from './remote-status.js'
 import { useGroupSnapshot, useRoomsSnapshot } from './room-hooks.js'
 import { currentMainViewSessionId, filterVisibleSessions } from './workspace-tree.js'
@@ -12,6 +12,7 @@ import { knownCodexBindings, rememberCodexBinding, useCodexQuota, useCodexSnapsh
 import { aggregateGemini, dsCodeOfStatus, isRunningTurn } from './session-status.js'
 import { shortId } from './format.js'
 import { useDirectDm } from './direct-dm.js'
+import { formatCompactTokens } from './primitives.js'
 const useRef = React.useRef
 const useState = React.useState
 const useEffect = React.useEffect
@@ -72,6 +73,9 @@ export function usePageState(props) {
   const summaryPair = useState(0)
   const summaryNonce = summaryPair[0]
   const setSummaryNonce = summaryPair[1]
+  const [geminiCompactingFor, setGeminiCompactingFor] = useState({})
+  const geminiCompactingRef = useRef({})
+  const [compactNotice, setCompactNotice] = useState(null)
   // --- v2.1 出差 DS page state (all local; verification codes are ONLY in a ref) ---
   const remoteDraftTickPair = useState(0)
   const setRemoteDraftTick = remoteDraftTickPair[1]
@@ -440,6 +444,38 @@ export function usePageState(props) {
 
   const snap = useSessionSnapshot(selectedId, !!selectedId && !groupMode, { fast: !!awaiting && !groupMode })
   const data = snap.data
+  const compactGemini = function (sessionId) {
+    const sid = typeof sessionId === 'string' ? sessionId : ''
+    if (!sid || geminiCompactingRef.current[sid]) return Promise.resolve(null)
+    geminiCompactingRef.current[sid] = true
+    setGeminiCompactingFor(function (prev) { return Object.assign({}, prev, { [sid]: true }) })
+    setCompactNotice(null)
+    const clear = function () {
+      delete geminiCompactingRef.current[sid]
+      setGeminiCompactingFor(function (prev) {
+        const next = Object.assign({}, prev)
+        delete next[sid]
+        return next
+      })
+    }
+    return postJson('/agy-panel/api/gemini/compact', { dsh_session_id: sid }).then(function (json) {
+      const before = json && json.before_tokens !== undefined && json.before_tokens !== null && Number.isFinite(Number(json.before_tokens)) ? formatCompactTokens(Number(json.before_tokens)) : ''
+      const after = json && json.after_tokens !== undefined && json.after_tokens !== null && Number.isFinite(Number(json.after_tokens)) ? formatCompactTokens(Number(json.after_tokens)) : ''
+      const text = before && after ? t('geminiCompactDone', { before: before, after: after }) : t('geminiCompactSuccess')
+      setCompactNotice({ sessionId: sid, text: text, at: Date.now() })
+      return json
+    }, function (err) {
+      const msg = err && typeof err.serverMessage === 'string' && err.serverMessage ? err.serverMessage.slice(0, 300) : t('geminiCompactFailed')
+      setCompactNotice({ sessionId: sid, text: msg, at: Date.now() })
+      return null
+    }).then(function (result) {
+      try { setSummaryNonce(function (n) { return n + 1 }) } catch (e) { /* ignore */ }
+      try { snap.reload() } catch (e) { /* ignore */ }
+      try { reloadGroups() } catch (e) { /* ignore */ }
+      clear()
+      return result
+    })
+  }
   // --- v22 ChatGPT private snapshot + shared quota/peak status ---
   const codexSnap = useCodexSnapshot(selectedId, !!selectedId && !groupMode && effectiveEmployee === 'codex')
   const codexQuotaState = useCodexQuota(true)
@@ -563,6 +599,11 @@ export function usePageState(props) {
     const timer = setTimeout(function () { setHandoffNotice(null) }, 7000)
     return function () { clearTimeout(timer) }
   }, [handoffNotice])
+  useEffect(function () {
+    if (!compactNotice) return undefined
+    const timer = setTimeout(function () { setCompactNotice(null) }, 6000)
+    return function () { clearTimeout(timer) }
+  }, [compactNotice])
 
   // A pending Gemini -> DeepSeek draft handoff is tied to one session and
   // to the DeepSeek workspace; changing session or unmounting aborts it.
@@ -634,6 +675,7 @@ export function usePageState(props) {
     codexAwaitingHere, codexAwaiting, codexDraft, codexComposerErr, codexActionErr,
     scrollReset, data, busyTitle, awaitingHere, draft,
     stoppingHere, composerErr, focusTick, mode, drawerOpen,
+    geminiCompactingFor, compactNotice, compactGemini, known,
     collapsed, groupPanelOpen, setGroupPanelOpen, setRepoOpen, groupRunning,
     groupState, groupCodesRef, groupClaimErrorsRef, inboxFocus, mobilePage,
     inboxState, inboxOpen, inboxNotice, repoOpen, rootRef,

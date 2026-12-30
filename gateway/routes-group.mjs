@@ -282,6 +282,7 @@ export function createGroupResource({ attachments, distiller = null, memberCoold
             generated_at: new Date(now()).toISOString(),
             groups,
             ...(group ? { group: runner.attachLiveProgress?.(group) ?? group } : {}),
+            ...(peekGemini ? { gemini: peekGemini(anchor) } : {}),
             hiddenSessionIds: allHiddenSessionIds(),
             capabilities: runner.capabilities(),
           }, 200)
