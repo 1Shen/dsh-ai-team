@@ -251,7 +251,7 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
     adapters:{deepseek,relay,codex,gemini:groupGemini(agy,dm,{adoptSession:resolveGeminiSession})},
     createHub:async cwd=>host('/session/create',{cwd:cwd?.cwd || cwd}),
     resolveDefaultCwd:async()=>(await host('/session/default-cwd',{})).cwd})
-  const web=createGeminiWebBridge({store,dir:groupDir,pluginVersion:'0.29.3'})
+  const web=createGeminiWebBridge({store,dir:groupDir,pluginVersion:'0.30.0'})
   const group=createGroupResource({attachments,server,store,runner,distiller,memberCooldown:cooldown,geminiWebBridge:web,
     resolveCwdForSession:async id=>(await resolve(id))?.cwd,peekGemini:dm.peek,peekCodex:id=>panel.peekActivity(id),getRelayBridge:()=>relay,
     onCodexSandboxChange:(anchor,sandbox)=>panel.updatePrefs({dsh_session_id:anchor,sandbox}),groupDir,dataDir:dir,directDm})
