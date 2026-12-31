@@ -14,8 +14,8 @@ const CODEGRAPH_ICON = h('svg', {
 }, h('path', { d: 'M10 7 6 15M14 7l4 8M8 18h8' }),
 h('circle', { cx: 12, cy: 5, r: 3 }), h('circle', { cx: 5, cy: 18, r: 3 }), h('circle', { cx: 19, cy: 18, r: 3 }))
 
-export function buildCodegraphCommand({ t, busy, disabled, onRun }) {
-  const desc = t(busy ? 'codegraphBusyDesc' : 'codegraphDesc')
+export function buildCodegraphCommand({ t, busy, disabled, available = true, onRun }) {
+  const desc = t(busy ? 'codegraphBusyDesc' : available === false ? 'codegraphMissingDesc' : 'codegraphDesc')
   const blocked = !!(disabled || busy)
   return {
     key: 'codegraph-sync', icon: CODEGRAPH_ICON, slug: 'codegraph',

@@ -110,7 +110,7 @@ export function useGroupSnapshot(active, groupId, refreshKey, sourceSessionId, t
 // second 1s loop; the selected room still uses useGroupSnapshot.
 export function useRoomsSnapshot(active, refreshKey) {
   const activeBool = !!active
-  const pair = useState({ rooms: [], hiddenSessionIds: [], loading: false, error: '', initialized: false })
+  const pair = useState({ rooms: [], hiddenSessionIds: [], capabilities: null, loading: false, error: '', initialized: false })
   const st = pair[0]
   const setSt = pair[1]
   useEffect(function () {
@@ -137,13 +137,14 @@ export function useRoomsSnapshot(active, refreshKey) {
         if (disposed || seq !== reqSeq) return
         inFlight = false
         controller = null
-        setSt({
+        setSt(prev => ({
           rooms: Array.isArray(json && json.rooms) ? json.rooms : [],
+          capabilities: json?.capabilities && typeof json.capabilities === 'object' ? json.capabilities : prev.capabilities,
           hiddenSessionIds: Array.isArray(json && json.hiddenSessionIds) ? json.hiddenSessionIds.filter(function (x) { return typeof x === 'string' && x }) : [],
           loading: false,
           error: '',
           initialized: true,
-        })
+        }))
         schedule()
       }, function (e) {
         if (disposed || seq !== reqSeq) return

@@ -295,7 +295,7 @@ export function GroupComposer(props) {
     t: t,
     wrapClassName: 'ec-composer-wrap ec-native-composer ec-group-composer',
     dataNative: 'group', media,
-    commandItems: [buildCodegraphCommand({ t, busy: props.codegraphBusy, disabled: !groupId, onRun: props.onCodegraphSync })],
+    commandItems: [buildCodegraphCommand({ t, available: props.codegraphAvailable, busy: props.codegraphBusy, disabled: !groupId, onRun: props.onCodegraphSync })],
     // Sending without an explicit @member calls everyone enabled: confirm first.
     top: [
       props.commandNotice ? h('div', { className: 'ec-handoff-note ec-composer-notice', role: 'status' }, props.commandNotice) : null,

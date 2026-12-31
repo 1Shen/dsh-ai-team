@@ -454,16 +454,19 @@ export function usePageState(props) {
     if (pending.has(key)) return
     pending.add(key)
     setCodegraphBusyFor(new Set(pending))
-    let text
+    let text, duration = 6000
     try {
       const result = await postJsonRemote('/agy-panel/api/fs/codegraph-sync',
         groupId ? { group_id: groupId } : { anchor_session_id: anchorId })
       text = result.summary || t('codegraphDone')
     } catch (err) {
+      if (err.code === 'CODEGRAPH_NOT_FOUND' || err.status === 503) duration = 12000
       text = err.serverMessage || t('codegraphFailed')
     } finally {
       pending.delete(key)
       setCodegraphBusyFor(new Set(pending))
+      reloadRooms()
+      reloadGroups()
     }
     const notice = { text }
     setCodegraphNotice(prev => ({ ...prev, [key]: notice }))
@@ -472,7 +475,7 @@ export function usePageState(props) {
       const next = { ...prev }
       delete next[key]
       return next
-    }), 6000)
+    }), duration)
   }
 
   const compactGemini = function (sessionId) {
@@ -706,7 +709,7 @@ export function usePageState(props) {
     codexAwaitingHere, codexAwaiting, codexDraft, codexComposerErr, codexActionErr,
     scrollReset, data, busyTitle, awaitingHere, draft,
     stoppingHere, composerErr, focusTick, mode, drawerOpen,
-    codegraphBusyFor, codegraphNotice, syncCodegraph,
+    roomsState, codegraphBusyFor, codegraphNotice, syncCodegraph,
     geminiCompactingFor, compactNotice, compactGemini, known,
     collapsed, groupPanelOpen, setGroupPanelOpen, setRepoOpen, groupRunning,
     groupState, groupCodesRef, groupClaimErrorsRef, inboxFocus, mobilePage,

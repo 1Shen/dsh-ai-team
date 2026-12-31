@@ -3,7 +3,7 @@ import { MAX_ATTACHMENT_BODY_BYTES, UPLOAD_PATH } from './attachments.mjs'
 import { checkRequest, MAX_BODY_BYTES, ROUTE_PREFIX } from './routes-dm.mjs'
 import { buildInboxItems } from './inbox.mjs'
 import { createFsReveal, normalizeRevealPath } from './fs-reveal.mjs'
-import { codegraphRoot, syncWorkspaceCodegraph } from './codegraph.mjs'
+import { CODEGRAPH_INSTALL_CMD, CODEGRAPH_INSTALL_HINT, codegraphRoot, isCodegraphAvailable, syncWorkspaceCodegraph } from './codegraph.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -77,7 +77,8 @@ function validGroupCwd(raw) {
   return normalized
 }
 
-export function createGroupResource({ attachments, distiller = null, memberCooldown = null, geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex, onCodexSandboxChange = null, groupDir = '', dataDir = '', fsReveal = null, syncCodegraph = syncWorkspaceCodegraph, directDm = null }) {
+export function createGroupResource({ attachments, distiller = null, memberCooldown = null, geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex, onCodexSandboxChange = null, groupDir = '', dataDir = '', fsReveal = null, syncCodegraph = syncWorkspaceCodegraph, checkCodegraph = isCodegraphAvailable, directDm = null }) {
+  const snapshotCapabilities = () => ({ ...runner.capabilities(), codegraph: Boolean(checkCodegraph()) })
   const fsRevealApi = fsReveal || createFsReveal({ store, groupDir, dataDir, resolveCwdForAnchor: resolveCwdForSession })
   function directRunning(employeeId, anchor) {
     if (employeeId === 'gemini') return !!(peekGemini?.(anchor)?.running)
@@ -251,7 +252,7 @@ export function createGroupResource({ attachments, distiller = null, memberCoold
             rooms,
             hiddenSessionIds,
             ...(room ? { room, group: room } : {}),
-            capabilities: runner.capabilities(),
+            capabilities: snapshotCapabilities(),
           }, 200)
         } catch (err) {
           return errorToResponse(err, 'ROOMS_SNAPSHOT_FAILED', '读取房间快照失败，请稍后重试。')
@@ -285,7 +286,7 @@ export function createGroupResource({ attachments, distiller = null, memberCoold
             groups,
             ...(group ? { group: runner.attachLiveProgress?.(group) ?? group } : {}),
             hiddenSessionIds: allHiddenSessionIds(),
-            capabilities: runner.capabilities(),
+            capabilities: snapshotCapabilities(),
           }, 200)
         } catch (err) {
           return errorToResponse(err, 'SNAPSHOT_FAILED', '读取群聊快照失败，请稍后重试。')
@@ -359,7 +360,9 @@ export function createGroupResource({ attachments, distiller = null, memberCoold
         } catch (err) {
           if (err.code === 'SESSION_UNAVAILABLE') return fail(400, err.code, '工作区目录不可用。')
           if (err.code === 'CODEGRAPH_BUSY') return fail(409, err.code, '当前工作区正在同步 CodeGraph，请稍候。')
-          if (err.code === 'CODEGRAPH_NOT_FOUND') return fail(503, err.code, '本机未安装 codegraph CLI。')
+          if (err.code === 'CODEGRAPH_NOT_FOUND') return jsonResponse({
+            ok: false, code: err.code, message: CODEGRAPH_INSTALL_HINT, installCommand: CODEGRAPH_INSTALL_CMD,
+          }, 503)
           return fail(500, 'CODEGRAPH_FAILED', 'CodeGraph 同步失败，请稍后重试。')
         }
       }

@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
-import { createCodegraphRunner, discoverCodegraphTargets, ensureCodegraphGitIgnored, resolveCodegraphEntry } from '../gateway/codegraph.mjs'
+import { CODEGRAPH_INSTALL_CMD, CODEGRAPH_INSTALL_HINT, isCodegraphAvailable, createCodegraphRunner, discoverCodegraphTargets, ensureCodegraphGitIgnored, resolveCodegraphEntry } from '../gateway/codegraph.mjs'
 import { createGroupResource } from '../gateway/routes-group.mjs'
 import { PROXY_WRITE_PATHS } from '../gateway-proxy.js'
 
@@ -192,7 +192,73 @@ test('POST accepts exactly one trusted identifier, resolves cwd and sanitizes fa
   await post({ anchor_session_id: 'session' }, 200)
   for (const [name, status] of [['CODEGRAPH_BUSY', 409], ['CODEGRAPH_NOT_FOUND', 503], ['UNKNOWN', 500]]) {
     code = name
-    await post({ group_id: 'g' }, status)
+    const result = await post({ group_id: 'g' }, status)
+    if (name === 'CODEGRAPH_NOT_FOUND') {
+      assert.deepEqual(result, { ok: false, code: name, message: CODEGRAPH_INSTALL_HINT, installCommand: CODEGRAPH_INSTALL_CMD })
+      assert.equal(result.installCommand, 'npm install -g @colbymchenry/codegraph')
+      assert.ok(result.message.includes(result.installCommand))
+      assert.doesNotMatch(result.message, /https?:\/\/|[a-z]:[\\/]/i)
+    }
   }
   assert.equal(calls, 5)
+})
+
+test('npm global installation works via APPDATA, custom PATH shim and explicit .cmd without invoking a shell', t => {
+  const base = temp(t), prefix = join(base, 'npm'), cmd = join(prefix, 'codegraph.cmd')
+  const script = join(prefix, 'node_modules/@colbymchenry/codegraph/dist/bin/codegraph.js')
+  const runtime = process.platform === 'win32' ? 'node.exe' : 'node'
+  const node = join(prefix, runtime), installed = join(base, 'nodejs', runtime)
+  const files = new Set([cmd])
+  const options = env => ({ env: { LOCALAPPDATA: base, ...env }, existsSync: file => files.has(file) })
+  assert.equal(isCodegraphAvailable(options({ PATH: prefix })), false)
+  files.add(script)
+  files.add(installed)
+  const expected = { file: installed, args: [script] }
+  assert.deepEqual(resolveCodegraphEntry(options({ APPDATA: base, ProgramFiles: base })), expected)
+  assert.deepEqual(resolveCodegraphEntry(options({ PATH: prefix, ProgramFiles: base })), expected)
+  assert.deepEqual(resolveCodegraphEntry(options({ DSH_CODEGRAPH_BIN: cmd, ProgramFiles: base })), expected)
+  files.add(node)
+  assert.deepEqual(resolveCodegraphEntry(options({ PATH: prefix, ProgramFiles: base })), { file: node, args: [script] })
+})
+
+test('same runner detects an npm install after a miss and passes the Electron fallback to the child only', async t => {
+  const base = temp(t), cwd = mkdir(base, 'project')
+  const opts = { env: { LOCALAPPDATA: base, APPDATA: base }, execPath: process.execPath }
+  const sync = createCodegraphRunner({ resolveEntry: () => resolveCodegraphEntry(opts), runGit })
+  const previous = process.env.ELECTRON_RUN_AS_NODE
+  assert.equal(isCodegraphAvailable(opts), false)
+  await assert.rejects(sync({ cwd }), { status: 503, code: 'CODEGRAPH_NOT_FOUND', message: CODEGRAPH_INSTALL_HINT })
+  const bin = mkdir(base, 'npm/node_modules/@colbymchenry/codegraph/dist/bin')
+  const script = join(bin, 'codegraph.js')
+  fs.writeFileSync(script, [
+    "if (process.env.ELECTRON_RUN_AS_NODE !== '1') process.exit(2)",
+    "if (process.argv.slice(2).join(' ') !== 'init -y --local-only') process.exit(3)",
+    "console.log('Indexed 7 files')",
+  ].join('\n'))
+  assert.equal(isCodegraphAvailable(opts), true)
+  assert.deepEqual(resolveCodegraphEntry(opts), { file: process.execPath, args: [script], env: { ELECTRON_RUN_AS_NODE: '1' } })
+  assert.match((await sync({ cwd })).summary, /已索引 7 个文件/)
+  assert.equal(process.env.ELECTRON_RUN_AS_NODE, previous)
+  fs.unlinkSync(script)
+  assert.equal(isCodegraphAvailable(opts), false)
+})
+
+test('rooms and group snapshots recheck CodeGraph availability without mutating other capabilities', async () => {
+  let available = false, probes = 0
+  const existing = Object.freeze({ gemini: true, relayBridge: false })
+  const api = createGroupResource({
+    server: { getPort: () => 18080, getProtocol: () => 'http:' },
+    store: { listGroupSummaries: () => [{ id: 'g' }] },
+    runner: { capabilities: () => existing },
+    checkCodegraph: () => { probes++; return available },
+  })
+  for (available of [false, true, false]) {
+    for (const kind of ['rooms', 'group']) {
+      const res = await api(new Request('http://127.0.0.1:18080/agy-panel/api/' + kind + '/snapshot',
+        { headers: { host: '127.0.0.1:18080' } }))
+      assert.equal(res.status, 200)
+      assert.deepEqual((await res.json()).capabilities, { ...existing, codegraph: available })
+    }
+  }
+  assert.equal(probes, 6)
 })

@@ -743,6 +743,7 @@ export const zhNative = {
   plusSectionAdd: '添加',
   plusSectionCommands: '指令',
   codegraphCmd: '图谱',
+  codegraphMissingDesc: '未安装 CodeGraph，点击查看安装提示',
   codegraphSyncingCmd: '同步中…',
   codegraphDesc: '初始化或增量同步索引，自动处理 Git 忽略规则',
   codegraphBusyDesc: '正在同步 CodeGraph 索引…',

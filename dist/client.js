@@ -1168,6 +1168,7 @@ var zhNative = {
   plusSectionAdd: "添加",
   plusSectionCommands: "指令",
   codegraphCmd: "图谱",
+  codegraphMissingDesc: "未安装 CodeGraph，点击查看安装提示",
   codegraphSyncingCmd: "同步中…",
   codegraphDesc: "初始化或增量同步索引，自动处理 Git 忽略规则",
   codegraphBusyDesc: "正在同步 CodeGraph 索引…",
@@ -4277,7 +4278,7 @@ function useGroupSnapshot(active, groupId, refreshKey, sourceSessionId, title) {
 }
 function useRoomsSnapshot(active, refreshKey) {
   const activeBool = !!active;
-  const pair = useState4({ rooms: [], hiddenSessionIds: [], loading: false, error: "", initialized: false });
+  const pair = useState4({ rooms: [], hiddenSessionIds: [], capabilities: null, loading: false, error: "", initialized: false });
   const st = pair[0];
   const setSt = pair[1];
   useEffect4(function() {
@@ -4316,15 +4317,16 @@ function useRoomsSnapshot(active, refreshKey) {
         if (disposed || seq !== reqSeq) return;
         inFlight = false;
         controller = null;
-        setSt({
+        setSt((prev) => ({
           rooms: Array.isArray(json && json.rooms) ? json.rooms : [],
+          capabilities: json?.capabilities && typeof json.capabilities === "object" ? json.capabilities : prev.capabilities,
           hiddenSessionIds: Array.isArray(json && json.hiddenSessionIds) ? json.hiddenSessionIds.filter(function(x) {
             return typeof x === "string" && x;
           }) : [],
           loading: false,
           error: "",
           initialized: true
-        });
+        }));
         schedule();
       }, function(e) {
         if (disposed || seq !== reqSeq) return;
@@ -5387,7 +5389,7 @@ function usePageState(props) {
     if (pending.has(key)) return;
     pending.add(key);
     setCodegraphBusyFor(new Set(pending));
-    let text;
+    let text, duration = 6e3;
     try {
       const result = await postJsonRemote(
         "/agy-panel/api/fs/codegraph-sync",
@@ -5395,10 +5397,13 @@ function usePageState(props) {
       );
       text = result.summary || t("codegraphDone");
     } catch (err) {
+      if (err.code === "CODEGRAPH_NOT_FOUND" || err.status === 503) duration = 12e3;
       text = err.serverMessage || t("codegraphFailed");
     } finally {
       pending.delete(key);
       setCodegraphBusyFor(new Set(pending));
+      reloadRooms();
+      reloadGroups();
     }
     const notice2 = { text };
     setCodegraphNotice((prev) => ({ ...prev, [key]: notice2 }));
@@ -5407,7 +5412,7 @@ function usePageState(props) {
       const next = { ...prev };
       delete next[key];
       return next;
-    }), 6e3);
+    }), duration);
   }
   const compactGemini = function(sessionId) {
     const sid = typeof sessionId === "string" ? sessionId : "";
@@ -5757,6 +5762,7 @@ function usePageState(props) {
     focusTick,
     mode,
     drawerOpen,
+    roomsState,
     codegraphBusyFor,
     codegraphNotice,
     syncCodegraph,
@@ -8729,8 +8735,8 @@ var CODEGRAPH_ICON = h6(
   h6("circle", { cx: 5, cy: 18, r: 3 }),
   h6("circle", { cx: 19, cy: 18, r: 3 })
 );
-function buildCodegraphCommand({ t, busy, disabled, onRun }) {
-  const desc = t(busy ? "codegraphBusyDesc" : "codegraphDesc");
+function buildCodegraphCommand({ t, busy, disabled, available = true, onRun }) {
+  const desc = t(busy ? "codegraphBusyDesc" : available === false ? "codegraphMissingDesc" : "codegraphDesc");
   const blocked = !!(disabled || busy);
   return {
     key: "codegraph-sync",
@@ -10312,7 +10318,7 @@ function CodexComposer(props) {
     wrapClassName: "ec-composer-wrap ec-native-composer ec-codex-composer",
     dataNative: "codex",
     media,
-    commandItems: hasSession ? [buildCodegraphCommand({ t, busy: props.codegraphBusy, disabled: !hasSession, onRun: props.onCodegraphSync })] : [],
+    commandItems: hasSession ? [buildCodegraphCommand({ t, available: props.codegraphAvailable, busy: props.codegraphBusy, disabled: !hasSession, onRun: props.onCodegraphSync })] : [],
     error: errorText,
     showDismiss,
     onDismissError: props.onDismissError,
@@ -10592,6 +10598,7 @@ function CodexWorkspace(props) {
       scrollReset: props.scrollReset
     }),
     h9(CodexComposer, {
+      codegraphAvailable: props.codegraphAvailable,
       codegraphBusy: props.codegraphBusy,
       onCodegraphSync: props.onCodegraphSync,
       key: "composer",
@@ -10693,7 +10700,7 @@ function ComposerBox(props) {
     compacting: props.geminiCompacting,
     disabled: runningHere || busyOther || sending || awaitingHere || stopping,
     onCompact: props.onCompactGemini
-  }), buildCodegraphCommand({ t, busy: props.codegraphBusy, disabled: !hasSession, onRun: props.onCodegraphSync })] : [];
+  }), buildCodegraphCommand({ t, available: props.codegraphAvailable, busy: props.codegraphBusy, disabled: !hasSession, onRun: props.onCodegraphSync })] : [];
   const insertVoiceText = (text) => insertAtSelection(taRef.current, draft, text, props.setDraft);
   const voiceDisabled = !hasSession || sending || busyOther || awaitingHere || stopping;
   const modelSeat = h10(
@@ -10788,6 +10795,7 @@ function GeminiWorkspace(props) {
       onHandoffToDeepSeek: props.onHandoffToDeepSeek
     }),
     h10(ComposerBox, {
+      codegraphAvailable: props.codegraphAvailable,
       codegraphBusy: props.codegraphBusy,
       onCodegraphSync: props.onCodegraphSync,
       t,
@@ -11706,7 +11714,7 @@ function GroupComposer(props) {
     wrapClassName: "ec-composer-wrap ec-native-composer ec-group-composer",
     dataNative: "group",
     media,
-    commandItems: [buildCodegraphCommand({ t, busy: props.codegraphBusy, disabled: !groupId, onRun: props.onCodegraphSync })],
+    commandItems: [buildCodegraphCommand({ t, available: props.codegraphAvailable, busy: props.codegraphBusy, disabled: !groupId, onRun: props.onCodegraphSync })],
     // Sending without an explicit @member calls everyone enabled: confirm first.
     top: [
       props.commandNotice ? h12("div", { className: "ec-handoff-note ec-composer-notice", role: "status" }, props.commandNotice) : null,
@@ -12401,6 +12409,7 @@ function GroupWorkspace(props) {
     runningHere,
     stopping: stoppingRuns.length > 0,
     onStop: () => doCancel(),
+    codegraphAvailable: props.codegraphAvailable,
     codegraphBusy: props.codegraphBusy,
     onCodegraphSync: props.onCodegraphSync,
     commandNotice: props.commandNotice,
@@ -13241,6 +13250,7 @@ function EmployeeCenterPage(props) {
     directDm,
     directDmEmployee,
     directItem,
+    roomsState,
     codegraphBusyFor,
     codegraphNotice,
     syncCodegraph,
@@ -13301,6 +13311,8 @@ function EmployeeCenterPage(props) {
   const viewKind = groupMode ? "group" : directDmEmployee ? "direct" : "member";
   const sessionChipId = viewKind === "direct" ? selectedId || directItem && directItem.anchor_session_id || "" : selectedId || activeRoomMeta && activeRoomMeta.anchorSessionId || "";
   const graphKey = groupMode ? "group:" + selectedGroupId : "anchor:" + sessionChipId;
+  const groupGraph = groupMode ? groupState.capabilities?.codegraph : void 0;
+  const codegraphAvailable = typeof groupGraph === "boolean" ? groupGraph : roomsState.capabilities?.codegraph !== false;
   const codegraphBusy = codegraphBusyFor.has(graphKey);
   const commandNotice = codegraphBusy ? t("codegraphBusyDesc") : codegraphNotice[graphKey]?.text;
   const onCodegraphSync = () => syncCodegraph(groupMode ? { groupId: selectedGroupId } : { anchorId: sessionChipId });
@@ -13466,6 +13478,7 @@ function EmployeeCenterPage(props) {
           scrollReset,
           notice: commandNotice || noticeText,
           codegraphBusy,
+          codegraphAvailable,
           onCodegraphSync
         })
       ));
@@ -13523,6 +13536,7 @@ function EmployeeCenterPage(props) {
         scrollReset,
         focusTick,
         codegraphBusy,
+        codegraphAvailable,
         onCodegraphSync,
         notice: commandNotice || compactNoticeText || noticeText,
         onHandoffToDeepSeek: transferToDeepSeek,
@@ -13647,6 +13661,7 @@ function EmployeeCenterPage(props) {
       { key: "group-workspace", resetKey: selectedGroupId, renderFallback: groupFallback },
       h19(GroupWorkspace, {
         codegraphBusy,
+        codegraphAvailable,
         onCodegraphSync,
         commandNotice,
         cooldowns: activity?.cooldowns,

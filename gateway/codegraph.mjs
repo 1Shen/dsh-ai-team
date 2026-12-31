@@ -11,7 +11,11 @@ const searchDirs = env => (env.PATH || env.Path || '').split(path.delimiter).fil
 const skip = new Set(['node_modules', 'dist', 'build', 'docs', 'assets', 'tmp'])
 const stat = file => fs.lstatSync(file, { throwIfNoEntry: false })
 
-export function resolveCodegraphEntry({ env = process.env, existsSync = fs.existsSync } = {}) {
+export const CODEGRAPH_INSTALL_CMD = 'npm install -g @colbymchenry/codegraph'
+export const CODEGRAPH_INSTALL_HINT = '未检测到 CodeGraph CLI。请先在终端运行 ' + CODEGRAPH_INSTALL_CMD + ' 安装后再试（无需重启）。'
+
+export function resolveCodegraphEntry({ env = process.env, existsSync = fs.existsSync, execPath = process.execPath } = {}) {
+  const dirs = searchDirs(env)
   function bundled(root) {
     const file = path.join(root, 'node.exe')
     const script = path.join(root, 'lib/dist/bin/codegraph.js')
@@ -19,21 +23,40 @@ export function resolveCodegraphEntry({ env = process.env, existsSync = fs.exist
       return { file, args: ['--liftoff-only', '--disable-warning=ExperimentalWarning', '--max-semi-space-size=16', script] }
     }
   }
+  function npmEntry(dir) {
+    const script = path.join(dir, 'node_modules/@colbymchenry/codegraph/dist/bin/codegraph.js')
+    if (!existsSync(script)) return
+    const nodeDirs = [...dirs]
+    if (local(env.ProgramFiles)) nodeDirs.push(path.join(env.ProgramFiles, 'nodejs'))
+    const node = process.platform === 'win32' ? 'node.exe' : 'node'
+    const file = nodeDirs.map(base => path.join(base, node)).find(candidate => existsSync(candidate))
+    if (file) return { file, args: [script] }
+    if (local(execPath)) return { file: execPath, args: [script], env: { ELECTRON_RUN_AS_NODE: '1' } }
+  }
   function executable(file) {
     if (!local(file) || !existsSync(file)) return
-    if (/\.cmd$/i.test(file)) return bundled(path.resolve(path.dirname(file), '..'))
+    if (/\.cmd$/i.test(file)) return bundled(path.resolve(path.dirname(file), '..')) || npmEntry(path.dirname(file))
     if (!/\.(bat|ps1)$/i.test(file)) return { file, args: [] }
   }
   const base = env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')
   const preferred = executable(env.DSH_CODEGRAPH_BIN) || (local(base) && bundled(path.join(base, 'codegraph/current')))
   if (preferred) return preferred
-  for (const dir of searchDirs(env)) {
-    for (const name of ['codegraph.cmd', 'codegraph.exe', 'codegraph']) {
-      const entry = executable(path.join(dir, name))
-      if (entry) return entry
-    }
+  const globalNpm = local(env.APPDATA) && npmEntry(path.join(env.APPDATA, 'npm'))
+  if (globalNpm) return globalNpm
+  for (const dir of dirs) {
+    const cmd = path.join(dir, 'codegraph.cmd')
+    const entry = executable(cmd) || executable(path.join(dir, 'codegraph.exe'))
+    if (entry) return entry
+    // A leftover Windows npm shim is not a runnable CLI without its package.
+    if (process.platform === 'win32' && existsSync(cmd)) continue
+    const binary = executable(path.join(dir, 'codegraph'))
+    if (binary) return binary
   }
   return null
+}
+
+export function isCodegraphAvailable(opts) {
+  return Boolean(resolveCodegraphEntry(opts))
 }
 
 export function codegraphRoot(cwd) {
@@ -68,9 +91,9 @@ export function discoverCodegraphTargets(cwd) {
 }
 
 // Drain both pipes even after reaching the capture limit. Never return diagnostics to the UI.
-function runProcess(file, args, { cwd, timeout }) {
+function runProcess(file, args, { cwd, timeout, env: overrides }) {
   return new Promise((resolve, reject) => {
-    const env = { ...process.env, CODEGRAPH_TELEMETRY: '0', GIT_TERMINAL_PROMPT: '0' }
+    const env = { ...process.env, ...overrides, CODEGRAPH_TELEMETRY: '0', GIT_TERMINAL_PROMPT: '0' }
     // An inherited Git override must never redirect writes away from the selected workspace.
     for (const key of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[key]
     const proc = spawn(file, args, { cwd, shell: false, windowsHide: true, timeout, killSignal: 'SIGKILL',
@@ -145,7 +168,7 @@ export function createCodegraphRunner({ resolveEntry = resolveCodegraphEntry, ru
     const keys = [...new Set([root, ...repos.map(r => r.dir)])].map(p => process.platform === 'win32' ? p.toLowerCase() : p)
     if (keys.some(key => running.has(key))) throw failure(409, 'CODEGRAPH_BUSY', '当前工作区正在同步 CodeGraph，请稍候。')
     const entry = resolveEntry()
-    if (!entry) throw failure(503, 'CODEGRAPH_NOT_FOUND', '本机未安装 codegraph CLI。')
+    if (!entry) throw failure(503, 'CODEGRAPH_NOT_FOUND', CODEGRAPH_INSTALL_HINT)
     keys.forEach(key => running.add(key))
     try {
       const targets = []
@@ -156,7 +179,7 @@ export function createCodegraphRunner({ resolveEntry = resolveCodegraphEntry, ru
           inspect(codegraphRoot(dir))
           const args = initialized ? ['sync'] : ['init', '-y', '--local-only']
           const repoDeadline = Math.min(deadline, Date.now() + 120000)
-          const res = await execute(entry.file, [...entry.args, ...args], { cwd: dir, timeout: remaining(repoDeadline, 120000) })
+          const res = await execute(entry.file, [...entry.args, ...args], { cwd: dir, env: entry.env, timeout: remaining(repoDeadline, 120000) })
           if (res.code) throw Error('index failed')
           indexed = true
           const { status: git } = await ensureCodegraphGitIgnored(dir, { runGit, deadline: repoDeadline })

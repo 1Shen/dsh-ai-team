@@ -231,7 +231,7 @@ export function CodexComposer(props) {
     t: t,
     wrapClassName: 'ec-composer-wrap ec-native-composer ec-codex-composer',
     dataNative: 'codex', media,
-    commandItems: hasSession ? [buildCodegraphCommand({ t, busy: props.codegraphBusy, disabled: !hasSession, onRun: props.onCodegraphSync })] : [],
+    commandItems: hasSession ? [buildCodegraphCommand({ t, available: props.codegraphAvailable, busy: props.codegraphBusy, disabled: !hasSession, onRun: props.onCodegraphSync })] : [],
     error: errorText,
     showDismiss: showDismiss,
     onDismissError: props.onDismissError,
@@ -446,7 +446,7 @@ export function CodexWorkspace(props) {
       scrollReset: props.scrollReset,
     }),
     h(CodexComposer, {
-      codegraphBusy: props.codegraphBusy, onCodegraphSync: props.onCodegraphSync,
+      codegraphAvailable: props.codegraphAvailable, codegraphBusy: props.codegraphBusy, onCodegraphSync: props.onCodegraphSync,
       key: 'composer', t: t, sessionId: props.sessionId, draft: props.draft, setDraft: props.setDraft,
       models: models, modelsError: modelsError,
       model: selectedModel, effort: selectedEffort, effortOptions: effortOptions, sandbox: selectedSandbox,

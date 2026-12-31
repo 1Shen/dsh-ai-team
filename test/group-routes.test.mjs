@@ -74,6 +74,7 @@ test('group HTTP routes: snapshot auto-seed, create/update/send/claim-code/cance
   cleanupGroupFixture(t, dir, store, runner)
 
   const groupResource = createGroupResource({
+    checkCodegraph: () => false,
     store,
     runner,
     server: { getPort: () => 18080, getProtocol: () => 'http:' },
@@ -110,7 +111,7 @@ test('group HTTP routes: snapshot auto-seed, create/update/send/claim-code/cance
   const s1 = await s1Res.json()
   assert.equal(s1.groups.length, 1)
   assert.equal(s1.groups[0].name, '员工协作群')
-  assert.deepEqual(s1.capabilities, { relayBridge: true, deepseek: true, gemini: true, codex: false })
+  assert.deepEqual(s1.capabilities, { relayBridge: true, deepseek: true, gemini: true, codex: false, codegraph: false })
   const defId = s1.groups[0].id
 
   // Unknown group_id -> 404

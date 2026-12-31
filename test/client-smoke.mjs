@@ -4961,10 +4961,10 @@ if (compactPlus && typeof compactPlus.props.onClick === 'function') { compactPlu
 check2('gemini compaction: group plus menu omits Gemini compact command', !findOne(compactGroupHost.output, function (el) { return el.type === 'button' && el.props && el.props['data-plus-command'] === 'gemini-compact' }))
 compactGroupHost.unmount()
 for (const Component of [T.GroupComposer, T.ComposerBox, T.CodexComposer, T.RemoteComposer]) {
-  for (const busy of [false, true]) {
+  for (const [busy, available] of [[false, true], [false, false], [true, false]]) {
     let clicks = 0
     const host = mountManual(Component, { ...v9ComposerProps, draft: '', group: compactUiGroup, models: [],
-      codegraphBusy: busy, onCodegraphSync: () => { clicks++ }, commandNotice: '图谱测试结果' })
+      codegraphAvailable: available, codegraphBusy: busy, onCodegraphSync: () => { clicks++ }, commandNotice: '图谱测试结果' })
     const plus = findOne(host.output, el => el.props?.className === 'ec-plus-btn')
     plus?.props.onClick()
     host.flush()
@@ -4974,6 +4974,8 @@ for (const Component of [T.GroupComposer, T.ComposerBox, T.CodexComposer, T.Remo
     else {
       check2(label + ' shows command and busy state', !!item() && item().props.disabled === busy &&
         treeText(item()).includes(busy ? '同步中…' : '图谱') && treeText(item()).includes('codegraph'))
+      check2(label + ' shows install help only when missing and idle',
+        treeText(item()).includes('未安装 CodeGraph，点击查看安装提示') === (!available && !busy))
       if (Component === T.GroupComposer) check2(label + ' shows scoped result', treeText(host.output).includes('图谱测试结果'))
       item()?.props.onClick()
       host.flush()
@@ -5009,6 +5011,52 @@ for (const Component of [T.GroupComposer, T.ComposerBox, T.CodexComposer, T.Remo
   await gEnterGroup(page)
   check2('CodeGraph group result survives switching back', gPws(page).props.commandNotice === '索引已就绪')
   page.unmount()
+}
+{
+  const mock = gPageMock(), timers = new Map(), oldTimeout = globalThis.setTimeout
+  const command = 'npm install -g @colbymchenry/codegraph'
+  let installed = false, posts = 0
+  const page = await mountPageHarness({ width: 1200, groupDefault: true, fetch: async (url, init) => {
+    if (url === '/agy-panel/api/fs/codegraph-sync') {
+      posts++
+      return installed ? vmJsonResponse(200, { ok: true, summary: '索引完成' })
+        : vmJsonResponse(503, { ok: false, code: 'CODEGRAPH_NOT_FOUND', message: '安装命令 ' + command })
+    }
+    const response = await mock.fetch(url, init)
+    if (url.startsWith('/agy-panel/api/rooms/snapshot') || url.startsWith('/agy-panel/api/group/snapshot')) {
+      const data = await response.json()
+      return vmJsonResponse(200, { ...data, capabilities: { ...data.capabilities, codegraph: installed } })
+    }
+    return response
+  } })
+  try {
+    await vmDrain(page.host, 12)
+    check2('CodeGraph group snapshot reports missing CLI', gPws(page).props.codegraphAvailable === false)
+    await gOpenDirect(page, 'gemini')
+    const gem = () => findOne(page.host.output, el => el.type === T.GeminiWorkspace).props
+    check2('CodeGraph private workspace receives missing status', gem().codegraphAvailable === false)
+    globalThis.setTimeout = (fn, ms, ...args) => {
+      if (ms === 12000 || ms === 6000) { timers.set(ms, fn); return ms }
+      return oldTimeout(fn, ms, ...args)
+    }
+    await gem().onCodegraphSync()
+    await vmDrain(page.host, 6)
+    check2('CodeGraph missing CLI stays clickable and shows 12s command', posts === 1 &&
+      gem().notice.includes(command) && timers.has(12000) && !gem().codegraphBusy)
+    installed = true
+    await gem().onCodegraphSync()
+    await vmDrain(page.host, 8)
+    timers.get(12000)()
+    page.host.flush()
+    check2('CodeGraph retry updates room snapshot even with stale group snapshot, old timer cannot hide new result',
+      posts === 2 && gem().codegraphAvailable && gem().notice === '索引完成' && timers.has(6000))
+    timers.get(6000)()
+    page.host.flush()
+    check2('CodeGraph ordinary result expires after 6s', gem().notice !== '索引完成')
+  } finally {
+    globalThis.setTimeout = oldTimeout
+    page.unmount()
+  }
 }
 const kbCompact = T.deriveKnownBinding({ binding: { conversation_id: 'conv-1', context_tokens: 142000, compacted_at: '2026-12-30T09:00:00.000Z' }, compacting: true, session: { id: 'sess-1' }, turns: [] })
 check2('gemini compaction: deriveKnownBinding mirrors contextTokens/compactedAt/compacting', kbCompact.bound === true && kbCompact.contextTokens === 142000 && kbCompact.compactedAt === '2026-12-30T09:00:00.000Z' && kbCompact.compacting === true)

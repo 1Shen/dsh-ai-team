@@ -1087,6 +1087,11 @@ check('CodeGraph command shared by group, Gemini and ChatGPT only',
   && !readClient('workspace-remote').includes('buildCodegraphCommand')
   && composerShellText.includes("key: 'codegraph-sync'") && pageJs.includes("postJsonRemote('/agy-panel/api/fs/codegraph-sync'")
   && pageJs.includes('codegraphBusyFor') && pageJs.includes('commandNotice') && css.includes('.ec-composer-notice'))
+check('CodeGraph missing-install hint and live snapshot ability are wired to all local menus',
+  ['group-composer', 'workspace-codex', 'workspace-gemini'].every(name => readClient(name).includes('available: props.codegraphAvailable'))
+  && readClient('room-hooks').includes('prev.capabilities') && pageJs.includes('roomsState.capabilities?.codegraph')
+  && pageJs.includes('groupState.capabilities?.codegraph') && pageJs.includes('CODEGRAPH_NOT_FOUND')
+  && composerShellText.includes('codegraphMissingDesc') && gZhBlock.includes("codegraphMissingDesc: '未安装 CodeGraph，点击查看安装提示'"))
 check('gemini compaction: stats dock shows binding context_tokens row in usage dialog', src.indexOf('function GeminiStatsDock(props)') >= 0 && src.indexOf('binding.context_tokens') >= 0 && src.indexOf("t('geminiContextRow')") >= 0 && src.indexOf('data: props.data') >= 0)
 check('gemini compaction: unified compact action, compacting map, notice and refresh wiring present', pageJs.indexOf("postJson('/agy-panel/api/gemini/compact'") >= 0 && pageJs.indexOf('geminiCompactingFor') >= 0 && pageJs.indexOf('compactNotice') >= 0 && pageJs.indexOf('snap.reload()') >= 0 && pageJs.indexOf('reloadGroups()') >= 0 && pageJs.indexOf('setSummaryNonce') >= 0 && pageJs.indexOf('onCompactGemini') >= 0 && pageJs.indexOf('geminiBinding: gemBinding') >= 0 && pageJs.indexOf('const snapOwn =') >= 0 && pageJs.indexOf('data.session.id === sessionChipId') >= 0)
 check('gemini compaction: locale keys present', ['plusSectionAdd', 'plusSectionCommands', 'geminiCompactCmd', 'geminiCompactingCmd', 'geminiCompactDescPrivate', 'geminiCompactBusyPrivate', 'geminiCompactNoSessionPrivate', 'geminiContextRow', 'geminiCompactDone', 'geminiCompactSuccess', 'geminiCompactFailed'].every(function (k) { return gZhBlock.indexOf('  ' + k + ": '") >= 0 }))
