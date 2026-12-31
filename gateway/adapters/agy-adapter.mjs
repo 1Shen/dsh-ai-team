@@ -1,4 +1,6 @@
-import { spawn as start, execFile } from 'node:child_process'
+import { killProcessTree, runMemoryCli } from './memory-cli.mjs'
+import { tmpdir } from 'node:os'
+import { spawn as start } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { normalize } from '../normalize.mjs'
 import { session } from '../db.mjs'
@@ -32,15 +34,6 @@ export function classifyAgyError(detail, code) {
   return { code: 'AGY_FAILED', userMessage: 'Gemini 调用失败（退出码 ' + code + '），请稍后重试。' }
 }
 
-function killProcessTree(proc) {
-  if (!proc) return
-  try { proc.kill() } catch { /* already gone */ }
-  if (process.platform !== 'win32') return
-  // Node ChildProcess (real spawn) exposes spawnfile; test doubles do not.
-  if (typeof proc.spawnfile !== 'string' || !proc.pid) return
-  try { execFile('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true }, () => {}) } catch { /* ignore */ }
-}
-
 export function createGeminiAdapter({ db, spawn = start, fullAccess = true, bin = agyProbeOptions().bin, transport = process.env.TEAM_GATEWAY_AGY_TRANSPORT, emit = () => {}, handshakeMs = 15000 } = {}) {
   const permissionArgs = fullAccess ? ['--dangerously-skip-permissions'] : []
   const pool = new Map(), active = new Map()
@@ -50,7 +43,7 @@ export function createGeminiAdapter({ db, spawn = start, fullAccess = true, bin 
     const child = spawn(bin, args, {
       cwd, windowsHide: true,
       stdio: [stdin === 'ignore' ? 'ignore' : 'pipe', 'pipe', 'pipe'],
-      env: { ...process.env, AGY_CLI_AUTO_COMPACT_OVERRIDE: resolveAutoCompactOverride(), ...(env || {}) },
+      env: { ...process.env, TEAM_MEMORY_MEMBER: 'gemini', AGY_CLI_AUTO_COMPACT_OVERRIDE: resolveAutoCompactOverride(), ...(env || {}) },
     })
     if (child.stdin?.on) child.stdin.on('error', () => {})
     return child
@@ -363,7 +356,23 @@ export function createGeminiAdapter({ db, spawn = start, fullAccess = true, bin 
       if (active.get(callerKey) === abort) active.delete(callerKey)
     }
   }
-  return { call, compact, reset(key) {
+  function distill({ system, input, signal, timeoutMs }) {
+    const prompt = (system + '\n\n' + input).slice(0, 12000)
+    const args = ['--output-format', 'stream-json', '--disable-slash-commands', '--sandbox', '--mode', 'plan',
+      '--model', DEFAULT_GEMINI_COMPACT_MODEL, '--effort', 'low', '--print=' + prompt]
+    let text = '', finalResponse = ''
+    return runMemoryCli({ signal, timeoutMs,
+      start: () => launch(args, tmpdir(), { stdin: 'ignore', env: { TEAM_MEMORY_MEMBER: 'disabled' } }),
+      receive(raw) {
+        if (typeof raw.result?.response === 'string') finalResponse = raw.result.response
+        if (raw.step_update?.step_type === 'agent_response') text += raw.step_update.text_delta || ''
+        else for (const e of normalize(raw, 'gemini')) if (e.type === 'text_delta') text += e.text
+      },
+      result: () => finalResponse || text,
+    })
+  }
+
+  return { call, compact, distill, reset(key) {
     for (const [id, c] of pool) if (id.endsWith('\0' + key)) { killProcessTree(c.proc); pool.delete(id) }
     db?.prepare('DELETE FROM sessions WHERE key=?').run(key)
   }, isAvailable: () => true, cancel(key, { sinceMs = 0 } = {}) {

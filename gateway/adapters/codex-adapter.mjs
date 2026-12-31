@@ -1,4 +1,5 @@
 
+import { runMemoryCli } from './memory-cli.mjs'
 import { spawn, execFile } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -59,7 +60,7 @@ export function resolveCodexEntry() {
 }
 
 export function buildChildEnv(extra = {}, entry = null) {
-  const env = { ...process.env, ...extra }
+  const env = { ...process.env, TEAM_MEMORY_MEMBER: 'codex', ...extra }
   if (!env.HTTP_PROXY && DEFAULT_PROXY) env.HTTP_PROXY = DEFAULT_PROXY
   if (!env.HTTPS_PROXY && DEFAULT_PROXY) env.HTTPS_PROXY = DEFAULT_PROXY
   env.NO_COLOR = '1'
@@ -140,10 +141,19 @@ export async function getCodexStatus() {
   }
 }
 
-/**
- * Parse a single JSONL event emitted by `codex exec --json`.
- * Handles both current and historical Codex CLI event schemas safely.
- */
+export function distillCodex({ system, input, signal, timeoutMs }, launch = spawn) {
+  const entry = resolveCodexEntry()
+  const args = [...entry.prefixArgs, 'exec', '--ephemeral', '--sandbox', 'read-only', '--skip-git-repo-check',
+    '--no-subagents', '--ignore-user-config', '--json', '-c', 'model_reasoning_effort="low"', '-']
+  const state = { messages: [] }
+  return runMemoryCli({ signal, timeoutMs, stdin: system + '\n\n' + input,
+    start: () => launch(entry.command, args, { cwd: os.tmpdir(), shell: false, windowsHide: true,
+      env: buildChildEnv({ TEAM_MEMORY_MEMBER: 'disabled' }, entry), stdio: ['pipe','pipe','pipe'] }),
+    receive: raw => applyCodexEvent(state, raw), result: () => state.messages.at(-1),
+  })
+}
+
+/** Parse a JSONL event from current or historical Codex CLI versions. */
 export function applyCodexEvent(state, evt) {
   if (!evt || typeof evt !== 'object') return
   const type = String(evt.type || '')

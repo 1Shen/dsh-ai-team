@@ -7,7 +7,7 @@ import React from 'react'
 const h = React.createElement
 const useState = React.useState
 const useEffect = React.useEffect
-import { EcErrorBoundary, Spinner, revealErrorText, revealPath } from './primitives.js'
+import { Avatar, EcErrorBoundary, Spinner, revealErrorText, revealPath } from './primitives.js'
 
 export function PendingInboxBar(props) {
   const t = props.t
@@ -132,8 +132,6 @@ export function buildRows(visible, known, statuses, employee, t, activeSessionId
   return rows
 }
 
-// v8 fixed-height room mode strip: group (all employees) + each employee's
-// private thread inside the same room. Switching never changes the room row.
 export function MemoryRepoDrawer({ t, onClose }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -151,30 +149,69 @@ export function MemoryRepoDrawer({ t, onClose }) {
       .catch(function () { setError('撤销或刷新失败，请检查本地记忆库') })
       .finally(function () { setBusy(false) })
   }
-  const preview = function (file, value) {
-    return h('details', { key: file }, h('summary', null, file),
-      h('pre', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, value))
+  const [tab, setTab] = useState(0)
+  const tabs = ['TA 眼中的你', '共享了解', '近况与归档', '整理记录']
+  const members = { deepseek: 'DeepSeek', gemini: 'Gemini', codex: 'ChatGPT' }
+  const { sections = {}, stats = {}, commits = [] } = data || {}
+  const time = stamp => stamp ? new Date(stamp).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }) : ''
+  const empty = text => h('p', { className: 'ec-mem-quiet' }, text)
+  const entries = rows => rows?.length ? h('ul', { className: 'ec-mem-items' }, rows.map(row =>
+    h('li', { key: row.id, 'data-major': row.importance >= 4 }, row.summary))) : empty('还在慢慢熟悉中…')
+  function journal(rows) {
+    if (!rows?.length) return empty('这段时间还没有日记。')
+    const dates = new Map()
+    for (const row of rows) {
+      if (!dates.has(row.eventDate)) dates.set(row.eventDate, [])
+      dates.get(row.eventDate).push(row)
+    }
+    return [...dates].map(([date, items]) => h('section', { key: date, className: 'ec-mem-day' },
+      h('time', null, date), entries(items)))
   }
+  function content() {
+    if (tab === 0) return Object.entries(members).map(([kind, name]) =>
+      h('section', { key: kind, className: 'ec-mem-card' },
+        h('header', null, h(Avatar, { kind, size: 34, alt: name }),
+          h('div', null, h('strong', null, name), h('small', null, '由 ' + name + ' 自行提炼')),
+          h('time', null, time(sections.bondLastUpdatedAt?.[kind]))),
+        entries(sections.bonds?.[kind])))
+    if (tab === 1) return h('section', { className: 'ec-mem-card' },
+      h('strong', null, '我们共同记住的事'), h('small', null, '由 DSH 从相处中整理'), entries(sections.core))
+    if (tab === 2) return h('section', { className: 'ec-mem-card' }, journal(sections.recentJournal),
+      h('details', null, h('summary', null, '已归档回忆（' + (sections.archivedJournal?.length || 0) + ' 条，最近 20 条）'),
+        journal(sections.archivedJournal)))
+    return commits.length ? commits.map(c => {
+      const match = c.message.match(/^(distill|consolidate)\(([^)]+)\):\s*(.*)$/)
+      const scope = match?.[2]
+      const source = members[scope] || (scope === 'journal' ? '日记' : '共享')
+      return h('section', { key: c.hash, className: 'ec-mem-day' },
+        h('header', null, h('b', null, (match?.[1] === 'consolidate' ? '自动整理 · ' : '') + source),
+          h('time', null, time(c.date)),
+          c.reverted ? h('small', null, '已撤销') : h('button', { type: 'button', className: 'ec-link', disabled: busy,
+            onClick: () => revert(c.hash) }, t('memoryRepoRevert'))),
+        h('p', null, match?.[3] || c.message))
+    }) : empty('还没有整理记录。')
+  }
+  const values = [stats.activeCore, Object.values(stats.activeBonds || {}).reduce((a,b) => a + b, 0),
+    stats.activeJournal, stats.archivedTotal]
   return h('div', { className: 'ec-drawer-layer' },
     h('div', { className: 'ec-drawer-mask', onClick: onClose }),
-    h('aside', { className: 'ec-drawer ec-inbox-drawer', role: 'dialog', 'aria-label': t('memoryRepoTitle') },
-      h('div', { className: 'ec-drawer-head' }, h('strong', null, t('memoryRepoTitle')),
+    h('aside', { className: 'ec-drawer ec-memory', role: 'dialog', 'aria-label': t('memoryRepoTitle') },
+      h('div', { className: 'ec-drawer-head' },
+        h('div', { className: 'ec-drawer-headcol' }, h('strong', null, t('memoryRepoTitle')),
+          h('small', null, '由 DSH 与各位成员在相处中慢慢沉淀与整理')),
         h('button', { type: 'button', className: 'ec-link', onClick: onClose }, t('dismiss'))),
-      h('div', { className: 'ec-drawer-body' },
-        error ? h('div', { role: 'alert' }, error) : null,
-        data ? h('div', null, h('code', null, data.repoDir),
-          h('button', { type: 'button', className: 'ec-link', onClick: function () {
-            copyText(data.repoDir).catch(function () { setError(t('clipboardFailed')) })
-          } }, t('memoryRepoCopy')),
-          h('button', { type: 'button', className: 'ec-link ec-file-link', title: t('groupRevealTitle', { path: data.repoDir }), onClick: function () {
-            revealPath(data.repoDir, {}).then(function () {}, function (err) { setError(revealErrorText(t, err)) })
-          } }, t('revealInExplorer')),
-          preview('user_core.md', data.files.userCore),
-          Object.keys(data.files.bonds).map(id => preview('bonds/' + id + '.md', data.files.bonds[id])),
-          preview('journal · 最近月份', data.files.latestJournal),
-          h('h4', null, '最近提交'),
-          data.commits.map(c => h('div', { key: c.hash }, c.hash.slice(0, 7) + ' ' + c.message,
-            c.message.startsWith('distill(') ? h('button', { type: 'button', className: 'ec-link',
-              disabled: busy, onClick: function () { revert(c.hash) } }, t('memoryRepoRevert')) : null)))
-          : null)))
+      error ? h('div', { className: 'ec-errorbar', role: 'alert' }, error) : null,
+      data ? h(React.Fragment, null,
+        h('div', { className: 'ec-mem-stats' }, ['共享印象', '专属印象', '近期日记', '已归档回忆'].map((label,i) =>
+          h('div', { key: label }, h('strong', null, values[i] || 0), h('small', null, label)))),
+        h('div', { className: 'ec-mem-actions' },
+          h('small', null, stats.lastConsolidatedAt ? '上次整理 ' + time(stats.lastConsolidatedAt) : '等待首次整理'),
+          h('button', { type: 'button', className: 'ec-link', title: data.repoDir,
+            onClick: () => copyText(data.repoDir).catch(() => setError(t('clipboardFailed'))) }, t('memoryRepoCopy')),
+          h('button', { type: 'button', className: 'ec-link ec-file-link', title: t('groupRevealTitle', { path: data.repoDir }),
+            onClick: () => revealPath(data.repoDir, {}).catch(err => setError(revealErrorText(t, err))) }, t('revealInExplorer'))),
+        h('div', { className: 'ec-mem-tabs', role: 'group', 'aria-label': '记忆分类' },
+          tabs.map((name, i) => h('button', { type: 'button', key: name, 'aria-pressed': tab === i, onClick: () => setTab(i) }, name))),
+        h('div', { key: tab, className: 'ec-drawer-body' }, content()))
+        : !error && h(Spinner)))
 }

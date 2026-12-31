@@ -693,7 +693,7 @@ const groupPollJs = readClient('room-hooks')
 const composerJs = src.slice(src.indexOf('export function GroupComposer('), src.indexOf('function GroupWorkspace(')) + '\n' + composerShellText
 const panelJs = fs.readFileSync(path.join(clientDir,'member-panel.js'),'utf8')
 const workspaceJs = src.slice(src.indexOf('function GroupWorkspace('), src.indexOf('function buildRows('))
-check('repo panel: read-only Markdown and Git revert', src.includes('function MemoryRepoDrawer') && src.includes('/api/memory-repo/summary') && src.includes('/api/memory-repo/revert') && src.includes('visibleDmText'))
+check('memory drawer: four tabs, read-only entries and batch undo', ['ec-mem-tabs', 'TA 眼中的你', '共享了解', '近况与归档', '整理记录', 'sections.archivedJournal', 'c.reverted', '/api/memory-repo/summary', '/api/memory-repo/revert'].every(key => src.includes(key)) && !/h\('(input|textarea|pre|form)'|删除|编辑/.test(src.slice(src.indexOf('function MemoryRepoDrawer')).split('\n}')[0]))
 check('task9 group API endpoints declared exactly (snapshot/list/create/update/send/cancel/claim-code/memory save/delete)', [
   ["GROUP_SNAPSHOT_URL", '/agy-panel/api/group/snapshot'],
   ["GROUP_CREATE_URL", '/agy-panel/api/group/create'], ["GROUP_UPDATE_URL", '/agy-panel/api/group/update'],

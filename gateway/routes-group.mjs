@@ -183,7 +183,7 @@ export function createGroupResource({ attachments, distiller = null, memberCoold
         try {
           const memberId = url.searchParams.get('member_id') || ''
           const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit')) || 8))
-          const memories = distiller.searchMemories({ memberId, query: url.searchParams.get('q') || '', limit })
+          const memories = distiller.searchMemories({ memberId, query: url.searchParams.get('q') || '', limit, includeArchived: url.searchParams.get('include_archived') === '1' })
           return jsonResponse({ ok: true, memories }, 200)
         } catch { return fail(503, 'MEMORY_UNAVAILABLE', '记忆库暂不可用') }
       }

@@ -3926,13 +3926,30 @@ await (async function () {
     globalThis.fetch = async function (url, init) {
       calls.push([String(url), init && init.body])
       return vmJsonResponse(200, { ok: true, repoDir: 'local-repo',
-        files: { userCore: 'test-core', bonds: { gemini: 'test-bond' }, latestJournal: 'test-journal' },
-        commits: [{ hash: 'abcdef1', message: 'distill(gemini): test' }] })
+        stats: { activeCore: 1, activeBonds: { gemini: 1 }, activeJournal: 1, archivedTotal: 1 },
+        sections: { bonds: { gemini: [{ id: 1, summary: 'test-bond' }] }, core: [{ id: 2, summary: 'test-core' }],
+          recentJournal: [{ id: 3, eventDate: '2026-12-20', summary: 'test-journal' }],
+          archivedJournal: [{ id: 4, eventDate: '2026-11-20', summary: 'old-journal' }] },
+        commits: [{ hash: 'deadbee', message: 'consolidate(journal): old', reverted: true },
+          { hash: 'abcdef1', message: 'distill(gemini): test' }] })
     }
     const drawer = mountManual(T.MemoryRepoDrawer, { t: t, onClose: function () {} })
     await settle(0); drawer.flush()
     const text = treeText(drawer.output)
-    check2('memory previews', ['local-repo','test-core','test-bond','test-journal','abcdef1'].every(s => text.includes(s)))
+    check2('memory personal cards and empty state', ['TA 眼中的你','DeepSeek','Gemini','ChatGPT','test-bond','还在慢慢熟悉中'].every(s => text.includes(s)) &&
+      !findOne(drawer.output, el => ['pre','input','textarea'].includes(el.type)))
+    function openTab(name) {
+      findOne(drawer.output, el => el.type === 'button' && textOf(el) === name).props.onClick()
+      drawer.flush()
+      return treeText(drawer.output)
+    }
+    check2('memory shared impressions', openTab('共享了解').includes('test-core'))
+    const diary = openTab('近况与归档')
+    const archive = findOne(drawer.output, el => el.type === 'details')
+    check2('memory timeline with collapsed archive', diary.includes('test-journal') && diary.includes('2026-12-20') &&
+      archive && !archive.props.open && treeText(archive).includes('old-journal'))
+    const history = openTab('整理记录')
+    check2('memory batch status', history.includes('自动整理') && history.includes('已撤销') && findEls(drawer.output, el => el.type === 'button' && textOf(el) === t('memoryRepoRevert')).length === 1)
     const undo = findOne(drawer.output, el => el.type === 'button' && textOf(el) === t('memoryRepoRevert'))
     if (undo) undo.props.onClick()
     await settle(0); drawer.flush()

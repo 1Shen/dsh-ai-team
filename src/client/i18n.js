@@ -371,7 +371,7 @@ export const zhNative = {
   groupNewChat: '新建群聊',
   roomModeGroup: '群聊·全员',
   roomModeGroupTitle: '全员协作：路由、开工前确认、并行成员与整合',
-  memoryRepoTitle: '知己记忆',
+  memoryRepoTitle: '记忆库',
   memoryRepoRevert: '撤销',
   memoryRepoCopy: '复制路径',
   roomModeLabel: '房间模式',

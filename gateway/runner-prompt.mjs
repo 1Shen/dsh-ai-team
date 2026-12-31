@@ -241,7 +241,7 @@ export async function buildMemberDeltaSection({ messages, memberId, channel = ''
 
 export function computeMemberPromptFingerprint({ group, member, channel }) {
   const payload = JSON.stringify({
-    v: (member?.id === 'ds_intranet' || channel === 'intranet') ? 7 : 6,
+    v: (member?.id === 'ds_intranet' || channel === 'intranet') ? 7 : 8,
     groupId: group?.id || '',
     groupName: group && group.name ? group.name : '',
     memberId: member && member.id ? member.id : '',
@@ -278,7 +278,7 @@ export function buildSlimMemberPrompt({ group, member, channel = member?.default
   const remote = member?.id === 'ds_intranet' || channel === 'intranet'
   const rule = remote
     ? '确需交接时在末尾单独一行写 <!-- GROUP_HANDOFF {"to":"<memberId>","task":"..."} -->，memberId 仅限 deepseek/gemini/codex。任务已闭环或待用户拍板时省略。'
-    : '需要完整前文时可调 MCP 工具 read_group_history。仅在确需他人接手下一步时调用 MCP 工具 group_handoff（传入 to/task，可附 report/effort；并行时传 from 与 room_id；无需手写交接标记；任务已闭环或待用户拍板时不调用）。ds_intranet 唯一具备内网代码库与内网环境访问权，涉及内网必须交给 ds_intranet，严禁交给 deepseek。'
+    : '需要完整前文时可调 MCP 工具 read_group_history。需要回忆更早的个人偏好或历史近况时可调 MCP 工具 search_user_memory。仅在确需他人接手下一步时调用 MCP 工具 group_handoff（传入 to/task，可附 report/effort；并行时传 from 与 room_id；无需手写交接标记；任务已闭环或待用户拍板时不调用）。ds_intranet 唯一具备内网代码库与内网环境访问权，涉及内网必须交给 ds_intranet，严禁交给 deepseek。'
   const delivery = remote ? '重要结论与长交付直接写在回复正文里（本机不会自动拉取内网磁盘文件）' : '长交付落盘 docs/reports/'
   const configLine = `[群聊设定 · ${normInline(group?.name)} | room=${group?.id || ''} | me=${member?.id || ''}] 规则：不替他人发言，不泄密；${delivery}；${rule}`
   let cfg = includeConfig ? configLine + (persona ? '\n[人设]\n' + persona : '') : ''

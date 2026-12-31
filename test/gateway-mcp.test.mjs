@@ -30,10 +30,10 @@ function tempDir(t) {
   return dir
 }
 
-async function stdio(dir, requests) {
+async function stdio(dir, requests, identity = '') {
   const entry = fileURLToPath(new URL('../gateway/mcp-server.mjs', import.meta.url))
   const child = spawn(process.execPath, [entry], {
-    env: { ...process.env, TEAM_GATEWAY_DIR: dir }, windowsHide: true, timeout: 10000,
+    env: { ...process.env, TEAM_GATEWAY_DIR: dir, TEAM_MEMORY_MEMBER: identity }, windowsHide: true, timeout: 10000,
   })
   let output = ''
   child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk })
@@ -54,6 +54,27 @@ test('stdio tools/list schema and /mcp controlled business errors reach tools/ca
   try {
     const params = { name: 'group_handoff', arguments: { to: 'codex', task: 'test' } }
     const [list, call] = await stdio(dir, [{ method: 'tools/list' }, { method: 'tools/call', params }])
+    const memory = list.tools.find(tool => tool.name === 'search_user_memory').inputSchema
+    assert.deepEqual(memory.required, ['query'])
+    assert.deepEqual(memory.properties.member_id.enum, ['deepseek','gemini','codex'])
+    const search = async (caller, args) => fetch('http://127.0.0.1:' + gateway.port + '/mcp', { method: 'POST',
+      headers: { authorization: 'Bearer ' + gateway.token, 'x-team-memory-member': caller },
+      body: JSON.stringify({ name: 'search_user_memory', arguments: { query: '偏好', ...args } }) })
+    assert.equal((await search('codex', { member_id: 'codex' })).status, 200)
+    for (const [caller, args] of [['codex',{member_id:'ds_intranet'}], ['ds_intranet',{}], ['',{}],
+      ['gemini',{member_id:'codex'}], ['codex',{limit:21}], ['codex',{include_archived:1}]]) {
+      const failed = await search(caller, args)
+      assert.equal(failed.status, 400)
+      assert.equal((await failed.json()).code, 'INVALID_MEMORY_ARGS')
+    }
+    const init = { method: 'initialize', params: { protocolVersion: '2025-03-26', clientInfo: { name: 'dsh' } } }
+    const recall = member_id => ({ method:'tools/call', params:{ name:'search_user_memory', arguments:{query:'偏好',member_id} } })
+    const [,own,other] = await stdio(dir,[init,recall('deepseek'),recall('gemini')])
+    assert.equal(own.isError,false)
+    assert.equal(other.isError,true)
+    const [,restricted,denied] = await stdio(dir,[init,{method:'tools/list'},recall('deepseek')],'ds_intranet')
+    assert.equal(restricted.tools.some(tool => tool.name==='search_user_memory'),false)
+    assert.equal(denied.isError,true)
     const history = list.tools.find(tool => tool.name === 'read_group_history').inputSchema
     assert.deepEqual(history.required, ['room_id'])
     assert.equal(history.properties.limit.maximum, 50)

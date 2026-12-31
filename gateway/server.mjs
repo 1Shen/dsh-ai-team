@@ -197,9 +197,6 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
   }
   const server={getPort:()=>port,getProtocol:()=>'http:'}
   const exportDir=path.join(groupDir,'memory-export')
-  const distiller=createUserMemoryDistiller({db,exportDir,legacyRepoDir:resolveMemoryRepoDir(groupDir),legacyMemoriesPath:resolveLegacyMemoriesPath(groupDir),
-    callLlm:async({system,input,signal})=>(await host('/llm/distill',{system,input,signal})).text})
-  void distiller.ensureInit().catch(()=>{})
   function prefix(memberId){
     const persona=store.loadPersonaPrompt(memberId)
     return ['[个人人设]\n'+persona,buildPersonalMemoryPrefix({db,memberId})].filter(Boolean).join('\n\n')
@@ -211,7 +208,7 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
   }
   const attachments=createAttachments(dir)
   const panel=createCodexPanelHost({attachments,db,onEvent,bridgeDir:path.join(root,'codex-bridge'),quotaProbe:quota,
-    buildDmPrefix:prefix,onDmTurnCompleted:distiller.recordTurn,resolveCwdForSession:async id=>(await resolve(id))?.cwd})
+    buildDmPrefix:prefix,onDmTurnCompleted:turn=>distiller.recordTurn(turn),resolveCwdForSession:async id=>(await resolve(id))?.cwd})
   const codexRoutes=createCodexPanelResource({host:panel,server})
   const agy=createGeminiAdapter({db,emit,...agyOptions})
   const codex=createCodexAdapter({onEvent})
@@ -223,6 +220,11 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
       if(member)store.appendMessage(event.groupId,{role:'member',memberId:event.memberId,displayName:member.displayName,
         text:event.messageText,channelId:'group',meta:{kind:'quota_notice',event:event.type,resetAt:event.resetAt}})
     }})
+  const sharedDistill=async({system,input,signal})=>(await host('/llm/distill',{system,input,signal})).text
+  const distiller=createUserMemoryDistiller({db,exportDir,legacyRepoDir:resolveMemoryRepoDir(groupDir),legacyMemoriesPath:resolveLegacyMemoriesPath(groupDir),
+    callLlm:sharedDistill, memberCallers:{deepseek:sharedDistill,gemini:agy.distill,codex:codex.distill},
+    canDistillMember:id=>!cooldown.isResting(id)})
+  void distiller.ensureInit().catch(()=>{})
   const resolveGeminiSession=(anchor,roomId='')=>{
     const rid=roomId||store.listGroupSummaries().find(g=>g?.anchorSessionId===anchor)?.id||''
     return adoptGeminiSession(db,anchor,rid)
@@ -283,8 +285,9 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
       if(url.pathname==='/mcp'){
         const {name,arguments:args}=JSON.parse(body)
         try {
-          return reply(200,await invoke(name,args))
+          return reply(200,await invoke(name,args,req.headers['x-team-memory-member']))
         } catch (err) {
+          if (name === 'search_user_memory') return reply(400,{ok:false,code:'INVALID_MEMORY_ARGS',error:'记忆检索参数无效或当前成员无权访问。'})
           // Never forward system errors (paths, stack traces) to MCP clients.
           if (name === 'read_group_history' && ['ROOM_NOT_FOUND', 'INVALID_HISTORY_ARGS', 'HISTORY_UNAVAILABLE'].includes(err.code))
             return reply(400, { ok: false, code: err.code, error: err.message })

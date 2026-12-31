@@ -60,16 +60,17 @@ test('report containment, path policy, privacy and digest', t => {
   assert.equal(check(report).code, 'REPORT_TOO_LARGE')
 })
 
-test('only intranet prompts change fingerprint, delivery instructions and truncated history hint', async () => {
+test('local memory hint refreshes local config only, intranet delivery and history remain isolated', async () => {
   for (const [id, channel] of [[target, 'intranet'], ['deepseek', 'intranet'], ['deepseek', 'local'], ['gemini', 'agy'], ['codex', 'codex']]) {
     const member = { id }, group = { id: 'g' }
     const remote = channel === 'intranet'
-    const old = sha(JSON.stringify({ v: 6, groupId: 'g', groupName: '', memberId: id, displayName: '', provider: '', channel })).slice(0, 24)
-    assert.equal(computeMemberPromptFingerprint({ member, group, channel }) !== old, remote)
+    const old = sha(JSON.stringify({ v: remote ? 7 : 6, groupId: 'g', groupName: '', memberId: id, displayName: '', provider: '', channel })).slice(0, 24)
+    assert.equal(computeMemberPromptFingerprint({ member, group, channel }) !== old, !remote)
     const messages = [{ role: 'user', text: 'x'.repeat(500) }]
     const deltaLines = await buildMemberDeltaSection({ messages, memberId: id, channel })
     assert.equal(deltaLines.includes('read_group_history'), !remote)
     const prompt = buildSlimMemberPrompt({ group, member, channel, includeConfig: true, deltaLines })
+    assert.equal(prompt.includes('search_user_memory'), !remote)
     assert.equal(prompt.includes('长交付落盘 docs/reports/'), !remote)
     assert.equal(prompt.includes('直接写在回复正文里'), remote)
   }
