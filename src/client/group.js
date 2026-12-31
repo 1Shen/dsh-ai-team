@@ -174,8 +174,8 @@ export function GroupWorkspace(props) {
   if (!messages.length && !runningHere && !latestRun) {
     streamKids.push(h('div', { key: 'empty', className: 'ec-empty ec-group-empty' },
       h(GroupGlyph, { size: 40 }),
-      h('div', { className: 'ec-empty-title' }, t('groupEmptyRoomTitle')),
-      h('div', { className: 'ec-empty-hint' }, t('groupEmptyRoomHint'))))
+      h('div', { className: 'ec-empty-title' }, t('groupEmptyMessagesTitle')),
+      h('div', { className: 'ec-empty-hint' }, t('groupEmptyMessagesHint'))))
   }
   messages.forEach(function (msg, i) {
     const key = msg && msg.id ? String(msg.id) : ('msg-' + i)

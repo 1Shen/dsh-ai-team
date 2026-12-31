@@ -2271,9 +2271,9 @@ check2('waveF old group header actions/memory buttons/RoomModeBar removed; 群�
   return !dist && !emp && !mem && !cancel && typeof T.RoomModeBar === 'undefined' && !!panelBtn && panelBtn.props['aria-pressed'] === 'true' && topCap.text.indexOf(gGroup.name) >= 0 && topCap.text.indexOf('C:\\w\\proj') >= 0
 })())
 const gWsEmptyCap = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: Object.assign({}, gGroup, { messages: [] }) })))
-check2('task9 GroupWorkspace empty room state', gWsEmptyCap.text.indexOf('选择一个群聊开始协作') >= 0 && gWsEmptyCap.text.indexOf('群里只有 DeepSeek 和 Gemini 两个模型成员') >= 0)
+check2('task9 GroupWorkspace empty room state', gWsEmptyCap.text.indexOf('还没有消息') >= 0 && gWsEmptyCap.text.indexOf('输入 @ 指定成员发言') >= 0)
 const gWsNoGroupCap = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: null, loading: false, error: null })))
-check2('task9 GroupWorkspace no-group placeholder', gWsNoGroupCap.text.indexOf('选择一个群聊开始协作') >= 0)
+check2('task9 GroupWorkspace no-group placeholder', gWsNoGroupCap.text.indexOf('选择一个群聊开始协作') >= 0 && gWsNoGroupCap.text.indexOf('ChatGPT') >= 0)
 const gWsNoGroupErr = capture(h(T.GroupWorkspace, gWorkspaceProps({ group: null, loading: false, error: '读取群失败' })))
 check2('task9 GroupWorkspace no-group controlled error + retry', gWsNoGroupErr.text.indexOf('读取群聊失败：读取群失败') >= 0 && gWsNoGroupErr.hosts.some(function (el) { return el.type === 'button' && textOf(el) === '重试' }))
 
