@@ -135,8 +135,8 @@ export function buildRows(visible, known, statuses, employee, t, activeSessionId
 const FOLDER_ICON = h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
   h('path', { d: 'M2 4.5A1.5 1.5 0 0 1 3.5 3h2.7l1.3 1.5h5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z' }))
 const UNDO_ICON = h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-  h('path', { d: 'M5.5 3.5 2.5 6.5l3 3' }),
-  h('path', { d: 'M3 6.5h6.5a3.5 3.5 0 1 1 0 7H7.5' }))
+  h('path', { d: 'M5.5 3 2.5 6l3 3' }),
+  h('path', { d: 'M3 6h6.5a3.5 3.5 0 1 1 0 7H7.5' }))
 
 export function MemoryRepoDrawer({ t, onClose }) {
   const [data, setData] = useState(null)
@@ -215,7 +215,7 @@ export function MemoryRepoDrawer({ t, onClose }) {
           h('div', { key: label }, h('strong', null, values[i] || 0), h('small', null, label)))),
         h('div', { className: 'ec-mem-actions' },
           h('small', null, stats.lastConsolidatedAt ? '上次梳理 ' + time(stats.lastConsolidatedAt) : '还没梳理过'),
-          h('button', { type: 'button', className: 'ec-icon-btn ec-file-link', title: t('groupRevealTitle', { path: data.repoDir }),
+          h('button', { type: 'button', className: 'ec-icon-btn', title: t('groupRevealTitle', { path: data.repoDir }),
             'aria-label': t('revealInExplorer'),
             onClick: () => revealPath(data.repoDir, {}).catch(err => setError(revealErrorText(t, err))) }, FOLDER_ICON)),
         h('div', { className: 'ec-mem-tabs', role: 'group', 'aria-label': '记忆分类' },

@@ -12634,8 +12634,8 @@ var FOLDER_ICON = h15(
 var UNDO_ICON = h15(
   "svg",
   { width: 15, height: 15, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-  h15("path", { d: "M5.5 3.5 2.5 6.5l3 3" }),
-  h15("path", { d: "M3 6.5h6.5a3.5 3.5 0 1 1 0 7H7.5" })
+  h15("path", { d: "M5.5 3 2.5 6l3 3" }),
+  h15("path", { d: "M3 6h6.5a3.5 3.5 0 1 1 0 7H7.5" })
 );
 function MemoryRepoDrawer({ t, onClose }) {
   const [data, setData] = useState18(null);
@@ -12771,7 +12771,7 @@ function MemoryRepoDrawer({ t, onClose }) {
           h15("small", null, stats.lastConsolidatedAt ? "上次梳理 " + time(stats.lastConsolidatedAt) : "还没梳理过"),
           h15("button", {
             type: "button",
-            className: "ec-icon-btn ec-file-link",
+            className: "ec-icon-btn",
             title: t("groupRevealTitle", { path: data.repoDir }),
             "aria-label": t("revealInExplorer"),
             onClick: () => revealPath(data.repoDir, {}).catch((err) => setError(revealErrorText(t, err)))
