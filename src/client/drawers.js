@@ -137,6 +137,8 @@ const FOLDER_ICON = h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill
 const UNDO_ICON = h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
   h('path', { d: 'M5.5 3 2.5 6l3 3' }),
   h('path', { d: 'M3 6h6.5a3.5 3.5 0 1 1 0 7H7.5' }))
+const CLOSE_ICON = h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', 'aria-hidden': true },
+  h('path', { d: 'M4 4l8 8M12 4l-8 8' }))
 
 export function MemoryRepoDrawer({ t, onClose }) {
   const [data, setData] = useState(null)
@@ -208,7 +210,7 @@ export function MemoryRepoDrawer({ t, onClose }) {
       h('div', { className: 'ec-drawer-head' },
         h('div', { className: 'ec-drawer-headcol' }, h('strong', null, t('memoryRepoTitle')),
           h('small', null, '在相处中慢慢沉淀下来的了解与日记')),
-        h('button', { type: 'button', className: 'ec-link', onClick: onClose }, t('dismiss'))),
+        h('button', { type: 'button', className: 'ec-icon-btn', title: t('dismiss'), 'aria-label': t('dismiss'), onClick: onClose }, CLOSE_ICON)),
       error ? h('div', { className: 'ec-errorbar', role: 'alert' }, error) : null,
       data ? h(React.Fragment, null,
         h('div', { className: 'ec-mem-stats' }, ['共同印象', '专属印象', '最近日记', '往日回忆'].map((label,i) =>
