@@ -3937,13 +3937,15 @@ await (async function () {
     await settle(0); drawer.flush()
     const text = treeText(drawer.output)
     check2('memory personal cards and empty state', ['TA 眼中的你','DeepSeek','Gemini','ChatGPT','test-bond','还在慢慢熟悉中'].every(s => text.includes(s)) &&
+      !text.includes('自行提炼') && !text.includes('由 DSH') &&
       !findOne(drawer.output, el => ['pre','input','textarea'].includes(el.type)))
     function openTab(name) {
       findOne(drawer.output, el => el.type === 'button' && textOf(el) === name).props.onClick()
       drawer.flush()
       return treeText(drawer.output)
     }
-    check2('memory shared impressions', openTab('共享了解').includes('test-core'))
+    const shared = openTab('共享了解')
+    check2('memory shared impressions', shared.includes('test-core') && !shared.includes('从相处中整理'))
     const diary = openTab('近况与归档')
     const archive = findOne(drawer.output, el => el.type === 'details')
     check2('memory timeline with collapsed archive', diary.includes('test-journal') && diary.includes('2026-12-20') &&

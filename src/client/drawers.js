@@ -172,11 +172,11 @@ export function MemoryRepoDrawer({ t, onClose }) {
     if (tab === 0) return Object.entries(members).map(([kind, name]) =>
       h('section', { key: kind, className: 'ec-mem-card' },
         h('header', null, h(Avatar, { kind, size: 34, alt: name }),
-          h('div', null, h('strong', null, name), h('small', null, '由 ' + name + ' 自行提炼')),
+          h('div', null, h('strong', null, name)),
           h('time', null, time(sections.bondLastUpdatedAt?.[kind]))),
         entries(sections.bonds?.[kind])))
     if (tab === 1) return h('section', { className: 'ec-mem-card' },
-      h('strong', null, '我们共同记住的事'), h('small', null, '由 DSH 从相处中整理'), entries(sections.core))
+      h('strong', null, '我们共同记住的事'), entries(sections.core))
     if (tab === 2) return h('section', { className: 'ec-mem-card' }, journal(sections.recentJournal),
       h('details', null, h('summary', null, archiveCount >= 20 ? '已归档回忆（最近 20 条）' : '已归档回忆（' + archiveCount + ' 条）'),
         journal(sections.archivedJournal)))
@@ -199,7 +199,7 @@ export function MemoryRepoDrawer({ t, onClose }) {
     h('aside', { className: 'ec-drawer ec-memory', role: 'dialog', 'aria-label': t('memoryRepoTitle') },
       h('div', { className: 'ec-drawer-head' },
         h('div', { className: 'ec-drawer-headcol' }, h('strong', null, t('memoryRepoTitle')),
-          h('small', null, '由 DSH 与各位成员在相处中慢慢沉淀与整理')),
+          h('small', null, '在相处中慢慢沉淀下来的了解与日记')),
         h('button', { type: 'button', className: 'ec-link', onClick: onClose }, t('dismiss'))),
       error ? h('div', { className: 'ec-errorbar', role: 'alert' }, error) : null,
       data ? h(React.Fragment, null,

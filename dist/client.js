@@ -12677,7 +12677,7 @@ function MemoryRepoDrawer({ t, onClose }) {
         "header",
         null,
         h15(Avatar, { kind, size: 34, alt: name }),
-        h15("div", null, h15("strong", null, name), h15("small", null, "由 " + name + " 自行提炼")),
+        h15("div", null, h15("strong", null, name)),
         h15("time", null, time(sections.bondLastUpdatedAt?.[kind]))
       ),
       entries(sections.bonds?.[kind])
@@ -12686,7 +12686,6 @@ function MemoryRepoDrawer({ t, onClose }) {
       "section",
       { className: "ec-mem-card" },
       h15("strong", null, "我们共同记住的事"),
-      h15("small", null, "由 DSH 从相处中整理"),
       entries(sections.core)
     );
     if (tab === 2) return h15(
@@ -12743,7 +12742,7 @@ function MemoryRepoDrawer({ t, onClose }) {
           "div",
           { className: "ec-drawer-headcol" },
           h15("strong", null, t("memoryRepoTitle")),
-          h15("small", null, "由 DSH 与各位成员在相处中慢慢沉淀与整理")
+          h15("small", null, "在相处中慢慢沉淀下来的了解与日记")
         ),
         h15("button", { type: "button", className: "ec-link", onClick: onClose }, t("dismiss"))
       ),
