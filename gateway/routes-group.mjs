@@ -3,6 +3,7 @@ import { MAX_ATTACHMENT_BODY_BYTES, UPLOAD_PATH } from './attachments.mjs'
 import { checkRequest, MAX_BODY_BYTES, ROUTE_PREFIX } from './routes-dm.mjs'
 import { buildInboxItems } from './inbox.mjs'
 import { createFsReveal, normalizeRevealPath } from './fs-reveal.mjs'
+import { codegraphRoot, syncWorkspaceCodegraph } from './codegraph.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -21,6 +22,7 @@ export const GROUP_WRITE_PATHS = [
   ROUTE_PREFIX + '/api/employees/save',
   ROUTE_PREFIX + '/api/employees/delete',
   ROUTE_PREFIX + '/api/fs/reveal',
+  ROUTE_PREFIX + '/api/fs/codegraph-sync',
   ROUTE_PREFIX + '/api/direct-dm/ensure',
   ROUTE_PREFIX + '/api/group/create',
   ROUTE_PREFIX + '/api/group/update',
@@ -75,7 +77,7 @@ function validGroupCwd(raw) {
   return normalized
 }
 
-export function createGroupResource({ attachments, distiller = null, memberCooldown = null, geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex, onCodexSandboxChange = null, groupDir = '', dataDir = '', fsReveal = null, directDm = null }) {
+export function createGroupResource({ attachments, distiller = null, memberCooldown = null, geminiWebBridge, store, runner, server, now = Date.now, resolveCwdForSession = null, getRelayBridge = null, peekGemini, peekCodex, onCodexSandboxChange = null, groupDir = '', dataDir = '', fsReveal = null, syncCodegraph = syncWorkspaceCodegraph, directDm = null }) {
   const fsRevealApi = fsReveal || createFsReveal({ store, groupDir, dataDir, resolveCwdForAnchor: resolveCwdForSession })
   function directRunning(employeeId, anchor) {
     if (employeeId === 'gemini') return !!(peekGemini?.(anchor)?.running)
@@ -341,6 +343,25 @@ export function createGroupResource({ attachments, distiller = null, memberCoold
       if (sub === UPLOAD_PATH) {
         const { path, ...attachment } = attachments.saveAttachment(body)
         return jsonResponse({ ok: true, attachment })
+      }
+      if (sub === '/api/fs/codegraph-sync') {
+        const keys = Object.keys(body)
+        const key = keys[0]
+        if (keys.length !== 1 || !['group_id', 'anchor_session_id'].includes(key) ||
+            typeof body[key] !== 'string' || !body[key].trim()) return fail(400, 'BAD_REQUEST', '请选择群聊或会话。')
+        const id = body[key].trim()
+        try {
+          const group = key === 'group_id' ? store.getGroupMeta(id) : null
+          if (key === 'group_id' && !group) return fail(404, 'GROUP_NOT_FOUND', '群聊不存在。')
+          const cwd = codegraphRoot(validGroupCwd(group ? group.cwd : await cwdFromSourceSession(id)))
+          const result = await syncCodegraph({ cwd })
+          return jsonResponse(result, result.ok ? 200 : 500)
+        } catch (err) {
+          if (err.code === 'SESSION_UNAVAILABLE') return fail(400, err.code, '工作区目录不可用。')
+          if (err.code === 'CODEGRAPH_BUSY') return fail(409, err.code, '当前工作区正在同步 CodeGraph，请稍候。')
+          if (err.code === 'CODEGRAPH_NOT_FOUND') return fail(503, err.code, '本机未安装 codegraph CLI。')
+          return fail(500, 'CODEGRAPH_FAILED', 'CodeGraph 同步失败，请稍后重试。')
+        }
       }
       if (sub === '/api/fs/reveal') {
         try {

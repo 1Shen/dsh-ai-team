@@ -290,6 +290,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-shell-bar{flex:none}
 .ec-ws-shell-body{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column}
 .ec-chat-cwd{min-width:0;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Consolas,"Cascadia Mono",monospace;font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
+.ec-composer-notice{max-height:6em;overflow:auto;border-radius:8px;color:var(--dsw-alias-label-primary)}
 .ec-handoff-note{display:flex;align-items:flex-start;gap:7px;flex:none;padding:6px 16px;border-bottom:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .ec-handoff-icon{flex:none;color:var(--dsw-alias-brand-primary);font-size:12px;line-height:1.5}
 .ec-handoff-row{display:flex;justify-content:flex-start;padding-top:2px;min-width:0}

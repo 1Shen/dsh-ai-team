@@ -48,6 +48,7 @@ export function EmployeeCenterPage(props) {
     reloadRooms, inboxFocus, mobilePage, inboxState, inboxOpen,
     inboxNotice, repoOpen, loadInbox, scheme, rootRef,
     sessionTitle, roomMetas, directDm, directDmEmployee, directItem,
+    codegraphBusyFor, codegraphNotice, syncCodegraph,
     geminiCompactingFor, compactNotice, compactGemini, known,
   } = state
   const {
@@ -75,6 +76,10 @@ export function EmployeeCenterPage(props) {
   const sessionChipId = viewKind === 'direct'
     ? (selectedId || (directItem && directItem.anchor_session_id) || '')
     : (selectedId || (activeRoomMeta && activeRoomMeta.anchorSessionId) || '')
+  const graphKey = groupMode ? 'group:' + selectedGroupId : 'anchor:' + sessionChipId
+  const codegraphBusy = codegraphBusyFor.has(graphKey)
+  const commandNotice = codegraphBusy ? t('codegraphBusyDesc') : codegraphNotice[graphKey]?.text
+  const onCodegraphSync = () => syncCodegraph(groupMode ? { groupId: selectedGroupId } : { anchorId: sessionChipId })
   const gemKnown = effectiveEmployee === 'gemini' && known && typeof known.get === 'function' ? known.get(sessionChipId) : null
   const gemSnapBinding = effectiveEmployee === 'gemini' && data && data.binding ? data.binding : null
   const snapOwn = !!(gemSnapBinding && data && data.session && data.session.id === sessionChipId)
@@ -162,7 +167,7 @@ export function EmployeeCenterPage(props) {
           composerError: codexComposerErr, onDismissError: function () { setCodexComposerError(null) },
           actionError: codexActionErr, onPickStarter: pickCodexStarter,
           quota: codexQuotaState.data, voiceTranscribe: props.voiceTranscribe, voiceAvailable: props.voiceAvailable,
-          scrollReset: scrollReset, notice: noticeText,
+          scrollReset: scrollReset, notice: commandNotice || noticeText, codegraphBusy, onCodegraphSync,
         })))
     } else {
       wsKids.push(h(NoSessionPlaceholder, { key: 'none', t: t, kind: 'codex' }))
@@ -186,7 +191,7 @@ export function EmployeeCenterPage(props) {
         onPickStarter: pickStarter, composerError: composerErr,
         onDismissError: function () { setComposerError(null) },
         scrollReset: scrollReset, focusTick: focusTick,
-        notice: compactNoticeText || noticeText, onHandoffToDeepSeek: transferToDeepSeek,
+        codegraphBusy, onCodegraphSync, notice: commandNotice || compactNoticeText || noticeText, onHandoffToDeepSeek: transferToDeepSeek,
         geminiBinding: gemBinding, geminiCompacting: gemCompactBusy,
         onCompactGemini: function () { return compactGemini(sessionChipId) },
         voiceTranscribe: props.voiceTranscribe, voiceAvailable: props.voiceAvailable,
@@ -257,6 +262,7 @@ export function EmployeeCenterPage(props) {
     }
     groupRoom = h(EcErrorBoundary, { key: 'group-workspace', resetKey: selectedGroupId, renderFallback: groupFallback },
       h(GroupWorkspace, {
+        codegraphBusy, onCodegraphSync, commandNotice,
         cooldowns: activity?.cooldowns,
         key: 'group-room', groupPanelOpen, t: t, groupId: selectedGroupId, group: groupSelectedGroup,
         anchorId: selectedId, sessionTitle: sessionTitle,

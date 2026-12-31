@@ -8,6 +8,22 @@ import { Spinner, formatCompactTokens } from './primitives.js'
 import React from 'react'
 const h = React.createElement
 
+const CODEGRAPH_ICON = h('svg', {
+  width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+  strokeWidth: 1.7, strokeLinecap: 'round', 'aria-hidden': true,
+}, h('path', { d: 'M10 7 6 15M14 7l4 8M8 18h8' }),
+h('circle', { cx: 12, cy: 5, r: 3 }), h('circle', { cx: 5, cy: 18, r: 3 }), h('circle', { cx: 19, cy: 18, r: 3 }))
+
+export function buildCodegraphCommand({ t, busy, disabled, onRun }) {
+  const desc = t(busy ? 'codegraphBusyDesc' : 'codegraphDesc')
+  const blocked = !!(disabled || busy)
+  return {
+    key: 'codegraph-sync', icon: CODEGRAPH_ICON, slug: 'codegraph',
+    label: t(busy ? 'codegraphSyncingCmd' : 'codegraphCmd'), desc, title: desc, disabled: blocked,
+    onClick: () => { if (!blocked) onRun?.() },
+  }
+}
+
 const COMPACT_RING_ICON = h('svg', {
   width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
   strokeWidth: 1.7, strokeLinecap: 'round', 'aria-hidden': true,

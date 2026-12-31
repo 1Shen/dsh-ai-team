@@ -6,7 +6,7 @@ import { codexDefaultEffort, codexEffortChoices, codexIsRunningSnapshot, codexMo
 import { asDate, dayKeyOf, dayLabelOf, fmtClock, fmtNumber, fmtSecs, fmtTime, totalTokensOf } from './format.js'
 import { SharedTurnBubble, SharedTurnStream, cleanGroupTurnPrompt, isGroupTurn, mergeStreamTurns } from './turn-stream.js'
 import { CODEX_DEFAULT_MODEL, CODEX_DEFAULT_MODEL_LABEL, CODEX_DEFAULT_SANDBOX, CODEX_EFFORT_FALLBACK, CODEX_EFFORT_LABEL_KEYS, CODEX_MODELS_URL, CODEX_SANDBOX_LABEL_KEYS, CODEX_SANDBOX_MODES, MAX_MESSAGE_CHARS, STARTERS } from './i18n.js'
-import { SharedComposerShell, insertAtSelection, useAttachmentDraft } from './composer-shell.js'
+import { SharedComposerShell, buildCodegraphCommand, insertAtSelection, useAttachmentDraft } from './composer-shell.js'
 import { EcVoiceButton } from './voice.js'
 import { getJsonSameOrigin } from './api.js'
 const h = React.createElement
@@ -231,6 +231,7 @@ export function CodexComposer(props) {
     t: t,
     wrapClassName: 'ec-composer-wrap ec-native-composer ec-codex-composer',
     dataNative: 'codex', media,
+    commandItems: hasSession ? [buildCodegraphCommand({ t, busy: props.codegraphBusy, disabled: !hasSession, onRun: props.onCodegraphSync })] : [],
     error: errorText,
     showDismiss: showDismiss,
     onDismissError: props.onDismissError,
@@ -445,6 +446,7 @@ export function CodexWorkspace(props) {
       scrollReset: props.scrollReset,
     }),
     h(CodexComposer, {
+      codegraphBusy: props.codegraphBusy, onCodegraphSync: props.onCodegraphSync,
       key: 'composer', t: t, sessionId: props.sessionId, draft: props.draft, setDraft: props.setDraft,
       models: models, modelsError: modelsError,
       model: selectedModel, effort: selectedEffort, effortOptions: effortOptions, sandbox: selectedSandbox,

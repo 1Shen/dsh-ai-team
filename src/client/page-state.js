@@ -76,6 +76,9 @@ export function usePageState(props) {
   const [geminiCompactingFor, setGeminiCompactingFor] = useState({})
   const geminiCompactingRef = useRef({})
   const [compactNotice, setCompactNotice] = useState(null)
+  const codegraphPending = useRef(new Set())
+  const [codegraphBusyFor, setCodegraphBusyFor] = useState(new Set())
+  const [codegraphNotice, setCodegraphNotice] = useState({})
   // --- v2.1 出差 DS page state (all local; verification codes are ONLY in a ref) ---
   const remoteDraftTickPair = useState(0)
   const setRemoteDraftTick = remoteDraftTickPair[1]
@@ -444,6 +447,34 @@ export function usePageState(props) {
 
   const snap = useSessionSnapshot(selectedId, !!selectedId && !groupMode, { fast: !!awaiting && !groupMode })
   const data = snap.data
+  async function syncCodegraph({ groupId, anchorId }) {
+    if (!groupId && !anchorId) return
+    const key = groupId ? 'group:' + groupId : 'anchor:' + anchorId
+    const pending = codegraphPending.current
+    if (pending.has(key)) return
+    pending.add(key)
+    setCodegraphBusyFor(new Set(pending))
+    let text
+    try {
+      const result = await postJsonRemote('/agy-panel/api/fs/codegraph-sync',
+        groupId ? { group_id: groupId } : { anchor_session_id: anchorId })
+      text = result.summary || t('codegraphDone')
+    } catch (err) {
+      text = err.serverMessage || t('codegraphFailed')
+    } finally {
+      pending.delete(key)
+      setCodegraphBusyFor(new Set(pending))
+    }
+    const notice = { text }
+    setCodegraphNotice(prev => ({ ...prev, [key]: notice }))
+    setTimeout(() => setCodegraphNotice(prev => {
+      if (prev[key] !== notice) return prev
+      const next = { ...prev }
+      delete next[key]
+      return next
+    }), 6000)
+  }
+
   const compactGemini = function (sessionId) {
     const sid = typeof sessionId === 'string' ? sessionId : ''
     if (!sid || geminiCompactingRef.current[sid]) return Promise.resolve(null)
@@ -675,6 +706,7 @@ export function usePageState(props) {
     codexAwaitingHere, codexAwaiting, codexDraft, codexComposerErr, codexActionErr,
     scrollReset, data, busyTitle, awaitingHere, draft,
     stoppingHere, composerErr, focusTick, mode, drawerOpen,
+    codegraphBusyFor, codegraphNotice, syncCodegraph,
     geminiCompactingFor, compactNotice, compactGemini, known,
     collapsed, groupPanelOpen, setGroupPanelOpen, setRepoOpen, groupRunning,
     groupState, groupCodesRef, groupClaimErrorsRef, inboxFocus, mobilePage,

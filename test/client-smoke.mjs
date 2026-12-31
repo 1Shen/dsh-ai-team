@@ -4960,6 +4960,56 @@ check2('gemini compaction: group composer plus button present', !!compactPlus)
 if (compactPlus && typeof compactPlus.props.onClick === 'function') { compactPlus.props.onClick(); compactGroupHost.flush() }
 check2('gemini compaction: group plus menu omits Gemini compact command', !findOne(compactGroupHost.output, function (el) { return el.type === 'button' && el.props && el.props['data-plus-command'] === 'gemini-compact' }))
 compactGroupHost.unmount()
+for (const Component of [T.GroupComposer, T.ComposerBox, T.CodexComposer, T.RemoteComposer]) {
+  for (const busy of [false, true]) {
+    let clicks = 0
+    const host = mountManual(Component, { ...v9ComposerProps, draft: '', group: compactUiGroup, models: [],
+      codegraphBusy: busy, onCodegraphSync: () => { clicks++ }, commandNotice: '图谱测试结果' })
+    const plus = findOne(host.output, el => el.props?.className === 'ec-plus-btn')
+    plus?.props.onClick()
+    host.flush()
+    const item = () => findOne(host.output, el => el.props?.['data-plus-command'] === 'codegraph-sync')
+    const label = 'CodeGraph ' + Component.name
+    if (Component === T.RemoteComposer) check2(label + ' never offers a local index', !item())
+    else {
+      check2(label + ' shows command and busy state', !!item() && item().props.disabled === busy &&
+        treeText(item()).includes(busy ? '同步中…' : '图谱') && treeText(item()).includes('codegraph'))
+      if (Component === T.GroupComposer) check2(label + ' shows scoped result', treeText(host.output).includes('图谱测试结果'))
+      item()?.props.onClick()
+      host.flush()
+      check2(label + ' action respects busy and closes menu', clicks === (busy ? 0 : 1) && !item())
+    }
+    host.unmount()
+  }
+}
+{
+  const mock = gPageMock(), calls = [], reply = Promise.withResolvers()
+  const page = await mountPageHarness({ width: 1200, groupDefault: true, fetch: (url, init) => {
+    if (url !== '/agy-panel/api/fs/codegraph-sync') return mock.fetch(url, init)
+    calls.push({ url, init })
+    return calls.length === 1 ? reply.promise : Promise.resolve(vmJsonResponse(409, { ok: false, message: '图谱忙碌' }))
+  } })
+  await vmDrain(page.host, 12)
+  const start = gPws(page).props.onCodegraphSync
+  const done = start()
+  await start()
+  await vmDrain(page.host, 3)
+  check2('CodeGraph group sends one scoped POST and blocks double clicks', calls.length === 1 && gIsPost(calls[0])
+    && calls[0].init.body === JSON.stringify({ group_id: 'g-abc123' }) && gPws(page).props.codegraphBusy)
+  await gOpenDirect(page, 'gemini')
+  reply.resolve(vmJsonResponse(200, { ok: true, summary: '索引已就绪' }))
+  await done
+  await vmDrain(page.host, 4)
+  const gem = () => findOne(page.host.output, el => el.type === T.GeminiWorkspace)
+  check2('CodeGraph late group response stays out of direct DM', !gem().props.codegraphBusy && gem().props.notice !== '索引已就绪')
+  await gem().props.onCodegraphSync()
+  await vmDrain(page.host, 4)
+  check2('CodeGraph direct DM sends only anchor and shows controlled error',
+    calls[1].init.body === JSON.stringify({ anchor_session_id: 'direct-gemini' }) && gem().props.notice === '图谱忙碌')
+  await gEnterGroup(page)
+  check2('CodeGraph group result survives switching back', gPws(page).props.commandNotice === '索引已就绪')
+  page.unmount()
+}
 const kbCompact = T.deriveKnownBinding({ binding: { conversation_id: 'conv-1', context_tokens: 142000, compacted_at: '2026-12-30T09:00:00.000Z' }, compacting: true, session: { id: 'sess-1' }, turns: [] })
 check2('gemini compaction: deriveKnownBinding mirrors contextTokens/compactedAt/compacting', kbCompact.bound === true && kbCompact.contextTokens === 142000 && kbCompact.compactedAt === '2026-12-30T09:00:00.000Z' && kbCompact.compacting === true)
 

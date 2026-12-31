@@ -2,7 +2,7 @@ import React from 'react'
 import { groupMakeRequestId, groupMemberMentionAliases, groupModelMembers, groupPreviewRoute, groupRouteErrorKey } from './group-helpers.js'
 import { groupDrafts } from './session-store.js'
 import { EC_SEND_SVG, EC_STOP_SVG, resizeNativeTextarea } from './primitives.js'
-import { SharedComposerShell, insertAtSelection, useAttachmentDraft } from './composer-shell.js'
+import { SharedComposerShell, buildCodegraphCommand, insertAtSelection, useAttachmentDraft } from './composer-shell.js'
 import { GROUP_MAX_TEXT_CHARS } from './i18n.js'
 import { remoteErrorText } from './api.js'
 import { EcVoiceButton } from './voice.js'
@@ -295,8 +295,10 @@ export function GroupComposer(props) {
     t: t,
     wrapClassName: 'ec-composer-wrap ec-native-composer ec-group-composer',
     dataNative: 'group', media,
+    commandItems: [buildCodegraphCommand({ t, busy: props.codegraphBusy, disabled: !groupId, onRun: props.onCodegraphSync })],
     // Sending without an explicit @member calls everyone enabled: confirm first.
     top: [
+      props.commandNotice ? h('div', { className: 'ec-handoff-note ec-composer-notice', role: 'status' }, props.commandNotice) : null,
       pendingConfirm ? h('div', { className: 'ec-group-confirm-all', role: 'alertdialog', 'aria-label': t('groupConfirmAllLabel') },
         h('span', { className: 'ec-group-confirm-all-text' }, t('groupConfirmAllText', { names: pendingConfirm.calledNames.join('、') })),
         h('button', { type: 'button', className: 'ec-btn ec-btn--primary ec-group-confirm-all-send', disabled: !canSend, onClick: confirmAllSend }, t('groupConfirmAllSend')),

@@ -265,6 +265,7 @@ export function GroupWorkspace(props) {
     },
   }, h(GroupComposer, {
     t: t, group: group, onSend: props.onSendGroup, runningHere, stopping: stoppingRuns.length > 0, onStop: () => doCancel(),
+    codegraphBusy: props.codegraphBusy, onCodegraphSync: props.onCodegraphSync, commandNotice: props.commandNotice,
     fillDraft: composerFill,
     voiceTranscribe: props.voiceTranscribe, voiceAvailable: props.voiceAvailable,
   })))

@@ -1,6 +1,6 @@
 import React from 'react'
 import { MAX_MESSAGE_CHARS, MODEL_OPTIONS } from './i18n.js'
-import { SharedComposerShell, buildGeminiCompactCommand, insertAtSelection, useAttachmentDraft } from './composer-shell.js'
+import { SharedComposerShell, buildCodegraphCommand, buildGeminiCompactCommand, insertAtSelection, useAttachmentDraft } from './composer-shell.js'
 import { EC_SEND_SVG, EC_STOP_SVG, GeminiStatsDock, geminiComposerMetrics, resizeNativeTextarea } from './primitives.js'
 import { EcVoiceButton } from './voice.js'
 import { BusyBanner, ChatHeader, WorkspaceShell } from './navigation.js'
@@ -65,7 +65,7 @@ export function ComposerBox(props) {
     compacting: props.geminiCompacting,
     disabled: runningHere || busyOther || sending || awaitingHere || stopping,
     onCompact: props.onCompactGemini,
-  })] : []
+  }), buildCodegraphCommand({ t, busy: props.codegraphBusy, disabled: !hasSession, onRun: props.onCodegraphSync })] : []
   const insertVoiceText = text => insertAtSelection(taRef.current, draft, text, props.setDraft)
   const voiceDisabled = !hasSession || sending || busyOther || awaitingHere || stopping
   const modelSeat = h('span', { className: 'ec-native-model' },
@@ -135,6 +135,7 @@ export function GeminiWorkspace(props) {
       onHandoffToDeepSeek: props.onHandoffToDeepSeek,
     }),
     h(ComposerBox, {
+      codegraphBusy: props.codegraphBusy, onCodegraphSync: props.onCodegraphSync,
       t: t, sessionId: props.sessionId, draft: props.draft, setDraft: props.setDraft,
       model: props.model, setModel: props.setModel, runningHere: props.runningHere,
       busyOther: props.busyOther, sending: props.sendingHere, awaitingHere: props.awaitingHere,
