@@ -266,8 +266,6 @@ export function GroupWorkspace(props) {
   }, h(GroupComposer, {
     t: t, group: group, onSend: props.onSendGroup, runningHere, stopping: stoppingRuns.length > 0, onStop: () => doCancel(),
     fillDraft: composerFill,
-    geminiBinding: props.geminiBinding, geminiCompacting: props.geminiCompacting,
-    onCompactGemini: props.onCompactGemini, compactNotice: props.compactNotice,
     voiceTranscribe: props.voiceTranscribe, voiceAvailable: props.voiceAvailable,
   })))
   return h(WorkspaceShell, { t: t, className: 'ec-group' },

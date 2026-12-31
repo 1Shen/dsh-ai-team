@@ -64,7 +64,6 @@ export function ComposerBox(props) {
     } : null),
     compacting: props.geminiCompacting,
     disabled: runningHere || busyOther || sending || awaitingHere || stopping,
-    scope: 'private',
     onCompact: props.onCompactGemini,
   })] : []
   const insertVoiceText = text => insertAtSelection(taRef.current, draft, text, props.setDraft)

@@ -2,7 +2,7 @@ import React from 'react'
 import { groupMakeRequestId, groupMemberMentionAliases, groupModelMembers, groupPreviewRoute, groupRouteErrorKey } from './group-helpers.js'
 import { groupDrafts } from './session-store.js'
 import { EC_SEND_SVG, EC_STOP_SVG, resizeNativeTextarea } from './primitives.js'
-import { SharedComposerShell, buildGeminiCompactCommand, insertAtSelection, useAttachmentDraft } from './composer-shell.js'
+import { SharedComposerShell, insertAtSelection, useAttachmentDraft } from './composer-shell.js'
 import { GROUP_MAX_TEXT_CHARS } from './i18n.js'
 import { remoteErrorText } from './api.js'
 import { EcVoiceButton } from './voice.js'
@@ -147,12 +147,6 @@ export function GroupComposer(props) {
 
   const allModelMembers = groupModelMembers(group)
   const enabledMembers = allModelMembers.filter(function (m) { return m && m.enabled !== false })
-  const geminiEnabled = allModelMembers.some(function (m) { return m && m.id === 'gemini' && m.enabled !== false })
-  const commandItems = geminiEnabled ? [buildGeminiCompactCommand({
-    t: t, binding: props.geminiBinding, compacting: props.geminiCompacting,
-    disabled: props.runningHere === true || props.stopping === true || sending,
-    scope: 'group', onCompact: props.onCompactGemini,
-  })] : []
   const media = useAttachmentDraft(groupId)
   const autoRoute = groupPreviewRoute(group, draft)
   const calledIds = autoRoute.called || []
@@ -307,7 +301,6 @@ export function GroupComposer(props) {
         h('span', { className: 'ec-group-confirm-all-text' }, t('groupConfirmAllText', { names: pendingConfirm.calledNames.join('、') })),
         h('button', { type: 'button', className: 'ec-btn ec-btn--primary ec-group-confirm-all-send', disabled: !canSend, onClick: confirmAllSend }, t('groupConfirmAllSend')),
         h('button', { type: 'button', className: 'ec-btn ec-group-confirm-all-cancel', disabled: sending, onClick: cancelConfirmAll }, t('groupConfirmAllCancel'))) : null,
-      props.compactNotice ? h('div', { className: 'ec-handoff-note ec-compact-notice', role: 'status' }, h('span', null, props.compactNotice)) : null,
       routeErrorText ? h('div', { className: 'ec-group-route-error', role: 'alert' }, routeErrorText) : null,
     ],
     error: error,
@@ -366,7 +359,6 @@ export function GroupComposer(props) {
         }, h('span', { className: 'ec-group-mention-name' }, '@' + item.insert))
       })) : null,
     hint: hint,
-    commandItems: commandItems,
     voiceActive: voiceActive,
     trailing: [
       h(EcVoiceButton, { t: t, sessionId: groupId, disabled: groupVoiceDisabled, available: props.voiceAvailable, transcribe: props.voiceTranscribe, onText: insertGroupVoiceText, onActiveChange: setVoiceActive }),

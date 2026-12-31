@@ -4952,32 +4952,14 @@ const compactUiGroup = { id: 'r-compact-ui', name: '压缩测试群', cwd: 'C:\\
   { id: 'gemini', provider: 'gemini', displayName: 'Gemini', enabled: true, defaultCall: false, defaultChannel: 'agy' },
   { id: 'codex', provider: 'codex', displayName: 'ChatGPT', enabled: true, defaultCall: false, defaultChannel: 'codex' },
 ], messages: [], runs: [] }
-let compactGroupClicks = 0
 const compactGroupProps = { t: t, group: compactUiGroup, onSend: function () { return Promise.resolve({ ok: true }) }, onStop: function () {}, runningHere: false, stopping: false,
-  geminiBinding: { bound: true, contextTokens: 142000, compacting: false }, geminiCompacting: false, compactNotice: '上下文已压缩：508K → 19.3K',
-  onCompactGemini: function () { compactGroupClicks += 1; return Promise.resolve({ ok: true }) }, voiceTranscribe: function () {}, voiceAvailable: function () { return false } }
+  voiceTranscribe: function () {}, voiceAvailable: function () { return false } }
 const compactGroupHost = mountManual(T.GroupComposer, compactGroupProps)
 const compactPlus = findOne(compactGroupHost.output, function (el) { return el.type === 'button' && el.props && el.props.className === 'ec-plus-btn' })
 check2('gemini compaction: group composer plus button present', !!compactPlus)
 if (compactPlus && typeof compactPlus.props.onClick === 'function') { compactPlus.props.onClick(); compactGroupHost.flush() }
-const compactGroupMenu = findOne(compactGroupHost.output, function (el) { return el.type === 'div' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-plus-menu--commands') >= 0 })
-const compactMenuItem = findOne(compactGroupHost.output, function (el) { return el.type === 'button' && el.props && el.props['data-plus-command'] === 'gemini-compact' })
-check2('gemini compaction: group plus menu splits 添加 and 指令 sections with compact command', !!compactGroupMenu && !!compactMenuItem && compactMenuItem.props.disabled === false && treeText(compactGroupMenu).indexOf('添加') >= 0 && treeText(compactGroupMenu).indexOf('指令') >= 0 && treeText(compactMenuItem).indexOf('压缩') >= 0 && treeText(compactMenuItem).indexOf('compact') >= 0 && treeText(compactMenuItem).indexOf('压缩 Gemini 上下文 · 142K') >= 0)
-if (compactMenuItem && typeof compactMenuItem.props.onClick === 'function') { compactMenuItem.props.onClick(); compactGroupHost.flush() }
-check2('gemini compaction: plus menu item triggers compact action and notice is visible', compactGroupClicks === 1 && treeText(compactGroupHost.output).indexOf('上下文已压缩：508K → 19.3K') >= 0)
+check2('gemini compaction: group plus menu omits Gemini compact command', !findOne(compactGroupHost.output, function (el) { return el.type === 'button' && el.props && el.props['data-plus-command'] === 'gemini-compact' }))
 compactGroupHost.unmount()
-const compactGroupNoSession = mountManual(T.GroupComposer, Object.assign({}, compactGroupProps, { geminiBinding: { bound: false }, geminiCompacting: false, compactNotice: '' }))
-const compactPlusNo = findOne(compactGroupNoSession.output, function (el) { return el.type === 'button' && el.props && el.props.className === 'ec-plus-btn' })
-if (compactPlusNo && typeof compactPlusNo.props.onClick === 'function') { compactPlusNo.props.onClick(); compactGroupNoSession.flush() }
-const compactMenuNo = findOne(compactGroupNoSession.output, function (el) { return el.type === 'button' && el.props && el.props['data-plus-command'] === 'gemini-compact' })
-check2('gemini compaction: group plus menu disables compact without bound session', !!compactMenuNo && compactMenuNo.props.disabled === true && treeText(compactMenuNo).indexOf('暂无 Gemini 会话') >= 0)
-compactGroupNoSession.unmount()
-const compactGroupNoGemini = Object.assign({}, compactUiGroup, { members: compactUiGroup.members.map(function (m) { return m.id === 'gemini' ? Object.assign({}, m, { enabled: false }) : m }) })
-const compactGroupNoGemHost = mountManual(T.GroupComposer, Object.assign({}, compactGroupProps, { group: compactGroupNoGemini }))
-const compactPlusNoGem = findOne(compactGroupNoGemHost.output, function (el) { return el.type === 'button' && el.props && el.props.className === 'ec-plus-btn' })
-if (compactPlusNoGem && typeof compactPlusNoGem.props.onClick === 'function') { compactPlusNoGem.props.onClick(); compactGroupNoGemHost.flush() }
-check2('gemini compaction: group plus menu hides compact item when Gemini disabled', !findOne(compactGroupNoGemHost.output, function (el) { return el.type === 'button' && el.props && el.props['data-plus-command'] === 'gemini-compact' }))
-compactGroupNoGemHost.unmount()
 const kbCompact = T.deriveKnownBinding({ binding: { conversation_id: 'conv-1', context_tokens: 142000, compacted_at: '2026-12-30T09:00:00.000Z' }, compacting: true, session: { id: 'sess-1' }, turns: [] })
 check2('gemini compaction: deriveKnownBinding mirrors contextTokens/compactedAt/compacting', kbCompact.bound === true && kbCompact.contextTokens === 142000 && kbCompact.compactedAt === '2026-12-30T09:00:00.000Z' && kbCompact.compacting === true)
 

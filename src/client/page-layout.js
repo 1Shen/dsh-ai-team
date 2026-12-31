@@ -72,7 +72,6 @@ export function EmployeeCenterPage(props) {
   void activeRoomId
 
   const viewKind = groupMode ? 'group' : (directDmEmployee ? 'direct' : 'member')
-  const groupGeminiAnchor = (groupSelectedGroup && groupSelectedGroup.anchorSessionId) || (activeRoomMeta && activeRoomMeta.anchorSessionId) || selectedId || ''
   const sessionChipId = viewKind === 'direct'
     ? (selectedId || (directItem && directItem.anchor_session_id) || '')
     : (selectedId || (activeRoomMeta && activeRoomMeta.anchorSessionId) || '')
@@ -256,16 +255,10 @@ export function EmployeeCenterPage(props) {
           h('span', null, t('groupWorkspaceError', { msg: String((err && err.message) || err || '') })),
           typeof retry === 'function' ? h('button', { type: 'button', className: 'ec-link', onClick: retry }, t('retry')) : null))
     }
-    const groupGemini = groupState.group && groupState.group.id === selectedGroupId ? (groupState.gemini || null) : null
-    const groupCompactNotice = compactNotice && compactNotice.sessionId === groupGeminiAnchor ? compactNotice.text : ''
     groupRoom = h(EcErrorBoundary, { key: 'group-workspace', resetKey: selectedGroupId, renderFallback: groupFallback },
       h(GroupWorkspace, {
         cooldowns: activity?.cooldowns,
         key: 'group-room', groupPanelOpen, t: t, groupId: selectedGroupId, group: groupSelectedGroup,
-        geminiBinding: groupGemini,
-        geminiCompacting: !!groupGeminiAnchor && geminiCompactingFor[groupGeminiAnchor] === true,
-        onCompactGemini: function () { return compactGemini(groupGeminiAnchor) },
-        compactNotice: groupCompactNotice,
         anchorId: selectedId, sessionTitle: sessionTitle,
         groups: groupState.groups, capabilities: groupState.capabilities,
         loading: groupState.loading, error: groupState.error, onRetry: reloadGroups,

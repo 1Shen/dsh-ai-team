@@ -277,13 +277,11 @@ export function createGroupResource({ attachments, distiller = null, memberCoold
             }
             if (!group) return fail(404, 'GROUP_NOT_FOUND', '找不到该群聊。')
           }
-          const geminiAnchor = group?.anchorSessionId || anchor
           return jsonResponse({
             ok: true,
             generated_at: new Date(now()).toISOString(),
             groups,
             ...(group ? { group: runner.attachLiveProgress?.(group) ?? group } : {}),
-            ...(peekGemini && geminiAnchor ? { gemini: peekGemini(geminiAnchor) } : {}),
             hiddenSessionIds: allHiddenSessionIds(),
             capabilities: runner.capabilities(),
           }, 200)

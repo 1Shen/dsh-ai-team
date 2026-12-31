@@ -13,18 +13,17 @@ const COMPACT_RING_ICON = h('svg', {
   strokeWidth: 1.7, strokeLinecap: 'round', 'aria-hidden': true,
 }, h('path', { d: 'M21 12a9 9 0 1 1-2.64-6.36' }))
 
-export function buildGeminiCompactCommand({ t, binding, compacting, disabled, scope = 'private', onCompact }) {
+export function buildGeminiCompactCommand({ t, binding, compacting, disabled, onCompact }) {
   const b = binding && typeof binding === 'object' ? binding : null
   const bound = !!(b && b.bound === true)
   const busy = compacting === true || !!(b && b.compacting === true)
   const rawCtx = b && (b.contextTokens !== undefined ? b.contextTokens : b.context_tokens)
   const ctx = rawCtx !== undefined && rawCtx !== null && Number.isFinite(Number(rawCtx)) ? Number(rawCtx) : null
-  const isGroup = scope === 'group'
-  const baseDesc = isGroup ? t('geminiCompactDescGroup') : t('geminiCompactDescPrivate')
+  const baseDesc = t('geminiCompactDescPrivate')
   const desc = !bound
-    ? (isGroup ? t('geminiCompactNoSessionGroup') : t('geminiCompactNoSessionPrivate'))
+    ? t('geminiCompactNoSessionPrivate')
     : busy
-      ? (isGroup ? t('geminiCompactBusyGroup') : t('geminiCompactBusyPrivate'))
+      ? t('geminiCompactBusyPrivate')
       : (ctx !== null ? baseDesc + ' · ' + formatCompactTokens(ctx) : baseDesc)
   const isDisabled = disabled === true || busy || !bound
   return {
