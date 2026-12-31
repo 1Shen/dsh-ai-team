@@ -33,7 +33,7 @@ function tempDir(t) {
 async function stdio(dir, requests, identity = '') {
   const entry = fileURLToPath(new URL('../gateway/mcp-server.mjs', import.meta.url))
   const child = spawn(process.execPath, [entry], {
-    env: { ...process.env, TEAM_GATEWAY_DIR: dir, TEAM_MEMORY_MEMBER: identity }, windowsHide: true, timeout: 10000,
+    env: { ...process.env, TEAM_GATEWAY_DIR: dir, TEAM_MEMORY_MEMBER: identity || undefined }, windowsHide: true, timeout: 10000,
   })
   let output = ''
   child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk })
@@ -72,6 +72,18 @@ test('stdio tools/list schema and /mcp controlled business errors reach tools/ca
     const [,own,other] = await stdio(dir,[init,recall('deepseek'),recall('gemini')])
     assert.equal(own.isError,false)
     assert.equal(other.isError,true)
+    for (const [name, member] of [
+      ['antigravity-client','gemini'], ['antigravity-cli','gemini'], ['Google Antigravity','gemini'],
+      ['codex-mcp-client','codex'], ['dsh-mcp-client','deepseek'],
+    ]) {
+      const hello = { method:'initialize', params:{ ...init.params, clientInfo:{ name } } }
+      const [,listed,self,cross,intranet] = await stdio(dir, [hello, {method:'tools/list'},
+        recall(member), recall(member === 'codex' ? 'gemini' : 'codex'), recall('ds_intranet')])
+      assert.ok(listed.tools.some(tool => tool.name === 'search_user_memory'), name)
+      assert.equal(self.isError, false, name)
+      assert.equal(cross.isError, true, name)
+      assert.equal(intranet.isError, true, name)
+    }
     const [,restricted,denied] = await stdio(dir,[init,{method:'tools/list'},recall('deepseek')],'ds_intranet')
     assert.equal(restricted.tools.some(tool => tool.name==='search_user_memory'),false)
     assert.equal(denied.isError,true)

@@ -3933,7 +3933,7 @@ await (async function () {
         commits: [{ hash: 'deadbee', message: 'consolidate(journal): old', reverted: true },
           { hash: 'abcdef1', message: 'distill(gemini): test' }] })
     }
-    const drawer = mountManual(T.MemoryRepoDrawer, { t: t, onClose: function () {} })
+    let drawer = mountManual(T.MemoryRepoDrawer, { t: t, onClose: function () {} })
     await settle(0); drawer.flush()
     const text = treeText(drawer.output)
     check2('memory personal cards and empty state', ['TA 眼中的你','DeepSeek','Gemini','ChatGPT','test-bond','还在慢慢熟悉中'].every(s => text.includes(s)) &&
@@ -3948,6 +3948,7 @@ await (async function () {
     const archive = findOne(drawer.output, el => el.type === 'details')
     check2('memory timeline with collapsed archive', diary.includes('test-journal') && diary.includes('2026-12-20') &&
       archive && !archive.props.open && treeText(archive).includes('old-journal'))
+    check2('short archive count', diary.includes('已归档回忆（1 条）'))
     const history = openTab('整理记录')
     check2('memory batch status', history.includes('自动整理') && history.includes('已撤销') && findEls(drawer.output, el => el.type === 'button' && textOf(el) === t('memoryRepoRevert')).length === 1)
     const undo = findOne(drawer.output, el => el.type === 'button' && textOf(el) === t('memoryRepoRevert'))
@@ -3956,6 +3957,14 @@ await (async function () {
     check2('revert posts hash and refreshes', calls.length === 3 && calls[1][0].endsWith('/revert') &&
       JSON.parse(calls[1][1]).hash === 'abcdef1' && calls[2][0].endsWith('/summary'))
     drawer.unmount()
+    for (const [count,label] of [[0,'已归档回忆（0 条）'],[20,'已归档回忆（最近 20 条）']]) {
+      const archivedJournal = Array.from({length:count}, (_,id) => ({ id, eventDate:'2026-11-20', summary:'old' }))
+      globalThis.fetch = async () => vmJsonResponse(200, { ok:true, sections:{ archivedJournal } })
+      drawer = mountManual(T.MemoryRepoDrawer, { t, onClose() {} })
+      await settle(0); drawer.flush()
+      check2('memory archive heading ' + count, openTab('近况与归档').includes(label))
+      drawer.unmount()
+    }
   } finally { globalThis.fetch = prev }
 })()
 const v20TplA = '[群聊设定 · 闲聊] 分工：调研。\n\n[共享记忆]\n- 记忆1\n\n[群聊同步]\n- DeepSeek：完成了后端\n\n请复核一下接口'

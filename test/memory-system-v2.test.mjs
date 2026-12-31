@@ -131,6 +131,33 @@ test('automatic merge and undo restore exact before-images for insert, supersede
   await assert.rejects(d.revertCommit(hash),/already reverted/)
 })
 
+for (const [layer, member, size] of [['core','',22], ['bond','gemini',12]]) {
+  test(layer + ' merge can reuse archived wording and restore all original rows on undo', async t => {
+    const review = async () => plan({
+      [layer + 'Update']: [{ ref:1, text:'习惯2', importance:4 }],
+      [layer + 'Archive']: [2],
+    })
+    const { d, seed, rows, db } = setup(t, { callLlm: review, memberCallers: { gemini:review } })
+    for (let i=1;i<=size;i++) seed(layer,'习惯'+i,member)
+    const before = rows()
+    await d.consolidateNow(member || 'shared')
+    const after = rows()
+    assert.equal(after[0].status,'superseded')
+    assert.equal(after[1].status,'archived')
+    assert.equal(after[0].superseded_by,after.at(-1).id)
+    assert.equal(after.at(-1).importance,4)
+    assert.equal(after.at(-1).summary,before[1].summary)
+    assert.equal(after.filter(r => r.status === 'active').length,size-1)
+    const { commits } = await d.getSummary()
+    assert.equal(commits.length,1)
+    assert.equal((await d.revertCommit(commits[0].hash)).reverted,3)
+    assert.deepEqual(rows().filter(r => r.status === 'active'),before)
+    assert.equal(rows().at(-1).status,'archived')
+    assert.deepEqual(searchMemories({db, memberId:member, query:'习惯2', includeArchived:true})
+      .filter(r => r.summary === '习惯2').map(r => r.id),[before[1].id])
+  })
+}
+
 test('bond fuse rejects destructive review without moving clock, subsequent valid owner-only review succeeds', async t => {
   let unsafe = true
   const { db, d, seed, rows } = setup(t,{ memberCallers: {codex: async () => plan(unsafe ?

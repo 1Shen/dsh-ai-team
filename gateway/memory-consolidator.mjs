@@ -84,6 +84,8 @@ function applyPlan(db, { result, refs, layer, memberId, task, journal, ts, chann
     if (row.layer === layer) removed++
     audit(replacement ? 'supersede' : 'archive', row, next)
   }
+  // A merge may retain the exact wording of an entry archived in this plan.
+  for (const ref of result[layer + 'Archive'] || []) retire(get(ref))
   for (const change of result[layer + 'Update'] || []) {
     const row = get(change.ref)
     const item = value(change)
@@ -97,7 +99,6 @@ function applyPlan(db, { result, refs, layer, memberId, task, journal, ts, chann
       retire(row, replacement)
     }
   }
-  for (const ref of result[layer + 'Archive'] || []) retire(get(ref))
   for (const item of result[append] || []) add(item)
   if (!memberId && task === 'distill') for (const entry of result.journalEntries || []) add(entry, 'journal')
   for (const row of journal) retire(row)

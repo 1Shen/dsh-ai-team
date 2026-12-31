@@ -153,6 +153,7 @@ export function MemoryRepoDrawer({ t, onClose }) {
   const tabs = ['TA 眼中的你', '共享了解', '近况与归档', '整理记录']
   const members = { deepseek: 'DeepSeek', gemini: 'Gemini', codex: 'ChatGPT' }
   const { sections = {}, stats = {}, commits = [] } = data || {}
+  const archiveCount = sections.archivedJournal?.length || 0
   const time = stamp => stamp ? new Date(stamp).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }) : ''
   const empty = text => h('p', { className: 'ec-mem-quiet' }, text)
   const entries = rows => rows?.length ? h('ul', { className: 'ec-mem-items' }, rows.map(row =>
@@ -177,7 +178,7 @@ export function MemoryRepoDrawer({ t, onClose }) {
     if (tab === 1) return h('section', { className: 'ec-mem-card' },
       h('strong', null, '我们共同记住的事'), h('small', null, '由 DSH 从相处中整理'), entries(sections.core))
     if (tab === 2) return h('section', { className: 'ec-mem-card' }, journal(sections.recentJournal),
-      h('details', null, h('summary', null, '已归档回忆（' + (sections.archivedJournal?.length || 0) + ' 条，最近 20 条）'),
+      h('details', null, h('summary', null, archiveCount >= 20 ? '已归档回忆（最近 20 条）' : '已归档回忆（' + archiveCount + ' 条）'),
         journal(sections.archivedJournal)))
     return commits.length ? commits.map(c => {
       const match = c.message.match(/^(distill|consolidate)\(([^)]+)\):\s*(.*)$/)

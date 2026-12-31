@@ -94,7 +94,7 @@ async function rpc(msg){
     memoryMember = 'disabled'
     if (/^(dsh|deepseek|deepseek harness|dsh desktop|dsh-mcp-client|@deepseek-ai\/dsh-mcp-client)$/.test(client)) memoryMember = 'deepseek'
     if (/^(codex|codex-cli|codex-mcp-client|codex_cli_rs)$/.test(client)) memoryMember = 'codex'
-    if (/^(agy|antigravity|antigravity cli|gemini-cli)$/.test(client)) memoryMember = 'gemini'
+    if (/^(agy|antigravity|antigravity cli|antigravity-client|antigravity-cli|google antigravity|gemini-cli)$/.test(client)) memoryMember = 'gemini'
   }
   if(msg.method==='initialize')return {protocolVersion:msg.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'team-gateway',version:'1.0'}}
   if(msg.method==='tools/list')return {tools: memoryMember && !ALLOWED_DISTILL_MEMBERS.includes(memoryMember)
