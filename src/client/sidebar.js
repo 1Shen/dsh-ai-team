@@ -37,6 +37,11 @@ function ArchiveIcon() {
     h('path', { d: 'M2.5 5.5h11v8h-11zM2 3h12v2.5H2zM6 8.2h4', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round' }))
 }
 
+function MemoryIcon() {
+  return h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': 'true', fill: 'none' },
+    h('path', { d: 'M8 4.2C6.8 3.2 4.9 2.8 2.5 3.1v9.3c2.4-.3 4.3.1 5.5 1.1m0-9.3c1.2-1 3.1-1.4 5.5-1.1v9.3c-2.4-.3-4.3.1-5.5 1.1m0-9.3v9.3', stroke: 'currentColor', strokeWidth: 1.35, strokeLinecap: 'round', strokeLinejoin: 'round' }))
+}
+
 export function QqSidebar(props) {
   const t = props.t
   const variant = props.variant || 'inline'
@@ -140,7 +145,8 @@ export function QqSidebar(props) {
     groupRows.length ? groupRows : h('div', { className: 'ec-sessions-empty ec-qq-empty' }, t('groupNoRooms'))),
   h('div', { className: 'ec-qq-side-foot' },
     h(ToggleSwitch, { label: t('groupShowArchived'), checked: showArchived, onChange: toggleArchived, dataAttr: { 'data-show-archived': '1' } }),
-    h('button', { type: 'button', className: 'ec-link ec-qq-memory-btn', 'data-open-memory': '1', onClick: props.onOpenMemory }, t('groupMemoryRepo'))))
+    h('button', { type: 'button', className: 'ec-btn ec-qq-memory-btn', 'data-open-memory': '1', onClick: props.onOpenMemory },
+      h(MemoryIcon), h('span', null, t('groupMemoryRepo')))))
 }
 
 export default QqSidebar
