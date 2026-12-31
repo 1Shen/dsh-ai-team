@@ -3936,9 +3936,10 @@ await (async function () {
     let drawer = mountManual(T.MemoryRepoDrawer, { t: t, onClose: function () {} })
     await settle(0); drawer.flush()
     const text = treeText(drawer.output)
-    check2('memory personal cards and empty state', ['记忆','TA 眼中的你','共同印象','专属印象','最近日记','往日回忆','DeepSeek','Gemini','ChatGPT','test-bond','还在慢慢熟悉中','还没梳理过'].every(s => text.includes(s)) &&
-      !text.includes('自行提炼') && !text.includes('由 DSH') && !text.includes(t('memoryRepoCopy')) &&
+    check2('memory personal cards and empty state', ['记忆','TA 眼中的你','共同记忆','日记本','DeepSeek','Gemini','ChatGPT','test-bond','还在慢慢熟悉中','还没梳理过'].every(s => text.includes(s)) &&
+      !text.includes('自行提炼') && !text.includes('由 DSH') && !text.includes('往日回忆') && !text.includes(t('memoryRepoCopy')) &&
       !!findOne(drawer.output, el => el.type === 'button' && el.props['aria-label'] === t('revealInExplorer') && findOne(el, c => c.type === 'svg')) &&
+      !!findOne(drawer.output, el => el.type === 'button' && el.props['aria-label'] === '整理足迹' && findOne(el, c => c.type === 'svg')) &&
       !findOne(drawer.output, el => ['pre','input','textarea'].includes(el.type)))
     function openTab(name) {
       findOne(drawer.output, el => el.type === 'button' && textOf(el) === name).props.onClick()
@@ -3952,7 +3953,9 @@ await (async function () {
     check2('memory timeline with collapsed archive', diary.includes('test-journal') && diary.includes('2026-12-20') &&
       archive && !archive.props.open && treeText(archive).includes('old-journal'))
     check2('short archive count', diary.includes('更早的日记（1 条）'))
-    const history = openTab('整理足迹')
+    findOne(drawer.output, el => el.type === 'button' && el.props['aria-label'] === '整理足迹').props.onClick()
+    drawer.flush()
+    const history = treeText(drawer.output)
     const undoButtons = findEls(drawer.output, el => el.type === 'button' && el.props['aria-label'] === t('memoryRepoRevert'))
     check2('memory batch status', history.includes('回顾 · 日记') && history.includes('已撤销') && undoButtons.length === 1 && !!findOne(undoButtons[0], c => c.type === 'svg'))
     const undo = undoButtons[0]

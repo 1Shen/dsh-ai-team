@@ -139,6 +139,9 @@ const UNDO_ICON = h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 
   h('path', { d: 'M3 6h6.5a3.5 3.5 0 1 1 0 7H7.5' }))
 const CLOSE_ICON = h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', 'aria-hidden': true },
   h('path', { d: 'M4 4l8 8M12 4l-8 8' }))
+const HISTORY_ICON = h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+  h('circle', { cx: 8, cy: 8, r: 5.5 }),
+  h('path', { d: 'M8 5v3l2 1.5' }))
 
 export function MemoryRepoDrawer({ t, onClose }) {
   const [data, setData] = useState(null)
@@ -158,7 +161,8 @@ export function MemoryRepoDrawer({ t, onClose }) {
       .finally(function () { setBusy(false) })
   }
   const [tab, setTab] = useState(0)
-  const tabs = ['TA 眼中的你', '共同记忆', '日记本', '整理足迹']
+  const [showHistory, setShowHistory] = useState(false)
+  const tabs = ['TA 眼中的你', '共同记忆', '日记本']
   const members = { deepseek: 'DeepSeek', gemini: 'Gemini', codex: 'ChatGPT' }
   const { sections = {}, stats = {}, commits = [] } = data || {}
   const archiveCount = sections.archivedJournal?.length || 0
@@ -177,18 +181,7 @@ export function MemoryRepoDrawer({ t, onClose }) {
       h('time', null, date), entries(items)))
   }
   function content() {
-    if (tab === 0) return Object.entries(members).map(([kind, name]) =>
-      h('section', { key: kind, className: 'ec-mem-card' },
-        h('header', null, h(Avatar, { kind, size: 34, alt: name }),
-          h('div', null, h('strong', null, name)),
-          h('time', null, time(sections.bondLastUpdatedAt?.[kind]))),
-        entries(sections.bonds?.[kind])))
-    if (tab === 1) return h('section', { className: 'ec-mem-card' },
-      h('strong', null, '我们共同记住的事'), entries(sections.core))
-    if (tab === 2) return h('section', { className: 'ec-mem-card' }, journal(sections.recentJournal),
-      h('details', null, h('summary', null, archiveCount >= 20 ? '更早的日记（最近 20 条）' : '更早的日记（' + archiveCount + ' 条）'),
-        journal(sections.archivedJournal)))
-    return commits.length ? commits.map(c => {
+    if (showHistory) return commits.length ? commits.map(c => {
       const match = c.message.match(/^(distill|consolidate)\(([^)]+)\):\s*(.*)$/)
       const scope = match?.[2]
       const source = members[scope] || (scope === 'journal' ? '日记' : '共同印象')
@@ -201,9 +194,18 @@ export function MemoryRepoDrawer({ t, onClose }) {
             onClick: () => revert(c.hash) }, UNDO_ICON)),
         h('p', null, match?.[3] || c.message))
     }) : empty('还没有整理足迹。')
+    if (tab === 0) return Object.entries(members).map(([kind, name]) =>
+      h('section', { key: kind, className: 'ec-mem-card' },
+        h('header', null, h(Avatar, { kind, size: 34, alt: name }),
+          h('div', null, h('strong', null, name)),
+          h('time', null, time(sections.bondLastUpdatedAt?.[kind]))),
+        entries(sections.bonds?.[kind])))
+    if (tab === 1) return h('section', { className: 'ec-mem-card' },
+      h('strong', null, '我们共同记住的事'), entries(sections.core))
+    return h('section', { className: 'ec-mem-card' }, journal(sections.recentJournal),
+      h('details', null, h('summary', null, archiveCount >= 20 ? '更早的日记（最近 20 条）' : '更早的日记（' + archiveCount + ' 条）'),
+        journal(sections.archivedJournal)))
   }
-  const values = [stats.activeCore, Object.values(stats.activeBonds || {}).reduce((a,b) => a + b, 0),
-    stats.activeJournal, stats.archivedTotal]
   return h('div', { className: 'ec-drawer-layer' },
     h('div', { className: 'ec-drawer-mask', onClick: onClose }),
     h('aside', { className: 'ec-drawer ec-memory', role: 'dialog', 'aria-label': t('memoryRepoTitle') },
@@ -213,15 +215,16 @@ export function MemoryRepoDrawer({ t, onClose }) {
         h('button', { type: 'button', className: 'ec-icon-btn', title: t('dismiss'), 'aria-label': t('dismiss'), onClick: onClose }, CLOSE_ICON)),
       error ? h('div', { className: 'ec-errorbar', role: 'alert' }, error) : null,
       data ? h(React.Fragment, null,
-        h('div', { className: 'ec-mem-stats' }, ['共同印象', '专属印象', '最近日记', '往日回忆'].map((label,i) =>
-          h('div', { key: label }, h('strong', null, values[i] || 0), h('small', null, label)))),
         h('div', { className: 'ec-mem-actions' },
           h('small', null, stats.lastConsolidatedAt ? '上次梳理 ' + time(stats.lastConsolidatedAt) : '还没梳理过'),
+          h('button', { type: 'button', className: 'ec-icon-btn', title: '整理足迹', 'aria-label': '整理足迹',
+            'aria-pressed': showHistory, onClick: () => setShowHistory(v => !v) }, HISTORY_ICON),
           h('button', { type: 'button', className: 'ec-icon-btn', title: t('groupRevealTitle', { path: data.repoDir }),
             'aria-label': t('revealInExplorer'),
             onClick: () => revealPath(data.repoDir, {}).catch(err => setError(revealErrorText(t, err))) }, FOLDER_ICON)),
         h('div', { className: 'ec-mem-tabs', role: 'group', 'aria-label': '记忆分类' },
-          tabs.map((name, i) => h('button', { type: 'button', key: name, 'aria-pressed': tab === i, onClick: () => setTab(i) }, name))),
-        h('div', { key: tab, className: 'ec-drawer-body' }, content()))
+          tabs.map((name, i) => h('button', { type: 'button', key: name, 'aria-pressed': !showHistory && tab === i,
+            onClick: () => { setShowHistory(false); setTab(i) } }, name))),
+        h('div', { key: showHistory ? 'history' : tab, className: 'ec-drawer-body' }, content()))
         : !error && h(Spinner)))
 }
