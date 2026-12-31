@@ -774,7 +774,7 @@ var zhNative = {
   groupUnarchive: "取消归档",
   groupUnarchiveSuccess: "已取消归档。",
   groupShowArchived: "显示已归档",
-  groupMemoryRepo: "记忆库",
+  groupMemoryRepo: "记忆",
   groupPanelOpen: "群面板",
   groupPanelClose: "收起群面板",
   groupBackToGroup: "← 返回群聊",
@@ -796,7 +796,7 @@ var zhNative = {
   groupNewChat: "新建群聊",
   roomModeGroup: "群聊·全员",
   roomModeGroupTitle: "全员协作：路由、开工前确认、并行成员与整合",
-  memoryRepoTitle: "记忆库",
+  memoryRepoTitle: "记忆",
   memoryRepoRevert: "撤销",
   memoryRepoCopy: "复制路径",
   roomModeLabel: "房间模式",
@@ -12626,6 +12626,17 @@ function buildRows(visible, known, statuses, employee, t, activeSessionId, remot
   });
   return rows;
 }
+var FOLDER_ICON = h15(
+  "svg",
+  { width: 15, height: 15, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
+  h15("path", { d: "M2 4.5A1.5 1.5 0 0 1 3.5 3h2.7l1.3 1.5h5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z" })
+);
+var UNDO_ICON = h15(
+  "svg",
+  { width: 15, height: 15, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
+  h15("path", { d: "M5.5 3.5 2.5 6.5l3 3" }),
+  h15("path", { d: "M3 6.5h6.5a3.5 3.5 0 1 1 0 7H7.5" })
+);
 function MemoryRepoDrawer({ t, onClose }) {
   const [data, setData] = useState18(null);
   const [error, setError] = useState18("");
@@ -12635,20 +12646,20 @@ function MemoryRepoDrawer({ t, onClose }) {
   };
   useEffect18(function() {
     load().catch(function() {
-      setError("记忆库暂不可用");
+      setError("记忆暂不可用");
     });
   }, []);
   const revert = function(hash) {
     setBusy(true);
     setError("");
     postJsonRemote("/agy-panel/api/memory-repo/revert", { hash }).then(load).catch(function() {
-      setError("撤销或刷新失败，请检查本地记忆库");
+      setError("撤销或刷新失败，请检查本地记忆");
     }).finally(function() {
       setBusy(false);
     });
   };
   const [tab, setTab] = useState18(0);
-  const tabs = ["TA 眼中的你", "共享了解", "近况与归档", "整理记录"];
+  const tabs = ["TA 眼中的你", "共同记忆", "日记本", "整理足迹"];
   const members = { deepseek: "DeepSeek", gemini: "Gemini", codex: "ChatGPT" };
   const { sections = {}, stats = {}, commits = [] } = data || {};
   const archiveCount = sections.archivedJournal?.length || 0;
@@ -12656,7 +12667,7 @@ function MemoryRepoDrawer({ t, onClose }) {
   const empty = (text) => h15("p", { className: "ec-mem-quiet" }, text);
   const entries = (rows) => rows?.length ? h15("ul", { className: "ec-mem-items" }, rows.map((row) => h15("li", { key: row.id, "data-major": row.importance >= 4 }, row.summary))) : empty("还在慢慢熟悉中…");
   function journal(rows) {
-    if (!rows?.length) return empty("这段时间还没有日记。");
+    if (!rows?.length) return empty("她还在构思…");
     const dates = /* @__PURE__ */ new Map();
     for (const row of rows) {
       if (!dates.has(row.eventDate)) dates.set(row.eventDate, []);
@@ -12695,32 +12706,35 @@ function MemoryRepoDrawer({ t, onClose }) {
       h15(
         "details",
         null,
-        h15("summary", null, archiveCount >= 20 ? "已归档回忆（最近 20 条）" : "已归档回忆（" + archiveCount + " 条）"),
+        h15("summary", null, archiveCount >= 20 ? "更早的日记（最近 20 条）" : "更早的日记（" + archiveCount + " 条）"),
         journal(sections.archivedJournal)
       )
     );
     return commits.length ? commits.map((c) => {
       const match = c.message.match(/^(distill|consolidate)\(([^)]+)\):\s*(.*)$/);
       const scope = match?.[2];
-      const source = members[scope] || (scope === "journal" ? "日记" : "共享");
+      const source = members[scope] || (scope === "journal" ? "日记" : "共同印象");
+      const badge = match?.[1] === "consolidate" ? scope === "journal" ? "回顾 · 日记" : "整理 · " + source : source;
       return h15(
         "section",
         { key: c.hash, className: "ec-mem-day" },
         h15(
           "header",
           null,
-          h15("b", null, (match?.[1] === "consolidate" ? "自动整理 · " : "") + source),
+          h15("b", null, badge),
           h15("time", null, time(c.date)),
           c.reverted ? h15("small", null, "已撤销") : h15("button", {
             type: "button",
-            className: "ec-link",
+            className: "ec-icon-btn",
             disabled: busy,
+            title: t("memoryRepoRevert"),
+            "aria-label": t("memoryRepoRevert"),
             onClick: () => revert(c.hash)
-          }, t("memoryRepoRevert"))
+          }, UNDO_ICON)
         ),
         h15("p", null, match?.[3] || c.message)
       );
-    }) : empty("还没有整理记录。");
+    }) : empty("还没有整理足迹。");
   }
   const values = [
     stats.activeCore,
@@ -12750,23 +12764,18 @@ function MemoryRepoDrawer({ t, onClose }) {
       data ? h15(
         import_react22.default.Fragment,
         null,
-        h15("div", { className: "ec-mem-stats" }, ["共享印象", "专属印象", "近期日记", "已归档回忆"].map((label, i) => h15("div", { key: label }, h15("strong", null, values[i] || 0), h15("small", null, label)))),
+        h15("div", { className: "ec-mem-stats" }, ["共同印象", "专属印象", "最近日记", "往日回忆"].map((label, i) => h15("div", { key: label }, h15("strong", null, values[i] || 0), h15("small", null, label)))),
         h15(
           "div",
           { className: "ec-mem-actions" },
-          h15("small", null, stats.lastConsolidatedAt ? "上次整理 " + time(stats.lastConsolidatedAt) : "等待首次整理"),
+          h15("small", null, stats.lastConsolidatedAt ? "上次梳理 " + time(stats.lastConsolidatedAt) : "还没梳理过"),
           h15("button", {
             type: "button",
-            className: "ec-link",
-            title: data.repoDir,
-            onClick: () => copyText(data.repoDir).catch(() => setError(t("clipboardFailed")))
-          }, t("memoryRepoCopy")),
-          h15("button", {
-            type: "button",
-            className: "ec-link ec-file-link",
+            className: "ec-icon-btn ec-file-link",
             title: t("groupRevealTitle", { path: data.repoDir }),
+            "aria-label": t("revealInExplorer"),
             onClick: () => revealPath(data.repoDir, {}).catch((err) => setError(revealErrorText(t, err)))
-          }, t("revealInExplorer"))
+          }, FOLDER_ICON)
         ),
         h15(
           "div",

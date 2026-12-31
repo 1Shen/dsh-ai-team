@@ -3936,35 +3936,38 @@ await (async function () {
     let drawer = mountManual(T.MemoryRepoDrawer, { t: t, onClose: function () {} })
     await settle(0); drawer.flush()
     const text = treeText(drawer.output)
-    check2('memory personal cards and empty state', ['TA 眼中的你','DeepSeek','Gemini','ChatGPT','test-bond','还在慢慢熟悉中'].every(s => text.includes(s)) &&
-      !text.includes('自行提炼') && !text.includes('由 DSH') &&
+    check2('memory personal cards and empty state', ['记忆','TA 眼中的你','共同印象','专属印象','最近日记','往日回忆','DeepSeek','Gemini','ChatGPT','test-bond','还在慢慢熟悉中','还没梳理过'].every(s => text.includes(s)) &&
+      !text.includes('自行提炼') && !text.includes('由 DSH') && !text.includes(t('memoryRepoCopy')) &&
+      !!findOne(drawer.output, el => el.type === 'button' && el.props['aria-label'] === t('revealInExplorer') && findOne(el, c => c.type === 'svg')) &&
       !findOne(drawer.output, el => ['pre','input','textarea'].includes(el.type)))
     function openTab(name) {
       findOne(drawer.output, el => el.type === 'button' && textOf(el) === name).props.onClick()
       drawer.flush()
       return treeText(drawer.output)
     }
-    const shared = openTab('共享了解')
+    const shared = openTab('共同记忆')
     check2('memory shared impressions', shared.includes('test-core') && !shared.includes('从相处中整理'))
-    const diary = openTab('近况与归档')
+    const diary = openTab('日记本')
     const archive = findOne(drawer.output, el => el.type === 'details')
     check2('memory timeline with collapsed archive', diary.includes('test-journal') && diary.includes('2026-12-20') &&
       archive && !archive.props.open && treeText(archive).includes('old-journal'))
-    check2('short archive count', diary.includes('已归档回忆（1 条）'))
-    const history = openTab('整理记录')
-    check2('memory batch status', history.includes('自动整理') && history.includes('已撤销') && findEls(drawer.output, el => el.type === 'button' && textOf(el) === t('memoryRepoRevert')).length === 1)
-    const undo = findOne(drawer.output, el => el.type === 'button' && textOf(el) === t('memoryRepoRevert'))
+    check2('short archive count', diary.includes('更早的日记（1 条）'))
+    const history = openTab('整理足迹')
+    const undoButtons = findEls(drawer.output, el => el.type === 'button' && el.props['aria-label'] === t('memoryRepoRevert'))
+    check2('memory batch status', history.includes('回顾 · 日记') && history.includes('已撤销') && undoButtons.length === 1 && !!findOne(undoButtons[0], c => c.type === 'svg'))
+    const undo = undoButtons[0]
     if (undo) undo.props.onClick()
     await settle(0); drawer.flush()
     check2('revert posts hash and refreshes', calls.length === 3 && calls[1][0].endsWith('/revert') &&
       JSON.parse(calls[1][1]).hash === 'abcdef1' && calls[2][0].endsWith('/summary'))
     drawer.unmount()
-    for (const [count,label] of [[0,'已归档回忆（0 条）'],[20,'已归档回忆（最近 20 条）']]) {
+    for (const [count,label] of [[0,'更早的日记（0 条）'],[20,'更早的日记（最近 20 条）']]) {
       const archivedJournal = Array.from({length:count}, (_,id) => ({ id, eventDate:'2026-11-20', summary:'old' }))
       globalThis.fetch = async () => vmJsonResponse(200, { ok:true, sections:{ archivedJournal } })
       drawer = mountManual(T.MemoryRepoDrawer, { t, onClose() {} })
       await settle(0); drawer.flush()
-      check2('memory archive heading ' + count, openTab('近况与归档').includes(label))
+      const diaryTab = openTab('日记本')
+      check2('memory archive heading ' + count, diaryTab.includes(label) && diaryTab.includes('她还在构思…'))
       drawer.unmount()
     }
   } finally { globalThis.fetch = prev }

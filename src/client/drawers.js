@@ -2,7 +2,7 @@ import { groupInboxSummaryOf, groupInboxTypeLabel, groupInboxWhen, groupInboxWhe
 import { remoteRowBusy, remoteRowSummary } from './remote-status.js'
 import { baseName } from './format.js'
 import { dsCodeOfStatus, pendingKindOf } from './session-status.js'
-import { copyText, getJsonSameOrigin, postJsonRemote } from './api.js'
+import { getJsonSameOrigin, postJsonRemote } from './api.js'
 import React from 'react'
 const h = React.createElement
 const useState = React.useState
@@ -132,6 +132,12 @@ export function buildRows(visible, known, statuses, employee, t, activeSessionId
   return rows
 }
 
+const FOLDER_ICON = h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+  h('path', { d: 'M2 4.5A1.5 1.5 0 0 1 3.5 3h2.7l1.3 1.5h5A1.5 1.5 0 0 1 14 6v5.5A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z' }))
+const UNDO_ICON = h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+  h('path', { d: 'M5.5 3.5 2.5 6.5l3 3' }),
+  h('path', { d: 'M3 6.5h6.5a3.5 3.5 0 1 1 0 7H7.5' }))
+
 export function MemoryRepoDrawer({ t, onClose }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -140,17 +146,17 @@ export function MemoryRepoDrawer({ t, onClose }) {
     return getJsonSameOrigin('/agy-panel/api/memory-repo/summary').then(setData)
   }
   useEffect(function () {
-    load().catch(function () { setError('记忆库暂不可用') })
+    load().catch(function () { setError('记忆暂不可用') })
   }, [])
   const revert = function (hash) {
     setBusy(true)
     setError('')
     postJsonRemote('/agy-panel/api/memory-repo/revert', { hash }).then(load)
-      .catch(function () { setError('撤销或刷新失败，请检查本地记忆库') })
+      .catch(function () { setError('撤销或刷新失败，请检查本地记忆') })
       .finally(function () { setBusy(false) })
   }
   const [tab, setTab] = useState(0)
-  const tabs = ['TA 眼中的你', '共享了解', '近况与归档', '整理记录']
+  const tabs = ['TA 眼中的你', '共同记忆', '日记本', '整理足迹']
   const members = { deepseek: 'DeepSeek', gemini: 'Gemini', codex: 'ChatGPT' }
   const { sections = {}, stats = {}, commits = [] } = data || {}
   const archiveCount = sections.archivedJournal?.length || 0
@@ -159,7 +165,7 @@ export function MemoryRepoDrawer({ t, onClose }) {
   const entries = rows => rows?.length ? h('ul', { className: 'ec-mem-items' }, rows.map(row =>
     h('li', { key: row.id, 'data-major': row.importance >= 4 }, row.summary))) : empty('还在慢慢熟悉中…')
   function journal(rows) {
-    if (!rows?.length) return empty('这段时间还没有日记。')
+    if (!rows?.length) return empty('她还在构思…')
     const dates = new Map()
     for (const row of rows) {
       if (!dates.has(row.eventDate)) dates.set(row.eventDate, [])
@@ -178,19 +184,21 @@ export function MemoryRepoDrawer({ t, onClose }) {
     if (tab === 1) return h('section', { className: 'ec-mem-card' },
       h('strong', null, '我们共同记住的事'), entries(sections.core))
     if (tab === 2) return h('section', { className: 'ec-mem-card' }, journal(sections.recentJournal),
-      h('details', null, h('summary', null, archiveCount >= 20 ? '已归档回忆（最近 20 条）' : '已归档回忆（' + archiveCount + ' 条）'),
+      h('details', null, h('summary', null, archiveCount >= 20 ? '更早的日记（最近 20 条）' : '更早的日记（' + archiveCount + ' 条）'),
         journal(sections.archivedJournal)))
     return commits.length ? commits.map(c => {
       const match = c.message.match(/^(distill|consolidate)\(([^)]+)\):\s*(.*)$/)
       const scope = match?.[2]
-      const source = members[scope] || (scope === 'journal' ? '日记' : '共享')
+      const source = members[scope] || (scope === 'journal' ? '日记' : '共同印象')
+      const badge = match?.[1] === 'consolidate' ? (scope === 'journal' ? '回顾 · 日记' : '整理 · ' + source) : source
       return h('section', { key: c.hash, className: 'ec-mem-day' },
-        h('header', null, h('b', null, (match?.[1] === 'consolidate' ? '自动整理 · ' : '') + source),
+        h('header', null, h('b', null, badge),
           h('time', null, time(c.date)),
-          c.reverted ? h('small', null, '已撤销') : h('button', { type: 'button', className: 'ec-link', disabled: busy,
-            onClick: () => revert(c.hash) }, t('memoryRepoRevert'))),
+          c.reverted ? h('small', null, '已撤销') : h('button', { type: 'button', className: 'ec-icon-btn', disabled: busy,
+            title: t('memoryRepoRevert'), 'aria-label': t('memoryRepoRevert'),
+            onClick: () => revert(c.hash) }, UNDO_ICON)),
         h('p', null, match?.[3] || c.message))
-    }) : empty('还没有整理记录。')
+    }) : empty('还没有整理足迹。')
   }
   const values = [stats.activeCore, Object.values(stats.activeBonds || {}).reduce((a,b) => a + b, 0),
     stats.activeJournal, stats.archivedTotal]
@@ -203,14 +211,13 @@ export function MemoryRepoDrawer({ t, onClose }) {
         h('button', { type: 'button', className: 'ec-link', onClick: onClose }, t('dismiss'))),
       error ? h('div', { className: 'ec-errorbar', role: 'alert' }, error) : null,
       data ? h(React.Fragment, null,
-        h('div', { className: 'ec-mem-stats' }, ['共享印象', '专属印象', '近期日记', '已归档回忆'].map((label,i) =>
+        h('div', { className: 'ec-mem-stats' }, ['共同印象', '专属印象', '最近日记', '往日回忆'].map((label,i) =>
           h('div', { key: label }, h('strong', null, values[i] || 0), h('small', null, label)))),
         h('div', { className: 'ec-mem-actions' },
-          h('small', null, stats.lastConsolidatedAt ? '上次整理 ' + time(stats.lastConsolidatedAt) : '等待首次整理'),
-          h('button', { type: 'button', className: 'ec-link', title: data.repoDir,
-            onClick: () => copyText(data.repoDir).catch(() => setError(t('clipboardFailed'))) }, t('memoryRepoCopy')),
-          h('button', { type: 'button', className: 'ec-link ec-file-link', title: t('groupRevealTitle', { path: data.repoDir }),
-            onClick: () => revealPath(data.repoDir, {}).catch(err => setError(revealErrorText(t, err))) }, t('revealInExplorer'))),
+          h('small', null, stats.lastConsolidatedAt ? '上次梳理 ' + time(stats.lastConsolidatedAt) : '还没梳理过'),
+          h('button', { type: 'button', className: 'ec-icon-btn ec-file-link', title: t('groupRevealTitle', { path: data.repoDir }),
+            'aria-label': t('revealInExplorer'),
+            onClick: () => revealPath(data.repoDir, {}).catch(err => setError(revealErrorText(t, err))) }, FOLDER_ICON)),
         h('div', { className: 'ec-mem-tabs', role: 'group', 'aria-label': '记忆分类' },
           tabs.map((name, i) => h('button', { type: 'button', key: name, 'aria-pressed': tab === i, onClick: () => setTab(i) }, name))),
         h('div', { key: tab, className: 'ec-drawer-body' }, content()))
