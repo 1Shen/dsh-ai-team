@@ -1,3 +1,4 @@
+import { MEMBER_DEFAULT_NAMES, channelDisplayName, memberDefaultChannel } from './route-policy.mjs'
 // True private chats: one persistent dedicated workspace per employee.
 // DeepSeek uses a real DSH native session anchor persisted in SQLite; the
 // other three use fixed virtual anchors that never create empty host sessions.
@@ -8,7 +9,6 @@ import { meta } from './db.mjs'
 export const DIRECT_DM_EMPLOYEES = ['deepseek', 'gemini', 'codex', 'ds_intranet']
 export const DIRECT_DM_META_KEY = 'direct-dms'
 const VIRTUAL_ANCHORS = { gemini: 'direct-gemini', codex: 'direct-codex', ds_intranet: 'direct-intranet' }
-const DISPLAY_NAMES = { deepseek: 'DeepSeek', gemini: 'Gemini', codex: 'ChatGPT', ds_intranet: '出差 DS' }
 
 export function dmWorkspaceDir(groupDir, employeeId) {
   return path.join(groupDir, 'dm-workspaces', employeeId)
@@ -43,18 +43,19 @@ export function createDirectDm({ db, groupDir, createSession = null, now = Date.
     if (!id) return null
     for (const emp of ['gemini', 'codex', 'ds_intranet']) {
       if (VIRTUAL_ANCHORS[emp] === id) {
-        return { id, cwd: ensureDir(emp), title: DISPLAY_NAMES[emp], employeeId: emp, direct: true, virtual: true }
+        return { id, cwd: ensureDir(emp), title: MEMBER_DEFAULT_NAMES[emp], employeeId: emp, direct: true, virtual: true }
       }
     }
     const ds = readState().deepseek
     if (ds && ds.anchorSessionId === id) {
-      return { id, cwd: ensureDir('deepseek'), title: DISPLAY_NAMES.deepseek, employeeId: 'deepseek', direct: true }
+      return { id, cwd: ensureDir('deepseek'), title: MEMBER_DEFAULT_NAMES.deepseek, employeeId: 'deepseek', direct: true }
     }
     return null
   }
   function list({ isRunning = null } = {}) {
     const state = readState()
     const items = DIRECT_DM_EMPLOYEES.map(employeeId => {
+      const channel = memberDefaultChannel(employeeId)
       const cwd = ensureDir(employeeId)
       let anchor = VIRTUAL_ANCHORS[employeeId] || ''
       let updatedAt = 0
@@ -68,7 +69,8 @@ export function createDirectDm({ db, groupDir, createSession = null, now = Date.
       try { if (typeof isRunning === 'function') running = !!isRunning(employeeId, anchor) } catch { running = false }
       return {
         employee_id: employeeId,
-        display_name: DISPLAY_NAMES[employeeId],
+        channel, channel_label: channelDisplayName(channel, employeeId),
+        display_name: MEMBER_DEFAULT_NAMES[employeeId],
         anchor_session_id: anchor,
         cwd: employeeId === 'deepseek' && state.deepseek && state.deepseek.cwd ? state.deepseek.cwd : cwd,
         running,

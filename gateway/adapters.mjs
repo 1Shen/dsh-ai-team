@@ -10,9 +10,9 @@ const CODEX_TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled'])
 const CODEX_NOT_LOGGED_IN_RE = /not logged in|login|unauthor/i
 const CODEX_UNLIMITED_JOB_SECONDS = 86_400 // job-side ceiling; adapter waits without deadline when timeoutMs===null
 const CODEX_BUSY_MESSAGE = 'ChatGPT 上一轮还没结束，请稍后再试。'
-const CODEX_NOT_LOGGED_IN_MESSAGE = 'ChatGPT（Codex）尚未登录，请用户在本机终端运行 codex login 完成授权。'
+const CODEX_NOT_LOGGED_IN_MESSAGE = 'Codex 渠道尚未登录，请在终端运行 codex login 完成 ChatGPT 授权。'
 const CODEX_EMPTY_MESSAGE = 'ChatGPT 未返回文字答复。'
-const CODEX_FAILED_MESSAGE = 'ChatGPT（Codex）执行失败，请稍后重试。'
+const CODEX_FAILED_MESSAGE = '经 Codex 渠道调用 ChatGPT 失败，请稍后重试。'
 const CODEX_TIMEOUT_MESSAGE = 'ChatGPT 响应超时。'
 const CODEX_ABORT_MESSAGE = '已取消。'
 

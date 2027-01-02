@@ -1,4 +1,4 @@
-import { isPlainObject } from './route-policy.mjs'
+import { isPlainObject, memberDefaultDisplayName } from './route-policy.mjs'
 export { isPlainObject, escapeRe, PROVIDER_MENTION_ALIASES, memberMentionAliases, matchesExplicitLeadMention, findKeywordHits, resolveRoute } from './route-policy.mjs'
 import os from 'node:os'
 import path from 'node:path'
@@ -107,7 +107,7 @@ export function defaultMembersTemplate() {
     {
       id: 'deepseek',
       provider: 'deepseek',
-      displayName: 'DeepSeek',
+      displayName: memberDefaultDisplayName('deepseek'),
       roleName: '架构/编码/调试/评审',
       prompt: '负责系统架构设计、编码实现、调试排错、代码评审、测试验证与逻辑推理。',
       keywords: ['架构', '代码', '实现', '调试', '报错', '评审', '测试', '数学', '推理'],
@@ -121,7 +121,7 @@ export function defaultMembersTemplate() {
     {
       id: 'gemini',
       provider: 'gemini',
-      displayName: 'Gemini',
+      displayName: memberDefaultDisplayName('gemini'),
       roleName: '规划/调研/设计/整合',
       prompt: '负责任务拆解与规划、资料调研与检索、方案对比评估、UI/UX 与视觉设计、长文档理解、文案润色，以及多模型结果整合与总结。',
       keywords: ['规划', '拆解', '调研', '搜索', '资料', '比较', '评估', '设计', 'UI', 'UX', '视觉', '文案', '翻译', '长文', '图片', '整合', '总结'],
@@ -134,7 +134,7 @@ export function defaultMembersTemplate() {
     {
       id: 'codex',
       provider: 'codex',
-      displayName: 'ChatGPT',
+      displayName: memberDefaultDisplayName('codex'),
       modelId: 'gpt-6.3-astra',
       roleName: '编码/实现/调试（峰期主力）',
       prompt: '负责编码实现、调试排错与工程交付；在 DeepSeek 峰期且配额充足时作为优先编码主力单人承接，仅在明确要求时参与交叉评审。',
@@ -344,5 +344,5 @@ export function messageSenderName(msg, group = null) {
   if (typeof msg.displayName === 'string' && msg.displayName.trim()) return msg.displayName.trim()
   const member = Array.isArray(group?.members) ? group.members.find(m => m && m.id === msg.memberId) : null
   if (typeof member?.displayName === 'string' && member.displayName.trim()) return member.displayName.trim()
-  return typeof msg.memberId === 'string' ? msg.memberId.trim() : ''
+  return memberDefaultDisplayName(msg.memberId)
 }

@@ -1,3 +1,4 @@
+import { memberDefaultDisplayName } from './route-policy.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -12,7 +13,7 @@ export function resolvePersonasDir(baseDir) {
 }
 
 export function defaultPersonaTemplate(memberId) {
-  return `# ${memberId}\n\n## 情境自适应规则\n日常交流自然简洁，写代码或正式报告时切换为严谨专业的表达。\n`
+  return `# ${memberDefaultDisplayName(memberId)}\n\n## 情境自适应规则\n日常交流自然简洁，写代码或正式报告时切换为严谨专业的表达。\n`
 }
 
 export function createPersonaStore({ baseDir, personasDir = null } = {}) {

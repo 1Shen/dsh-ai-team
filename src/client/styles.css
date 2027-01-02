@@ -624,7 +624,7 @@ button.ec-stat-pill[aria-expanded="true"]{background:var(--dsw-alias-interactive
 .ec-sync-fold-body{margin:0;padding:6px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.45;white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto}
 .ec-sync-body{white-space:pre-wrap;word-break:break-word}
 .ec-group-handoff-hint{font-size:11px;color:var(--dsw-alias-label-tertiary)}
-/* ==== v22 ChatGPT (Codex) employee + peak/quota routing ==== */
+/* ==== v22 ChatGPT via Codex employee + peak/quota routing ==== */
 .ec-codex{--ec-gemini-accent:var(--dsw-alias-brand-primary)}
 .ec-codex-stream .ec-stream-inner{gap:16px}
 .ec-codex-assistant .ec-assistant-av{flex:none}

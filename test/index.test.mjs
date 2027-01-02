@@ -108,7 +108,7 @@ test('apply(): cold session cwd/title via Host services, send spawns fake agy wi
     assert.equal(lines.length, 1)
     const rec = JSON.parse(lines[0])
     assert.deepEqual(rec.argv.slice(0,4), ['--output-format','stream-json','--model','gemini-4-neon-high'])
-    const dmPrefix='[个人人设]\n'+fs.readFileSync(path.join(root,'employee-center/personas/gemini.md'),'utf8')+'\n\n'
+    const dmPrefix='[身份] 你是 Gemini（当前接入渠道：Antigravity；工具路由ID：gemini）。\n\n[个人人设]\n'+fs.readFileSync(path.join(root,'employee-center/personas/gemini.md'),'utf8')+'\n\n'
     const promptOf = rec => rec.argv.find(a => a.startsWith('--print='))?.slice(8) ?? ''
     assert.ok(promptOf(rec).startsWith(dmPrefix))
     assert.equal(promptOf(rec).slice(dmPrefix.length), '  冷会话原文\n第二行  ')

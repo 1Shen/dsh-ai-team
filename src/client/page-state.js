@@ -101,7 +101,7 @@ export function usePageState(props) {
   // failed, an explicitly stored 'ds_intranet' renders the default employee.
   const effectiveEmployee = (employee === 'ds_intranet' && !healthAvailable && !directDmEmployee) ? 'deepseek' : employee
   const draftsRef = useRef(EcDraftStore('dm:gemini'))
-  // --- v22 ChatGPT (Codex) private chat state (scoped by session id) ---
+  // --- v22 ChatGPT via Codex private chat state (scoped by session id) ---
   const codexDraftsRef = useRef(EcDraftStore('dm:codex'))
   const [codexSendingFor, setCodexSendingFor] = useState('')
   const [codexStoppingFor, setCodexStoppingFor] = useState('')

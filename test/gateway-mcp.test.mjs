@@ -54,6 +54,10 @@ test('stdio tools/list schema and /mcp controlled business errors reach tools/ca
   try {
     const params = { name: 'group_handoff', arguments: { to: 'codex', task: 'test' } }
     const [list, call] = await stdio(dir, [{ method: 'tools/list' }, { method: 'tools/call', params }])
+    for (const name of ['group_handoff', 'read_group_history', 'search_user_memory']) {
+      const tool = list.tools.find(t => t.name === name)
+      assert.match(tool.description, /路由 ID.*codex=ChatGPT/)
+    }
     const memory = list.tools.find(tool => tool.name === 'search_user_memory').inputSchema
     assert.deepEqual(memory.required, ['query'])
     assert.deepEqual(memory.properties.member_id.enum, ['deepseek','gemini','codex'])
@@ -238,11 +242,11 @@ test('only intranet prompts retain the handoff marker', () => {
   const prompt = (id, channel) => buildSlimMemberPrompt({group:{id:'test', name:'群'}, member:{id}, channel, includeConfig:true})
   for (const id of ['deepseek','gemini','codex']) {
     const text = prompt(id)
-    assert.ok(text.includes('room=test | me=' + id) && text.includes('MCP 工具 group_handoff'))
+    assert.ok(text.includes('room=test | 你是 ') && text.includes('路由ID=' + id + '）') && text.includes('MCP 工具 group_handoff'))
     assert.ok(!text.includes('GROUP_HANDOFF') && text.includes('严禁交给 deepseek'))
   }
   for (const text of [prompt('ds_intranet'), prompt('deepseek','intranet')]) {
-    assert.ok(text.includes('<!-- GROUP_HANDOFF') && text.includes('deepseek/gemini/codex'))
+    assert.ok(text.includes('<!-- GROUP_HANDOFF') && text.includes('deepseek（DeepSeek）/ gemini（Gemini）/ codex（ChatGPT）'))
     assert.ok(!text.includes('group_handoff'))
   }
 })
@@ -285,12 +289,12 @@ test('delta preserves every step after self, excludes current input and bounds h
   const messages = [member('gemini','old'),member('codex','self'),member('gemini','one'),
     {role:'user',text:'two'},member('gemini','three'),{role:'user',text:'now',runId:'now'}]
   const delta = () => buildMemberDeltaSection({messages,memberId:'codex',currentRunId:'now'})
-  assert.equal(await delta(), '- gemini：one\n- 用户：two\n- gemini：three')
+  assert.equal(await delta(), '- Gemini：one\n- 用户：two\n- Gemini：three')
   for(let i=0;i<21;i++) messages.push(member('gemini','a'.repeat(401)))
   const lines = (await delta()).split('\n')
   assert.equal(lines.length,21)
   assert.match(lines[0],/read_group_history/)
-  assert.equal(lines[1],'- gemini：'+'a'.repeat(399)+'…')
+  assert.equal(lines[1],'- Gemini：'+'a'.repeat(399)+'…')
 })
 
 test('history fails closed on a repeating cursor and never mutates the store page', () => {

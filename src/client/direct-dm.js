@@ -1,3 +1,4 @@
+import { MEMBER_DEFAULT_NAMES } from '../../gateway/route-policy.mjs'
 import React from 'react'
 import { getJsonSameOrigin, postJsonRemote } from './api.js'
 
@@ -8,7 +9,7 @@ const useRef = React.useRef
 export const DIRECT_DM_EMPLOYEES = ['deepseek', 'gemini', 'codex', 'ds_intranet']
 export const DIRECT_DM_LIST_URL = '/agy-panel/api/direct-dm/list'
 export const DIRECT_DM_ENSURE_URL = '/agy-panel/api/direct-dm/ensure'
-export const DIRECT_DM_NAMES = { deepseek: 'DeepSeek', gemini: 'Gemini', codex: 'ChatGPT', ds_intranet: '出差 DS' }
+export const DIRECT_DM_NAMES = MEMBER_DEFAULT_NAMES
 
 export function directDmName(employeeId) {
   return DIRECT_DM_NAMES[employeeId] || String(employeeId || '')

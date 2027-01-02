@@ -34,6 +34,16 @@ function check(name, ok, detail) {
 
 const files = fs.readdirSync(clientDir).filter(name => name.endsWith('.js'))
 check('all client modules covered by static checks', files.length === moduleOrder.length && files.every(name => moduleOrder.includes(name.slice(0,-3))))
+const identityFiles = ['gateway', 'src/client'].flatMap(dir => {
+  const base = path.resolve(here, '..', dir)
+  return fs.readdirSync(base, { recursive: true }).filter(f => /\.(m?js|css)$/.test(f))
+    .map(f => fs.readFileSync(path.join(base, f), 'utf8'))
+})
+check('gateway/client source encoding, LF and 800 line cap', identityFiles.every(s =>
+  !s.startsWith('\uFEFF') && !s.includes('\r') && !s.includes('\uFFFD') && s.trimEnd().split('\n').length <= 800))
+check('channel labels are shared and not ChatGPT aliases', shared.includes('export const CHANNEL_CATALOG') &&
+  ['sidebar','member-panel'].every(name => readClient(name).includes('channelDisplayName(')) &&
+  !identityFiles.some(s => /ChatGPT\s*[（(]Codex[）)]/.test(s)))
 for (const name of moduleOrder) {
   const source = readClient(name)
   check(name + ' stays within 800 lines', source.trimEnd().split('\n').length <= 800)
@@ -864,9 +874,9 @@ check('v21 effort enhancement & Gemini/unlimited defaults: report/md preview rul
 check('waveC group running state includes synthesis, Enter guard and stop action',
   workspaceJs.includes('activeRuns.length > 0 || visibleRuns.some(isIntegrating)') && composerJs.includes("runningHere && e.key === 'Enter'") && composerJs.includes('EC_STOP_SVG') && composerJs.includes('props.onStop()'))
 
-// --- v22 ChatGPT (Codex) employee: private chat, group mentions, peak/quota routing ---
+// --- v22 ChatGPT via Codex employee: private chat, group mentions, peak/quota routing ---
 const codexJs = joinSources(['codex-model', 'workspace-codex']) + '\n' + composerShellText
-const codexCssStart = css.indexOf('/* ==== v22 ChatGPT (Codex) employee + peak/quota routing ==== */')
+const codexCssStart = css.indexOf('/* ==== v22 ChatGPT via Codex employee + peak/quota routing ==== */')
 const codexCss = codexCssStart >= 0 ? css.slice(codexCssStart) : ''
 check('v22 codex endpoints + constants: snapshot/models/quota/send/cancel/reset exact URLs; fixed effort/sandbox enums; default sandbox danger-full-access; 2s running poll / 30s quota poll',
   [['CODEX_SNAPSHOT_URL', '/agy-panel/api/codex/snapshot'], ['CODEX_MODELS_URL', '/agy-panel/api/codex/models'], ['CODEX_QUOTA_URL', '/agy-panel/api/codex/quota'], ['CODEX_SEND_URL', '/agy-panel/api/codex/send'], ['CODEX_CANCEL_URL', '/agy-panel/api/codex/cancel'], ['CODEX_RESET_URL', '/agy-panel/api/codex/reset']].every(function (pair) { return src.indexOf('const ' + pair[0] + " = '" + pair[1] + "'") >= 0 })
@@ -892,7 +902,7 @@ check('v22 room mode + employee mapping: dm:codex in normalizeRoomMode/roomModeT
 check('waveF sidebar direct list: fixed DeepSeek/Gemini/ChatGPT/出差 DS order from backend, Avatar+statusFor dots, GroupLetterAvatar flat rooms; no RoomModeBar',
   src.indexOf("export const DIRECT_DM_EMPLOYEES = ['deepseek', 'gemini', 'codex', 'ds_intranet']") >= 0
   && src.indexOf('const rows = directItems.map(function (item) {') >= 0
-  && src.indexOf("h(Avatar, { kind: item.employee_id, size: 32, alt: emp.name || directDmName(item.employee_id), dot: st ? { level: st.level, label: st.label, spinning: st.spinning } : null })") >= 0
+  && src.indexOf("h(Avatar, { kind: item.employee_id, size: 32, alt: displayName, dot: st ? { level: st.level, label: st.label, spinning: st.spinning } : null })") >= 0
   && src.indexOf("h(GroupLetterAvatar, { id: room.id, name: title })") >= 0
   && src.indexOf("h(PanelStatusDot, { t: t, level: status.level, label: status.label || undefined })") >= 0
   && src.indexOf('function RoomModeBar(') === -1)
@@ -998,7 +1008,7 @@ check('v22 group ChatGPT UI: @mention highlight (lossless CollapsibleText mentio
   && src.indexOf('function groupInlineSegments(text, members)') >= 0
   && src.indexOf("className: 'ec-file-link'") >= 0 && src.indexOf("className: 'ec-ext-link'") >= 0
   && src.indexOf("'/agy-panel/api/fs/reveal'") >= 0
-  && groupJs.includes('h(GroupRunPill, { t, status })') && groupJs.includes("codex: 'ChatGPT'")
+  && groupJs.includes('h(GroupRunPill, { t, status })') && groupJs.includes('memberDefaultDisplayName(member.memberId)') && shared.includes("codex: 'ChatGPT'")
   && groupJs.includes("kind: groupMemberAvatarKind(meta)") && workspaceJs.includes('meta: modelMembers.find')
   && src.indexOf('function GroupHandoffCard(props)') >= 0 && src.indexOf('groupHandoffTarget(props.group, msg.handoff)') >= 0)
 const v22KeyRe = /^ {6}((?:codex|groupDistPeak)[A-Za-z0-9_]*):/gm
@@ -1008,7 +1018,7 @@ check('Codex locale', ['codexSandboxHint','codexComposerPlaceholder','codexQuota
 check('v22 CSS: all new ChatGPT/mention/peak-routing classes have rules; only theme tokens (no hex); composer/seat/dock/dot/route/peak styles defined in the v22 block', codexCss.length > 0
   && ['ec-codex', 'ec-codex-stream', 'ec-codex-composer', 'ec-codex-seat', 'ec-codex-model-select', 'ec-codex-effort-select', 'ec-codex-sandbox-select', 'ec-codex-sandbox-hint', 'ec-codex-dot', 'ec-codex-dot--ok', 'ec-codex-dot--warn', 'ec-codex-dot--idle', 'ec-codex-dock', 'ec-codex-stat', 'ec-codex-stat-label', 'ec-codex-stat-val', 'ec-codex-stat--empty', 'ec-codex-quota-pill', 'ec-codex-quota-pill--empty', 'ec-group-mention'].every(function (c) { return new RegExp('\\.' + c + '(?![a-z0-9-])').test(codexCss) })
   && codexCss.indexOf('var(--dsw-alias-') >= 0 && !/#[0-9a-fA-F]{3,8}/.test(codexCss) && !/(?:rgba?|hsla?)\s*\(/i.test(codexCss)
-  && css.indexOf('/* ==== v22 ChatGPT (Codex) employee + peak/quota routing ==== */') >= 0)
+  && css.indexOf('/* ==== v22 ChatGPT via Codex employee + peak/quota routing ==== */') >= 0)
 check('v22 locale JSON meta: both locale/zh.json and locale/en.json parse, stay BOM-free and mention the ChatGPT employee (manifest metadata only)', (function () {
   const zhPath = path.join(here, '..', 'locale', 'zh.json'); const enPath = path.join(here, '..', 'locale', 'en.json')
   const zb = fs.readFileSync(zhPath); const eb = fs.readFileSync(enPath)

@@ -1,3 +1,4 @@
+import { memberCanonicalName } from '../../gateway/route-policy.mjs'
 import React from 'react'
 import { groupMakeRequestId, groupMemberMentionAliases, groupModelMembers, groupPreviewRoute, groupRouteErrorKey } from './group-helpers.js'
 import { groupDrafts } from './session-store.js'
@@ -35,7 +36,7 @@ export function groupMentionCandidates(enabledMembers, query, t) {
     const m = members[i]
     if (!m || m.enabled === false) continue
     if (m.provider === 'deepseek') hasDeepSeek = true
-    const insert = String(m.displayName || m.id || '')
+    const insert = memberCanonicalName(m)
     if (!insert) continue
     list.push({
       member: m,
@@ -194,7 +195,7 @@ export function GroupComposer(props) {
   }
   const calledNames = calledIds.map(function (id) {
     const m = enabledMembers.find(function (x) { return x && x.id === id })
-    return (m && (m.displayName || m.id)) || id
+    return memberCanonicalName(m || id)
   })
   const doSubmit = function () {
     const text = draft

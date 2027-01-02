@@ -1,3 +1,4 @@
+import { channelDisplayName, memberCanonicalName } from '../../gateway/route-policy.mjs'
 import { getJsonSameOrigin, postJsonRemote, remoteErrorText } from './api.js'
 import { codexEffortChoices, normalizeCodexModels } from './codex-model.js'
 import { groupMemberAvatarKind, groupMemberDmEmployee } from './group-helpers.js'
@@ -22,7 +23,7 @@ export function MemberConfigCard({ entry, group, anchor, t, onUpdateGroup, onClo
   const codex = m.provider === 'codex'
   const gemini = m.provider === 'gemini'
   const remote = m.id === 'ds_intranet'
-  const provider = remote ? '内网' : gemini ? 'Antigravity' : codex ? 'Codex' : '本地'
+  const channelLabel = channelDisplayName(m.defaultChannel, m.id)
   const [displayName, rename] = React.useState(name)
   const [enabled, enable] = React.useState(m.enabled !== false)
   const [modelId, chooseModel] = React.useState(m.modelId || (codex ? CODEX_DEFAULT_MODEL : ''))
@@ -88,7 +89,7 @@ export function MemberConfigCard({ entry, group, anchor, t, onUpdateGroup, onClo
   }
   return h('div', { className: 'ec-qq-member-card', ref: cardRef, role: 'dialog', 'aria-label': name },
     h('div', { className: 'ec-member-profile' }, avatar(44),
-      h('div', null, h('strong', null, name), h('small', null, provider + ' · ' + label)),
+      h('div', null, h('strong', null, name), h('small', null, '渠道：' + channelLabel + ' · ' + label)),
       button('×', onClose, saving)),
     notice(error),
     h(ToggleSwitch, { label: t('groupEnableHere'), checked: enabled, disabled: saving, onChange: enable }),
@@ -135,7 +136,7 @@ export function GroupMemberPanel(props) {
     const working = !off && !rest && busy.has(m.id)
     const label = off ? '已停用' : rest ? rest.props.title : working ? '回复中' : '在线'
     const level = off ? 'idle' : rest ? 'warn' : working ? 'busy' : 'ok'
-    const name = m.displayName || m.id
+    const name = memberCanonicalName(m)
     const avatar = size => h(Avatar, { kind: groupMemberAvatarKind(m), size, alt: name, dot: { level, label } })
     const mention = () => { select(''); props.onMention(name) }
     const dm = () => { select(''); props.onOpenMemberDm(groupMemberDmEmployee({ memberId: m.id }, m)) }
@@ -169,7 +170,7 @@ export function GroupMemberPanel(props) {
       h('label', { className: 'ec-group-side-row' }, t('groupModelLabel'), h('select', { className: 'ec-group-select ec-group-side-select', 'data-synthesis-select': '1',
         disabled: saving, value: group.synthesis ? group.synthesisExecutor : '',
         onChange: e => update(e.target.value ? { synthesis: true, synthesisExecutor: e.target.value } : { synthesis: false }),
-      }, option('', t('groupSynthesisOff')), local.map(m => option(m.id, m.displayName || m.id)))),
+      }, option('', t('groupSynthesisOff')), local.map(m => option(m.id, memberCanonicalName(m))))),
       h(ToggleSwitch, { label: t('groupAutoRelay'), checked: group.autoHandoff !== false, disabled: saving,
         onChange: autoHandoff => update({ autoHandoff, autoHandoffMaxHops: 10 }) }),
       h(ToggleSwitch, { label: t('groupCleanVoice'), checked: group.voiceCleanup !== false, disabled: saving,

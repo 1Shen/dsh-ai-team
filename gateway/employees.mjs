@@ -1,4 +1,4 @@
-import { providerDefaultChannel, providerAllowedChannels } from './route-policy.mjs'
+import { MEMBER_DEFAULT_NAMES, channelDisplayName, memberDefaultChannel, providerDefaultChannel, providerAllowedChannels } from './route-policy.mjs'
 export { providerDefaultChannel, providerAllowedChannels }
 
 export const EMPLOYEES_VERSION = 1
@@ -18,17 +18,14 @@ export function normalizeMemberEffort(value, provider) {
 }
 
 export function providerDefaultDisplayName(provider) {
-  if (provider === 'deepseek') return 'DeepSeek'
-  if (provider === 'gemini') return 'Gemini'
-  if (provider === 'codex') return 'ChatGPT'
-  return '员工'
+  return EMPLOYEE_PROVIDERS.has(provider) ? MEMBER_DEFAULT_NAMES[provider] : '员工'
 }
 
 export function defaultEmployeeSeed() {
   return [
     {
       id: 'deepseek',
-      displayName: 'DeepSeek',
+      displayName: MEMBER_DEFAULT_NAMES.deepseek,
       provider: 'deepseek',
       modelId: '',
       defaultChannel: 'local', defaultEffort: 'auto',
@@ -40,7 +37,7 @@ export function defaultEmployeeSeed() {
       personaFile: 'deepseek.md',
     },
     {
-      id: 'ds_intranet', displayName: '出差DS', provider: 'deepseek', modelId: '',
+      id: 'ds_intranet', displayName: MEMBER_DEFAULT_NAMES.ds_intranet, provider: 'deepseek', modelId: '',
       defaultChannel: 'intranet', supportedChannels: ['intranet'], defaultEffort: 'auto',
       capabilities: ['intranet_code','intranet_env','intranet_docs'], allowPersonalMemory: false, allowHandoffAuto: false,
       builtin: true, enabled: true, defaultRoleName: '内网开发', defaultPrompt: '',
@@ -48,7 +45,7 @@ export function defaultEmployeeSeed() {
     },
     {
       id: 'gemini',
-      displayName: 'Gemini',
+      displayName: MEMBER_DEFAULT_NAMES.gemini,
       provider: 'gemini',
       modelId: '',
       defaultChannel: 'agy', defaultEffort: 'high',
@@ -61,7 +58,7 @@ export function defaultEmployeeSeed() {
     },
     {
       id: 'codex',
-      displayName: 'ChatGPT',
+      displayName: MEMBER_DEFAULT_NAMES.codex,
       provider: 'codex',
       modelId: 'gpt-6.3-astra',
       defaultChannel: 'codex', defaultEffort: 'medium',
@@ -164,6 +161,7 @@ export function publicEmployee(employee) {
   const out = JSON.parse(JSON.stringify(employee))
   delete out.personaIds
   delete out.http
+  out.channelLabel = channelDisplayName(out.defaultChannel || memberDefaultChannel(out.id, out.provider), out.id)
   return out
 }
 
@@ -180,11 +178,13 @@ export function roomMemberFromEmployee(employee, overrides = {}) {
     defaultCall: false,
     enabled: true,
     defaultEffort: employee.defaultEffort,
-    defaultChannel: employee.defaultChannel || providerDefaultChannel(employee.provider),
+    defaultChannel: employee.defaultChannel || memberDefaultChannel(employee.id, employee.provider),
     supportedChannels: Array.isArray(employee.supportedChannels) ? employee.supportedChannels.slice() : providerAllowedChannels(employee.provider),
   }
   if (typeof employee.modelId === 'string' && employee.modelId) member.modelId = employee.modelId
-  return Object.assign(member, overrides || {})
+  Object.assign(member, overrides || {})
+  member.channelLabel = channelDisplayName(member.defaultChannel, member.id)
+  return member
 }
 
 export default {

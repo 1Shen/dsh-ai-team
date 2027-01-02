@@ -6,6 +6,40 @@ export function providerDefaultChannel(provider) {
   return 'local'
 }
 
+export const CHANNEL_CATALOG = Object.freeze({
+  local: Object.freeze({ id: 'local', label: 'API', desc: '本机 DSH（API 渠道）' }),
+  intranet: Object.freeze({ id: 'intranet', label: 'API · 内网', desc: '内网中继（API 渠道）' }),
+  agy: Object.freeze({ id: 'agy', label: 'Antigravity', desc: 'Antigravity 渠道' }),
+  codex: Object.freeze({ id: 'codex', label: 'Codex', desc: 'Codex 渠道' }),
+  api: Object.freeze({ id: 'api', label: 'API', desc: 'API 渠道' }),
+})
+
+export const MEMBER_DEFAULT_NAMES = Object.freeze({
+  deepseek: 'DeepSeek', gemini: 'Gemini', codex: 'ChatGPT', ds_intranet: '出差 DS',
+})
+
+export const MEMBER_ROUTE_LEGEND = Object.entries(MEMBER_DEFAULT_NAMES)
+  .map(([id, name]) => id + '=' + name).join('、')
+
+export function memberDefaultChannel(id, provider = id) {
+  return id === 'ds_intranet' ? 'intranet' : providerDefaultChannel(provider)
+}
+
+export function channelDisplayName(channel, memberId = '') {
+  const code = typeof channel === 'string' ? channel.trim().toLowerCase() : ''
+  return CHANNEL_CATALOG[code]?.label || CHANNEL_CATALOG[memberDefaultChannel(memberId)].label
+}
+
+export function memberDefaultDisplayName(id) {
+  return Object.hasOwn(MEMBER_DEFAULT_NAMES, id) ? MEMBER_DEFAULT_NAMES[id] : String(id || '').trim()
+}
+
+export function memberCanonicalName(member) {
+  const name = member?.displayName
+  return (typeof name === 'string' && name.trim()) || memberDefaultDisplayName(
+    typeof member === 'string' ? member : member?.memberId || member?.id)
+}
+
 export function providerAllowedChannels(provider) {
   if (provider === 'deepseek') return ['local', 'intranet']
   if (provider === 'gemini') return ['agy']
@@ -187,7 +221,7 @@ export function resolveRoute(group, text, override = null) {
         if (atHit && !atMentioned.includes(m.id)) atMentioned.push(m.id)
         if (leadHit && !leadMentioned.includes(m.id)) leadMentioned.push(m.id)
       } else {
-        ignoredMentions.push(m.displayName || m.id)
+        ignoredMentions.push(memberCanonicalName(m))
       }
     }
   }

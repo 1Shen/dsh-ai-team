@@ -60,12 +60,12 @@ test('report containment, path policy, privacy and digest', t => {
   assert.equal(check(report).code, 'REPORT_TOO_LARGE')
 })
 
-test('local memory hint refreshes local config only, intranet delivery and history remain isolated', async () => {
+test('identity refreshes local and remote config, intranet delivery and history remain isolated', async () => {
   for (const [id, channel] of [[target, 'intranet'], ['deepseek', 'intranet'], ['deepseek', 'local'], ['gemini', 'agy'], ['codex', 'codex']]) {
     const member = { id }, group = { id: 'g' }
     const remote = channel === 'intranet'
-    const old = sha(JSON.stringify({ v: remote ? 7 : 6, groupId: 'g', groupName: '', memberId: id, displayName: '', provider: '', channel })).slice(0, 24)
-    assert.equal(computeMemberPromptFingerprint({ member, group, channel }) !== old, !remote)
+    const old = sha(JSON.stringify({ v: remote ? 7 : 8, groupId: 'g', groupName: '', memberId: id, displayName: '', provider: '', channel })).slice(0, 24)
+    assert.notEqual(computeMemberPromptFingerprint({ member, group, channel }), old)
     const messages = [{ role: 'user', text: 'x'.repeat(500) }]
     const deltaLines = await buildMemberDeltaSection({ messages, memberId: id, channel })
     assert.equal(deltaLines.includes('read_group_history'), !remote)

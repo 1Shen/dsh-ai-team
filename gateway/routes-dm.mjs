@@ -158,7 +158,7 @@ export function createResource(store, server, options = {}) {
       started = { spawnError: e }
     }
     if (!started || started.spawnError || !started.child) {
-      return fail(503, 'RELAY_UNAVAILABLE', '无法启动 Gemini 通道，请检查 Python 环境。')
+      return fail(503, 'RELAY_UNAVAILABLE', '无法启动 Antigravity 渠道，请检查环境配置。')
     }
     if (options.onDmTurnCompleted) {
       void started.closed.then(({ code }) => {

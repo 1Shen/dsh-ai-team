@@ -48,7 +48,7 @@ async function invokeSynthesis({ onEvent, group, executor, runId, prompt, effort
   if (executor.provider === 'gemini') {
     const gem = currentAdapters.gemini
     if (!gem || typeof gem.call !== 'function') {
-      throw Object.assign(new Error('Gemini 通道暂不可用。'), { status: 503, code: 'GEMINI_UNAVAILABLE' })
+      throw Object.assign(new Error('Antigravity 渠道暂不可用。'), { status: 503, code: 'GEMINI_UNAVAILABLE' })
     }
     const callerKey = sessionId
     if (ctxRun) ctxRun.activeGemini = { callerKey, sinceMs: now(), memberId: executor.memberId }

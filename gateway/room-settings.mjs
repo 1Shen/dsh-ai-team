@@ -323,7 +323,7 @@ export function createRoomSettings({ indexFile, roomLayout, groupsDir, nowFn, gr
   /** Internal-only: remember the lazy-created clarify session of a group. */
 
   /**
-   * v22 internal-only: remember the room's group-chat ChatGPT (Codex) thread
+   * v22 internal-only: remember the room's group-chat ChatGPT via Codex thread
    * id so the next group turn resumes the same thread. Passing null/'' clears
    * the binding (e.g. when the room's group chat session is reset). Never
    * accepted from updateGroup client patches.

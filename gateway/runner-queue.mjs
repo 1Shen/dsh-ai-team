@@ -1,3 +1,4 @@
+import { memberCanonicalName } from './route-policy.mjs'
 import { attachmentPrompt } from './attachments.mjs'
 import { normalizeEffortOverride, sanitizeQuotedMessageIds, roomSessionIdOf, memberSlotsOfRun } from './runner-prompt.mjs'
 import { MAX_USER_TEXT_CHARS, makeId, resolveRoute } from './repo-rooms.mjs'
@@ -141,7 +142,7 @@ export function createRunnerQueue({ attachments, lifecycle, store, currentAdapte
       runId,
       role: job ? 'system' : 'user',
       ...(job ? { handoffRecord: {
-        from: job.msg.displayName || job.msg.memberId, to: job.target.displayName || job.target.id,
+        from: memberCanonicalName(job.msg), to: memberCanonicalName(job.target),
         hop: job.next.hop, maxHops: job.next.maxHops, auto: job.auto,
       } } : {}),
       text,

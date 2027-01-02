@@ -1,5 +1,5 @@
 import { cleanupGroupFixture } from './group-fixture.mjs'
-// v22 runtime tests: ChatGPT (Codex) adapter + runner/store wiring + peak/valley
+// v22 runtime tests: ChatGPT via Codex adapter + runner/store wiring + peak/valley
 // auto coding route + three-way GROUP_HANDOFF + trigger aliases + migration.
 // Everything is zero-network: codex-runner jobs, codex quota probe and the
 // peak clock are injected fakes / fixed instants.
@@ -148,6 +148,7 @@ test('createCodexAdapter: failure errors are sanitized (no stderr / path / accou
     })
     await assert.rejects(() => adapter.call({ callerKey: 'k-login', cwd: dir, prompt: 'hi' }), (err) => {
       assert.equal(err.code, 'CODEX_NOT_LOGGED_IN')
+      assert.equal(err.message, 'Codex 渠道尚未登录，请在终端运行 codex login 完成 ChatGPT 授权。')
       assert.match(err.message, /codex login/)
       assert.equal(err.message.includes('alice'), false)
       assert.equal(err.message.includes('sk-secret'), false)
@@ -165,7 +166,7 @@ test('createCodexAdapter: failure errors are sanitized (no stderr / path / accou
     })
     await assert.rejects(() => adapter.call({ callerKey: 'k-fail', cwd: dir, prompt: 'hi' }), (err) => {
       assert.equal(err.code, 'CODEX_FAILED')
-      assert.equal(err.message, 'ChatGPT（Codex）执行失败，请稍后重试。')
+      assert.equal(err.message, '经 Codex 渠道调用 ChatGPT 失败，请稍后重试。')
       for (const leak of ['alice', 'sk-secret', 'stderr', 'C:\\', 'boom']) {
         assert.equal(err.message.includes(leak), false, 'must not leak ' + leak)
       }
@@ -190,7 +191,7 @@ test('createCodexAdapter: failure errors are sanitized (no stderr / path / accou
     })
     await assert.rejects(() => adapter.call({ callerKey: 'k-spawn', cwd: dir, prompt: 'hi' }), (err) => {
       assert.equal(err.code, 'CODEX_FAILED')
-      assert.equal(err.message, 'ChatGPT（Codex）执行失败，请稍后重试。')
+      assert.equal(err.message, '经 Codex 渠道调用 ChatGPT 失败，请稍后重试。')
       assert.equal(err.message.includes('alice'), false)
       return true
     })
@@ -471,7 +472,7 @@ test('runner: codex adapter failure is reported through the normal failed-member
   const store = createGroupStore(dir)
   const g = store.createGroup({ name: 'Codex 失败群', anchorSessionId: 'hub-codex-fail', cwd: dir })
   const { runner } = makeRunner(store, dir, {
-    codexReply: () => { throw Object.assign(new Error('ChatGPT（Codex）尚未登录，请用户在本机终端运行 codex login 完成授权。'), { code: 'CODEX_NOT_LOGGED_IN' }) },
+    codexReply: () => { throw Object.assign(new Error('Codex 渠道尚未登录，请在终端运行 codex login 完成 ChatGPT 授权。'), { code: 'CODEX_NOT_LOGGED_IN' }) },
   })
   cleanupGroupFixture(t, dir, store, runner)
   const { run } = await runner.enqueueMessage({ groupId: g.id, text: '@ChatGPT 帮我看看' })

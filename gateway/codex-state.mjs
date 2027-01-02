@@ -22,18 +22,18 @@ export const CODEX_TURN_STATUSES = Object.freeze(['running', 'completed', 'faile
 
 export const CODEX_ERROR_MESSAGES = Object.freeze({
   INTERRUPTED: '任务中断，请重试。',
-  LOGIN: 'ChatGPT（Codex）尚未登录，请在终端运行 codex login。',
+  LOGIN: 'Codex 渠道尚未登录，请在终端运行 codex login 完成 ChatGPT 授权。',
   TIMEOUT: 'ChatGPT 响应超时，请稍后重试。',
-  FAILED: 'ChatGPT（Codex）执行失败，请稍后重试。',
+  FAILED: '经 Codex 渠道调用 ChatGPT 失败，请稍后重试。',
   CANCELLED: '已取消。',
   BUSY: 'ChatGPT 上一轮还没结束，请稍后再试。',
   NO_ACTIVE_TURN: '当前没有正在运行的 ChatGPT 轮次。',
   SESSION_UNAVAILABLE: '找不到该会话的工作目录，无法发送。',
   INVALID_CWD: '工作目录不存在或不可用。',
-  START_FAILED: '无法启动 ChatGPT（Codex），请稍后重试。',
+  START_FAILED: '无法启动 Codex 渠道，请稍后重试。',
   CANCEL_FAILED: '停止请求没有送达，请稍后再试。',
   STATE_WRITE_FAILED: '保存 ChatGPT 会话状态失败，请稍后重试。',
-  QUOTA_FAILED: '查询 ChatGPT（Codex）额度失败，请稍后重试。',
+  QUOTA_FAILED: '查询 Codex 渠道额度失败，请稍后重试。',
 })
 
 export const EFFORT_SET = new Set(CODEX_EFFORT_VALUES)

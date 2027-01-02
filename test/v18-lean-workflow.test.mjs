@@ -139,7 +139,7 @@ test('v18 work-mode member prompt includes clarification, long-report and handof
   await runner.waitIdle()
   const prompt = calls.ds[0].prompt
   // v20 slim prompt template A: compact [群聊设定] no longer carries role/duty.
-  assert.ok(prompt.startsWith('[群聊设定 · 工作态约定群 | room=' + g.id + ' | me=deepseek] 规则：不替他人发言，不泄密；'))
+  assert.ok(prompt.startsWith('[群聊设定 · 工作态约定群 | room=' + g.id + ' | 你是 DeepSeek（渠道=API，路由ID=deepseek）] 规则：不替他人发言，不泄密；'))
   assert.equal(prompt.includes('分工：'), false)
   assert.equal(prompt.includes('只答自己职责'), false)
   assert.equal(prompt.includes('deepseek 负责公网本地'), false)

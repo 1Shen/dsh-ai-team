@@ -16,7 +16,7 @@ export function createRunnerMember({ progress, activeMemberTurns, attachments, l
   async function runGeminiWithBusyRetry({ onEvent, images, media, displayPrompt, callerKey, cwd, prompt, model, effort, signal, timeoutMs, groupId, runId, memberId, updateState = true }) {
     const adapter = currentAdapters.gemini
     if (!adapter || typeof adapter.call !== 'function') {
-      throw Object.assign(new Error('Gemini 通道暂不可用。'), { code: 'GEMINI_UNAVAILABLE' })
+      throw Object.assign(new Error('Antigravity 渠道暂不可用。'), { code: 'GEMINI_UNAVAILABLE' })
     }
     const busyDeadline = now() + geminiBusyWaitMs
     let attempts = 0
@@ -37,7 +37,7 @@ export function createRunnerMember({ progress, activeMemberTurns, attachments, l
           if (store.getRun(groupId, runId)?.origin === 'auto-handoff') throw err
           const left = busyDeadline - now()
           if (left <= 0) {
-            const te = new Error('Gemini 通道持续被占用，排队超时。')
+            const te = new Error('Antigravity 渠道持续被占用，排队超时。')
             te.name = 'TimeoutError'
             te.code = 'GEMINI_BUSY_TIMEOUT'
             throw te
@@ -54,7 +54,7 @@ export function createRunnerMember({ progress, activeMemberTurns, attachments, l
   async function callCodexAdapter({ onEvent, images, media, displayPrompt, group, runId, prompt, model = null, effort = null, signal, timeoutMs, callerKey = '', sessionId = undefined, persistSession = true }) {
     const codex = currentAdapters.codex
     if (!codex || typeof codex.call !== 'function') {
-      throw Object.assign(new Error('ChatGPT（Codex）通道暂不可用，请稍后在面板检查登录状态。'), { code: 'CODEX_UNAVAILABLE' })
+      throw Object.assign(new Error('Codex 渠道暂不可用，请稍后在面板检查登录状态。'), { code: 'CODEX_UNAVAILABLE' })
     }
     let fresh = group
     try { fresh = (typeof store.getGroupMeta === 'function' ? store.getGroupMeta(group.id) : null) || group } catch { fresh = group }

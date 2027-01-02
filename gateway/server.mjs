@@ -1,3 +1,4 @@
+import { memberCanonicalName, channelDisplayName } from './route-policy.mjs'
 import { createAttachments, MAX_ATTACHMENT_BODY_BYTES, UPLOAD_PATH } from './attachments.mjs'
 import {normalize} from './normalize.mjs'
 import http from 'node:http'
@@ -199,7 +200,11 @@ export async function startGateway({root=process.env.DSH_HOME || path.join(os.ho
   const exportDir=path.join(groupDir,'memory-export')
   function prefix(memberId){
     const persona=store.loadPersonaPrompt(memberId)
-    return ['[个人人设]\n'+persona,buildPersonalMemoryPrefix({db,memberId})].filter(Boolean).join('\n\n')
+    const employee=store.getEmployee(memberId)
+    const name=memberCanonicalName(employee || memberId)
+    const channel=channelDisplayName(employee?.defaultChannel,memberId)
+    const identity=`[身份] 你是 ${name}（当前接入渠道：${channel}；工具路由ID：${memberId}）。`
+    return [identity,persona?'[个人人设]\n'+persona:'',buildPersonalMemoryPrefix({db,memberId})].filter(Boolean).join('\n\n')
   }
   const quota=createCodexQuotaProbe()
   const onEvent=(channelId,raw)=>{

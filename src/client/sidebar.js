@@ -1,6 +1,7 @@
+import { channelDisplayName } from '../../gateway/route-policy.mjs'
 import React from 'react'
 import { Avatar, ToggleSwitch } from './primitives.js'
-import { employeeById, fmtRowTime } from './format.js'
+import { fmtRowTime } from './format.js'
 import { directDmName } from './direct-dm.js'
 import { remoteErrorText } from './api.js'
 
@@ -81,20 +82,21 @@ export function QqSidebar(props) {
     })
   }
   const rows = directItems.map(function (item) {
-    const emp = employeeById(item.employee_id) || { name: directDmName(item.employee_id) }
+    const displayName = item.display_name || directDmName(item.employee_id)
+    const channelLabel = item.channel_label || channelDisplayName(item.channel, item.employee_id)
     const active = activeDirect === item.employee_id
     const st = typeof props.statusFor === 'function' ? props.statusFor(item.employee_id) : null
     return h('button', {
       key: 'direct-' + item.employee_id, type: 'button',
       className: 'ec-qq-direct-row' + (active ? ' ec-qq-row--active' : ''),
       'data-direct-employee': item.employee_id, 'aria-current': active ? 'page' : undefined,
-      title: emp.name || directDmName(item.employee_id),
+      title: displayName + ' · 渠道：' + channelLabel,
       onClick: function () { if (typeof props.onSelectDirect === 'function') props.onSelectDirect(item.employee_id) },
     },
-    h(Avatar, { kind: item.employee_id, size: 32, alt: emp.name || directDmName(item.employee_id), dot: st ? { level: st.level, label: st.label, spinning: st.spinning } : null }),
+    h(Avatar, { kind: item.employee_id, size: 32, alt: displayName, dot: st ? { level: st.level, label: st.label, spinning: st.spinning } : null }),
     h('span', { className: 'ec-qq-row-body' },
-      h('span', { className: 'ec-qq-row-title' }, emp.name || directDmName(item.employee_id)),
-      h('span', { className: 'ec-qq-row-sub' }, item.employee_id)),
+      h('span', { className: 'ec-qq-row-title' }, displayName),
+      h('span', { className: 'ec-qq-row-sub' }, channelLabel)),
     active ? h('span', { className: 'ec-qq-row-arrow', 'aria-hidden': true }, '›') : null)
   })
   const groupRows = visibleRooms.map(function (room) {

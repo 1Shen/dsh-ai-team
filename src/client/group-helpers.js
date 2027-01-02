@@ -77,7 +77,7 @@ export function groupModelMembers(group) {
 
 export function groupMemberAvatarKind(member) {
   if (member?.id === 'ds_intranet') return 'intranet'
-  if (member && member.provider === 'gemini') return 'gemini'
+  if (member && (member.provider === 'gemini' || member.id === 'gemini')) return 'gemini'
   if (member && (member.provider === 'codex' || member.id === 'codex')) return 'codex'
   if (member && (member.provider === 'deepseek' || member.id === 'deepseek')) return 'deepseek'
   return 'deepseek'

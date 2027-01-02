@@ -73,7 +73,7 @@ test('waveA T2: slim prompt drops 分工/role/duty and keeps handoff + intranet 
   const group = { name: '去分工群', members: defaultMembersTemplate() }
   const member = { ...defaultMembersTemplate()[0], roleName: '架构/编码/调试/评审', prompt: '负责系统架构设计、编码实现。' }
   const prompt = buildSlimMemberPrompt({ group, member, includeConfig: true, persona: '你是测试人设。', userText: '第一轮任务' })
-  assert.ok(prompt.startsWith('[群聊设定 · 去分工群 | room= | me=' + member.id + '] 规则：不替他人发言，不泄密；长交付落盘 docs/reports/；'))
+  assert.ok(prompt.startsWith('[群聊设定 · 去分工群 | room= | 你是 DeepSeek（渠道=API，路由ID=deepseek）] 规则：不替他人发言，不泄密；长交付落盘 docs/reports/；'))
   assert.ok(prompt.includes('ds_intranet 唯一具备内网代码库与内网环境访问权'))
   assert.ok(prompt.includes('严禁交给 deepseek'))
   assert.ok(prompt.includes('MCP 工具 group_handoff') && !prompt.includes('<!-- GROUP_HANDOFF'))

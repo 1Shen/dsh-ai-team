@@ -397,7 +397,7 @@ test('v20 slim prompt templates A/B/C/D and fingerprint-only-once injection', as
   const r1 = await runner.enqueueMessage({ groupId: g.id, text: '第一轮：请两位一起给方案', override: { members: ['deepseek', 'gemini'] } })
   await runner.waitIdle()
   for (const [id, prompt] of [['deepseek', prompts.ds[0]], ['gemini', prompts.gem[0]]]) {
-    assert.ok(prompt.startsWith('[群聊设定 · 模板演示群 | room=' + g.id + ' | me=' + id + '] 规则：不替他人发言，不泄密；'), 'scene A config line')
+    assert.ok(prompt.startsWith('[群聊设定 · 模板演示群 | room=' + g.id + ' | 你是 ' + (id === 'deepseek' ? 'DeepSeek（渠道=API' : 'Gemini（渠道=Antigravity') + '，路由ID=' + id + '）] 规则：不替他人发言，不泄密；'), 'scene A config line')
     assert.ok(prompt.includes('[人设]'))
     assert.ok(prompt.includes('长交付落盘 docs/reports/') && prompt.includes('MCP 工具 group_handoff'))
     assert.equal(prompt.includes('<!-- GROUP_HANDOFF'), false)
@@ -450,7 +450,7 @@ test('v20 slim prompt templates A/B/C/D and fingerprint-only-once injection', as
   await runner.enqueueMessage({ groupId: g.id, text: '第四轮：按评审意见收敛', override: { members: ['deepseek', 'gemini'] } })
   await runner.waitIdle()
   const ds4 = prompts.ds.find(p => !p.includes('[群聊整合]'))
-  assert.ok(ds4.startsWith('[群聊设定 · 模板演示群 | room=' + g.id + ' | me=deepseek] 规则：不替他人发言，不泄密；'))
+  assert.ok(ds4.startsWith('[群聊设定 · 模板演示群 | room=' + g.id + ' | 你是 DeepSeek-架构（渠道=API，路由ID=deepseek）] 规则：不替他人发言，不泄密；'))
   assert.equal(ds4.includes('[群聊同步]'), false, 'DeepSeek spoke last (its synthesis), so no other-member delta for it')
   assert.ok(ds4.endsWith('\n\n第四轮：按评审意见收敛'))
   assert.equal(prompts.gem[0].includes('[群聊设定'), false, 'Gemini fingerprint unchanged → no config re-injection')
@@ -467,7 +467,7 @@ test('v20 slim prompt templates A/B/C/D and fingerprint-only-once injection', as
   await runner.enqueueMessage({ groupId: g.id, text: '第五轮：按评审意见收敛', override: { members: ['deepseek', 'gemini'] } })
   await runner.waitIdle()
   const gem5 = prompts.gem[0]
-  assert.ok(gem5.startsWith('[群聊设定 · 模板演示群 | room=' + g.id + ' | me=gemini] 规则：不替他人发言，不泄密；'))
+  assert.ok(gem5.startsWith('[群聊设定 · 模板演示群 | room=' + g.id + ' | 你是 Gemini-设计（渠道=Antigravity，路由ID=gemini）] 规则：不替他人发言，不泄密；'))
   assert.ok(gem5.includes('[群聊同步]\n- DeepSeek-架构：DeepSeek 整合结论：先实现再验证。'), 'delta + config coexist in scene A')
   assert.ok(gem5.endsWith('\n\n第五轮：按评审意见收敛'))
   const ds5 = prompts.ds.find(p => !p.includes('[群聊整合]'))

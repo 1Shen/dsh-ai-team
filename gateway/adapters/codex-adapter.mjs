@@ -137,7 +137,7 @@ export async function getCodexStatus() {
       http: process.env.HTTP_PROXY || DEFAULT_PROXY || null,
       https: process.env.HTTPS_PROXY || DEFAULT_PROXY || null,
     },
-    hint: loggedIn ? null : 'Codex CLI 尚未登录。请在终端运行 `codex login` 完成 ChatGPT 订阅授权后重试。',
+    hint: loggedIn ? null : 'Codex 渠道尚未登录，请在终端运行 codex login 完成 ChatGPT 授权。',
   }
 }
 

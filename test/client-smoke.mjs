@@ -437,6 +437,8 @@ const snapshotFailed = Object.assign({}, snapshotIdle, { status: { state: 'faile
 // --- assertions on pure helpers --------------------------------------------
 const helpers = []
 function expect(name, cond) { helpers.push({ name: name, ok: !!cond }) }
+expect('DM hides channel identity and persona', T.visibleDmText('[身份] 你是 ChatGPT（当前接入渠道：Codex；工具路由ID：codex）。\n\n[个人人设]\nsecret\n\n[本轮用户消息]\nhello') === 'hello')
+expect('DM preserves unframed user text', T.visibleDmText('[身份] hello') === '[身份] hello')
 expect('DM hides private prefix', T.visibleDmText('[个人人设]\nsecret\n\n[本轮用户消息]\nhello') === 'hello')
 const kb = T.deriveKnownBinding(snapshot)
 expect('deriveKnownBinding bound + excerpt', kb.bound === true && kb.excerpt === '继续')
@@ -681,6 +683,11 @@ const waveSidebarDirectRows = function () { return waveSidebarCap().hosts.filter
 const waveSidebarRoomRows = function () { return waveSidebarCap().hosts.filter(function (el) { return el.type === 'div' && typeof el.props['data-room-id'] === 'string' && typeof el.props.className === 'string' && el.props.className.indexOf('ec-qq-group-row') !== -1 }) }
 const waveSidebarToggle = function () { return findOne(waveSidebarHost.output, function (el) { return el.type === T.ToggleSwitch }) }
 const waveRowText = function (row) { return capture(row).text }
+check2('private list shows channel labels for legacy metadata and retains employee IDs', waveSidebarDirectRows().every((row,i) => {
+  const label = ['API','Antigravity','Codex','API · 内网'][i]
+  return row.props.title === waveDirectFixture[i].display_name + ' · 渠道：' + label &&
+    treeText(findOne(row, node => node.props.className === 'ec-qq-row-sub')) === label
+}))
 check2('waveF QqSidebar: fixed 4 direct employees in order + active Gemini row + 私聊/群聊 sections', waveSidebarDirectRows().length === 4 && waveSidebarDirectRows().map(function (el) { return el.props['data-direct-employee'] }).join(',') === 'deepseek,gemini,codex,ds_intranet' && waveSidebarDirectRows()[1].props.className.indexOf('ec-qq-row--active') !== -1 && waveSidebarCap().text.indexOf('私聊') >= 0 && waveSidebarCap().text.indexOf('群聊') >= 0 && waveSidebarCap().text.indexOf('出差 DS') >= 0 && waveSidebarCap().text.indexOf('ChatGPT') >= 0)
 check2('waveF QqSidebar: flat rooms sorted by recent activity, group letter avatar first char, running dot, archived room hidden by default, subtitle shows sender · preview instead of cwd', waveSidebarRoomRows().map(function (el) { return el.props['data-room-id'] }).join(',') === 'r-wave-a,r-wave-c' && waveRowText(waveSidebarRoomRows()[0]).indexOf('方') >= 0 && findOne(waveSidebarRoomRows()[0], function (el) { return typeof el.props.className === 'string' && el.props.className.indexOf('ec-qq-run-dot') !== -1 }) !== undefined && waveSidebarCap().text.indexOf('已归档群') === -1 && waveSidebarCap().hosts.some(function (el) { return el.type === 'button' && el.props.role === 'switch' && el.props['data-show-archived'] === '1' && el.props['aria-checked'] === 'false' }) && waveRowText(waveSidebarRoomRows()[0]).indexOf('Gemini · 最新结论') >= 0 && waveRowText(waveSidebarRoomRows()[0]).indexOf('proj') === -1)
 waveSidebarDirectRows()[0].props.onClick(); waveSidebarHost.flush()
@@ -4249,6 +4256,10 @@ restHost.flush()
 const restRow = findEls(restHost.output, function (el) { return el.props && el.props.className === 'ec-qq-member-row' && typeof el.props.title === 'string' && el.props.title.indexOf('休假中') !== -1 })[0]
 check2('resting badge on group member panel (RoomModeBar retired)', !!restRow)
 restHost.unmount()
+const legacyChatGpt = capture(h(T.GroupMessageItem, { t, msg:{id:'message',role:'member',memberId:'codex',text:'hello'} }))
+check2('old ChatGPT messages without metadata keep the right author', legacyChatGpt.text.includes('ChatGPT') && !legacyChatGpt.text.includes('DeepSeek'))
+const identityDm = capture(h(T.CodexTurnBlock, { t, turn:{ status:'done',user_text:'[身份] secret\n\n[本轮用户消息]\nhello', reply_text:'ok' } }))
+check2('ChatGPT history hides private identity prefix', identityDm.text.includes('hello') && !identityDm.text.includes('secret'))
 const noticeBubble = capture(h(T.GroupMessageItem,{t,msg:{role:'member',memberId:'gemini',text:'休息一下',meta:{kind:'quota_notice'}}}))
 check2('quota notice bubble without actions',noticeBubble.text.includes('休假通知') && noticeBubble.text.includes('休息一下') && !noticeBubble.hosts.some(el=>el.type==='button'))
 
@@ -4763,6 +4774,7 @@ await (async () => {
   }
   try {
     const card = mountCard(0)
+    check2("member channel Antigravity", treeText(card.output).includes("渠道：Antigravity · "))
     check2('waveC Gemini configuration, no online persona editing', !!cls(card,'ec-qq-member-card') && !ta(card)
       && options(selects(card)[0]).includes('gemini-4-neon-low') && options(selects(card)[0]).includes('')
       && options(selects(card)[1]).join(',')==='low,medium,high')
@@ -4794,15 +4806,18 @@ await (async () => {
     check2('waveB member card opens correct DM', actions.join(',')==='gemini' && !cardNode())
     dmCard.unmount()
     const ds = mountCard(2)
+    check2("member channel API", treeText(ds.output).includes("渠道：API · "))
     check2('waveC DeepSeek local effort', options(selects(ds)[0]).join(',')==='auto,normal,high')
     ds.unmount()
     const intra = mountCard(1)
+    check2("member channel API · 内网", treeText(intra.output).includes("渠道：API · 内网 · "))
     await btn(intra,'打开人设文件位置').props.onClick()
     check2('waveC intranet uses its own persona and locked remote effort', requests.at(-2).url.endsWith('/personas')
       && requests.at(-1).url.endsWith('/fs/reveal') && requests.at(-1).body.path==='D:/personas/ds_intranet.md'
       && selects(intra)[0].props.disabled && !ta(intra))
     intra.unmount()
     const codex = mountCard(3)
+    check2("member channel Codex", treeText(codex.output).includes("渠道：Codex · "))
     await settle(0); codex.flush()
     check2('waveC Codex fallback and permissions', requests.at(-1).url.endsWith('/codex/models')
       && options(selects(codex)[0]).includes('gpt-6.3-astra') && options(selects(codex)[1]).includes('xhigh')

@@ -1,6 +1,6 @@
 import React from 'react'
 import { SessionChip, WorkspaceShell, WorkspaceTopBar } from './navigation.js'
-import { Avatar, EC_SEND_SVG, EC_STOP_SVG, MemberStatsDock, PanelStatusDot, Spinner, ToolGroup, formatCompactTokens, resizeNativeTextarea } from './primitives.js'
+import { visibleDmText, Avatar, EC_SEND_SVG, EC_STOP_SVG, MemberStatsDock, PanelStatusDot, Spinner, ToolGroup, formatCompactTokens, resizeNativeTextarea } from './primitives.js'
 import { MarkdownContent } from './markdown.js'
 import { codexDefaultEffort, codexEffortChoices, codexIsRunningSnapshot, codexModelDisplay, codexTurnMetrics, formatCodexPct, normalizeCodexModels, normalizeCodexQuota, sanitizeCodexErrorText } from './codex-model.js'
 import { asDate, dayKeyOf, dayLabelOf, fmtClock, fmtNumber, fmtSecs, fmtTime, totalTokensOf } from './format.js'
@@ -34,7 +34,7 @@ export function CodexTurnBlock(props) {
   const isGroup = isGroupTurn(turn)
   const userText = isGroup
     ? cleanGroupTurnPrompt(turn.user_text)
-    : String(turn.user_text === null || turn.user_text === undefined ? '' : turn.user_text)
+    : visibleDmText(String(turn.user_text ?? ''))
   const rawReply = turn.reply_text !== null && turn.reply_text !== undefined ? turn.reply_text : turn.response
   const replyText = String(rawReply === null || rawReply === undefined ? '' : rawReply)
   const startedAt = turn.created_at || turn.started_at

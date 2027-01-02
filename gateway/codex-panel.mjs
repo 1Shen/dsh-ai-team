@@ -209,7 +209,7 @@ export function createCodexPanelHost(options = {}) {
   }
 
   async function send(input = {}) {
-    if (disposed) throw httpError(503, 'CODEX_UNAVAILABLE', 'ChatGPT（Codex）通道暂不可用，请稍后重试。')
+    if (disposed) throw httpError(503, 'CODEX_UNAVAILABLE', 'Codex 渠道暂不可用，请稍后重试。')
     if (!isPlainObject(input)) throw httpError(400, 'BAD_REQUEST', '请求格式不正确')
     const anchor = assertAnchor(input.dsh_session_id)
     const { publicList, imagePaths, filePaths } = options.attachments?.resolveAttachments(input.attachments) || { publicList: [] }

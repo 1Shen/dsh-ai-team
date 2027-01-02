@@ -12,11 +12,11 @@ export const DEFAULT_TIMEOUT_MS = 15_000
 
 export const ERROR_MESSAGES = Object.freeze({
   'cli-not-found': '未找到 Codex CLI，请确认已全局安装 @openai/codex。',
-  'cli-not-logged-in': 'Codex CLI 尚未登录，请先在终端运行 codex login 完成 ChatGPT 授权。',
-  'cli-timeout': '查询 ChatGPT（Codex）额度超时，请稍后重试。',
-  'cli-invalid-json': 'Codex 额度接口返回了无法解析的数据。',
-  'cli-no-quota': '未读取到可用的 ChatGPT（Codex）订阅额度窗口。',
-  failed: '查询 ChatGPT（Codex）额度失败。',
+  'cli-not-logged-in': 'Codex 渠道尚未登录，请在终端运行 codex login 完成 ChatGPT 授权。',
+  'cli-timeout': '查询 Codex 渠道额度超时，请稍后重试。',
+  'cli-invalid-json': 'Codex 渠道额度接口返回了无法解析的数据。',
+  'cli-no-quota': '未读取到可用的 Codex 渠道订阅额度窗口。',
+  failed: '查询 Codex 渠道额度失败。',
 })
 
 function failResult(code, extra = {}) {

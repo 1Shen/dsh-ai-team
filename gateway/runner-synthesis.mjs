@@ -28,7 +28,7 @@ export function createRunnerSynthesis({ lifecycle, store, currentAdapters, now, 
         const meta = metaById.get(m.memberId) || {}
         return {
           memberId: m.memberId,
-          displayName: meta.displayName || m.displayName || m.memberId,
+          displayName: meta.displayName || m.displayName,
           channel: m.channel,
           status: 'done',
           text: m.text,
@@ -46,12 +46,12 @@ export function createRunnerSynthesis({ lifecycle, store, currentAdapters, now, 
     if (executor.provider === 'gemini') {
       const gem = currentAdapters.gemini
       if (!gem || typeof gem.call !== 'function') {
-        throw Object.assign(new Error('Gemini 通道暂不可用。'), { status: 503, code: 'GEMINI_UNAVAILABLE' })
+        throw Object.assign(new Error('Antigravity 渠道暂不可用。'), { status: 503, code: 'GEMINI_UNAVAILABLE' })
       }
     } else if (executor.provider === 'codex') {
       const codex = currentAdapters.codex
       if (!codex || typeof codex.call !== 'function') {
-        throw Object.assign(new Error('ChatGPT（Codex）通道暂不可用，请稍后在面板检查登录状态。'), { status: 503, code: 'CODEX_UNAVAILABLE' })
+        throw Object.assign(new Error('Codex 渠道暂不可用，请稍后在面板检查登录状态。'), { status: 503, code: 'CODEX_UNAVAILABLE' })
       }
     } else if (executor.provider === 'deepseek') {
       const ds = currentAdapters.deepseek

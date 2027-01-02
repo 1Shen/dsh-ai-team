@@ -1,3 +1,4 @@
+import { memberCanonicalName, memberDefaultDisplayName } from '../../gateway/route-policy.mjs'
 import React from 'react'
 import { Avatar, CollapsibleText, MessageAttachments, Spinner, ToolGroup, revealErrorText, revealPath } from './primitives.js'
 import { MarkdownContent } from './markdown.js'
@@ -69,7 +70,7 @@ export function GroupMemberRunCard(props) {
   const meta = props.meta || {
     id: member.memberId || '',
     provider: member.memberId === 'gemini' ? 'gemini' : (member.memberId === 'codex' ? 'codex' : 'deepseek'),
-    displayName: ({ codex: 'ChatGPT', gemini: 'Gemini', deepseek: 'DeepSeek', ds_intranet: '出差 DS' })[member.memberId] || member.memberId,
+    displayName: memberDefaultDisplayName(member.memberId),
     roleName: '',
   }
   const status = member.status || 'queued'
@@ -166,7 +167,7 @@ export function GroupMemberRunCard(props) {
   }
   return groupBubble({
     t, kind: groupMemberAvatarKind(meta), channel, live: true, highlight: props.highlight,
-    displayName: member.displayName || meta.displayName || memberId,
+    displayName: member.displayName || meta.displayName || memberDefaultDisplayName(memberId),
     integration: isSynth ? t('groupIntegrationTag') : null,
     attrs: { 'data-run-id': run.id, 'data-member-id': memberId, 'data-member-status': status,
       'data-remote-request-id': member.remoteRequestId || undefined },
@@ -240,7 +241,7 @@ export function GroupTurnCards(props) {
       }
       ;(Array.isArray(card.members) ? card.members : []).forEach(function (m) {
         if (!m) return
-        addRow(m.memberId || 'member', m.displayName || m.memberId || '成员', m.status, m.localSummary, m.messageId)
+        addRow(m.memberId || 'member', memberCanonicalName(m) || '成员', m.status, m.localSummary, m.messageId)
       })
       if (card.synthesisRef && (card.synthesisRef.localSummary || card.synthesisRef.messageId)) {
         const s = card.synthesisRef
@@ -302,7 +303,7 @@ export function GroupHandoffCard(props) {
   const error = errPair[0]
   const setError = errPair[1]
   if (!info) return null
-  const name = info.target.displayName || info.to
+  const name = info.target.displayName || memberDefaultDisplayName(info.to)
   const card = props.card || {}
   const countdown = card.state === 'countdown'
   const checking = card.state === 'checking_quota'
@@ -369,7 +370,7 @@ export function GroupMessageItem(props) {
   const revealContext = { groupId: (props.group && props.group.id) || '', anchorId: props.anchorId || '' }
   if (msg.meta?.kind === 'quota_notice') return h('div', { className:'ec-assistant' },
     h(Avatar, { kind:groupMemberAvatarKind({id:msg.memberId}), size:28 }),
-    h('div', { className:'ec-group-msg-card' }, h('strong', null, msg.displayName || msg.memberId),
+    h('div', { className:'ec-group-msg-card' }, h('strong', null, memberCanonicalName(msg)),
       h('small', { className:'ec-group-tag' }, '休假通知'), h('div', null, text)))
   if (role === 'system') {
     const report = msg.meta?.externalReport
@@ -402,7 +403,7 @@ export function GroupMessageItem(props) {
         })))
   }
   const memberMeta = (props.group && Array.isArray(props.group.members) ? props.group.members : []).find(function (m) { return m && m.id === msg.memberId })
-  const displayName = msg.displayName || (memberMeta && memberMeta.displayName) || (msg.memberId === 'gemini' ? 'Gemini' : 'DeepSeek')
+  const displayName = msg.displayName || (memberMeta && memberMeta.displayName) || memberDefaultDisplayName(msg.memberId) || '成员'
   const roleName = msg.roleName || (memberMeta && memberMeta.roleName) || ''
   const isSynth = isGroupSynthesisRoleName(msg.roleName)
   return groupBubble({

@@ -213,7 +213,7 @@ export function ToolGroup(props) {
 export function visibleDmText(text) {
   const marker = '\n\n[本轮用户消息]\n'
   const pos = text.indexOf(marker)
-  return pos >= 0 && /^\[(个人人设|关于你的私下了解)\]/.test(text) ? text.slice(pos + marker.length) : text
+  return pos >= 0 && /^\[(身份|个人人设|关于你的私下了解)\]/.test(text) ? text.slice(pos + marker.length) : text
 }
 export const EC_MIC_SVG = h('svg', { width: 16, height: 16, 'data-icon': 'dsw-icon-microphone-outline-regular', 'aria-hidden': true },
   h('use', { href: '#dsw-icon-microphone-outline-regular' }))

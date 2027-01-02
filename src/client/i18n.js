@@ -51,7 +51,7 @@ export const ROOM_ANCHOR_URL = '/agy-panel/api/rooms/anchor'
 export const ROOM_NEW_URL = '/agy-panel/api/rooms/new'
 export const ROOM_ARCHIVE_URL = '/agy-panel/api/rooms/archive'
 export const DIAG_REPORT_URL = '/agy-panel/api/diag/report'
-// --- v22 ChatGPT (Codex) private chat + peak/quota routing ---
+// --- v22 ChatGPT via Codex private chat + peak/quota routing ---
 export const CODEX_SNAPSHOT_URL = '/agy-panel/api/codex/snapshot'
 export const CODEX_MODELS_URL = '/agy-panel/api/codex/models'
 export const CODEX_QUOTA_URL = '/agy-panel/api/codex/quota'
@@ -191,7 +191,7 @@ export const zhNative = {
   errRelayBusy: 'Gemini 上一轮还没结束，等它跑完再发。',
   errTooLong: '消息过长（超过 30000 字符），请拆段发送或放到文件里。',
   errUnavailable: '找不到该会话的工作目录，无法发送。',
-  errRelayUnavailable: '无法启动 Gemini 通道，请检查 Python 环境。',
+  errRelayUnavailable: '无法启动 Antigravity 渠道，请检查环境配置。',
   errEmpty: '消息不能为空。',
   errNoActive: '当前没有正在运行的 Gemini 轮次。',
   errNotOwner: '正在运行的是另一个会话的 Gemini 轮次。',
@@ -495,7 +495,7 @@ export const zhNative = {
   groupDistTimeoutUnlimitedHint: '开启后成员任务不会自动超时，可能长期占用本群队列，需要手动点「取消本轮」。',
   groupDistIntranetKeywords: '内网关键词（逗号分隔）',
   groupDistMembersTitle: '模型成员',
-  groupDistMembersHint: '成员来自全局成员；出差 DS 只是 DeepSeek 的内网通道，不是成员。房间内可启停成员，未指定成员时全员参与。',
+  groupDistMembersHint: '成员来自全局成员列表，房间内可单独启停。未指定成员时，已启用的成员一起参与。',
   groupDistAddMember: '添加成员',
   groupDistAvailableMembers: '可添加的全局成员',
   groupDistNoAvailableMembers: '没有可添加的全局成员',
@@ -523,7 +523,7 @@ export const zhNative = {
   groupDistNoMembers: '没有可编辑的模型成员。',
   groupDistEnabled: '启用',
   groupDistEnableAria: '启用 {name}',
-  groupDistDeepSeekChannelNote: 'DeepSeek 本地通道；命中内网关键词或 @出差DS 时经出差 DS 内网通道执行。',
+  groupDistDeepSeekChannelNote: 'DeepSeek 通过 API 接入本机 DSH。内网任务请指定 @出差DS。',
   groupDistKeywords: '能力关键词',
   groupDistKeywordsPlaceholder: '逗号或中文逗号分隔',
   groupDistResetDefaults: '恢复默认',
@@ -613,8 +613,8 @@ export const zhNative = {
   groupHandoffTitle: 'Gemini · 等待接续',
   groupHandoffWaitSynthesisMulti: '等待 Gemini 用 Gemini App 接续后整合',
   groupHandoffWaitSynthesisSingle: '等待接续',
-  groupHandoffExplain: 'Antigravity 额度已用完，暂时无法直接调用 Gemini。可复制提示词到 Gemini App 继续，或跳过/取消。',
-  groupHandoffReason: '原因：Antigravity 额度已用完',
+  groupHandoffExplain: 'Antigravity 渠道额度已用完，暂时无法经该渠道直接调用 Gemini。可复制提示词到 Gemini App 继续，或跳过/取消。',
+  groupHandoffReason: '原因：Antigravity 渠道额度已用完',
   groupHandoffResetLine: '重置时间：周额度 {weekly} · 5h {five}',
   groupHandoffShowPrompt: '查看提示词',
   groupHandoffHidePrompt: '收起提示词',
@@ -680,10 +680,10 @@ export const zhNative = {
   groupHandoffFill: '填入输入框',
   groupHandoffRunningHint: '本群正在运行中，结束后可一键交接',
   groupHandoffFailed: '交接失败，请稍后重试。',
-  // --- v22 ChatGPT (Codex) employee + peak/quota routing ---
+  // --- v22 ChatGPT via Codex employee + peak/quota routing ---
   codexStatusOk: 'ChatGPT 可用',
-  codexStatusNoQuota: 'ChatGPT 配额不足',
-  codexStatusLoggedOut: 'ChatGPT 未登录',
+  codexStatusNoQuota: 'Codex 渠道配额不足',
+  codexStatusLoggedOut: 'Codex 渠道未登录',
   codexStatusUnknown: 'ChatGPT 状态未知',
   codexComposerPlaceholder: '给 ChatGPT 发消息…',
   codexPlaceholderBusy: 'ChatGPT 正在回复，可以先写草稿…',
@@ -722,7 +722,7 @@ export const zhNative = {
   codexUsageOutput: '输出',
   codexUsageReasoning: '推理',
   codexUsageNone: '暂无用量数据',
-  codexQuotaLabel: 'ChatGPT 配额',
+  codexQuotaLabel: 'Codex 渠道配额',
   codexQuotaUnknown: '配额未知',
   codexQuotaEmpty: '配额已用完',
   codexQuotaFiveShort: '5h 剩 {pct}',
@@ -734,12 +734,12 @@ export const zhNative = {
   codexErrInvalidSandbox: '沙箱模式不合法，请重新选择。',
   codexErrBusy: 'ChatGPT 正在回复，等本轮结束或先停止。',
   codexErrSessionUnavailable: '当前本地会话不可用，无法发送给 ChatGPT。',
-  codexErrUnavailable: 'ChatGPT 通道暂不可用，请稍后重试。',
+  codexErrUnavailable: 'Codex 渠道暂不可用，请稍后重试。',
   codexErrFailed: 'ChatGPT 调用失败，请稍后重试。',
-  codexSandboxSaved: 'ChatGPT 权限已切换为：{mode}',
-  codexSandboxSavedReset: 'ChatGPT 权限已切换为：{mode}（已重置旧会话，下一轮生效）',
-  codexSandboxSaveFailed: '保存 ChatGPT 权限失败，请稍后重试。',
-  groupDistCodexSandbox: 'ChatGPT（Codex）执行权限',
+  codexSandboxSaved: 'Codex 渠道权限已切换为：{mode}',
+  codexSandboxSavedReset: 'Codex 渠道权限已切换为：{mode}（已重置旧会话，下一轮生效）',
+  codexSandboxSaveFailed: '保存 Codex 渠道权限失败，请稍后重试。',
+  groupDistCodexSandbox: 'Codex 渠道执行权限',
   groupDistCodexSandboxHint: '控制 ChatGPT 在本房间的读写权限；Windows 下若工作区可写仍被策略拦截，可切换为「完全访问」。切换后下一轮自动新开会话生效。',
   groupProcessThinking: '推理过程',
   plusSectionAdd: '添加',

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "AI Team",
-    "description": "Private and group chats with DeepSeek via DSH, Gemini via Antigravity CLI (agy), and ChatGPT via Codex CLI (codex)."
+    "description": "Private and group chats with DeepSeek via API (DSH), Gemini via Antigravity, and ChatGPT via Codex."
   }
 }

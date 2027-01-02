@@ -50,7 +50,7 @@ export function createPrivateActions(state) {
     setModel(v)
     writeLocal(LS_MODEL, v)
   }
-  // ---- v22 ChatGPT (Codex) private handlers ----
+  // ---- v22 ChatGPT via Codex private handlers ----
   const changeCodexDraft = function (text) {
     const sid = selectedId
     if (!sid) return
